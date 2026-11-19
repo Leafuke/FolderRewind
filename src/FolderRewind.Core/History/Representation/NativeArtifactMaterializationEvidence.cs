@@ -54,7 +54,7 @@ public static class NativeArtifactMaterializationEvidence
             if (envelope is not { Version: 1 }) throw new InvalidDataException("Invalid Native recovery envelope.");
             await using var input = new FileStream(payload, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
             if (input.Length != node.StorageSize) throw new InvalidDataException("Native recovery dependency length changed.");
-            var hash = Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
+            var hash = await Retention.HistoryMaintenanceExecution.HashAsync(input, token).ConfigureAwait(false);
             if (input.Length != node.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(hash, node.StorageSha256))
                 throw new InvalidDataException("Native recovery dependency bytes changed.");
             stamp.Append(Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(node)))).Append(':')

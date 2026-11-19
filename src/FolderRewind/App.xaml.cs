@@ -588,9 +588,11 @@ namespace FolderRewind
             try
             {
                 await Services.AutomationService.StopAsync();
+                await Services.HistoryMaintenanceService.StopAsync();
                 Services.MergeOperationService.BeginShutdown();
                 var deadline = DateTime.UtcNow.AddSeconds(30);
-                while (BackupService.ActiveTasks.Any(task => !task.IsCompleted) || Services.MergeOperationService.ActiveTasks.Length != 0
+                while (BackupService.ActiveTasks.Any(task => task.IsExecuting) || Services.MergeOperationService.ActiveTasks.Length != 0
+                    || Services.NativeHistoryConfigurationOperationGate.ForegroundOperations != 0
                     || Services.Plugins.V3.PluginV3BackupRunOwner.HasActiveRuns
                     || Services.KnotLink.KnotLinkCoordinationChannel.HasActiveInteractions
                     || Services.KnotLink.KnotLinkCoordinationChannel.Gate.IsBusy)
@@ -612,12 +614,13 @@ namespace FolderRewind
                 Program.Instance?.SetClosing(false);
                 Services.MergeOperationService.CancelShutdown();
                 Services.CloudSyncService.ResumeAfterExitFailure();
+                _exitTask = null;
+                Services.HistoryMaintenanceService.Start();
                 if (automationWasRunning)
                 {
                     try { await Services.AutomationService.StartAsync(TimeProvider.System, runStartupBackups: false); }
                     catch (Exception resumeError) { LogService.LogError("Automation could not resume after exit failure.", nameof(App), resumeError); }
                 }
-                _exitTask = null;
                 NotificationService.ShowError(error.Message);
                 throw;
             }

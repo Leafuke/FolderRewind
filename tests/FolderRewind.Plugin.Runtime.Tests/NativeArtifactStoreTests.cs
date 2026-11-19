@@ -452,6 +452,27 @@ public sealed partial class NativeArtifactStoreTests
     }
 
     [TestMethod]
+    public async Task BudgetedCollectionPersistsRemainderAndOrdinaryRecoveryDefersIt()
+    {
+        using var fixture = new Fixture(); var (store, _) = await fixture.CaptureAsync();
+        var nodes = (await store.Ledger.LoadAsync()).Artifacts;
+        var limited = new NativeArtifactStore(store.Root, new ZipCodec()) { MaximumCollectionDeletes = 1, DeferGarbageRecovery = true };
+        Assert.IsEmpty(await limited.CollectDetailedAsync([], default));
+        Assert.IsTrue(limited.HasPendingCollections);
+        Assert.HasCount(1, nodes.Where(n => File.Exists(store.PayloadPath(n))).ToArray());
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => limited.CollectDetailedAsync([nodes[0].ArtifactId], default));
+        Assert.HasCount(1, nodes.Where(n => File.Exists(store.PayloadPath(n))).ToArray(), "Missing protection must fail before resuming physical deletion.");
+        await limited.RecoverAsync((_, _) => Task.FromResult(false), default);
+        Assert.HasCount(1, nodes.Where(n => File.Exists(store.PayloadPath(n))).ToArray());
+        var resumed = new NativeArtifactStore(store.Root, new ZipCodec()) { MaximumCollectionDeletes = 1 };
+        var receipts = await resumed.CollectDetailedAsync([], default);
+        Assert.HasCount(2, receipts.SelectMany(r => r.Objects).ToArray());
+        Assert.IsFalse(resumed.HasPendingCollections); Assert.IsTrue(nodes.All(n => !File.Exists(store.PayloadPath(n))));
+        await resumed.AcknowledgeCollectionsAsync(receipts.Select(r => r.Id), default);
+        Assert.IsEmpty(await resumed.CollectDetailedAsync([], default));
+    }
+
+    [TestMethod]
     public async Task ConfigurationScopeEndsAbandonedInMemoryOwnershipWithoutRemovingPersistentEvidence()
     {
         using var fixture = new Fixture();

@@ -140,6 +140,7 @@ internal sealed class ConfigSettingsDraftService
             : new(replacement, replacement.Id, replacement.ConfigRevision, replacement.SourceFolders.Select(f => f.Id));
         _baseline = Serialize(LastCommittedSnapshot);
         CloudSyncService.ResumeCloudJobs(replacement);
+        HistoryMaintenanceService.ConfigurationChanged(replacement.Id);
         return new() { Success = true };
     }
     internal static string SectionLabel(string section) => I18n.GetString("SettingsConflict_" + (section switch

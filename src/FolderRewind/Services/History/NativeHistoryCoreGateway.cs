@@ -54,6 +54,7 @@ public static class NativeHistoryCoreGateway
                 await new LegacyTakeoverService(configDirectory, new HistoryConfigId(config.Id))
                     .ResumeAsync(runtime, MigrationSources(config), config.DestinationPath, cancellationToken).ConfigureAwait(false);
                 CloudSyncService.ResumeCloudJobs(config);
+                HistoryMaintenanceService.Initialize(config, runtime);
             }
             catch
             {
@@ -122,6 +123,7 @@ public static class NativeHistoryCoreGateway
         CancellationToken cancellationToken = default)
     {
         var id = new HistoryConfigId(configId);
+        await HistoryMaintenanceService.StopForConfigAsync(configId, cancellationToken).ConfigureAwait(false);
         Failed.TryRemove(id.Value, out _);
         var runtime = await Runtimes.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
         if (runtime is null)
@@ -343,6 +345,7 @@ public static class NativeHistoryCoreGateway
             // Cached Runtime instances can acquire a pending journal after initialization.
             // Report readiness now; the caller's config-operation recovery entry owns repair.
             await runtime.RefreshLocalStateHealthAsync(cancellationToken).ConfigureAwait(false);
+            HistoryMaintenanceService.Attach(config, runtime);
             Failed.TryRemove(configId.Value, out _);
             recoveryDiagnostics?.Complete("Ready", detail: "config=" + config.Id);
             return runtime;

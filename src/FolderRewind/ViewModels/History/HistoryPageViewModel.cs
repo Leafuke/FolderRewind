@@ -1,6 +1,7 @@
 ﻿using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.Representation;
+using FolderRewind.History.Retention;
 using FolderRewind.History.Legacy;
 using FolderRewind.Models;
 using FolderRewind.Services;
@@ -772,6 +773,10 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         try
         {
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config).ConfigureAwait(false);
+            if (Path.IsPathFullyQualified(item.LocalPath)
+                && HistoryChainRewriteJournalStore.ProtectedWitnessPaths(runtime.Repository.Paths.LocalStateRoot)
+                    .Contains(Path.GetFullPath(item.LocalPath)))
+                return I18n.GetString("History_Rewrite_WitnessProtected");
             await runtime.MaterializationPolicies
                 .EnsureCanReleaseAsync(item.VersionId, default).ConfigureAwait(false);
             return null;
@@ -805,6 +810,8 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
                 I18n.GetString("History_Rewrite_Changed"),
             "The selected archive path is shared by another retained local replica." =>
                 I18n.GetString("History_Rewrite_Shared"),
+            var detail when detail.Contains(HistoryChainRewriteJournalStore.WitnessProtected, StringComparison.Ordinal) =>
+                I18n.GetString("History_Rewrite_WitnessProtected"),
             var detail when detail.Contains("Insufficient temporary space", StringComparison.Ordinal) =>
                 I18n.GetString("History_Rewrite_InsufficientSpace"),
             var detail when detail.Contains("unsupported", StringComparison.OrdinalIgnoreCase)

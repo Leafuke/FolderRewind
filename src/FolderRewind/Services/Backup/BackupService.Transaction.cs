@@ -474,6 +474,17 @@ public static partial class BackupService
             terminalLifecycle.Set(CreateCommittedTerminal(committedOutcome, sourceOutcomes, fileReferences, hasPostCommitWarnings: false));
         bool hasPostCommitWarnings = false;
         timing.MarkPhase("post-commit");
+        if (committedBatch.Run.Outcome is BackupRunOutcome.Completed or BackupRunOutcome.Partial
+            && committedBatch.Run.SourceResults.Any(r => r.Outcome == BackupRunSourceOutcome.Captured))
+        {
+            try { await HistoryMaintenanceService.RequestAsync(config.Id, committedBatch.Pack.PackId.ToString()).ConfigureAwait(false); }
+            catch (Exception ex)
+            {
+                hasPostCommitWarnings = true;
+                await AddPostCommitWarningAsync(config, requestedFolders, sourceOutcomes,
+                    "backup.post_commit_retention_failed", ex.Message).ConfigureAwait(false);
+            }
+        }
         // Internal safety checkpoints are intentionally absent from the public backup timeline.
         foreach (var result in committedBatch.Run.SourceResults.Where(item => item.VersionId is not null && safetySnapshotIntent is null))
         {
@@ -523,22 +534,6 @@ public static partial class BackupService
         {
             hasPostCommitWarnings = true;
             await AddPostCommitWarningAsync(config, requestedFolders, sourceOutcomes, "backup.post_commit_cloud_failed", ex.Message).ConfigureAwait(false);
-        }
-
-        if (committedBatch.Run.Outcome is BackupRunOutcome.Completed or BackupRunOutcome.Partial)
-        {
-            try
-            {
-                var cleanup = await NativeHistoryApplicationService.ApplyAutomaticRetentionAsync(config, operationLease).ConfigureAwait(false);
-                hasPostCommitWarnings |= cleanup?.HasWarnings == true;
-                if (cleanup?.HasWarnings == true)
-                    await AddPostCommitWarningAsync(config, requestedFolders, sourceOutcomes, "backup.post_commit_retention_failed", cleanup.Status).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                hasPostCommitWarnings = true;
-                await AddPostCommitWarningAsync(config, requestedFolders, sourceOutcomes, "backup.post_commit_retention_failed", ex.Message).ConfigureAwait(false);
-            }
         }
 
         var durableOutcome = ResolveDurableOutcome(committedOutcome, hasPostCommitWarnings);

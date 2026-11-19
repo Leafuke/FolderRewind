@@ -63,7 +63,7 @@ public sealed class HistoryCleanupDialogViewModel : ViewModelBase
         finally { _cancellation = null; IsRunning = false; }
     }
 
-    private static string FormatReport(HistoryCleanupReport? report)
+    internal static string FormatReport(HistoryCleanupReport? report)
     {
         if (report is null) return I18n.GetString("Retention_NoReport");
         var text = new StringBuilder();
@@ -74,6 +74,8 @@ public sealed class HistoryCleanupDialogViewModel : ViewModelBase
         text.AppendLine(I18n.Format("Retention_Bytes", report.Sources.Sum(s => s.DeletedArchives),
             Bytes(report.Sources.Sum(s => s.CreatedBytes)), Bytes(report.Sources.Sum(s => s.ReclaimedBytes)),
             Bytes(report.Sources.Sum(s => s.ReclaimedBytes - s.CreatedBytes))));
+        if (report.UnknownHistoricalNativeReceipts > 0)
+            text.AppendLine(I18n.Format("Retention_UnknownHistoricalNativeReceipts", report.UnknownHistoricalNativeReceipts));
         foreach (var source in report.Sources)
         {
             text.AppendLine().AppendLine(source.Name + " — " + I18n.GetString("Retention_Status_" + source.Status));

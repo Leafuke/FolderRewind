@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using FolderRewind.Models;
 using FolderRewind.Services;
 using Windows.ApplicationModel.DataTransfer;
+using System.Threading.Tasks;
 
 namespace FolderRewind.Views
 {
@@ -21,6 +22,8 @@ namespace FolderRewind.Views
         {
             if (sender is not FrameworkElement { DataContext: BackupTask task }) return;
             var text = OperationDiagnosticFormatter.TaskDetails(task);
+            if (task.IsMaintenance && task.ConfigId is { } configId)
+                text += "\n\n" + await Task.Run(() => HistoryCleanupDialogViewModel.FormatReport(NativeHistoryApplicationService.ReadCleanupReport(configId)));
             var details = new TextBox { IsReadOnly = true, AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap, MinWidth = 240, MaxHeight = 420, Text = text };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(details, I18n.GetString("BackupTasks_DetailsLabel"));
@@ -53,6 +56,20 @@ namespace FolderRewind.Views
         }
 
         private void OnShowAllTasks(object sender, RoutedEventArgs e) => ViewModel.SetNotificationFilter(null, null);
+        private void OnMaintenanceRunNow(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { DataContext: BackupTask { ConfigId: { } id } }) return;
+            try { HistoryMaintenanceService.RunNow(id); }
+            catch (System.Exception error) { NotificationService.ShowError(EncryptionService.SanitizeForLog(error.Message, id)); }
+        }
+        private void OnMaintenancePause(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { DataContext: BackupTask { ConfigId: { } id } }) return;
+            try { HistoryMaintenanceService.TogglePause(id); }
+            catch (System.Exception error) { NotificationService.ShowError(EncryptionService.SanitizeForLog(error.Message, id)); }
+        }
+        private void OnMaintenanceManual(object sender, RoutedEventArgs e)
+        { if (sender is FrameworkElement { DataContext: BackupTask { ConfigId: { } id } }) NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(id, "Resource")); }
 
         /// <summary>
         /// 离开页面时取消订阅，防止内存泄漏。

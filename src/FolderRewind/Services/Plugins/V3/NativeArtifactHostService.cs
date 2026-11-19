@@ -123,17 +123,19 @@ internal static class NativeArtifactHostService
         operation.Require(history.ConfigId);
         if (string.IsNullOrWhiteSpace(config.DestinationPath)
             || !Directory.Exists(NativeArtifactStore.ForConfig(config.DestinationPath, config.Id))) return;
-        var store = Store(config);
+        var store = Store(config, deferGarbage: true);
         await NativeArtifactHistoryRecovery.RecoverAsync(history, store, token).ConfigureAwait(false);
         await History.Cloud.NativeArtifactReplicaService.CompleteJobsAsync(store,
             history.CloudJobs.Read().Jobs.Where(j => j.Protection != History.Cloud.CloudProtectionDisposition.Held).Select(j => j.JobId), token).ConfigureAwait(false);
     }
-    internal static NativeArtifactStore Store(BackupConfig config, IArtifactEnvelopeCodec? codec = null)
+    internal static NativeArtifactStore Store(BackupConfig config, IArtifactEnvelopeCodec? codec = null, bool deferGarbage = false)
         => new(HistoryRestoreWorkspacePlanner.ResolvePath(NativeArtifactStore.ForConfig(config.DestinationPath, config.Id)), codec ?? new SevenZipHistoryArchiveBackend(config)
 #if NATIVE_ARTIFACT_ACCEPTANCE
             , Development.NativeArtifactAcceptance.Observe
 #endif
-            );
+            ) { DeferGarbageRecovery = deferGarbage,
+                MaximumHashBytesPerSecond = History.Retention.HistoryMaintenanceExecution.Current?.HashBytesPerSecond ?? 0,
+                MaximumCollectionDeletes = History.Retention.HistoryMaintenanceExecution.Current?.BatchSize ?? int.MaxValue };
 
     internal static Task<BackupSizeStatistics> ReadBackupSizeAsync(BackupConfig config, SourceVersion version,
         VersionRepresentation representation, IArtifactEnvelopeCodec codec, CancellationToken token)

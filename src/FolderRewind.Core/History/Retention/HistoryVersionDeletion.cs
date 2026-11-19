@@ -60,10 +60,12 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
         var catalog = (await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Value
             ?? throw new InvalidDataException("Local Replica Catalog requires recovery.");
         var path = Path.GetFullPath(localPath);
-        var targets = catalog.Entries.Where(e => e.RepresentationId == representationId
+        var entries = catalog.Entries.Where(e => e.RepresentationId == representationId
             && e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
-            && StringComparer.OrdinalIgnoreCase.Equals(e.Locator.AbsolutePath, path)).Select(e => e.LocalReplicaId).ToImmutableArray();
-        if (targets.IsEmpty) throw new InvalidOperationException("The selected local backup is no longer registered.");
+            && StringComparer.OrdinalIgnoreCase.Equals(e.Locator.AbsolutePath, path)).ToArray();
+        if (entries.Length == 0) throw new InvalidOperationException("The selected local backup is no longer registered.");
+        HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot, entries);
+        var targets = entries.Select(e => e.LocalReplicaId).ToImmutableArray();
         return new(representation, targets, catalog,
             await HistoryChainRewritePlanner.FingerprintAsync(history, token).ConfigureAwait(false), backupRoot, hideRecord, releaseVersion);
     }
@@ -76,6 +78,8 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
             throw new InvalidOperationException("History changed after preparation; prepare the deletion again.");
         var graph = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
         await RequireUnprotectedAsync(prepared.Representation, graph, token).ConfigureAwait(false);
+        HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot,
+            prepared.Catalog.Entries.Where(e => prepared.TargetReplicaIds.Contains(e.LocalReplicaId)));
         var version = prepared.Representation.VersionId;
         var facts = new List<object>();
         if (prepared.ReleaseVersion)

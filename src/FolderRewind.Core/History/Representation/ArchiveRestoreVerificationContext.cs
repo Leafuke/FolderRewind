@@ -27,8 +27,12 @@ public sealed class ArchiveRestoreVerificationContext(RestoreArchivePreflightMod
 {
     private sealed record Input(VersionRepresentation Representation, string Path,
         WindowsDirectoryReadLease Parents, FileStream Stream, object PolicyIdentity, PayloadVerificationResult Result,
-        Services.ArchiveSafeListing? Listing, IArchiveRestorePreflightBackend Backend);
+        Services.ArchiveSafeListing? Listing, IArchiveRestorePreflightBackend Backend)
+    {
+        internal string? StorageDigest { get; set; }
+    }
     private readonly Dictionary<RepresentationId, Input> _inputs = [];
+    private readonly Dictionary<string, Input> _retainedArchives = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IDisposable> _space = new(StringComparer.OrdinalIgnoreCase);
     private sealed record OwnerPlanInput(RepresentationId Id, string Path, Services.ArchiveSafeListing Listing, object Policy);
     private sealed record OwnerPlanEntry(string Marker, OwnerPlanInput[] Inputs, Services.NativeSmartOwnerPlan? Plan, string Fallback);
@@ -40,6 +44,7 @@ public sealed class ArchiveRestoreVerificationContext(RestoreArchivePreflightMod
     private bool _disposed;
     public RestoreArchivePreflightMode Mode { get; } = Enum.IsDefined(mode) ? mode : throw new ArgumentOutOfRangeException(nameof(mode));
     internal bool UseRestoreMaterialization { get; init; } = true;
+    internal bool ReuseRetentionWitnesses { get; init; }
 
     internal async ValueTask<PayloadVerificationResult> VerifyProtectedNativeAsync(object owner,
         VersionRepresentation representation, object policy, string binding, IEnumerable<string> paths,
@@ -72,6 +77,11 @@ public sealed class ArchiveRestoreVerificationContext(RestoreArchivePreflightMod
                     guards.Add(WindowsDirectoryReadLease.OpenPayload(path));
                 }
                 var result = await verify(token).ConfigureAwait(false);
+                if (!result.Success && !UseRestoreMaterialization)
+                {
+                    for (int i = guards.Count - 1; i >= 0; i--) guards[i].Dispose();
+                    return result;
+                }
                 _nativeInputs.Add(key, new(representation, policy, binding, normalized, guards, result));
                 Services.HistoryOperationDiagnostics.Current?.Count("native-protected-verifications");
                 return result;
@@ -90,25 +100,34 @@ public sealed class ArchiveRestoreVerificationContext(RestoreArchivePreflightMod
             var absolute = Path.GetFullPath(path);
             if (_inputs.TryGetValue(representation.RepresentationId, out var input))
             {
-                if (!StringComparer.OrdinalIgnoreCase.Equals(input.Path, absolute) || !Equivalent(input.Representation, representation)
-                    || !Equals(input.PolicyIdentity, backend.InputPolicyIdentity))
+                if (!Equivalent(input.Representation, representation) || !Equals(input.PolicyIdentity, backend.InputPolicyIdentity))
                     throw new IOException("Restore input binding changed during the operation.");
-                Services.HistoryOperationDiagnostics.Current?.Count("archive-verification-reuses");
-                return input.Result;
+                if (StringComparer.OrdinalIgnoreCase.Equals(input.Path, absolute))
+                {
+                    Services.HistoryOperationDiagnostics.Current?.Count("archive-verification-reuses");
+                    return input.Result;
+                }
+                if (!ReuseRetentionWitnesses)
+                    throw new IOException("Restore input binding changed during the operation.");
+                // A prune-only plan can switch to a surviving replica in the final
+                // Catalog. The old replica's proof says nothing about the new path.
+                ReleaseArchive(representation.RepresentationId);
             }
             var parents = new WindowsDirectoryReadLease(absolute);
             FileStream? stream = null;
             try
             {
                 stream = WindowsDirectoryReadLease.OpenPayload(absolute);
+                string? storageDigest = null;
                 // 保持同一对象的无写/无删除租约。大小与 mtime 不作为内容身份或摘要证据。
                 if (representation.RepresentationSpecificMetadata.TryGetValue("storageSha256", out var expected))
                 {
                     using var timing = Services.HistoryOperationDiagnostics.Current?.Measure("storage-hash");
                     Services.HistoryOperationDiagnostics.Current?.Count("storage-hash-calls");
-                    var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
+                    var actual = await Retention.HistoryMaintenanceExecution.HashAsync(stream, token).ConfigureAwait(false);
                     Services.HistoryOperationDiagnostics.Current?.Count("storage-hash-bytes", stream.Length);
                     if (!StringComparer.OrdinalIgnoreCase.Equals(actual, expected)) throw new IOException("Restore storage hash mismatch.");
+                    storageDigest = actual;
                     stream.Position = 0;
                 }
                 var result = await backend.PreflightAsync(representation, absolute, Mode == RestoreArchivePreflightMode.Strict, token).ConfigureAwait(false);
@@ -120,12 +139,60 @@ public sealed class ArchiveRestoreVerificationContext(RestoreArchivePreflightMod
                     return result;
                 }
                 backend.TryGetListing(absolute, out var listing);
-                _inputs.Add(representation.RepresentationId, new(representation, absolute, parents, stream, backend.InputPolicyIdentity, result, listing, backend));
+                var verified = new Input(representation, absolute, parents, stream, backend.InputPolicyIdentity, result, listing, backend)
+                    { StorageDigest = storageDigest };
+                _inputs.Add(representation.RepresentationId, verified);
+                if (ReuseRetentionWitnesses && result.Success) _retainedArchives[absolute] = verified;
                 return result;
             }
             catch { stream?.Dispose(); parents.Dispose(); throw; }
         }
         finally { _gate.Release(); }
+    }
+
+    internal async ValueTask<(long Length, string Sha256)?> ReadRetainedArchiveDigestAsync(string path, CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_retainedArchives.TryGetValue(Path.GetFullPath(path), out var input)) return null;
+            if (input.StorageDigest is null)
+            {
+                input.Stream.Position = 0;
+                using var timing = Services.HistoryOperationDiagnostics.Current?.Measure("retention-storage-hash");
+                Services.HistoryOperationDiagnostics.Current?.Count("retention-storage-hash-calls");
+                input.StorageDigest = await Retention.HistoryMaintenanceExecution.HashAsync(input.Stream, token).ConfigureAwait(false);
+                input.Stream.Position = 0;
+            }
+            return (input.Stream.Length, input.StorageDigest);
+        }
+        finally { _gate.Release(); }
+    }
+
+    internal bool ProtectsRetainedArchive(string path, long length, string digest)
+        => !_disposed && _retainedArchives.TryGetValue(Path.GetFullPath(path), out var input)
+            && input.StorageDigest == digest && input.Stream.Length == length;
+
+    internal async Task ReleaseRetiredArchivesAsync(IEnumerable<string> paths, CancellationToken token)
+    {
+        var absolutePaths = paths.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            foreach (var id in _inputs.Where(pair => absolutePaths.Contains(pair.Value.Path)).Select(pair => pair.Key).ToArray())
+                ReleaseArchive(id);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private void ReleaseArchive(RepresentationId id)
+    {
+        var input = _inputs[id];
+        _inputs.Remove(id);
+        if (ReferenceEquals(_retainedArchives.GetValueOrDefault(input.Path), input)) _retainedArchives.Remove(input.Path);
+        input.Stream.Dispose();
+        input.Parents.Dispose();
     }
     private static bool Equivalent(VersionRepresentation a, VersionRepresentation b) =>
         a.VersionId == b.VersionId && a.Kind == b.Kind && a.Format == b.Format && a.Fidelity == b.Fidelity
@@ -225,6 +292,6 @@ public sealed class ArchiveRestoreVerificationContext(RestoreArchivePreflightMod
         foreach (var input in _nativeInputs.Values)
             for (int i = input.Guards.Count - 1; i >= 0; i--) input.Guards[i].Dispose();
         _nativeInputs.Clear();
-        _inputs.Clear(); _ownerPlans.Clear(); _gate.Dispose();
+        _inputs.Clear(); _retainedArchives.Clear(); _ownerPlans.Clear(); _gate.Dispose();
     }
 }

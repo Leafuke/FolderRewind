@@ -5981,6 +5981,8 @@ Confirm to commit deletion, or cancel to keep the original backups.</value></dat
   <data name="History_Rewrite_PreparationRequired" xml:space="preserve"><value>A dependent version cannot be restored exactly. Download missing archives or repair the backup chain first.</value></data>
   <data name="History_Rewrite_Changed" xml:space="preserve"><value>History changed. Prepare the deletion again.</value></data>
   <data name="History_Rewrite_Shared" xml:space="preserve"><value>The selected archive file is still used by another retained replica and cannot be deleted.</value></data>
+  <data name="History_Rewrite_WitnessProtected" xml:space="preserve"><value>This archive is needed to verify pending cleanup. Finish the cleanup in Tasks, then try deleting the archive again.</value></data>
+  <data name="Maintenance_WitnessUnavailable" xml:space="preserve"><value>A backup needed to verify pending cleanup is missing, inaccessible, or changed. The old archives have been kept.</value></data>
   <data name="HistoryCancelOperation.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="History_Rewrite_InsufficientSpace" xml:space="preserve"><value>Not enough temporary space to rebuild the backup chain safely. Original backups have been retained. Free some space and try again.</value></data>
   <data name="History_Rewrite_Failed" xml:space="preserve"><value>This backup cannot be safely deleted right now. Check archive integrity, credentials and active operations, then try again. Details are available in the log.</value></data>
@@ -6148,7 +6150,7 @@ Changing the search or filter clears the selection. Shortcuts apply only within 
   <data name="Retention_Close" xml:space="preserve"><value>Close</value></data>
   <data name="Retention_CountFirstLabel.Text" xml:space="preserve"><value>Prioritize retention count (may increase disk usage)</value></data>
   <data name="Retention_Footer.Text" xml:space="preserve"><value>Only local archives are cleaned. History records and cloud copies remain. Protected versions are retained in addition.</value></data>
-  <data name="Retention_SettingDescription.Text" xml:space="preserve"><value>Keep the latest N restorable versions per source, plus protected versions. 0 means unlimited. Automatic cleanup only proceeds when it releases net disk space.</value></data>
+  <data name="Retention_SettingDescription.Text" xml:space="preserve"><value>Keep the latest N restorable versions per source; 0 means unlimited. Automatic cleanup runs with resource limits while idle and only reclaims archives outside protected dependency chains, so more than N versions may remain. Use manual cleanup to rewrite incremental chains.</value></data>
   <data name="Retention_ReportButton.Content" xml:space="preserve"><value>Cleanup report</value></data>
   <data name="Retention_CleanNow" xml:space="preserve"><value>Clean up now</value></data>
   <data name="Retention_SaveClean" xml:space="preserve"><value>Save and clean up</value></data>
@@ -7127,6 +7129,7 @@ Task log
   <data name="History_NativeDelete_Confirm" xml:space="preserve"><value>Delete the local representation for “{0}” and collect Native objects that no version or job still references. Shared objects remain; released space depends on the complete closure.</value></data>
   <data name="Retention_NativeObjects" xml:space="preserve"><value>Collected {0} Native objects. Shared objects remain protected by their closures; released bytes are included in the totals.</value></data>
   <data name="Retention_Reason_CollectionAckPending" xml:space="preserve"><value>Objects were collected, but their accounting acknowledgement is pending. The next cleanup will retry.</value></data>
+  <data name="Retention_UnknownHistoricalNativeReceipts" xml:space="preserve"><value>Native collection receipts with unknown historical totals ({0}) are excluded from the reclaimed total.</value></data>
   <data name="Migration_NativePackageRequired" xml:space="preserve"><value>This version uses semantic backup storage. Recover it from a migration package or rebind its complete backup directory.</value></data>
   <data name="SemanticBackup_CheckpointStale" xml:space="preserve"><value>The saved configuration changed before the checkpoint started. Save again and retry.</value></data>
   <data name="BackupService_Task_CompletedWithWarnings" xml:space="preserve"><value>Completed with warnings</value></data>
@@ -7995,4 +7998,24 @@ Affected projects: {1}</value></data>
   <data name="LogPersistence_Faulted" xml:space="preserve"><value>The log writer has stopped unexpectedly. New entries cannot be saved.</value></data>
   <data name="LogPersistence_Rejected" xml:space="preserve"><value>Entries received after logging stopped were not saved.</value></data>
   <data name="LogPersistence_OpenUnconfirmed" xml:space="preserve"><value>Log persistence could not be confirmed. Check the logging status before sharing files.</value></data>
+  <data name="Maintenance_TaskName" xml:space="preserve"><value>Background cleanup · {0}</value></data>
+  <data name="Maintenance_Attention" xml:space="preserve"><value>Automatic cleanup is paused and needs attention. Your backup result is unaffected. Open task details for the reason.</value></data>
+  <data name="Retention_Status_Deferred" xml:space="preserve"><value>Scheduled for a later batch</value></data>
+  <data name="Maintenance_State_WaitingForIdle" xml:space="preserve"><value>Waiting for idle time; limited resource usage</value></data>
+  <data name="Maintenance_State_WaitingForCloud" xml:space="preserve"><value>Waiting for cloud uploads to release local protection</value></data>
+  <data name="Maintenance_State_Preparing" xml:space="preserve"><value>Checking retention rules and recovery dependencies</value></data>
+  <data name="Maintenance_State_Committing" xml:space="preserve"><value>Committing safely; pausing is available after this step</value></data>
+  <data name="Maintenance_State_Reclaiming" xml:space="preserve"><value>Reclaiming old archives in batches</value></data>
+  <data name="Maintenance_State_Paused" xml:space="preserve"><value>Paused; pending work is saved</value></data>
+  <data name="Maintenance_State_NeedsCompaction" xml:space="preserve"><value>Further cleanup requires chain rebuilding; wait for a new full backup or clean up manually</value></data>
+  <data name="Maintenance_State_Completed" xml:space="preserve"><value>Cleanup completed or no archives can currently be reclaimed</value></data>
+  <data name="Maintenance_State_NeedsAttention" xml:space="preserve"><value>Maintenance needs attention; view details</value></data>
+  <data name="Maintenance_State_RetryPending" xml:space="preserve"><value>Pending work saved; waiting for the next batch or retry</value></data>
+  <data name="Maintenance_RunNow.Content" xml:space="preserve"><value>Reclaim now</value></data>
+  <data name="Maintenance_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="Maintenance_Resume" xml:space="preserve"><value>Resume</value></data>
+  <data name="Maintenance_ManualCleanup.Content" xml:space="preserve"><value>Open manual cleanup settings</value></data>
+  <data name="Maintenance_JobDetail" xml:space="preserve"><value>Maintenance job: {0}; requested generation: {1}; processed generation: {2}. Automatic cleanup runs only when idle and does not rebuild incremental chains. Reclaim now retains all safety and resource limits.</value></data>
+  <data name="Retention_Status_NeedsCompaction" xml:space="preserve"><value>Dependencies retained; rebuilding is required for further cleanup</value></data>
+  <data name="Retention_Stage_reclaiming" xml:space="preserve"><value>Safely reclaiming old archives…</value></data>
 </root>

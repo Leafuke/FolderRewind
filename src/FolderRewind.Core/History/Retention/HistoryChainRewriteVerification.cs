@@ -8,7 +8,7 @@ namespace FolderRewind.History.Retention;
 
 internal static class HistoryChainRewriteVerification
 {
-    internal static ArchiveRestoreVerificationContext? Create(IEnumerable<string> paths)
+    internal static ArchiveRestoreVerificationContext? Create(IEnumerable<string> paths, bool reuseRetentionWitnesses = false)
     {
         if (!OperatingSystem.IsWindows()) return null;
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -42,7 +42,8 @@ internal static class HistoryChainRewriteVerification
         }
         // Capability fallback happens before acquiring any guard. Once verification
         // starts, a binding/protection failure must propagate instead of weakening it.
-        return new(RestoreArchivePreflightMode.Strict) { UseRestoreMaterialization = false };
+        return new(RestoreArchivePreflightMode.Strict)
+            { UseRestoreMaterialization = false, ReuseRetentionWitnesses = reuseRetentionWitnesses };
     }
 
     internal static bool IsLocalPath(string path)

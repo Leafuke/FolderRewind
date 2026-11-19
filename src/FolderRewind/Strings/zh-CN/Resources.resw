@@ -5981,6 +5981,8 @@ Pull Request：{1}</value>
   <data name="History_Rewrite_PreparationRequired" xml:space="preserve"><value>后续版本无法精确恢复，请先下载缺失的归档或修复备份链。</value></data>
   <data name="History_Rewrite_Changed" xml:space="preserve"><value>历史记录已发生变化，请重新准备删除。</value></data>
   <data name="History_Rewrite_Shared" xml:space="preserve"><value>所选归档文件仍被另一个保留副本使用，无法删除。</value></data>
+  <data name="History_Rewrite_WitnessProtected" xml:space="preserve"><value>待回收任务需要此归档进行校验。请在任务页完成回收后重试删除。</value></data>
+  <data name="Maintenance_WitnessUnavailable" xml:space="preserve"><value>待回收任务所需的校验归档缺失、无法访问或已变更。旧归档已保留。</value></data>
   <data name="HistoryCancelOperation.Content" xml:space="preserve"><value>取消</value></data>
   <data name="History_Rewrite_InsufficientSpace" xml:space="preserve"><value>临时空间不足，无法安全重建备份链。原备份已保留，请释放空间后重试。</value></data>
   <data name="History_Rewrite_Failed" xml:space="preserve"><value>暂时无法安全删除此备份。请检查备份完整性、密码及运行中的操作后重试，详细原因已记录到日志。</value></data>
@@ -6148,7 +6150,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="Retention_Close" xml:space="preserve"><value>关闭</value></data>
   <data name="Retention_CountFirstLabel.Text" xml:space="preserve"><value>优先达到保留数量（可能增加磁盘占用）</value></data>
   <data name="Retention_Footer.Text" xml:space="preserve"><value>仅清理本地归档；保留历史记录，不删除云端副本。受保护版本额外保留。</value></data>
-  <data name="Retention_SettingDescription.Text" xml:space="preserve"><value>每个备份源保留最近 N 个可恢复版本；受保护版本额外保留。0 为无限保留。自动清理仅在能够净释放空间时执行。</value></data>
+  <data name="Retention_SettingDescription.Text" xml:space="preserve"><value>每个备份源保留最近 N 个可恢复版本，0 为无限保留。自动清理在空闲时限速执行，仅回收保护依赖链之外的旧归档，因此实际保留数可能超过 N。需要重写增量链时，请手动清理。</value></data>
   <data name="Retention_ReportButton.Content" xml:space="preserve"><value>清理报告</value></data>
   <data name="Retention_CleanNow" xml:space="preserve"><value>立即清理</value></data>
   <data name="Retention_SaveClean" xml:space="preserve"><value>保存并立即清理</value></data>
@@ -7127,6 +7129,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="History_NativeDelete_Confirm" xml:space="preserve"><value>删除“{0}”的本地表示后，将回收不再被其他版本或任务引用的 Native 对象。共享对象会保留，实际释放空间取决于完整闭包。</value></data>
   <data name="Retention_NativeObjects" xml:space="preserve"><value>已回收 {0} 个 Native 对象；共享对象按闭包保留，释放字节已计入总量。</value></data>
   <data name="Retention_Reason_CollectionAckPending" xml:space="preserve"><value>对象已回收，回收记录的确认尚未完成；下次清理会重试。</value></data>
+  <data name="Retention_UnknownHistoricalNativeReceipts" xml:space="preserve"><value>有 {0} 张 Native 回收回执的历史统计无法确认，其回收字节不计入本次总量。</value></data>
   <data name="Migration_NativePackageRequired" xml:space="preserve"><value>此版本使用语义备份存储。请通过迁移包恢复，或重新绑定包含完整数据的备份目录。</value></data>
   <data name="SemanticBackup_CheckpointStale" xml:space="preserve"><value>检查点开始前，已保存的配置已发生变化。请重新保存后重试。</value></data>
   <data name="BackupService_Task_CompletedWithWarnings" xml:space="preserve"><value>已完成，有警告</value></data>
@@ -7995,4 +7998,24 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="LogPersistence_Faulted" xml:space="preserve"><value>日志写入线程异常停止，新的记录无法保存。</value></data>
   <data name="LogPersistence_Rejected" xml:space="preserve"><value>日志服务停止后收到的记录未保存到文件。</value></data>
   <data name="LogPersistence_OpenUnconfirmed" xml:space="preserve"><value>无法确认日志是否完整保存，请先检查日志状态再分享文件。</value></data>
+  <data name="Maintenance_TaskName" xml:space="preserve"><value>后台自动回收 · {0}</value></data>
+  <data name="Maintenance_Attention" xml:space="preserve"><value>自动清理已暂停，需要处理。备份结果不受影响，请打开任务详情查看原因。</value></data>
+  <data name="Retention_Status_Deferred" xml:space="preserve"><value>已安排后续批次</value></data>
+  <data name="Maintenance_State_WaitingForIdle" xml:space="preserve"><value>等待空闲，将以低占用执行</value></data>
+  <data name="Maintenance_State_WaitingForCloud" xml:space="preserve"><value>等待云上传释放本地保护</value></data>
+  <data name="Maintenance_State_Preparing" xml:space="preserve"><value>正在检查保留规则与恢复依赖</value></data>
+  <data name="Maintenance_State_Committing" xml:space="preserve"><value>正在安全提交，完成后可暂停</value></data>
+  <data name="Maintenance_State_Reclaiming" xml:space="preserve"><value>正在分批回收旧归档</value></data>
+  <data name="Maintenance_State_Paused" xml:space="preserve"><value>已暂停，待办已保留</value></data>
+  <data name="Maintenance_State_NeedsCompaction" xml:space="preserve"><value>进一步回收需要重建增量链，可等待新全量或手动清理</value></data>
+  <data name="Maintenance_State_Completed" xml:space="preserve"><value>回收完成或暂无可回收归档</value></data>
+  <data name="Maintenance_State_NeedsAttention" xml:space="preserve"><value>维护需要处理，请查看详情</value></data>
+  <data name="Maintenance_State_RetryPending" xml:space="preserve"><value>已保留待办，等待下一批或重试</value></data>
+  <data name="Maintenance_RunNow.Content" xml:space="preserve"><value>立即回收</value></data>
+  <data name="Maintenance_Pause" xml:space="preserve"><value>暂停</value></data>
+  <data name="Maintenance_Resume" xml:space="preserve"><value>继续</value></data>
+  <data name="Maintenance_ManualCleanup.Content" xml:space="preserve"><value>打开手动清理设置</value></data>
+  <data name="Maintenance_JobDetail" xml:space="preserve"><value>维护任务：{0}；请求代际：{1}；已处理代际：{2}。自动回收仅在空闲时执行，不主动重建增量链；立即回收仍遵守资源与安全限制。</value></data>
+  <data name="Retention_Status_NeedsCompaction" xml:space="preserve"><value>依赖已保留，需要重建才能进一步清理</value></data>
+  <data name="Retention_Stage_reclaiming" xml:space="preserve"><value>正在安全回收旧归档…</value></data>
 </root>

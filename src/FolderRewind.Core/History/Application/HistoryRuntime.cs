@@ -298,7 +298,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
     {
         if (!Retention.HistoryChainRewriteJournalStore.HasPending(Repository.Paths.LocalStateRoot)) return;
         await EnsureIndexCurrentAsync(token).ConfigureAwait(false);
-        var completed = await new Retention.HistoryChainRewriteJournalStore(this).RecoverAsync(token, insideMutationGate).ConfigureAwait(false);
+        await new Retention.HistoryChainRewriteJournalStore(this).RecoverAsync(token, insideMutationGate, reclaim: false).ConfigureAwait(false);
+        var completed = !Retention.HistoryChainRewriteJournalStore.HasPending(Repository.Paths.LocalStateRoot);
         MaintenanceDiagnostic = completed ? null : "Backup chain recovery or archive reclamation needs attention; original archive bytes have been retained.";
         await RefreshLocalStateHealthAsync(token).ConfigureAwait(false);
         ChangeFeed.Publish(ConfigId, HistoryChangeKind.LocalStateChanged);

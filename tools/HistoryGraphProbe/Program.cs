@@ -2,12 +2,13 @@ using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
 using FolderRewind.History.Storage;
+using FolderRewind.History.Retention;
 using System.Globalization;
 using System.Text.Json;
 
 if (args.Length != 3 || !int.TryParse(args[0], NumberStyles.None, CultureInfo.InvariantCulture, out var depth)
-    || depth is < 2 or > 100000 || args[1] is not ("representations" or "partial") || !Path.IsPathFullyQualified(args[2]))
-    throw new ArgumentException("Usage: HistoryGraphProbe <depth> <representations|partial> <absolute-fixture-root>");
+    || depth is < 2 or > 100000 || args[1] is not ("representations" or "partial" or "retention") || !Path.IsPathFullyQualified(args[2]))
+    throw new ArgumentException("Usage: HistoryGraphProbe <depth> <representations|partial|retention> <absolute-fixture-root>");
 
 var partial = args[1] == "partial";
 var root = Path.GetFullPath(args[2]);
@@ -41,6 +42,16 @@ for (int i = 0; i < depth; i++)
     versions.Add(version);
     representations.Add(representation);
     entries.Add(new(representation.RepresentationId, LocalReplicaId.New(), LocalReplicaLocator.ControlledAbsolute(payload), time));
+}
+if (args[1] == "retention")
+{
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    var groups = HistoryCleanupCoordinator.GroupSources(versions.ToDictionary(v => v.VersionId),
+        representations.ToDictionary(r => r.RepresentationId), new(config, 0, entries));
+    if (groups.Count != 1 || !groups.Single().Contains(source)) throw new InvalidDataException("Dependency grouping changed.");
+    Stage("GROUPED");
+    Console.WriteLine(JsonSerializer.Serialize(new { depth, scenario = args[1], groups = groups.Count, milliseconds = timer.Elapsed.TotalMilliseconds }));
+    return;
 }
 var latest = versions[^1];
 var checkpoint = new SourceCheckpoint(CheckpointId.New(), config, latest.CreatedAtUtc, null,

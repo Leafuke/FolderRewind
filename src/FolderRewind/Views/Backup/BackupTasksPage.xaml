@@ -43,6 +43,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
                             <!-- Row 0: 标题行 - 图标、名称、状态、进度百分比 -->
@@ -82,6 +83,13 @@
                                 <TextBlock x:Uid="BackupTasks_WarningSummary" AutomationProperties.AutomationId="BackupTaskWarningSummary" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                            Visibility="{x:Bind HasWarnings, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                                 <Button x:Uid="BackupTasks_ViewDetails" Click="OnViewDetails" HorizontalAlignment="Left" AutomationProperties.AutomationId="BackupTaskDetails"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0"
+                                Visibility="{x:Bind IsMaintenance, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                                <Button x:Uid="Maintenance_RunNow" Click="OnMaintenanceRunNow" IsEnabled="{x:Bind CanRunMaintenance, Mode=OneWay}"/>
+                                <Button Content="{x:Bind MaintenancePauseLabel, Mode=OneWay}" Click="OnMaintenancePause" IsEnabled="{x:Bind CanPauseMaintenance, Mode=OneWay}"/>
+                                <Button x:Uid="Maintenance_ManualCleanup" Click="OnMaintenanceManual"
+                                    Visibility="{x:Bind NeedsManualCleanup, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                             </StackPanel>
                         </Grid>
                     </Grid>

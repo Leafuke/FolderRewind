@@ -41,6 +41,7 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
     private readonly object _fileGate = new();
     public string? Diagnostic { get; private set; }
     public Action<string>? Checkpoint { get; set; }
+    internal event Action? CleanupUnblocked;
     public HistoryCloudJournalDocument Read()
     {
         lock (_fileGate) return ReadSnapshot();
@@ -246,6 +247,7 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         Save(document with { Jobs = jobs });
         Checkpoint?.Invoke("reconciled");
         File.Delete(JournalPath + ".attention"); Diagnostic = null;
+        NotifyCleanupUnblocked(document.Jobs, jobs);
     }
     public void Update(HistoryCloudJob job)
     {
@@ -270,7 +272,21 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         var now = DateTimeOffset.UtcNow;
         job = job with { UpdatedUtc = now, CompletedUtc = previous.CompletedUtc
             ?? (job.Phase == CloudJobPhase.Succeeded ? now : null) };
-        Save(document with { Jobs = document.Jobs.Replace(previous, job) });
+        var jobs = document.Jobs.Replace(previous, job);
+        Save(document with { Jobs = jobs });
+        if (previous.Protection != job.Protection) NotifyCleanupUnblocked(document.Jobs, jobs);
+    }
+
+    private void NotifyCleanupUnblocked(ImmutableArray<HistoryCloudJob> before, ImmutableArray<HistoryCloudJob> after)
+    {
+        if (before.Any(j => j.Protection == CloudProtectionDisposition.Held)
+            && !after.Any(j => j.Protection == CloudProtectionDisposition.Held)
+            && !File.Exists(JournalPath + ".attention"))
+        {
+            // The cloud decision is already durable. Consumers of this advisory
+            // signal can always recover it through their scheduled recheck.
+            try { CleanupUnblocked?.Invoke(); } catch { }
+        }
     }
     public ImmutableArray<RepresentationId> ProtectedRoots()
         => [.. Read().Jobs.Where(j => j.Protection == CloudProtectionDisposition.Held).SelectMany(j => j.Representations).Distinct()];

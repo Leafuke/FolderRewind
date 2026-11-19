@@ -78,7 +78,12 @@ public sealed record MergeTreeManifest(ImmutableSortedDictionary<string, MergeFi
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 hash.AppendData(Encoding.UTF8.GetBytes("folderrewind/file/1\0"));
                 buffer ??= new byte[65536]; long size = 0; int read;
-                while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0) { hash.AppendData(buffer, 0, read); size += read; }
+                var pacing = Retention.HistoryMaintenanceExecution.Current is null ? null : System.Diagnostics.Stopwatch.StartNew();
+                while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
+                {
+                    hash.AppendData(buffer, 0, read); size += read;
+                    if (pacing is not null) await Retention.HistoryMaintenanceExecution.PaceHashAsync(size, pacing, token).ConfigureAwait(false);
+                }
                 files.Add(relative, new(path, Convert.ToHexString(hash.GetHashAndReset()), size));
             }
         }

@@ -28,6 +28,30 @@ public sealed class HistoryCommitCoordinatorTests
     }
 
     [TestMethod]
+    public async Task CleanupNotificationRequiresARealReleaseOfTheLastCloudProtection()
+    {
+        await using var runtime = await CreateRuntimeAsync();
+        var target = new CloudJobTarget("profile", "revision", "binding", "remote:backup", _configId.Value);
+        runtime.CloudJobs.ConfigureAdmission(target);
+        int releases = 0;
+        runtime.CloudJobs.CleanupUnblocked += () => releases++;
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.AreEqual(0, releases);
+
+        var source = SourceId.New();
+        var batch = await runtime.Commit.CommitAsync(Request(Snapshot(Source(source, "source")), null, CreateCapture(source, "first", -1, null)));
+        var first = runtime.CloudJobs.Read().Jobs.Single();
+        var last = runtime.CloudJobs.RegisterManual(batch.Pack, target, first.Representations);
+        runtime.CloudJobs.Update(first with { Phase = CloudJobPhase.Uploading });
+        runtime.CloudJobs.Update(first with { Phase = CloudJobPhase.Succeeded, Protection = CloudProtectionDisposition.Released });
+        Assert.AreEqual(0, releases);
+        runtime.CloudJobs.Update(last with { Phase = CloudJobPhase.Succeeded, Protection = CloudProtectionDisposition.Released });
+        runtime.CloudJobs.RequireCleanupSafe();
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.AreEqual(1, releases);
+    }
+
+    [TestMethod]
     public async Task CloudStatusReadersCanPollWhileWorkerAtomicallyReplacesJournal()
     {
         await using var runtime = await CreateRuntimeAsync();

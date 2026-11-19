@@ -132,6 +132,11 @@ public sealed class HistoryRewriteStorageTests
         await f.RestartAsync();
         var catalog = (await f.History.LocalReplicaCatalogStore.LoadAsync()).Value!;
         Assert.IsTrue(catalog.Entries.All(e => HistoryRewriteStoragePaths.IsWithin(e.Locator.AbsolutePath, f.BackupRoot)));
+        if (interrupt)
+        {
+            Assert.IsTrue(File.Exists(a.Entry.Locator.AbsolutePath), "Ordinary restart must defer physical reclamation.");
+            await new HistoryChainRewriteJournalStore(f.History).RecoverAsync();
+        }
         Assert.IsFalse(File.Exists(a.Entry.Locator.AbsolutePath));
         Assert.IsFalse(File.Exists(d.Entry.Locator.AbsolutePath));
         var baseline = (await f.History.CaptureBaselines.LoadAsync(f.Source))!;

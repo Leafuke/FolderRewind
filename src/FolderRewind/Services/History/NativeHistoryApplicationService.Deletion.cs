@@ -49,10 +49,16 @@ internal static partial class NativeHistoryApplicationService
         if (!StringComparer.OrdinalIgnoreCase.Equals(GetRewriteBackupRoot(config), prepared.BackupRoot))
             throw new InvalidOperationException("History changed after preparation; prepare the deletion again.");
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
+        HistoryChainRewriteResult result;
         if (prepared.Native is { } native)
-            return await new NativeArtifactVersionDeletion(runtime, Plugins.V3.NativeArtifactHostService.Store(config)).CommitAsync(native, token).ConfigureAwait(false);
-        var archive = new SevenZipHistoryArchiveBackend(config);
-        return await new HistoryChainRewriteExecutor(runtime, RewriteEngine(archive, config, runtime), archive).CommitAsync(prepared.Core!, token).ConfigureAwait(false);
+            result = await new NativeArtifactVersionDeletion(runtime, Plugins.V3.NativeArtifactHostService.Store(config)).CommitAsync(native, token).ConfigureAwait(false);
+        else
+        {
+            var archive = new SevenZipHistoryArchiveBackend(config);
+            result = await new HistoryChainRewriteExecutor(runtime, RewriteEngine(archive, config, runtime), archive).CommitAsync(prepared.Core!, token).ConfigureAwait(false);
+        }
+        if (result.Committed && result.CleanupPending) HistoryMaintenanceService.ReclamationPending(config.Id);
+        return result;
     }
 
     private static RepresentationRuntime RewriteEngine(SevenZipHistoryArchiveBackend archive, BackupConfig config, HistoryRuntime runtime)

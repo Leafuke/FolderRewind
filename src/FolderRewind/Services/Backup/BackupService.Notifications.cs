@@ -101,6 +101,7 @@ public static partial class BackupService
                 }
                 if (retryAdmission) continue;
                 batch.Complete(result);
+                HistoryMaintenanceService.Start();
                 return result;
             }
         }

@@ -29,6 +29,7 @@ public sealed class PreparedHistoryChainRewrite : IAsyncDisposable
     public string Diagnostic { get; internal set; } = string.Empty;
     internal List<FileStream> Reads { get; } = [];
     internal HistoryChainRewriteJournalStore Journals { get; }
+    internal ArchiveRestoreVerificationContext? Verification { get; init; }
     internal bool CommitStarted { get; set; }
     internal bool Disposed { get; private set; }
     internal IDisposable? StorageLease { get; set; }
@@ -51,23 +52,31 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
     IHistoryChainRewriteArchiveBackend archives, Action<string>? checkpoint = null,
     Func<string, long>? availableSpace = null)
 {
-    public async Task<PreparedHistoryChainRewrite> PrepareAsync(HistoryChainRewritePlan plan,
+    public Task<PreparedHistoryChainRewrite> PrepareAsync(HistoryChainRewritePlan plan,
         IProgress<HistoryChainRewriteProgress>? progress = null, CancellationToken token = default)
+        => PrepareAsync(plan, progress, token, null);
+
+    internal async Task<PreparedHistoryChainRewrite> PrepareAsync(HistoryChainRewritePlan plan,
+        IProgress<HistoryChainRewriteProgress>? progress, CancellationToken token, ArchiveRestoreVerificationContext? verification)
     {
         if (!plan.CanExecute) throw new InvalidOperationException(string.Join(" ", plan.Blockers));
+        bool automatic = plan.Request.ExecutionMode == HistoryCleanupExecutionMode.AutomaticPruneOnly;
+        if (automatic && !plan.Steps.IsEmpty)
+            throw new InvalidOperationException("Automatic reclamation cannot rewrite archive chains.");
         if (await HistoryChainRewritePlanner.FingerprintAsync(history, token).ConfigureAwait(false) != plan.StateFingerprint)
             throw new InvalidOperationException("History changed; prepare the deletion again.");
         var destination = HistoryRewriteStoragePaths.NormalizeBackupRoot(plan.Request.BackupRoot);
         var journals = new HistoryChainRewriteJournalStore(history, checkpoint, destination);
         var prepared = new PreparedHistoryChainRewrite(plan, journals)
         {
+            Verification = automatic ? verification : null,
             StorageLease = HistoryRewriteStoragePaths.BindStorage(
                 HistoryRewriteStoragePaths.OperationRoot(destination, history.ConfigId, plan.OperationId), destination)
         };
         try
         {
             journals.Save(new(plan.OperationId, null, false, false, [], [], BackupRoot: destination));
-            RequireSpace(journals.WorkRoot(plan.OperationId), 1024 * 1024);
+            if (plan.Steps.Length > 0) RequireSpace(journals.WorkRoot(plan.OperationId), 1024 * 1024);
             var graph = plan.Representations.ToDictionary(r => r.RepresentationId);
             var inputIds = plan.Steps.SelectMany(s => HistoryChainRewritePlanner.Closure(s.Original.RepresentationId, graph)).ToHashSet();
             foreach (var alternate in plan.Steps.Where(s => s.ExistingAlternativeId is not null))
@@ -75,7 +84,7 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
                     graph));
             var targets = plan.Request.TargetReplicaIds.ToHashSet();
             foreach (var path in plan.Catalog.Entries.Where(e => inputIds.Contains(e.RepresentationId) || targets.Contains(e.LocalReplicaId)
-                             || (plan.Request.SourceScope is null && IsLegacyPayload(e)))
+                             || (!automatic && plan.Request.SourceScope is null && IsLegacyPayload(e)))
                          .Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath)
                          .Select(e => e.Locator.AbsolutePath).Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists))
                 prepared.Reads.Add(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true));
@@ -91,6 +100,7 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
             if (prepared.CanCommit)
                 foreach (var witness in prepared.VerifiedFiles)
                 {
+                    if (prepared.Verification?.ProtectsRetainedArchive(witness.Path, witness.Size, witness.StorageSha256) == true) continue;
                     if (!prepared.Reads.Any(read => StringComparer.OrdinalIgnoreCase.Equals(read.Name, witness.Path)))
                         prepared.Reads.Add(new FileStream(witness.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true));
                     if (await HistoryChainRewriteJournalStore.HashAsync(witness.Path, token).ConfigureAwait(false) != witness.StorageSha256)
@@ -250,7 +260,8 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
             checkpoint?.Invoke("payload-relocated");
             return newPath;
         }
-        if (!HistoryChainRewriteJournalStore.HasPending(history.Repository.Paths.LocalStateRoot, plan.OperationId))
+        if (plan.Request.ExecutionMode != HistoryCleanupExecutionMode.AutomaticPruneOnly
+            && !HistoryChainRewriteJournalStore.HasPending(history.Repository.Paths.LocalStateRoot, plan.OperationId))
         {
             foreach (var group in plan.Catalog.Entries.Where(e => !targetIds.Contains(e.LocalReplicaId)
                          && !protectedRepresentations.Contains(e.RepresentationId)
@@ -313,8 +324,9 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
                 [.. group.Select(e => e.RepresentationId).Distinct()]));
         }
         var finalEnvironment = new RepresentationEnvironment(finalEntries, [], []);
-        using var finalVerification = HistoryChainRewriteVerification.Create(finalEntries
-            .Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath).Select(e => e.Locator.AbsolutePath));
+        using var ownedFinalVerification = prepared.Verification is null ? HistoryChainRewriteVerification.Create(finalEntries
+            .Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath).Select(e => e.Locator.AbsolutePath)) : null;
+        var finalVerification = prepared.Verification ?? ownedFinalVerification;
         var finalRepresentations = graph.Values.ToArray();
         var verifiedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         verifiedPaths.UnionWith(mappings.Values.Select(m => m.Path));
@@ -334,7 +346,12 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
         }
         var witnesses = new List<HistoryRewriteFileWitness>();
         foreach (var path in verifiedPaths)
-            witnesses.Add(new(path, new FileInfo(path).Length, await HistoryChainRewriteJournalStore.HashAsync(path, token).ConfigureAwait(false)));
+        {
+            var held = prepared.Verification is { } verification
+                ? await verification.ReadRetainedArchiveDigestAsync(path, token).ConfigureAwait(false) : null;
+            witnesses.Add(held is { } evidence ? new(path, evidence.Length, evidence.Sha256)
+                : new(path, new FileInfo(path).Length, await HistoryChainRewriteJournalStore.HashAsync(path, token).ConfigureAwait(false)));
+        }
         prepared.VerifiedFiles = [.. witnesses];
         prepared.Mappings = [.. mappings.Values];
         prepared.RetiredFiles = [.. deletions];
@@ -353,6 +370,11 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
         var plan = prepared.Plan;
         if (await HistoryChainRewritePlanner.FingerprintAsync(history, token).ConfigureAwait(false) != plan.StateFingerprint)
             throw new InvalidOperationException("History changed after preparation; prepare the deletion again.");
+        var retainedReplicas = prepared.Catalog.Entries.Select(e => e.LocalReplicaId).ToHashSet();
+        HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot,
+            plan.Catalog.Entries.Where(e => !retainedReplicas.Contains(e.LocalReplicaId)), plan.OperationId);
+        if (prepared.Verification is { } verification)
+            await verification.ReleaseRetiredArchivesAsync(prepared.RetiredFiles.Select(file => file.Path), token).ConfigureAwait(false);
         var facts = new List<object>(prepared.Mappings.Select(m => m.Replacement).DistinctBy(r => r.RepresentationId));
         foreach (var version in plan.Request.TargetVersionIds)
         {
@@ -382,6 +404,7 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
         token.ThrowIfCancellationRequested();
         prepared.Journals.Save(rewrite);
         prepared.CommitStarted = true;
+        bool stateApplied = false;
         try
         {
             progress?.Report(new("committing", 0, 0));
@@ -393,8 +416,13 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
             checkpoint?.Invoke("catalog-applied");
             history.Repository.Journals.Save(journal with { Phase = HistoryTransactionPhase.Complete });
             await history.EnsureIndexCurrentAsync(CancellationToken.None).ConfigureAwait(false);
+            await prepared.Journals.FinishAsync(rewrite, CancellationToken.None, insideMutationGate: true, reclaim: false).ConfigureAwait(false);
+            stateApplied = true;
+            rewrite = rewrite with { StateApplied = true };
             prepared.ReleaseReads();
-            var clean = await prepared.Journals.FinishAsync(rewrite, CancellationToken.None, insideMutationGate: true).ConfigureAwait(false);
+            progress?.Report(new("reclaiming", 0, prepared.RetiredFiles.Length));
+            var clean = await prepared.Journals.FinishAsync(rewrite, token, insideMutationGate: true, reclaim: true,
+                prepared.Verification).ConfigureAwait(false);
             await history.RefreshLocalStateHealthAsync(CancellationToken.None).ConfigureAwait(false);
             history.ChangeFeed.Publish(history.ConfigId, HistoryChangeKind.TransactionCommitted);
             history.ChangeFeed.Publish(history.ConfigId, HistoryChangeKind.LocalStateChanged);
@@ -406,7 +434,10 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
         {
             prepared.ReleaseReads();
             if (File.Exists(history.Repository.Paths.GetPackPath(pack.PackId)))
-                return new(true, true, 0, prepared.CreatedBytes, prepared.Mappings.Length, "Backup chain commit is durable; recovery is required: " + ex.Message) { RecoveryRequired = true, ReasonCode = "RecoveryRequired" };
+                return new(true, true, prepared.RetiredFiles.Where(f => !File.Exists(f.Path)).Sum(f => f.Size), prepared.CreatedBytes, prepared.Mappings.Length,
+                    "Backup chain commit is durable; " + (stateApplied ? "archive reclamation is pending: " : "recovery is required: ") + ex.Message)
+                { RecoveryRequired = !stateApplied, ReasonCode = stateApplied ? "CleanupPending" : "RecoveryRequired",
+                    DeletedArchives = prepared.RetiredFiles.Count(f => !File.Exists(f.Path)) };
             // No commit exists. Repository recovery will discard the prepared Catalog intent.
             await history.Repository.Journals.RecoverAsync((_, _) => Task.CompletedTask, (_, _) => Task.CompletedTask).ConfigureAwait(false);
             await prepared.Journals.FinishAsync(rewrite, CancellationToken.None, insideMutationGate: true).ConfigureAwait(false);
@@ -416,9 +447,11 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
 
     internal static int DeltaDepth(RepresentationId id, IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph)
     {
-        var current = graph[id];
-        return current.Kind != RepresentationKind.CoreSmartDelta ? 0
-            : 1 + (current.DependencyRepresentationIds.IsEmpty ? 0 : current.DependencyRepresentationIds.Max(p => DeltaDepth(p, graph)));
+        var depths = new Dictionary<RepresentationId, int>();
+        foreach (var current in HistoryRetentionGraph.DependencyFirst(graph, [id]))
+            depths[current] = graph[current].Kind != RepresentationKind.CoreSmartDelta ? 0
+                : checked(1 + graph[current].DependencyRepresentationIds.Select(p => depths[p]).DefaultIfEmpty(0).Max());
+        return depths[id];
     }
 
     private void RequireSpace(string path, long required)

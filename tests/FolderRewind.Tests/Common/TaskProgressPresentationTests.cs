@@ -52,6 +52,19 @@ public sealed class TaskProgressPresentationTests
     }
 
     [TestMethod]
+    public void PendingMaintenanceDoesNotCountAsRunningAndActualStagesDo()
+    {
+        var task = new BackupTask { Kind = BackupTaskKind.Retention,
+            MaintenanceState = History.Retention.HistoryMaintenanceState.WaitingForIdle };
+        var tasks = new Services.BackupTaskCollection { task };
+        Assert.AreEqual(0, tasks.RunningCount); Assert.IsFalse(task.IsProgressIndeterminate);
+        task.MaintenanceState = History.Retention.HistoryMaintenanceState.Reclaiming;
+        Assert.AreEqual(1, tasks.RunningCount); Assert.IsTrue(task.IsProgressIndeterminate);
+        task.MaintenanceState = History.Retention.HistoryMaintenanceState.Paused;
+        Assert.AreEqual(0, tasks.RunningCount); Assert.IsFalse(task.IsProgressIndeterminate);
+    }
+
+    [TestMethod]
     public void PresentationPropertyDoesNotExpandSerializedTaskState()
     {
         var task = new BackupTask { IsCompleted = true };

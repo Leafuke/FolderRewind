@@ -20,17 +20,23 @@ public sealed class HistoryRetentionPlanner
     private readonly RepresentationRuntime _representations;
     private readonly Func<CancellationToken, Task<IRepresentationEnvironment>> _environmentFactory;
     private readonly IHistoryLocalPayloadStore _payloads;
+    private readonly ArchiveRestoreVerificationContext? _verification;
+    internal ArchiveRestoreVerificationContext? Verification => _verification;
+    internal HistoryRetentionPlanner WithVerification(ArchiveRestoreVerificationContext verification)
+        => new(_history, _representations, _environmentFactory, _payloads, verification);
 
     public HistoryRetentionPlanner(
         HistoryRuntime history,
         RepresentationRuntime representations,
         Func<CancellationToken, Task<IRepresentationEnvironment>> environmentFactory,
-        IHistoryLocalPayloadStore payloads)
+        IHistoryLocalPayloadStore payloads,
+        ArchiveRestoreVerificationContext? verification = null)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _representations = representations ?? throw new ArgumentNullException(nameof(representations));
         _environmentFactory = environmentFactory ?? throw new ArgumentNullException(nameof(environmentFactory));
         _payloads = payloads ?? throw new ArgumentNullException(nameof(payloads));
+        _verification = verification;
     }
 
     public Task<HistoryRetentionPlan> PlanAsync(
@@ -46,7 +52,9 @@ public sealed class HistoryRetentionPlanner
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(preferredRepresentations);
         // 每次规划都从 Journal 重建操作根，调用者传 Empty 也不能绕过云保护。
-        var cloudRoots = _history.CloudJobs.ProtectedRoots();
+        var cloudRoots = _history.CloudJobs.ProtectedRoots()
+            .Concat(HistoryChainRewriteJournalStore.ProtectedRepresentations(_history.Repository.Paths.LocalStateRoot,
+                (await _history.LocalReplicaCatalogStore.LoadAsync(cancellationToken).ConfigureAwait(false)).Value));
         request = new HistoryRetentionRequest(request.KeepCount,
             new HistoryRetentionOperationRoots(request.ActiveOperations.Versions, request.ActiveOperations.RepresentationIds.Concat(cloudRoots)),
             request.AllowPostMigrationCleanup) { SourceScope = request.SourceScope };
@@ -144,7 +152,7 @@ public sealed class HistoryRetentionPlanner
                 environment,
                 AssessmentDepth.Deep,
                 requiredFidelity,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken, _verification).ConfigureAwait(false);
             var ready = assessment.Candidates
                 .Where(item => item.Readiness == HistoryReadiness.Ready
                     && Satisfies(item.Fidelity, requiredFidelity))
@@ -462,24 +470,7 @@ public sealed class HistoryRetentionPlanner
     private static ImmutableArray<VersionRepresentation> BuildDependencyFirstClosure(
         VersionRepresentation root,
         IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph)
-    {
-        var visited = new HashSet<RepresentationId>();
-        var result = new List<VersionRepresentation>();
-        Visit(root);
-        return result.ToImmutableArray();
-
-        void Visit(VersionRepresentation representation)
-        {
-            if (!visited.Add(representation.RepresentationId)) return;
-            foreach (var dependencyId in representation.DependencyRepresentationIds)
-            {
-                if (!graph.TryGetValue(dependencyId, out var dependency))
-                    throw new InvalidOperationException($"Representation dependency {dependencyId} is missing.");
-                Visit(dependency);
-            }
-            result.Add(representation);
-        }
-    }
+        => HistoryRetentionGraph.DependencyFirst(graph, [root.RepresentationId]).Select(id => graph[id]).ToImmutableArray();
 
     private static long? EstimateClosureBytes(
         IEnumerable<VersionRepresentation> closure,

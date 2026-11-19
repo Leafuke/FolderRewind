@@ -14,6 +14,69 @@ namespace FolderRewind.Tests;
 public sealed class RetentionPerformanceBenchmarkTests
 {
     [TestMethod, TestCategory("PerformanceBenchmark")]
+    public async Task MeasureAutomaticPruningWithoutArchiveReconstruction()
+    {
+        var output = Environment.GetEnvironmentVariable("FOLDERREWIND_MAINTENANCE_OUTPUT");
+        if (string.IsNullOrWhiteSpace(output)) Assert.Inconclusive("Set FOLDERREWIND_MAINTENANCE_OUTPUT for isolated automatic-maintenance measurement.");
+        Assert.IsFalse(Path.Exists(output), "Measurement output must be new.");
+        Directory.CreateDirectory(output);
+        var rows = new List<object>();
+        foreach (int depth in new[] { 3, 6, 12 })
+        foreach (var scenario in new[] { "active-chain", "closed-chain", "pinned-chain" })
+        for (int repeat = 0; repeat < 3; repeat++)
+        {
+            await using var fixture = new HistoryChainRewriteFixture(); await fixture.InitializeAsync();
+            HistoryChainRewriteFixture.Node? tip = null;
+            for (int layer = 0; layer < depth; layer++)
+            {
+                var captured = layer;
+                tip = await fixture.AddAsync(tip, directory => Write(directory, 0, captured));
+                await fixture.RecordBackupAsync(tip);
+            }
+            if (scenario != "active-chain")
+            {
+                var latest = await fixture.AddAsync(null, directory => Write(directory, 0, depth));
+                await fixture.RecordBackupAsync(latest);
+                if (scenario == "pinned-chain")
+                    await fixture.History.Annotations.SetPinAsync(new(HistoryAnnotationTargetKind.Version, tip!.Version.VersionId.Value), true);
+                tip = latest;
+            }
+            var catalog = (await fixture.History.LocalReplicaCatalogStore.LoadAsync()).Value!;
+            using var proof = HistoryChainRewriteVerification.Create(catalog.Entries.Select(e => e.Locator.AbsolutePath).Append(fixture.BackupRoot));
+            var planner = new HistoryRetentionPlanner(fixture.History, fixture.Engine,
+                async token => new RepresentationEnvironment((await fixture.History.LocalReplicaCatalogStore.LoadAsync(token)).Value!.Entries, [], []),
+                new FileSystemHistoryLocalPayloadStore(), proof);
+            var cleanup = new HistoryCleanupCoordinator(fixture.History, fixture.Engine, fixture.Archive, planner, fixture.BackupRoot);
+            var allocation = GC.GetTotalAllocatedBytes(true);
+            var watch = Stopwatch.StartNew();
+            var diagnostic = HistoryOperationDiagnostics.Begin("automatic-prune-only");
+            HistoryCleanupReport? result;
+            using (HistoryMaintenanceExecution.Enter())
+            using (diagnostic)
+                result = await cleanup.ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "fixed-fixture",
+                    mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+            watch.Stop();
+            Assert.IsNotNull(result); Assert.IsFalse(result.HasWarnings);
+            Assert.AreEqual(0L, result.Sources.Sum(s => s.CreatedBytes));
+            Assert.AreEqual(0L, diagnostic.Summary!.Counters.GetValueOrDefault("7z-a"));
+            Assert.AreEqual(0L, diagnostic.Summary.Counters.GetValueOrDefault("7z-x"));
+            Assert.AreEqual(scenario == "closed-chain" ? depth : 0, result.Sources.Sum(s => s.DeletedArchives));
+            rows.Add(new { depth, scenario, repeat, elapsedMs = watch.Elapsed.TotalMilliseconds,
+                allocatedBytes = GC.GetTotalAllocatedBytes(true) - allocation, status = result.Status,
+                deletedArchives = result.Sources.Sum(s => s.DeletedArchives), createdBytes = result.Sources.Sum(s => s.CreatedBytes),
+                diagnostic = diagnostic.Summary });
+            // Correctness checks stay outside the measured interval.
+            await fixture.AssertRestoresAsync(tip!);
+        }
+        await File.WriteAllTextAsync(Path.Combine(output, "automatic-maintenance.json"), JsonSerializer.Serialize(new
+        {
+            runtime = Environment.Version.ToString(), cpuCount = Environment.ProcessorCount,
+            dataset = "One deterministic 4KiB file changed per delta; KeepCount=1; three repeats per chain/scenario.",
+            limitations = "Synthetic local service measurement, uncontrolled OS cache; not a game frame-time or end-to-end UI benchmark.", rows
+        }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    [TestMethod, TestCategory("PerformanceBenchmark")]
     public async Task MeasureChainRewriteStagesAndRepeatedVerification()
     {
         var output = Environment.GetEnvironmentVariable("FOLDERREWIND_RETENTION_OUTPUT");

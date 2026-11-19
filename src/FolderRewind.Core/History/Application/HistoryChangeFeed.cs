@@ -24,7 +24,10 @@ public sealed record HistoryChange(
     HistoryConfigId ConfigId,
     HistoryChangeKind Kind,
     ImmutableArray<string> ObjectIds,
-    DateTimeOffset PublishedAtUtc);
+    DateTimeOffset PublishedAtUtc)
+{
+    public bool RetentionRelevant { get; init; } = true;
+}
 
 public sealed class HistoryChangeFeed
 {
@@ -50,14 +53,15 @@ public sealed class HistoryChangeFeed
     public HistoryChange Publish(
         HistoryConfigId configId,
         HistoryChangeKind kind,
-        IEnumerable<string>? objectIds = null)
+        IEnumerable<string>? objectIds = null,
+        bool retentionRelevant = true)
     {
         var change = new HistoryChange(
             Interlocked.Increment(ref _sequence),
             configId,
             kind,
             objectIds is null ? [] : [.. objectIds],
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow) { RetentionRelevant = retentionRelevant };
         Action<HistoryChange>[] subscribers;
         lock (_sync)
         {

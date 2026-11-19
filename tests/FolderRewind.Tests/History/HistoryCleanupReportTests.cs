@@ -25,4 +25,51 @@ public sealed class HistoryCleanupReportTests
         report.Sources.Add(new() { Status = "Completed", Issues = [new("AssessmentFailed")] });
         Assert.IsTrue(report.HasWarnings);
     }
+
+    [TestMethod]
+    public void AccountingReportRecoversInterruptedRunAndSurvivesCorruptProjection()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cleanup-report-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new HistoryCleanupReportStore(root);
+            store.Save(new() { Status = "Running", NativeCollectionIds = ["durable-receipt"],
+                Sources = [new() { ReclaimedBytes = 123, NativeDeletedObjects = 1 }] });
+            File.WriteAllText(Path.Combine(root, "retention-report.json"), "{");
+            var recovered = new HistoryCleanupReportStore(root).Read();
+            Assert.IsNotNull(recovered); Assert.AreEqual("Interrupted", recovered.Status);
+            Assert.AreEqual(123L, recovered.Sources.Single().ReclaimedBytes);
+            CollectionAssert.AreEqual(new[] { "durable-receipt" }, recovered.NativeCollectionIds);
+            store.Save(new() { Trigger = "Automatic", Status = "NoWork" });
+            Assert.AreEqual(123L, store.Read()!.Sources.Single().ReclaimedBytes);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
+    public void CorruptDisplayReportDoesNotPreventNewCleanupReport()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cleanup-report-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root); File.WriteAllText(Path.Combine(root, "retention-report.json"), "{");
+            var store = new HistoryCleanupReportStore(root);
+            Assert.IsNull(store.Read()); store.Save(new() { Status = "Completed" });
+            Assert.AreEqual("Completed", store.Read()!.Status);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
+    public void MalformedDisplayShapeIsIgnored()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cleanup-report-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "retention-report.json"), "{\"Sources\":null}");
+            Assert.IsNull(new HistoryCleanupReportStore(root).Read());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }

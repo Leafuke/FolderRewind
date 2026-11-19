@@ -183,7 +183,7 @@ public sealed class RepresentationRuntime
                 held.Streams.Add(file);
                 if (representation.RepresentationSpecificMetadata.TryGetValue("storageSha256", out var expected))
                 {
-                    var actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file, token).ConfigureAwait(false));
+                    var actual = await Retention.HistoryMaintenanceExecution.HashAsync(file, token).ConfigureAwait(false);
                     if (!StringComparer.OrdinalIgnoreCase.Equals(expected, actual)) throw new IOException("Exact payload storage hash changed.");
                     file.Position = 0;
                 }

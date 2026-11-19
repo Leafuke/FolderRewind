@@ -382,7 +382,7 @@ public sealed class HistoryCommitCoordinator
             _runtime.ChangeFeed.Publish(
                 _runtime.ConfigId,
                 HistoryChangeKind.TransactionCommitted,
-                batch.Pack.Objects.Select(item => item.Id));
+                batch.Pack.Objects.Select(item => item.Id), retentionRelevant: false);
             if (batch.UpdatedWorkspace is not null || batch.UpdatedLocalReplicaCatalog is not null)
             {
                 _runtime.ChangeFeed.Publish(_runtime.ConfigId, HistoryChangeKind.LocalStateChanged);

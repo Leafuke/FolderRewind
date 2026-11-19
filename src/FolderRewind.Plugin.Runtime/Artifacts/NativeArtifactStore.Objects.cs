@@ -94,7 +94,7 @@ public sealed partial class NativeArtifactStore
                 ExistingPayloadPath(node), token)) continue;
             await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
             if (file.Length != node.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(
-                Convert.ToHexString(await SHA256.HashDataAsync(file, token)), node.StorageSha256))
+                await HashStorageAsync(file, token), node.StorageSha256))
                 throw new InvalidDataException("Local ciphertext differs from committed Artifact.");
             await transport.UploadObjectAsync(key, path, node.StorageSize, node.StorageSha256, transferBudget, token);
         }

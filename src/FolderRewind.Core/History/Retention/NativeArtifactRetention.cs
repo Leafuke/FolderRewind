@@ -17,6 +17,7 @@ namespace FolderRewind.History.Retention;
 public sealed record NativeArtifactCollectionResult(SourceId SourceId, int DeletedObjects, long ReclaimedBytes)
 {
     public string CollectionId { get; init; } = "";
+    public bool LegacyAccounting { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public Func<CancellationToken, Task>? Acknowledge { get; init; }
 }
 
@@ -65,6 +66,8 @@ public static class NativeArtifactRetention
         HistoryRuntime history, NativeArtifactStore store, CancellationToken token, bool deferAcknowledgment = false)
     {
         history.CloudJobs.RequireKnownProtection();
+        var reports = deferAcknowledgment ? null : new HistoryCleanupReportStore(history.Repository.Paths.LocalStateRoot);
+        reports?.RequireAccounting();
         var catalog = await RequireCatalogAsync(history, token).ConfigureAwait(false);
         var representations = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
         var registered = catalog.Entries.Select(e => e.RepresentationId).ToHashSet();
@@ -82,11 +85,15 @@ public static class NativeArtifactRetention
             new NativeArtifactCollectionResult(new(group.Key), group.Count(), group.Sum(o => o.PhysicalBytes))
             {
                 CollectionId = receipt.Id,
+                LegacyAccounting = receipt.LegacyAccounting,
                 Acknowledge = ct => store.AcknowledgeCollectionsAsync([receipt.Id], ct)
             })).ToArray();
-        if (!deferAcknowledgment)
-            await store.AcknowledgeCollectionsAsync(receipts.Select(r => r.Id), token).ConfigureAwait(false);
-        return results;
+        if (reports is null || results.Length == 0) return results;
+        var accounting = await reports.AccountCollectionsAsync(
+            new HistoryCleanupReport { Status = "Completed", FinishedAtUtc = DateTimeOffset.UtcNow }, results).ConfigureAwait(false);
+        if (accounting.Report.Issues.FirstOrDefault(i => i.Code == "CollectionAckPending") is { } issue)
+            throw new IOException(issue.Detail);
+        return accounting.Counted;
     }
 
     private static async Task<LocalReplicaCatalog> RequireCatalogAsync(HistoryRuntime history, CancellationToken token)

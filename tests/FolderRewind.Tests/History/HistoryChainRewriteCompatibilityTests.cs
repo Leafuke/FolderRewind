@@ -33,6 +33,21 @@ public sealed class HistoryChainRewriteCompatibilityTests
     }
 
     [TestMethod]
+    public async Task EncryptedFullReplacementAlsoProtectsFileNames()
+    {
+        await using var f = new HistoryChainRewriteFixture(encrypted: true); await f.InitializeAsync();
+        var a = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "private-world-name.txt"), "initial"));
+        var b = await f.AddAsync(a, p => File.WriteAllText(Path.Combine(p, "private-world-name.txt"), "latest"));
+        await using var prepared = await f.Executor.PrepareAsync(await f.Planner.PlanAsync(f.Delete(a)));
+        Assert.IsTrue((await f.Executor.CommitAsync(prepared)).Committed);
+        var replacement = prepared.Mappings.Single();
+        f.Password = "wrong-password";
+        Assert.IsFalse((await f.Archive.PreflightAsync(replacement.Replacement, replacement.Path, false, default)).Success,
+            "A listing must require the correct credential after a delta chain becomes a full archive.");
+        f.Password = "rewrite-test-password"; await f.AssertRestoresAsync(b);
+    }
+
+    [TestMethod]
     public async Task UnknownLegacyBoundaryIsNotRewritten()
     {
         await using var f = new HistoryChainRewriteFixture();

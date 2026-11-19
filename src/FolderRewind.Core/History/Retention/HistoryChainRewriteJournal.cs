@@ -1,8 +1,11 @@
 using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
+using FolderRewind.History.Representation;
+using FolderRewind.History.Storage;
 using FolderRewind.Services;
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
@@ -26,9 +29,11 @@ public sealed record HistoryChainRewriteJournal(HistoryTransactionId OperationId
 
 public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Action<string>? checkpoint = null, string? backupRoot = null)
 {
+    internal const string WitnessProtected = "The selected archive is required by pending history reclamation.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private string Root => Path.Combine(history.Repository.Paths.LocalStateRoot, "chain-rewrites");
     public string? BackupRoot { get; } = backupRoot is null ? null : HistoryRewriteStoragePaths.NormalizeBackupRoot(backupRoot);
+    internal bool WitnessVerificationFailed { get; private set; }
     public string WorkRoot(HistoryTransactionId id) => WorkRootAt(id, BackupRoot);
     public string PayloadRoot(HistoryTransactionId id) => PayloadRootAt(id, BackupRoot);
     private string WorkRootAt(HistoryTransactionId id, string? destination) => destination is null
@@ -60,9 +65,50 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         return Directory.Exists(root) && Directory.EnumerateFiles(root, "*.json")
             .Select(Read).Any(journal => !journal.Complete && journal.OperationId != exceptOperation);
     }
-
-    public async Task<bool> RecoverAsync(CancellationToken token = default, bool insideMutationGate = false)
+    internal static int PendingRetiredFiles(string localStateRoot)
     {
+        var root = Path.Combine(localStateRoot, "chain-rewrites");
+        return Directory.Exists(root) ? Directory.EnumerateFiles(root, "*.json").Select(Read).Where(j => !j.Complete)
+            .Sum(j => j.RetiredFiles.Count(f => File.Exists(f.Path))) : 0;
+    }
+
+    internal static HashSet<string> ProtectedWitnessPaths(string localStateRoot, HistoryTransactionId? exceptOperation = null)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var root = Path.Combine(localStateRoot, "chain-rewrites");
+        if (!Directory.Exists(root)) return paths;
+        foreach (var journal in Directory.EnumerateFiles(root, "*.json").Select(Read))
+        {
+            if (journal.Complete || journal.PackId is null || journal.OperationId == exceptOperation || journal.VerifiedFiles.IsDefault)
+                continue;
+            foreach (var witness in journal.VerifiedFiles)
+            {
+                if (!Path.IsPathFullyQualified(witness.Path)) throw new InvalidDataException("An archive witness requires an absolute path.");
+                paths.Add(Path.GetFullPath(witness.Path));
+            }
+        }
+        return paths;
+    }
+
+    internal static IEnumerable<RepresentationId> ProtectedRepresentations(string localStateRoot, LocalReplicaCatalog? catalog)
+    {
+        if (catalog is null) return [];
+        var paths = ProtectedWitnessPaths(localStateRoot);
+        return catalog.Entries.Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath && paths.Contains(e.Locator.AbsolutePath))
+            .Select(e => e.RepresentationId).ToArray();
+    }
+
+    internal static void RequireUnprotected(string localStateRoot, IEnumerable<LocalReplicaCatalogEntry> entries,
+        HistoryTransactionId? exceptOperation = null)
+    {
+        var paths = ProtectedWitnessPaths(localStateRoot, exceptOperation);
+        if (entries.Any(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath && paths.Contains(e.Locator.AbsolutePath)))
+            throw new InvalidOperationException(WitnessProtected);
+    }
+
+    public async Task<bool> RecoverAsync(CancellationToken token = default, bool insideMutationGate = false, bool reclaim = true)
+    {
+        WitnessVerificationFailed = false;
         if (!Directory.Exists(Root)) return true;
         var complete = true;
         foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
@@ -70,12 +116,17 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             token.ThrowIfCancellationRequested();
             var journal = Read(path);
             if (journal.Complete) continue;
-            complete &= await FinishAsync(journal, token, insideMutationGate).ConfigureAwait(false);
+            complete &= await FinishAsync(journal, token, insideMutationGate, reclaim).ConfigureAwait(false);
         }
         return complete;
     }
 
-    public async Task<bool> FinishAsync(HistoryChainRewriteJournal journal, CancellationToken token = default, bool insideMutationGate = false)
+    public Task<bool> FinishAsync(HistoryChainRewriteJournal journal, CancellationToken token = default, bool insideMutationGate = false,
+        bool reclaim = true)
+        => FinishAsync(journal, token, insideMutationGate, reclaim, null);
+
+    internal async Task<bool> FinishAsync(HistoryChainRewriteJournal journal, CancellationToken token,
+        bool insideMutationGate, bool reclaim, ArchiveRestoreVerificationContext? verification)
     {
         await using var protectionGate = insideMutationGate ? null : await history.MutationGate.EnterForRecoveryAsync(token).ConfigureAwait(false);
         // Recovery uses the transaction's destination, not a possibly changed current configuration.
@@ -84,6 +135,7 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         var committed = journal.PackId is { } pack && File.Exists(history.Repository.Paths.GetPackPath(pack));
         if (!committed)
         {
+            if (!reclaim) return true;
             CleanupOperationTree(journal.OperationId, true, journal.BackupRoot);
             CleanupOperationTree(journal.OperationId, false, journal.BackupRoot);
             Save(journal with { Complete = true });
@@ -97,6 +149,7 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             journal = journal with { StateApplied = true };
             Save(journal);
         }
+        if (!reclaim) return true;
         try { history.CloudJobs.RequireCleanupSafe(); }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException) { return false; }
         var catalog = (await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false));
@@ -104,27 +157,37 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             throw new InvalidDataException("Cannot reclaim archives while Catalog requires recovery.");
         // A crash can be followed by external damage. Never reclaim the fallback bytes if a
         // previously verified retained chain has changed or disappeared since preparation.
+        using var protectedFiles = new RetainedFileProtection();
         foreach (var witness in journal.VerifiedFiles.IsDefault ? [] : journal.VerifiedFiles)
         {
-            if (!Path.IsPathFullyQualified(witness.Path) || !File.Exists(witness.Path)) return false;
+            token.ThrowIfCancellationRequested();
+            if (!Path.IsPathFullyQualified(witness.Path) || !File.Exists(witness.Path)) return DeferForUnverifiedWitness();
+            if (verification?.ProtectsRetainedArchive(witness.Path, witness.Size, witness.StorageSha256) == true) continue;
             try
             {
-                if (new FileInfo(witness.Path).Length != witness.Size
-                    || await HashAsync(witness.Path, token).ConfigureAwait(false) != witness.StorageSha256) return false;
+                var stream = protectedFiles.Open(witness.Path);
+                if (stream.Length != witness.Size
+                    || await HistoryMaintenanceExecution.HashAsync(stream, token).ConfigureAwait(false) != witness.StorageSha256)
+                    return DeferForUnverifiedWitness();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return DeferForUnverifiedWitness(); }
         }
         var graph = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
         var protectedIds = history.MergeSessions.ProtectedRepresentations(graph);
+        var protectedPaths = ProtectedWitnessPaths(history.Repository.Paths.LocalStateRoot, journal.OperationId);
         var complete = true;
+        int visited = 0;
         checkpoint?.Invoke("before-reclamation");
         foreach (var file in journal.RetiredFiles)
         {
             token.ThrowIfCancellationRequested();
+            if (File.Exists(file.Path) && visited++ >= (HistoryMaintenanceExecution.Current?.BatchSize ?? int.MaxValue))
+            { complete = false; break; }
             if (!Path.IsPathFullyQualified(file.Path)) throw new InvalidDataException("Archive reclamation requires an absolute path.");
             // Stable-root registrations cannot be resolved here; conservatively defer reclamation.
             if (catalog.Value.Entries.Any(e => e.Locator.Kind != LocalReplicaLocatorKind.ControlledAbsolutePath
                     || StringComparer.OrdinalIgnoreCase.Equals(e.Locator.AbsolutePath, file.Path))
+                || protectedPaths.Contains(Path.GetFullPath(file.Path))
                 || file.Representations.Any(protectedIds.Contains))
             { complete = false; continue; }
             try
@@ -143,6 +206,12 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         CleanupOperationTree(journal.OperationId, false, journal.BackupRoot);
         Save(journal with { Complete = complete });
         return complete;
+    }
+
+    private bool DeferForUnverifiedWitness()
+    {
+        WitnessVerificationFailed = true;
+        return false;
     }
 
     private async Task RepairBaselinesAsync(HistoryChainRewriteJournal journal, CancellationToken token)
@@ -170,10 +239,20 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
     {
         using var timing = HistoryOperationDiagnostics.Current?.Measure("retention-storage-hash");
         HistoryOperationDiagnostics.Current?.Count("retention-storage-hash-calls");
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
-        var digest = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
-        HistoryOperationDiagnostics.Current?.Count("retention-storage-hash-bytes", stream.Position);
-        return digest;
+        return await HistoryMaintenanceExecution.HashAsync(path, token).ConfigureAwait(false);
+    }
+
+    private sealed class RetainedFileProtection : IDisposable
+    {
+        private readonly System.Collections.Generic.List<IDisposable> _guards = [];
+        internal FileStream Open(string path)
+        {
+            _guards.Add(new WindowsDirectoryReadLease(path));
+            var stream = WindowsDirectoryReadLease.OpenPayload(path);
+            _guards.Add(stream);
+            return stream;
+        }
+        public void Dispose() { for (int i = _guards.Count - 1; i >= 0; i--) _guards[i].Dispose(); }
     }
 
     internal void CleanupOwnedTree(string path)
