@@ -8214,4 +8214,13 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="HistoryShare_NextPage" xml:space="preserve"><value>Next page</value></data>
   <data name="HistoryShare_PreviousPage" xml:space="preserve"><value>Previous page</value></data>
   <data name="HistoryShare_Back" xml:space="preserve"><value>Back to sharing review</value></data>
+  <data name="HistoryPage_PreserveWorkingState.Text" xml:space="preserve"><value>Preserve local changes</value></data>
+  <data name="History_Preserve_Title" xml:space="preserve"><value>Preserve local changes</value></data>
+  <data name="History_Preserve_Review" xml:space="preserve"><value>Create a branch from this device’s original checkpoint {0} and back up the files in {1} within the source scope. Enter a name for the branch.</value></data>
+  <data name="History_Preserve_SuggestedName" xml:space="preserve"><value>Preserved-{0}</value></data>
+  <data name="History_Preserve_Unavailable" xml:space="preserve"><value>The earlier checkpoint and original source folder could not be verified. Keep the current folder and restore the version you need into a new folder.</value></data>
+  <data name="History_Preserve_Required" xml:space="preserve"><value>This folder contains local changes based on an earlier checkpoint. Back them up on a new branch, or restore the selected version into a new folder.</value></data>
+  <data name="History_Preserve_RestoreElsewhere" xml:space="preserve"><value>Restore into a new folder</value></data>
+  <data name="History_Preserve_Saved" xml:space="preserve"><value>Local files were backed up on the branch “{0}”.</value></data>
+  <data name="History_Preserve_Failed" xml:space="preserve"><value>Preservation could not be confirmed. Keep the current folder, refresh history before retrying, or restore the version you need into a new folder.</value></data>
 </root>

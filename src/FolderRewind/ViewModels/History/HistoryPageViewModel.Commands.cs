@@ -68,6 +68,7 @@ public sealed partial class HistoryPageViewModel
         MergeBranchCommand = new AsyncRelayCommand(MergeBranchCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
         CompareWorkingStateCommand = new AsyncRelayCommand(CompareWorkingStateAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
         CheckoutBranchCommand = new AsyncRelayCommand(CheckoutBranchCommandAsync, () => CanExecuteOperation() && CanStartCheckoutSelectedBranch);
+        PreserveWorkingStateCommand = new AsyncRelayCommand(PreserveWorkingStateCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
         ReconcileBranchCommand = new AsyncRelayCommand(ReconcileBranchCommandAsync, () => CanExecuteOperation() && CanReconcileSelectedBranch);
         RenameBranchCommand = new AsyncRelayCommand(RenameBranchCommandAsync, () => CanExecuteOperation() && CanRenameSelectedBranch);
         DeleteBranchCommand = new AsyncRelayCommand(DeleteBranchCommandAsync, () => CanExecuteOperation() && CanDeleteSelectedBranch);
@@ -372,6 +373,11 @@ public sealed partial class HistoryPageViewModel
                     if (restore?.Succeeded == true)
                     {
                         await RefreshCurrentHistoryAsync(cancellationToken);
+                        return;
+                    }
+                    if (restore?.CheckoutPlan is { Readiness: HistoryCheckoutReadiness.WorkingStatePreservationRequired } preservation)
+                    {
+                        await OfferWorkingStatePreservationAsync(preservation, cancellationToken);
                         return;
                     }
                     ShowInteractionWarning(restore?.Diagnostic ?? plan.Diagnostic);
@@ -1151,6 +1157,7 @@ public sealed partial class HistoryPageViewModel
         DeleteRunCommand.NotifyCanExecuteChanged();
         MergeBranchCommand.NotifyCanExecuteChanged();
         CheckoutBranchCommand.NotifyCanExecuteChanged();
+        PreserveWorkingStateCommand.NotifyCanExecuteChanged();
         CompareWorkingStateCommand.NotifyCanExecuteChanged();
         ReconcileBranchCommand.NotifyCanExecuteChanged();
         RenameBranchCommand.NotifyCanExecuteChanged();
@@ -1194,6 +1201,7 @@ public sealed partial class HistoryPageViewModel
         DeleteRunCommand.Cancel();
         MergeBranchCommand.Cancel();
         CheckoutBranchCommand.Cancel();
+        PreserveWorkingStateCommand.Cancel();
         CompareWorkingStateCommand.Cancel();
         CancelWorkingComparison();
         ReconcileBranchCommand.Cancel();

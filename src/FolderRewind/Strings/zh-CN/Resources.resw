@@ -8214,4 +8214,13 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="HistoryShare_NextPage" xml:space="preserve"><value>下一页</value></data>
   <data name="HistoryShare_PreviousPage" xml:space="preserve"><value>上一页</value></data>
   <data name="HistoryShare_Back" xml:space="preserve"><value>返回分享预览</value></data>
+  <data name="HistoryPage_PreserveWorkingState.Text" xml:space="preserve"><value>保全本机修改</value></data>
+  <data name="History_Preserve_Title" xml:space="preserve"><value>保全本机修改</value></data>
+  <data name="History_Preserve_Review" xml:space="preserve"><value>将从此设备的原检查点 {0} 创建新分支，并完整备份 {1} 中属于此来源的文件。请输入新分支名称。</value></data>
+  <data name="History_Preserve_SuggestedName" xml:space="preserve"><value>本机保全-{0}</value></data>
+  <data name="History_Preserve_Unavailable" xml:space="preserve"><value>无法核实较早的检查点和原始目录。请保留当前目录，并在新目录恢复需要的版本。</value></data>
+  <data name="History_Preserve_Required" xml:space="preserve"><value>当前目录仍有基于较早检查点的本机修改。可以先备份这些文件到新分支，也可以把目标版本恢复到新目录。</value></data>
+  <data name="History_Preserve_RestoreElsewhere" xml:space="preserve"><value>恢复到新目录</value></data>
+  <data name="History_Preserve_Saved" xml:space="preserve"><value>已将本机文件备份到分支“{0}”。</value></data>
+  <data name="History_Preserve_Failed" xml:space="preserve"><value>未能确认保全完成。请保留当前目录，刷新历史后重试，或把需要的版本恢复到新目录。</value></data>
 </root>

@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 using FolderRewind.History.Application;
 using FolderRewind.History.Capture;
 using FolderRewind.History.Domain;
+using FolderRewind.History.LocalState;
+using FolderRewind.History.Storage;
 using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Services.KnotLink;
@@ -106,7 +108,8 @@ public static partial class BackupService
         HistoryCommitIntent intent = HistoryCommitIntent.AdvanceBranch,
         HistorySafetySnapshotIntent? safetySnapshotIntent = null,
         CancellationToken cancellationToken = default,
-        NativeHistoryConfigurationOperationGate.Lease? existingOperation = null)
+        NativeHistoryConfigurationOperationGate.Lease? existingOperation = null,
+        NativeHistoryApplicationService.WorkingStatePreservationCapture? preservation = null)
     {
         using var timing = BackupTimingService.Begin(config?.Id ?? "");
         using var diagnostics = HistoryOperationDiagnostics.Begin(intent == HistoryCommitIntent.IndependentRecoveryPoint || invocationOptions.Protect ? "safety-snapshot" : "backup");
@@ -134,6 +137,12 @@ public static partial class BackupService
             return BackupTransactionExecutionResult.Blocked(I18n.GetString("Migration_BackupPaused"));
         var operationRuntime = NativeHistoryCoreGateway.GetRequiredRuntime(config.Id);
         operationLease.Require(operationRuntime.ConfigId);
+        using var preservedDirectory = preservation is null ? null
+            : new WindowsPhysicalDirectoryLease(preservation.Intent.Plan.Directory.LogicalPath);
+        if (preservation is not null && (NativeHistoryConfigLease.Signature(config) != preservation.ConfigSignature
+            || !preservation.Intent.Plan.Directory.Matches(WorkspaceSourceDirectory.FromIdentity(
+                preservation.Intent.Plan.Directory.LogicalPath, preservedDirectory!.PhysicalPath, preservedDirectory.Identity))))
+            throw new HistoryCommitConflictException("Configuration or physical Source changed after preservation was reviewed.");
         await ProjectBackupRelocationService.RecoverAsync(config, operationRuntime, cancellationToken, insideOperation: true).ConfigureAwait(false);
         using var journalReads = operationRuntime.Repository.Journals.BeginReadScope();
         using var captureOwnership = Plugin.Runtime.Artifacts.NativeArtifactStore.TrackConfigurationCapture(config.Id);
@@ -293,6 +302,7 @@ public static partial class BackupService
         await operationRuntime.Commit.ValidateCapturePreflightAsync(
             historySnapshot,
             plannedSourceIds,
+            preservation?.Intent,
             cancellationToken).ConfigureAwait(false);
 
         // 4. 发送事务级 command_started 与 command_progress（一笔备份请求只广播一次）
@@ -323,7 +333,8 @@ public static partial class BackupService
                     invocationOptions,
                     operationRuntime,
                     operationLease,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    preservation?.Intent).ConfigureAwait(false);
                 if (PluginV3BackupRunOwner.Current is { } run)
                 {
                     run.ReportSourceReadCompleted(Guid.Parse(folder.Id));
@@ -364,6 +375,8 @@ public static partial class BackupService
 
             try
             {
+                await using var configGuard = preservation is null ? null : await NativeHistoryConfigLease.EnterInsideOperationAsync(
+                    config, preservation.ConfigSignature, operationLease, cancellationToken).ConfigureAwait(false);
                 timing.MarkPhase("history-commit");
                 committedBatch = await NativeHistoryCoreGateway.CommitBackupInsideOperationAsync(
                     operationRuntime,
@@ -375,7 +388,7 @@ public static partial class BackupService
                     invocationOptions.Comment,
                     cancellationToken,
                     intent,
-                    safetySnapshotIntent, invocationOptions.Protect).ConfigureAwait(false);
+                    safetySnapshotIntent, invocationOptions.Protect, preservation?.Intent).ConfigureAwait(false);
             }
             catch (HistoryCommitOutcomeUnknownException ex)
             {

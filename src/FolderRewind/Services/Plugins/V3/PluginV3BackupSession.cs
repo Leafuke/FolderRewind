@@ -82,12 +82,16 @@ internal sealed class PluginV3BackupSession : IAsyncDisposable
     public static PluginV3BackupSession Create(PluginV3BackupSourceResolution resolution)
         => new(resolution);
 
-    public async ValueTask AcquireConsistencyAsync(CancellationToken cancellationToken = default)
+    public async ValueTask AcquireConsistencyAsync(CancellationToken cancellationToken = default,
+        Func<CancellationToken, ValueTask>? revalidateStoppedSource = null)
     {
+        if (revalidateStoppedSource is not null)
+            await revalidateStoppedSource(cancellationToken).ConfigureAwait(false);
         if (_resolution.PluginId is null || _resolution.ConfigSnapshot is null || _resolution.FolderSnapshot is null) return;
         if (NativeHistoryArtifactTransformPolicy.IsExperimentalEnabled(EffectiveConfig.ArtifactTransformPolicy))
             _artifactOperation = PluginV3RuntimeService.Runtime.TryAcquireOperation(new(EffectiveConfig.ArtifactTransformPolicy!.Transformer.PluginId), cancellationToken)
                 ?? throw new InvalidOperationException("Native operation session unavailable.");
+        if (revalidateStoppedSource is not null) return;
         if (NativeRestoreSafetyCaptureContext.Current is { } restoreCapture)
         {
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE

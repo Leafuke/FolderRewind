@@ -50,6 +50,18 @@ public sealed partial class HistoryRestoreService
             token.ThrowIfCancellationRequested();
             var plan = HistoryRestoreMutationPlanner.Build(session, prepared, AllowDirectorySwap && !HoldCurrentReadProtection,
                 HoldCurrentReadProtection, UnchangedTargetSources);
+            var directories = session.Journal.Workspaces.ToDictionary(item => item.Location.SourceId,
+                item => item.Location);
+            var publishedRoots = plan.Actions.Where(action => directories.TryGetValue(action.Source, out var location)
+                && StringComparer.OrdinalIgnoreCase.Equals(action.To, location.Target))
+                .ToDictionary(action => action.Source, action => action.Identity);
+            desired = new HistoryWorkspace(desired.ConfigId, desired.StateRevision, desired.SourceBaselines.Select(state =>
+            {
+                if (!directories.TryGetValue(state.SourceId, out var location)) return state;
+                var root = publishedRoots.GetValueOrDefault(state.SourceId) ?? location.TargetIdentity;
+                return state with { ExactDirectory = state.Relation == WorkspaceBaselineRelation.Exact && root is { Directory: true }
+                    ? WorkspaceSourceDirectory.FromIdentity(location.LogicalTarget ?? location.Target, location.Target, root) : null };
+            }));
             ValidateCurrentInputs?.Invoke();
             if (BeforeDestinationMutation is { } recheck) await recheck(token).ConfigureAwait(false);
             journal = session.Freeze(plan, expected, desired);

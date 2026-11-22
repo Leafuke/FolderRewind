@@ -24,7 +24,8 @@ public enum HistoryCheckoutReadiness
     BranchReconciliationRequired = 6,
     StalePlan = 7,
     Blocked = 8,
-    CoordinatorUnavailable = 9
+    CoordinatorUnavailable = 9,
+    WorkingStatePreservationRequired = 10
 }
 
 public enum HistoryCheckoutSourceAction

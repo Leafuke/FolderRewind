@@ -17,7 +17,8 @@ public static partial class BackupService
     internal static async Task<BackupTransactionExecutionResult> ExecuteBackupTransactionAsync(
         BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders, BackupInvocationOptions invocationOptions,
         HistoryCommitIntent intent = HistoryCommitIntent.AdvanceBranch, HistorySafetySnapshotIntent? safetySnapshotIntent = null,
-        CancellationToken cancellationToken = default, NativeHistoryConfigurationOperationGate.Lease? existingOperation = null)
+        CancellationToken cancellationToken = default, NativeHistoryConfigurationOperationGate.Lease? existingOperation = null,
+        NativeHistoryApplicationService.WorkingStatePreservationCapture? preservation = null)
     {
         var internalCapture = invocationOptions?.Source == BackupInvocationSource.Internal || safetySnapshotIntent is not null;
         var target = new NotificationTarget(NotificationTargetKind.Tasks,
@@ -53,7 +54,8 @@ public static partial class BackupService
             }
             for (var admission = 0; ; admission++)
             {
-                await using var run = restoreCapture is not null || PluginV3BackupRunOwner.Current is not null ? null
+                await using var run = restoreCapture is not null || PluginV3BackupRunOwner.Current is not null
+                    || preservation?.Intent.RevalidateStoppedSource is not null ? null
                     : await PluginV3BackupRunOwner.PrepareAsync(config!, requestedFolders!, invocationOptions, cancellationToken).ConfigureAwait(false);
                 if (run is not null)
                 {
@@ -70,7 +72,7 @@ public static partial class BackupService
                 try
                 {
                     result = await ExecuteBackupTransactionCoreAsync(config!, requestedFolders!, invocationOptions, intent,
-                        safetySnapshotIntent, cancellationToken, existingOperation).ConfigureAwait(false);
+                        safetySnapshotIntent, cancellationToken, existingOperation, preservation).ConfigureAwait(false);
                 }
                 catch (BackupCoordinationAdmissionRequiredException) when (admission == 0 && existingOperation is null) { retryAdmission = true; }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

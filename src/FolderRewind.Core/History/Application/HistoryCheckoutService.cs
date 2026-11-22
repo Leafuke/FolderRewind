@@ -92,6 +92,13 @@ public sealed class HistoryCheckoutService
             {
                 foreach (var held in evidence) held.Dispose();
                 evidence.Clear();
+                if (await _history.Branches.HasAdvancedFromWorkspaceAsync(
+                    expectedWorkspace.GetSourceState(plan.Checkpoint!.SourceId), cancellationToken).ConfigureAwait(false))
+                {
+                    if (session is null) HistoryRestoreTransactionJournalStore.CleanupStaging(prepared.Select(source => source.StagingDirectory));
+                    return Blocked("The current directory has work based on an older Branch update.",
+                        plan with { Readiness = HistoryCheckoutReadiness.WorkingStatePreservationRequired });
+                }
                 if (_protector is null) return Blocked("Current-work protection is required but no protector is available.");
                 session?.ValidateBindings();
                 protectedWorkspace = _protector is IHistoryWorkingStateProtectorInsideOperation inside
@@ -129,6 +136,7 @@ public sealed class HistoryCheckoutService
             {
                 ContentRealizationId = Guid.NewGuid(), BaseVersionId = plan.Checkpoint.VersionId,
                 Relation = WorkspaceBaselineRelation.Exact, RequiresFullCapture = false,
+                ExactDirectory = null,
                 ActiveBranchId = plan.Update!.BranchId, ActiveBranchUpdateId = plan.Update.UpdateId,
                 CheckpointAncestryAnchorId = plan.Checkpoint.CheckpointId
             };

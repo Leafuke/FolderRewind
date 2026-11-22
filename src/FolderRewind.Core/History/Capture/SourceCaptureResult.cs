@@ -210,12 +210,14 @@ public sealed record SourceCaptureResult
     public VersionId? ReservedVersionId { get; init; }
     public ICaptureCommitParticipant? CommitParticipant { get; init; }
     public CaptureConcurrencyFence? ConcurrencyFence { get; init; }
+    internal WorkspaceSourceDirectory? CapturedDirectory { get; init; }
 
     public SourceCaptureResult WithBaselineCandidate(SourceCaptureBaselineCandidate candidate)
         => new(SourceId, Outcome, CaptureScope, StateFingerprint, ExistingVersionId, RepresentationCandidate,
             LocalReplicaCandidate, PayloadCandidate, ExpectedWorkspaceRevision, ExpectedBaseVersionId, CleanupHandle,
             Diagnostics, ExpectedMaterializationPolicyTipIds, candidate, EffectiveSourceBoundary, VersionMetadataCandidates)
-        { ReservedVersionId = ReservedVersionId, CommitParticipant = CommitParticipant, ConcurrencyFence = ConcurrencyFence };
+        { ReservedVersionId = ReservedVersionId, CommitParticipant = CommitParticipant, ConcurrencyFence = ConcurrencyFence,
+            CapturedDirectory = CapturedDirectory };
 
     public SourceCaptureResult WithEffectiveSourceBoundary(EffectiveSourceBoundarySnapshot boundary)
     {
@@ -238,7 +240,8 @@ public sealed record SourceCaptureResult
                 ? null
                 : BaselineCandidate with { BoundaryFingerprint = boundary.Fingerprint },
             boundary,
-            VersionMetadataCandidates) { ReservedVersionId = ReservedVersionId, CommitParticipant = CommitParticipant, ConcurrencyFence = ConcurrencyFence };
+            VersionMetadataCandidates) { ReservedVersionId = ReservedVersionId, CommitParticipant = CommitParticipant,
+                ConcurrencyFence = ConcurrencyFence, CapturedDirectory = CapturedDirectory };
     }
 
     public SourceCaptureResult WithVersionMetadata(
@@ -262,7 +265,8 @@ public sealed record SourceCaptureResult
             EffectiveSourceBoundary,
             VersionMetadataCandidates.Where(item => BackupSizeMetadata.IsCaptureStatistics(item.ProducerPluginId, item.SchemaId))
                 .Concat(candidates.Where(item => !BackupSizeMetadata.IsCaptureStatistics(item.ProducerPluginId, item.SchemaId))))
-        { ReservedVersionId = ReservedVersionId, CommitParticipant = CommitParticipant, ConcurrencyFence = ConcurrencyFence };
+        { ReservedVersionId = ReservedVersionId, CommitParticipant = CommitParticipant, ConcurrencyFence = ConcurrencyFence,
+            CapturedDirectory = CapturedDirectory };
 
     // Backup UI 只消费这些便捷投影；Native coordinator 仍以上面的结构化字段为准。
     public bool Success => Outcome is SourceCaptureOutcome.Captured
