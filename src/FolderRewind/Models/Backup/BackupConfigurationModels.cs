@@ -187,20 +187,19 @@ namespace FolderRewind.Models
         private string _path = "";
         private string _displayName = "";
         private string _description = "";
-        private string _statusText;
+        private string? _statusText;
         private string _lastBackupTime;
         private bool _isFavorite;
         private string _coverImagePath = ""; // 对应封面图片路径
         private BackupSourceScope _sourceScope = new();
         private BackupScopeSettings? _backupScopeOverride;
 
-        public ManagedFolder() : this(I18n.Format("FolderManager_Status"), I18n.Format("FolderManager_NeverBackedUp"))
+        public ManagedFolder() : this(I18n.Format("FolderManager_NeverBackedUp"))
         {
         }
 
-        internal ManagedFolder(string statusText, string lastBackupTime)
+        internal ManagedFolder(string lastBackupTime)
         {
-            _statusText = statusText;
             _lastBackupTime = lastBackupTime;
         }
 
@@ -256,7 +255,7 @@ namespace FolderRewind.Models
         [JsonIgnore] public SemanticStatus ExecutionStatus { get => _executionStatus; set => SetProperty(ref _executionStatus, value); }
 
         [JsonIgnore]
-        public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value ?? string.Empty); }
+        public string StatusText { get => _statusText ?? I18n.Format("FolderManager_Status"); set => SetProperty(ref _statusText, value ?? string.Empty); }
 
         public string CoverImagePath { get => _coverImagePath; set => SetProperty(ref _coverImagePath, value ?? string.Empty); }
 

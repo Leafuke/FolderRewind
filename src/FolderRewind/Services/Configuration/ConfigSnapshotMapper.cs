@@ -100,9 +100,7 @@ internal static class ConfigSnapshotMapper
     };
 
     public static BackupConfig Copy(BackupConfig? value)
-        => value is null ? null! : Copy(value, I18n.Format("FolderManager_Status"));
-
-    private static BackupConfig Copy(BackupConfig value, string defaultFolderStatus) => new BackupConfig
+        => value is null ? null! : new BackupConfig
     {
         Id = value.Id,
         Name = value.Name,
@@ -120,7 +118,7 @@ internal static class ConfigSnapshotMapper
         IsEncrypted = value.IsEncrypted,
         DiscoveryOrigin = Copy(value.DiscoveryOrigin),
         IconGlyph = value.IconGlyph,
-        SourceFolders = value.SourceFolders is null ? null! : new ObservableCollection<ManagedFolder>(value.SourceFolders.Select(item0 => Copy(item0, defaultFolderStatus))),
+        SourceFolders = value.SourceFolders is null ? null! : new ObservableCollection<ManagedFolder>(value.SourceFolders.Select(Copy)),
         Archive = Copy(value.Archive),
         Automation = Copy(value.Automation),
         Filters = Copy(value.Filters),
@@ -248,10 +246,7 @@ internal static class ConfigSnapshotMapper
     };
 
     public static ManagedFolder Copy(ManagedFolder? value)
-        => value is null ? null! : Copy(value, I18n.Format("FolderManager_Status"));
-
-    private static ManagedFolder Copy(ManagedFolder? value, string defaultStatus)
-        => value is null ? null! : new ManagedFolder(defaultStatus, value.LastBackupTime)
+        => value is null ? null! : new ManagedFolder(value.LastBackupTime)
     {
         Id = value.Id,
         Path = value.Path,
