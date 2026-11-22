@@ -253,6 +253,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
     private void Invalidate(bool cancelCurrent = true)
     {
         _flow.TargetChanged();
+        CancelLocalBindingRepair();
         ConnectionCheckSummary = I18n.GetString("CloudStatus_CheckUnknown"); OnPropertyChanged(nameof(ConnectionCheckSummary));
         MessageState = OnboardingCheckState.Unknown; OnPropertyChanged(nameof(MessageState)); OnPropertyChanged(nameof(MessageSeverity)); OnPropertyChanged(nameof(HasRepair));
         _revision++; if (cancelCurrent) _request?.Cancel(); _saved = false;
@@ -490,9 +491,9 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         if (result.ProjectBound) _config = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == _config!.Id);
         if (!result.Success)
         {
-            Message = I18n.GetString(!result.PersistenceCertain ? "CloudWizard_SaveUncertain"
-                : result.ConnectionSaved ? "CloudWizard_BindingFailed" : "CloudWizard_SaveFailed");
-            RecordCheck("cloud.save-incomplete", OnboardingCheckState.NeedsInput, CloudCommandSecurity.Redact(result.Error?.Message ?? ""));
+            Message = BindingSaveMessage(result);
+            var diagnostic = result.LocalFailure?.Kind.ToString() ?? CloudCommandSecurity.Redact(result.Error?.Message ?? "");
+            RecordCheck("cloud.save-incomplete", OnboardingCheckState.NeedsInput, diagnostic);
         }
         else
         {

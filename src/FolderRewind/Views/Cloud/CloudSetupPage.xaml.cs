@@ -1,9 +1,11 @@
 using FolderRewind.Models;
 using FolderRewind.Services;
+using FolderRewind.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using System;
+using System.Threading.Tasks;
 
 namespace FolderRewind.Views;
 
@@ -51,7 +53,13 @@ public sealed partial class CloudSetupPage : Page
                 else vm.ApplyPreset(options.PresetProviderId);
                 _session.Initialized = true;
             }
-            if (_active && navigation == _navigation) { vm.ActivateEnvironment(); Editor.Attach(vm); Editor.Visibility = Visibility.Visible; RefreshResult(); }
+            if (_active && navigation == _navigation)
+            {
+                vm.ActivateEnvironment();
+                Editor.Attach(vm); Editor.Visibility = Visibility.Visible; RefreshResult();
+                if (e.NavigationMode == NavigationMode.Back && vm.HasPendingLocalBindingRepair)
+                    await SaveSelectionAsync(vm, resumeAfterLocalRepair: true);
+            }
         }
         catch (Exception error)
         {
@@ -60,7 +68,7 @@ public sealed partial class CloudSetupPage : Page
         }
     }
     private void ShowStartupFailure(string message)
-    { Editor.Visibility = ResultPanel.Visibility = Visibility.Collapsed; StartupError.Message = message; StartupFailure.Visibility = Visibility.Visible; }
+    { Editor.Visibility = ResultPanel.Visibility = FixLocalBackupFolder.Visibility = Visibility.Collapsed; StartupError.Message = message; StartupFailure.Visibility = Visibility.Visible; }
     private void OnStartNew(object sender, RoutedEventArgs e)
     {
         var session = _session; _session = null;
@@ -85,9 +93,14 @@ public sealed partial class CloudSetupPage : Page
         if (_session is null || !_session.ViewModel.CanEdit) return;
         var vm = _session.ViewModel;
         if (vm.SaveImpactMessage.Length != 0 && !await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), vm.SaveImpactMessage, I18n.GetString("Common_Confirm"), XamlRoot)) return;
+        await SaveSelectionAsync(vm);
+    }
+    private async Task SaveSelectionAsync(CloudSetupViewModel vm, bool resumeAfterLocalRepair = false)
+    {
         var actionsReady = false;
         await vm.RunCheckAsync(async token =>
         {
+            if (resumeAfterLocalRepair && !vm.RefreshProjectAfterLocalBindingRepair()) return;
             if (vm.RequestFirstUpload && vm.SelectedVersionIndex < 0) throw new InvalidOperationException(I18n.GetString("CloudSetup_SelectVersion"));
             await vm.SaveAsync(token);
             if (vm.LastSaveResult?.Success != true) return;
@@ -103,8 +116,15 @@ public sealed partial class CloudSetupPage : Page
         if (_session is null) return;
         var vm = _session.ViewModel;
         ResultPanel.Visibility = vm.WizardStep == 5 ? Visibility.Visible : Visibility.Collapsed;
+        FixLocalBackupFolder.Visibility = vm.CanOpenLocalBindingRepair ? Visibility.Visible : Visibility.Collapsed;
+        FixLocalBackupFolder.IsEnabled = vm.CanEdit;
         ResultText.Text = vm.CurrentConnectionSummary + "\n" + vm.RemoteRoot + "\n"
             + (vm.IsProject ? vm.AutomaticSummary + "\n" + vm.CopySummary + "\n" + vm.ManualJobStatus + "\n" : "") + vm.Message;
+    }
+    private void OnFixLocalBackupFolder(object sender, RoutedEventArgs e)
+    {
+        if (_session?.ViewModel is not { } vm || vm.BeginLocalBindingRepair() is not { } request) return;
+        if (!NavigationService.NavigateTo("ConfigSettings", request)) vm.CancelLocalBindingRepair();
     }
     private void OnProject(object sender, RoutedEventArgs e)
     {

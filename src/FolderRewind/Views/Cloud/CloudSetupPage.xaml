@@ -7,6 +7,8 @@
    <Button x:Uid="CloudConnection_Return" Click="OnStartupBack" AutomationProperties.AutomationId="CloudSetupReturn"/>
   </StackPanel>
   <controls:CloudConnectionEditor x:Name="Editor" Visibility="Collapsed" Confirmed="OnConfirmed"/>
+  <Button x:Name="FixLocalBackupFolder" x:Uid="CloudWizard_FixLocalBackupFolder" Visibility="Collapsed"
+      AutomationProperties.AutomationId="CloudSetupFixLocalBackupFolder" Click="OnFixLocalBackupFolder"/>
   <StackPanel x:Name="ResultPanel" Spacing="12" Visibility="Collapsed">
    <TextBlock x:Uid="CloudWizard_ConnectionSavedText" TextWrapping="Wrap"/>
    <TextBlock x:Name="ResultText" TextWrapping="Wrap"/>
