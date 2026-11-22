@@ -11,6 +11,7 @@
     <StackPanel Spacing="8">
         <!-- 工具与依赖 -->
         <TextBlock x:Uid="SettingsPage_Section_Tools" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
+        <HyperlinkButton x:Uid="FolderTransfer_Open" Click="OnOpenFolderTransfer" AutomationProperties.AutomationId="SettingsOpenFolderTransfer"/>
         <toolkit:SettingsCard x:Uid="CloudConnections_SettingsCard">
             <Button x:Uid="CloudConnections_Open" Click="OnOpenCloudConnections" AutomationProperties.AutomationId="SettingsCloudConnections"/>
         </toolkit:SettingsCard>
