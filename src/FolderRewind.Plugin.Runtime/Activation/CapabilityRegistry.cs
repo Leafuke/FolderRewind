@@ -104,6 +104,14 @@ internal sealed class CapabilityRegistrationSet
                 recognized = true;
             }
 
+            if (capability is IStoppedSourceProtectionCapability stoppedSource)
+            {
+                if (stoppedSource.Kind.OwnerId.Value != pluginId.Value)
+                    throw new InvalidOperationException("Stopped source protection owner mismatch.");
+                Add("stopped-source-protection", stoppedSource.Kind.ToString(), capability);
+                recognized = true;
+            }
+
             if (capability is IBackupConsistencyCapability consistency)
             {
                 Add("backup-consistency", consistency.Kind.ToString(), capability);

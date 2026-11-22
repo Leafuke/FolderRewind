@@ -26,6 +26,8 @@ public static class PluginManifestContractValidator
         RequireUnique(manifest.MergeProviders.Select(value => value.ProviderId), "Merge Provider");
         if (manifest.Capabilities.Contains(PluginCapabilityKind.BackupRunCoordination) && manifest.RequiredApi.Minor < 18)
             throw new InvalidDataException("Backup run coordination requires API 3.18.");
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.StoppedSourceProtection) && manifest.RequiredApi.Minor < 19)
+            throw new InvalidDataException("Stopped source protection requires API 3.19.");
         if (manifest.Capabilities.Any(c => c is PluginCapabilityKind.SpatialComparison or PluginCapabilityKind.SpatialScopeSelection)
             && !new PluginApiVersion(3, 14).IsSatisfiedBy(manifest.RequiredApi))
             throw new InvalidDataException("Spatial workspace capabilities require API 3.14.");
@@ -152,6 +154,9 @@ public static class PluginManifestContractValidator
         if (registrations.Capabilities.OfType<IBackupRunCoordinationCapability>()
             .Any(c => !manifest.ConfigKinds.Any(k => k.Kind == c.Kind)))
             throw new InvalidDataException("Backup run coordination Kind is not declared by the Manifest.");
+        if (registrations.Capabilities.OfType<IStoppedSourceProtectionCapability>()
+            .Any(c => !manifest.ConfigKinds.Any(k => k.Kind == c.Kind)))
+            throw new InvalidDataException("Stopped source protection Kind is not declared by the Manifest.");
         if (!runtimeKinds.SetEquals(manifest.Capabilities))
         {
             throw new InvalidDataException("Runtime capability registrations do not match the static Manifest.");
@@ -193,6 +198,7 @@ public static class PluginManifestContractValidator
     private static IEnumerable<PluginCapabilityKind> GetKinds(IPluginCapability capability)
     {
         if (capability is IBackupRunCoordinationCapability) yield return PluginCapabilityKind.BackupRunCoordination;
+        if (capability is IStoppedSourceProtectionCapability) yield return PluginCapabilityKind.StoppedSourceProtection;
         if (capability is ISpatialComparisonCapability) yield return PluginCapabilityKind.SpatialComparison;
         if (capability is ISpatialScopeSelectionCapability) yield return PluginCapabilityKind.SpatialScopeSelection;
         if (capability is IMergeProviderCapability) yield return PluginCapabilityKind.MergeProvider;

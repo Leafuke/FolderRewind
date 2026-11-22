@@ -58,6 +58,14 @@ internal static class OperationDiagnosticFormatter
         var key = diagnostic.Code switch
         {
             "minerewind.world_identity_unresolved" or "minerewind.world_identity_changed" => "OperationDiagnostic_WorldIdentityUnresolved",
+            "plugin.stopped_source_protection_unavailable" => "OperationDiagnostic_StoppedSourceProtectionUnavailable",
+            "plugin.stopped_source_binding_changed" => "OperationDiagnostic_StoppedSourceBindingChanged",
+            "plugin.stopped_source_in_use" => "OperationDiagnostic_StoppedSourceInUse",
+            "plugin.stopped_source_protection_unknown" => "OperationDiagnostic_StoppedSourceProtectionUnknown",
+            "minerewind.stopped_source_layout_unsupported" => "OperationDiagnostic_StoppedWorldLayoutUnsupported",
+            "minerewind.stopped_source_scope_incomplete" => "OperationDiagnostic_StoppedWorldScopeIncomplete",
+            "minerewind.stopped_source_environment_unknown" => "OperationDiagnostic_StoppedWorldEnvironmentUnknown",
+            "minerewind.stopped_source_environment_mismatch" => "OperationDiagnostic_StoppedWorldEnvironmentMismatch",
             "restore.coordination_changed" => "OperationDiagnostic_RestoreCoordinationChanged",
             "minerewind.playerdata_world_unresolved" => "OperationDiagnostic_PlayerWorldUnresolved",
             "minerewind.scope_world_unresolved" => "OperationDiagnostic_ScopeWorldUnresolved",

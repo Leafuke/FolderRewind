@@ -76,7 +76,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
                 var snapshot = resolution.FolderSnapshot ?? PluginV3ModelMapper.ToSnapshot(config.Id, folder);
                 if (physical is not null) snapshot = snapshot with { Path = physical.TargetDirectory };
                 var binding = physical ?? new HistoryRestoreSourceBinding(id, snapshot.Path, resolution.EffectiveBoundary);
-                sources.Add(snapshot.FolderId, new(snapshot, new Boundary(binding)) { LogicalPath = folder.Path });
+                sources.Add(snapshot.FolderId, new(snapshot, new HistoryRestoreBoundaryView(binding)) { LogicalPath = folder.Path });
                 logicalBindings.Add(snapshot.FolderId, (folder.Path, resolution.EffectiveBoundary.Fingerprint));
             }
             var request = new BackupRunCoordinationRequest(Guid.NewGuid(), PluginV3ModelMapper.ToSnapshot(config), sources.Values.ToArray(),
@@ -219,13 +219,6 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
             try { if (_channel is not null) await _channel.DisposeAsync().ConfigureAwait(false); }
             finally { _lifetimeCapture.Dispose(); _lease.Dispose(); Interlocked.Decrement(ref _activeOwners); }
         }
-    }
-
-    private sealed class Boundary(HistoryRestoreSourceBinding binding) : IBackupSourceBoundaryView
-    {
-        private readonly HistoryRestoreTreeScope _scope = new(binding);
-        public bool ContainsFile(string relativePath) => relativePath != "." && _scope.Includes(relativePath.Replace('\\', '/'));
-        public bool MayIntersectDirectory(string relativePath) => relativePath == "." || _scope.MayDescend(relativePath.Replace('\\', '/'));
     }
 
     private sealed class Scope : IDisposable

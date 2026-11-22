@@ -7975,6 +7975,14 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="SettingsPage_MinecraftCoordinationResetDone" xml:space="preserve"><value>兼容联动已重置；下一次操作将重新握手。</value></data>
   <data name="SettingsPage_MinecraftCoordinationResetFailed" xml:space="preserve"><value>未能重置联动：相关操作正在进行或结束信号仍未成功发送。</value></data>
   <data name="OperationDiagnostic_WorldIdentityUnresolved" xml:space="preserve"><value>无法完整确认世界身份或占用状态。备份可能降级，修改目标前必须确认世界已退出。</value></data>
+  <data name="OperationDiagnostic_StoppedSourceProtectionUnavailable" xml:space="preserve"><value>当前插件版本无法为接力提供停机保护。请更新插件后再试。</value></data>
+  <data name="OperationDiagnostic_StoppedSourceBindingChanged" xml:space="preserve"><value>来源目录或备份范围已改变。请重新确认项目后再试。</value></data>
+  <data name="OperationDiagnostic_StoppedSourceInUse" xml:space="preserve"><value>世界仍在使用。退出世界并等待文件释放后重试。</value></data>
+  <data name="OperationDiagnostic_StoppedSourceProtectionUnknown" xml:space="preserve"><value>无法持续保护世界目录。请检查目录和权限，或接收到一个新目录。</value></data>
+  <data name="OperationDiagnostic_StoppedWorldLayoutUnsupported" xml:space="preserve"><value>接力需要一个布局可识别的 Java 版世界。请选择该世界的目录。</value></data>
+  <data name="OperationDiagnostic_StoppedWorldScopeIncomplete" xml:space="preserve"><value>当前范围未包含接力所需的完整世界。请在完整范围内重新捕获。</value></data>
+  <data name="OperationDiagnostic_StoppedWorldEnvironmentUnknown" xml:space="preserve"><value>无法确认两端游戏环境兼容。请接收到新目录并使用匹配的游戏实例试开。</value></data>
+  <data name="OperationDiagnostic_StoppedWorldEnvironmentMismatch" xml:space="preserve"><value>两端已确认的世界版本或游戏环境不同。请选用匹配的游戏实例或接收到新目录。</value></data>
   <data name="OperationDiagnostic_PlayerWorldUnresolved" xml:space="preserve"><value>无法明确确定要保留玩家数据的世界，本次还原已阻止。</value></data>
   <data name="OperationDiagnostic_ScopeWorldUnresolved" xml:space="preserve"><value>无法明确解析世界及所选区域，已阻止备份以避免扩大范围。</value></data>
   <data name="OperationDiagnostic_CoordinationNeedsReset" xml:space="preserve"><value>联动会话状态不确定，需要在设置中重置。允许降级的备份将继续，但不保证世界保存时点一致。</value></data>
