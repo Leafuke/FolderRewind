@@ -8144,6 +8144,7 @@ Affected projects: {1}</value></data>
   <data name="HistoryOffline_Download" xml:space="preserve"><value>Download</value></data>
   <data name="HistoryOffline_StopVersion" xml:space="preserve"><value>Stop keeping this version</value></data>
   <data name="HistoryOffline_StopVersionPrompt" xml:space="preserve"><value>{0}
+Remove this version's individual protection on this device? Any source policy still applies. The downloaded files stay until they are eligible for release.</value></data>
   <data name="HistoryOffline_SourceTitle" xml:space="preserve"><value>Offline copies for this source</value></data>
   <data name="HistoryOffline_SourceOn" xml:space="preserve"><value>Keep the available versions of {0} and future versions from this source on this device. FolderRewind checks and downloads the required data in the background.</value></data>
   <data name="HistoryOffline_SourceOff" xml:space="preserve"><value>Stop automatically keeping versions of {0} on this device? Individual version protection still applies. Downloaded files stay until they are eligible for release.</value></data>

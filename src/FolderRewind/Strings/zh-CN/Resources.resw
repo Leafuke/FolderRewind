@@ -8144,6 +8144,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="HistoryOffline_Download" xml:space="preserve"><value>下载</value></data>
   <data name="HistoryOffline_StopVersion" xml:space="preserve"><value>取消固定此版本</value></data>
   <data name="HistoryOffline_StopVersionPrompt" xml:space="preserve"><value>{0}
+要取消此设备对该版本的单独保护吗？此来源的离线策略仍然适用。已下载文件会保留至符合释放条件。</value></data>
   <data name="HistoryOffline_SourceTitle" xml:space="preserve"><value>此来源的离线副本</value></data>
   <data name="HistoryOffline_SourceOn" xml:space="preserve"><value>在此设备保留 {0} 的现有可用版本和未来版本。FolderRewind 会在后台检查并下载所需数据。</value></data>
   <data name="HistoryOffline_SourceOff" xml:space="preserve"><value>要停止自动在此设备保留 {0} 的版本吗？单独固定的版本仍受保护，已下载文件会保留至符合释放条件。</value></data>
