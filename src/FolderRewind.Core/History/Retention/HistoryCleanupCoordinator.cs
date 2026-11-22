@@ -2,6 +2,7 @@ using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
 using FolderRewind.History.Representation;
+using FolderRewind.History.Storage;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -130,7 +131,8 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
                             result.ReasonCode.Length > 0 ? result.ReasonCode : "Blocked", result.Diagnostic));
                     }
                     Persist();
-                    if (result.RecoveryRequired || mode == HistoryCleanupExecutionMode.AutomaticPruneOnly && result.CleanupPending)
+                    if (result.RecoveryRequired || mode == HistoryCleanupExecutionMode.AutomaticPruneOnly && result.CleanupPending
+                        && result.ReasonCode != "SharedArchiveProtected")
                     {
                         stopAfterGroup = true;
                         foreach (var pending in report.Sources.Where(r => r.Status == "Pending"))
@@ -169,7 +171,11 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
                     foreach (var row in rows)
                     {
                         if (row.Status is "Completed" or "CleanupPending") row.Issues.Add(new("AssessmentFailed", ex.Message));
-                        else { row.Status = "Blocked"; row.Issues.Add(new(ex is IOException ? "StorageFailure" : "Blocked", ex.Message)); }
+                        else
+                        {
+                            row.Status = "Blocked";
+                            row.Issues.Add(new(ex is HistoryStorageConflictException ? "SharedArchiveProtected" : ex is IOException ? "StorageFailure" : "Blocked", ex.Message));
+                        }
                     }
                 }
                 finally

@@ -66,6 +66,8 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
         if (entries.Length == 0) throw new InvalidOperationException("The selected local backup is no longer registered.");
         HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot, entries);
         var targets = entries.Select(e => e.LocalReplicaId).ToImmutableArray();
+        if (history.Repository.StorageOwnership is { } ownership)
+            using (await ownership.PinAsync(history.ConfigId, [path], token, releasing: targets.ToHashSet()).ConfigureAwait(false)) { }
         return new(representation, targets, catalog,
             await HistoryChainRewritePlanner.FingerprintAsync(history, token).ConfigureAwait(false), backupRoot, hideRecord, releaseVersion);
     }
@@ -78,8 +80,12 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
             throw new InvalidOperationException("History changed after preparation; prepare the deletion again.");
         var graph = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
         await RequireUnprotectedAsync(prepared.Representation, graph, token).ConfigureAwait(false);
-        HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot,
-            prepared.Catalog.Entries.Where(e => prepared.TargetReplicaIds.Contains(e.LocalReplicaId)));
+        var targets = prepared.Catalog.Entries.Where(e => prepared.TargetReplicaIds.Contains(e.LocalReplicaId)).ToArray();
+        HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot, targets);
+        using var storage = history.Repository.StorageOwnership is { } ownership
+            ? await ownership.PinAsync(history.ConfigId, targets.Select(e => e.Locator.AbsolutePath).ToArray(), token,
+                releasing: prepared.TargetReplicaIds.ToHashSet()).ConfigureAwait(false)
+            : null;
         var version = prepared.Representation.VersionId;
         var facts = new List<object>();
         if (prepared.ReleaseVersion)

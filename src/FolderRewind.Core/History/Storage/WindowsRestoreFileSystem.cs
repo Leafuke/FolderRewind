@@ -5,6 +5,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace FolderRewind.History.Storage;
 
@@ -159,6 +161,25 @@ internal static class WindowsRestoreFileSystem
         {
             using (entries) if (entries.MoveNext()) throw new IOException("Restore cleanup directory has new members.");
         }
+        DeleteByHandle(handle);
+    }
+
+    internal static async Task DeleteVerifiedFileAsync(string path, RestoreObjectIdentity expected, long expectedSize, string expectedHash,
+        Func<Stream, CancellationToken, Task<string>> readHash, Func<CancellationToken, Task<IDisposable>> recheck, CancellationToken token)
+    {
+        using var handle = Open(path, 0x80010080, 1);
+        RequireOrdinary(handle);
+        if (expected.Directory || Identity(handle) != expected) throw new IOException("Archive reclamation object changed.");
+        using var stream = new FileStream(handle, FileAccess.Read);
+        if (stream.Length != expectedSize || !StringComparer.Ordinal.Equals(expectedHash, await readHash(stream, token).ConfigureAwait(false)))
+            throw new IOException("Archive reclamation contents changed.");
+        using var references = await recheck(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        DeleteByHandle(handle);
+    }
+
+    private static void DeleteByHandle(SafeFileHandle handle)
+    {
         var disposition = Marshal.AllocHGlobal(4);
         try
         {

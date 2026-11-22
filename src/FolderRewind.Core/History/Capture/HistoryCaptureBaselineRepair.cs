@@ -62,7 +62,7 @@ public static class HistoryCaptureBaselineRepair
                 files, version.EffectiveSourceBoundaryFingerprint), versionId, representation, token).ConfigureAwait(false);
             return await history.CaptureBaselines.LoadAsync(source, token).ConfigureAwait(false);
         }
-        finally { new HistoryChainRewriteJournalStore(history).CleanupOwnedTree(staging); }
+        finally { await new HistoryChainRewriteJournalStore(history).CleanupOwnedTreeAsync(staging, CancellationToken.None).ConfigureAwait(false); }
     }
 
     // Core baseline stores statistics, not a content witness. Preserve structural checks without hashing discarded bytes.

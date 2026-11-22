@@ -8043,6 +8043,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Maintenance_Pause" xml:space="preserve"><value>暂停</value></data>
   <data name="Maintenance_Resume" xml:space="preserve"><value>继续</value></data>
   <data name="Maintenance_ManualCleanup.Content" xml:space="preserve"><value>打开手动清理设置</value></data>
+  <data name="Maintenance_SharedArchiveProtected" xml:space="preserve"><value>这份归档仍被其他项目引用，暂时保留。</value></data>
   <data name="Maintenance_JobDetail" xml:space="preserve"><value>维护任务：{0}；请求代际：{1}；已处理代际：{2}。自动回收仅在空闲时执行，不主动重建增量链；立即回收仍遵守资源与安全限制。</value></data>
   <data name="Retention_Status_NeedsCompaction" xml:space="preserve"><value>依赖已保留，需要重建才能进一步清理</value></data>
   <data name="Retention_Stage_reclaiming" xml:space="preserve"><value>正在安全回收旧归档…</value></data>

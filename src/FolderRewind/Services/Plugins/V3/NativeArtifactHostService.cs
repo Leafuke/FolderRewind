@@ -134,6 +134,7 @@ internal static class NativeArtifactHostService
             , Development.NativeArtifactAcceptance.Observe
 #endif
             ) { DeferGarbageRecovery = deferGarbage,
+                ProtectReclamationAsync = (path, token) => ProjectArchiveStorage.Ownership.TryPinCollectionAsync(new(config.Id), path, token),
                 MaximumHashBytesPerSecond = History.Retention.HistoryMaintenanceExecution.Current?.HashBytesPerSecond ?? 0,
                 MaximumCollectionDeletes = History.Retention.HistoryMaintenanceExecution.Current?.BatchSize ?? int.MaxValue };
 

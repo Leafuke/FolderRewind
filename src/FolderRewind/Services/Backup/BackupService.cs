@@ -496,7 +496,14 @@ namespace FolderRewind.Services
                     task: task);
             }
 
+            var storagePaths = NativeArtifactHostService.IsIncrementalPolicy(runtimeConfig)
+                ? new[] { Plugin.Runtime.Artifacts.NativeArtifactStore.ForConfig(runtimeConfig.DestinationPath, runtimeConfig.Id) }
+                : new[] { backupSubDir, metadataDir };
+            using var parentStorage = await ProjectArchiveStorage.Ownership.PinAsync(new(runtimeConfig.Id), storagePaths, cancellationToken,
+                new SourceId(Guid.Parse(folder.Id)), includeRegistrations: false).ConfigureAwait(false);
             if (!Directory.Exists(backupSubDir)) Directory.CreateDirectory(backupSubDir);
+            using var archiveStorage = await ProjectArchiveStorage.Ownership.PinAsync(new(runtimeConfig.Id), storagePaths, cancellationToken,
+                new SourceId(Guid.Parse(folder.Id)), includeRegistrations: false).ConfigureAwait(false);
 
             Log(I18n.Format("BackupService_Log_ProcessingFolder", folder.DisplayName), LogLevel.Info);
             await RunOnUIAsync(() => { folder.ExecutionStatus = SemanticStatus.Neutral; folder.StatusText = I18n.Format("BackupService_Folder_BackupInProgress"); });
@@ -971,7 +978,8 @@ namespace FolderRewind.Services
             int consecutiveSmartCaptures,
             VersionId? expectedBaseVersionId = null,
             IEnumerable<string>? deletedFiles = null,
-            string? captureVerificationLevel = null)
+            string? captureVerificationLevel = null,
+            Func<CancellationToken, ValueTask>? cleanupArchive = null)
             => VerifiedArchiveCaptureFactory.Create(
                 sourceId,
                 captureScope,
@@ -988,7 +996,8 @@ namespace FolderRewind.Services
                     : MaterializationFidelity.Partial,
                 expectedBaseVersionId,
                 deletedFiles,
-                captureVerificationLevel: captureVerificationLevel);
+                captureVerificationLevel: captureVerificationLevel,
+                cleanupArchive: cleanupArchive);
 
         public enum RestoreMode
         {

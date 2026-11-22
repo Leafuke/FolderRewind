@@ -127,7 +127,7 @@ internal static class HistoryMaintenanceService
         var pendingFiles = HistoryChainRewriteJournalStore.PendingRetiredFiles(runtime.Repository.Paths.LocalStateRoot);
         var journals = new HistoryChainRewriteJournalStore(runtime);
         await journals.RecoverAsync(token).ConfigureAwait(false);
-        if (HistoryChainRewriteJournalStore.HasPending(runtime.Repository.Paths.LocalStateRoot))
+        if (HistoryChainRewriteJournalStore.HasPending(runtime.Repository.Paths.LocalStateRoot) && !journals.SharedStorageProtected)
         {
             if (HistoryChainRewriteJournalStore.PendingRetiredFiles(runtime.Repository.Paths.LocalStateRoot) >= pendingFiles)
                 throw new InvalidOperationException(journals.WitnessVerificationFailed
@@ -139,6 +139,8 @@ internal static class HistoryMaintenanceService
         token.ThrowIfCancellationRequested();
         if (report is not null && (report.Issues.Count != 0 || report.Sources.Any(s => s.Issues.Count != 0 || s.Status is "Blocked" or "Incomplete" or "CleanupPending")))
             throw new InvalidOperationException(string.Join("; ", report.Issues.Concat(report.Sources.SelectMany(s => s.Issues)).Select(i => i.Code + ": " + i.Detail)));
+        if (journals.SharedStorageProtected)
+            throw new InvalidOperationException(I18n.GetString("Maintenance_SharedArchiveProtected"));
         if (report is not null && (report.NativeCollectionIds.Count > 0 || report.Sources.Any(s => s.DeletedArchives > 0)))
             return HistoryMaintenanceState.RetryPending;
         if (System.IO.Directory.Exists(Plugin.Runtime.Artifacts.NativeArtifactStore.ForConfig(config.DestinationPath, config.Id))

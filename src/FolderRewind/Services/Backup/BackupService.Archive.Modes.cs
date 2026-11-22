@@ -1,6 +1,7 @@
 using FolderRewind.Models;
 using FolderRewind.History.Capture;
 using FolderRewind.History.Domain;
+using FolderRewind.History.Storage;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
@@ -55,7 +56,6 @@ namespace FolderRewind.Services
             }
 
             string fileName = CreateUniqueArchiveFileName(destDir, baseName, config.Archive.Format, "Full", comment);
-            string destFile = Path.Combine(destDir, fileName);
 
             // 获取加密密码
             if (!TryResolveRequiredPassword(config, out var password, taskToUpdate))
@@ -64,7 +64,8 @@ namespace FolderRewind.Services
             }
 
             // 1. 直接压缩（带黑名单过滤 + 自定义文件类型排除）
-            using var archiveOwner = new PendingArchive(destFile);
+            await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName), staged: true);
+            var destFile = archiveOwner.WritePath;
             if (captureInput is not null)
                 source = (await PrepareCoreInputAsync(captureInput, currentStates.Keys, config, cancellationToken, full: true)).SourcePath;
             var inputBytes = currentStates.Values.Sum(file => file.Size);
@@ -95,6 +96,8 @@ namespace FolderRewind.Services
                     captureScope,
                     destDir,
                     fileName,
+                    archiveOwner,
+                    config,
                     RepresentationKind.CoreFull,
                     config.Archive.Format,
                     currentStates,
@@ -242,8 +245,8 @@ namespace FolderRewind.Services
                 }
 
                 string fileName = CreateUniqueArchiveFileName(destDir, baseName, config.Archive.Format, "Smart", comment);
-                string destFile = Path.Combine(destDir, fileName);
-                using var archiveOwner = new PendingArchive(destFile);
+                await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName), staged: true);
+                var destFile = archiveOwner.WritePath;
 
                 // 4. 执行压缩 (使用 @listfile)
                 // 注意：7z 需要工作目录在 source 下，才能正确识别相对路径列表
@@ -299,6 +302,8 @@ namespace FolderRewind.Services
                         captureScope,
                         destDir,
                         fileName,
+                        archiveOwner,
+                        config,
                         RepresentationKind.CoreSmartDelta,
                         config.Archive.Format,
                         currentStates,
@@ -388,7 +393,7 @@ namespace FolderRewind.Services
             string finalPath = Path.Combine(destDir, finalFileName);
             string? changedListFile = null;
             string? deletedListFile = null;
-            using var archiveOwner = new PendingArchive(finalPath);
+            await using var archiveOwner = new PendingArchive(new(config.Id), finalPath);
 
             try
             {
@@ -465,7 +470,12 @@ namespace FolderRewind.Services
                     return await FallbackToFullAsync();
                 }
 
-                transaction.Commit(finalPath);
+                using (await ProjectArchiveStorage.Ownership.PinAsync(new(config.Id), [finalPath], cancellationToken).ConfigureAwait(false))
+                {
+                    var identity = WindowsRestoreFileSystem.Identity(transaction.StagingPath);
+                    transaction.Commit(finalPath);
+                    archiveOwner.ObservePublished(identity);
+                }
                 return archiveOwner.Transfer(CreateArchiveCapture(
                     sourceId,
                     captureScope,
@@ -476,7 +486,7 @@ namespace FolderRewind.Services
                     currentStates,
                     baseline,
                     dependencies: [],
-                    consecutiveSmartCaptures: 0));
+                    consecutiveSmartCaptures: 0, cleanupArchive: archiveOwner.CleanupPublishedAsync));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
@@ -500,6 +510,8 @@ namespace FolderRewind.Services
             FolderRewind.History.Domain.CaptureScope captureScope,
             string destinationDirectory,
             string fileName,
+            PendingArchive archiveOwner,
+            BackupConfig config,
             RepresentationKind kind,
             string format,
             IReadOnlyDictionary<string, SourceCaptureFileState> currentStates,
@@ -515,7 +527,7 @@ namespace FolderRewind.Services
             VersionId? expectedBaseVersionId = null,
             IEnumerable<string>? deletedFiles = null, CancellationToken cancellationToken = default)
         {
-            var archivePath = Path.GetFullPath(Path.Combine(destinationDirectory, fileName));
+            var archivePath = archiveOwner.WritePath;
             var verified = !string.IsNullOrWhiteSpace(sevenZipExe)
                 && File.Exists(archivePath)
                 && await BackupArchiveVerificationPolicy.VerifyFinalAsync(verificationLevel,
@@ -535,6 +547,7 @@ namespace FolderRewind.Services
                     I18n.GetString("BackupService_HistoryCaptureVerificationFailed"));
             }
 
+            await archiveOwner.InstallAsync(config, cancellationToken).ConfigureAwait(false);
             return CreateArchiveCapture(
                 sourceId,
                 captureScope,
@@ -548,39 +561,72 @@ namespace FolderRewind.Services
                 consecutiveSmartCaptures,
                 expectedBaseVersionId,
                 deletedFiles,
-                verificationLevel.ToString());
+                verificationLevel.ToString(),
+                cleanupArchive: archiveOwner.CleanupPublishedAsync);
         }
 
-        private sealed class PendingArchive : IDisposable
+        private sealed class PendingArchive : IAsyncDisposable
         {
             private string? _path;
-            internal PendingArchive(string path)
+            private readonly HistoryConfigId _owner;
+            private readonly string _target;
+            private readonly string? _stage;
+            private readonly RestoreObjectIdentity? _stageIdentity;
+            private RestoreObjectIdentity? _publishedIdentity;
+            internal PendingArchive(HistoryConfigId owner, string path, bool staged = false)
             {
                 if (Path.Exists(path)) throw new IOException("Candidate archive already exists.");
-                _path = path;
+                _owner = owner;
+                _target = path;
+                if (!staged) return;
+                var parent = Path.GetDirectoryName(path)!;
+                using var directory = new WindowsPhysicalDirectoryLease(parent);
+                _stage = Path.Combine(parent, ".archive-capture-" + Guid.NewGuid().ToString("N"));
+                var created = WindowsRestoreFileSystem.CreateDirectoryNew(_stage, WindowsRestoreFileSystem.Identity(directory.PhysicalPath));
+                _stageIdentity = created.Identity;
+                created.Handle.Dispose();
+                _path = Path.Combine(_stage, Path.GetFileName(path));
+            }
+            internal string WritePath => _path ?? throw new InvalidOperationException("Archive staging is not available.");
+            internal void ObservePublished(RestoreObjectIdentity identity)
+            {
+                _publishedIdentity = identity;
+                _path = _target;
+            }
+
+            internal async ValueTask CleanupPublishedAsync(CancellationToken token)
+            {
+                if (_publishedIdentity is { } expected)
+                    await ProjectArchiveStorage.Ownership.DeleteOwnedArchiveAsync(_owner, _target, expected, token).ConfigureAwait(false);
+            }
+
+            internal async Task InstallAsync(BackupConfig config, CancellationToken token)
+            {
+                using var ownership = await ProjectArchiveStorage.Ownership.PinAsync(new(config.Id), [_target], token).ConfigureAwait(false);
+                var path = WritePath;
+                var identity = WindowsRestoreFileSystem.Identity(path);
+                WindowsRestoreFileSystem.MoveOwnedNoReplace(path, _target, identity);
+                ObservePublished(identity);
             }
             internal SourceCaptureResult Transfer(SourceCaptureResult result)
             {
                 if (result.Outcome == SourceCaptureOutcome.Captured && result.CleanupHandle is not null) _path = null;
                 return result;
             }
-            public void Dispose()
+            public async ValueTask DisposeAsync()
             {
-                if (_path is { } path) { _path = null; TryDeleteUncommittedArchive(path); }
-            }
-        }
-
-        private static void TryDeleteUncommittedArchive(string path)
-        {
-            try
-            {
-                if (!File.Exists(path)) return;
-                File.SetAttributes(path, FileAttributes.Normal);
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Log($"[History] Failed to clean an uncommitted archive: {ex.Message}", LogLevel.Warning);
+                try
+                {
+                    if (_path == _target) await CleanupPublishedAsync(CancellationToken.None).ConfigureAwait(false);
+                    else if (_path is { } path && _stageIdentity is not null && WindowsRestoreFileSystem.TryIdentity(path) is { } identity)
+                        await ProjectArchiveStorage.Ownership.DeleteOwnedArchiveAsync(_owner, path, identity, CancellationToken.None,
+                            expectedParent: _stageIdentity).ConfigureAwait(false);
+                    _path = null;
+                    if (_stage is not null && _stageIdentity is not null)
+                        await ProjectArchiveStorage.Ownership.DeleteOwnedArchiveAsync(_owner, _stage, _stageIdentity, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { Log($"[History] Failed to remove archive staging: {error.Message}", LogLevel.Warning); }
             }
         }
 

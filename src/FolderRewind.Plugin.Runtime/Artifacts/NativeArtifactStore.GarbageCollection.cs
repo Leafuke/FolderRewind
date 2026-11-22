@@ -67,16 +67,21 @@ public sealed partial class NativeArtifactStore
         foreach (var intent in intents.Where(i => !i.Complete))
         {
             var retired = intent.Entries.Where(e => !currentIds.Contains(e.Node.ArtifactId)).ToArray();
+            var deferred = false;
             foreach (var entry in retired)
             {
                 token.ThrowIfCancellationRequested();
                 if (currentPaths.Contains(entry.Node.ContentRelativePath))
                     throw new InvalidDataException("Native collection path was adopted by another live node.");
                 var directory = ArtifactPathRules.ResolveUnderRoot(Root, entry.Node.ContentRelativePath);
-                if (Directory.Exists(directory) && _collectionRemaining-- <= 0) return;
+                if (!Directory.Exists(directory)) continue;
+                using var ownership = ProtectReclamationAsync is { } protect ? await protect(directory, token) : null;
+                if (ProtectReclamationAsync is not null && ownership is null) { deferred = true; continue; }
+                if (_collectionRemaining-- <= 0) return;
                 HostArtifactWorkspace.DeleteOwnedDirectory(directory);
                 _observe?.Invoke("GcPhysicalDelete:after");
             }
+            if (deferred) continue;
             if (retired.Length == 0) File.Delete(Path.Combine(GarbageRoot, intent.Id + ".json"));
             else await WriteAsync(Path.Combine(GarbageRoot, intent.Id + ".json"),
                 intent with { Entries = retired, Complete = true, HasAccountingReceipt = true }, token);
@@ -104,6 +109,21 @@ public sealed partial class NativeArtifactStore
         var transferRoots = Transfers().Where(t => !t.Complete).Select(t => t.Root).ToArray();
         var protectedRoots = explicitRoots.Concat(pending.Select(p => p.Root)).Concat(transferRoots).Where(ids.Contains).Distinct().ToArray();
         var garbage = (await Ledger.GarbageCollectUnreachableAsync(protectedRoots, dryRun: true, cancellationToken: token)).ToHashSet();
+        if (ProtectReclamationAsync is { } protect && garbage.Count > 0)
+        {
+            var retained = new List<ArtifactId>();
+            foreach (var node in ledger.Artifacts.Where(a => garbage.Contains(a.ArtifactId)))
+            {
+                var directory = ArtifactPathRules.ResolveUnderRoot(Root, node.ContentRelativePath);
+                using var ownership = await protect(directory, token);
+                if (ownership is null) retained.Add(node.ArtifactId);
+            }
+            if (retained.Count > 0)
+            {
+                protectedRoots = protectedRoots.Concat(retained).ToArray();
+                garbage = (await Ledger.GarbageCollectUnreachableAsync(protectedRoots, dryRun: true, cancellationToken: token)).ToHashSet();
+            }
+        }
         if (garbage.Count > 0)
         {
             var entries = ledger.Artifacts.Where(a => garbage.Contains(a.ArtifactId)).Select(node =>

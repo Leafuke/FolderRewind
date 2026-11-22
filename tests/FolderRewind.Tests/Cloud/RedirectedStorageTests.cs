@@ -126,7 +126,7 @@ public sealed class RedirectedStorageTests
         var link = Path.Combine(owned, "linked.txt"); File.CreateSymbolicLink(link, outside);
         try
         {
-            Assert.ThrowsExactly<IOException>(() => new HistoryChainRewriteJournalStore(history).CleanupOwnedTree(owned));
+            await Assert.ThrowsExactlyAsync<IOException>(() => new HistoryChainRewriteJournalStore(history).CleanupOwnedTreeAsync(owned));
             Assert.IsTrue(File.Exists(link));
             Assert.AreEqual("keep", File.ReadAllText(outside));
             Assert.AreNotEqual((FileAttributes)0, File.GetAttributes(outside) & FileAttributes.ReadOnly);

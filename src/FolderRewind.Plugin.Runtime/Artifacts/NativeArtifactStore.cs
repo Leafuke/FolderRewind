@@ -41,6 +41,7 @@ public sealed partial class NativeArtifactStore
     private int EnvelopeConcurrency => _codec is IConcurrentArtifactEnvelopeCodec concurrent
         ? Math.Clamp(concurrent.MaximumConcurrency, 1, 4) : 1;
     public int MaximumCollectionDeletes { get; init; } = int.MaxValue;
+    public Func<string, CancellationToken, Task<IDisposable?>>? ProtectReclamationAsync { get; init; }
     public long MaximumHashBytesPerSecond { get; init; }
     public bool DeferGarbageRecovery { get; init; }
     public string Root { get; }

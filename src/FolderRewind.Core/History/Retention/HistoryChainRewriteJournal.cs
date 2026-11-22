@@ -25,7 +25,8 @@ public sealed record HistoryChainRewriteJournal(HistoryTransactionId OperationId
     bool StateApplied, bool Complete, ImmutableArray<HistoryRewriteRetiredFile> RetiredFiles,
     ImmutableArray<HistoryRewriteMapping> Mappings,
     ImmutableArray<HistoryRewriteFileWitness> VerifiedFiles = default,
-    string? BackupRoot = null);
+    string? BackupRoot = null,
+    Plugin.Runtime.IO.DirectoryObjectIdentity? BackupRootIdentity = null);
 
 public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Action<string>? checkpoint = null, string? backupRoot = null)
 {
@@ -34,6 +35,7 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
     private string Root => Path.Combine(history.Repository.Paths.LocalStateRoot, "chain-rewrites");
     public string? BackupRoot { get; } = backupRoot is null ? null : HistoryRewriteStoragePaths.NormalizeBackupRoot(backupRoot);
     internal bool WitnessVerificationFailed { get; private set; }
+    internal bool SharedStorageProtected { get; private set; }
     public string WorkRoot(HistoryTransactionId id) => WorkRootAt(id, BackupRoot);
     public string PayloadRoot(HistoryTransactionId id) => PayloadRootAt(id, BackupRoot);
     private string WorkRootAt(HistoryTransactionId id, string? destination) => destination is null
@@ -90,6 +92,18 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         return paths;
     }
 
+    internal static IEnumerable<string> ActiveStoragePaths(string localStateRoot)
+    {
+        var root = Path.Combine(localStateRoot, "chain-rewrites");
+        if (!Directory.Exists(root)) yield break;
+        foreach (var journal in Directory.EnumerateFiles(root, "*.json").Select(Read).Where(j => !j.Complete))
+        {
+            foreach (var file in journal.RetiredFiles) yield return file.Path;
+            foreach (var mapping in journal.Mappings) yield return mapping.Path;
+            foreach (var witness in journal.VerifiedFiles.IsDefault ? [] : journal.VerifiedFiles) yield return witness.Path;
+        }
+    }
+
     internal static IEnumerable<RepresentationId> ProtectedRepresentations(string localStateRoot, LocalReplicaCatalog? catalog)
     {
         if (catalog is null) return [];
@@ -109,6 +123,7 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
     public async Task<bool> RecoverAsync(CancellationToken token = default, bool insideMutationGate = false, bool reclaim = true)
     {
         WitnessVerificationFailed = false;
+        SharedStorageProtected = false;
         if (!Directory.Exists(Root)) return true;
         var complete = true;
         foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
@@ -132,12 +147,16 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         // Recovery uses the transaction's destination, not a possibly changed current configuration.
         if (journal.BackupRoot is not null
             && !Directory.Exists(Path.GetPathRoot(HistoryRewriteStoragePaths.NormalizeBackupRoot(journal.BackupRoot)))) return false;
+        if (journal.BackupRootIdentity is not null && !Directory.Exists(journal.BackupRoot)) return false;
+        using var backupRoot = journal.BackupRootIdentity is null ? null : new Plugin.Runtime.IO.DirectoryPathLease(journal.BackupRoot!);
+        if (backupRoot is not null && backupRoot.Identity != journal.BackupRootIdentity) return false;
         var committed = journal.PackId is { } pack && File.Exists(history.Repository.Paths.GetPackPath(pack));
         if (!committed)
         {
             if (!reclaim) return true;
-            CleanupOperationTree(journal.OperationId, true, journal.BackupRoot);
-            CleanupOperationTree(journal.OperationId, false, journal.BackupRoot);
+            var payloadsClean = await CleanupOperationTreeAsync(journal.OperationId, true, journal.BackupRoot, token).ConfigureAwait(false);
+            var workClean = await CleanupOperationTreeAsync(journal.OperationId, false, journal.BackupRoot, token).ConfigureAwait(false);
+            if (!payloadsClean || !workClean) return false;
             Save(journal with { Complete = true });
             return true;
         }
@@ -192,6 +211,13 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             { complete = false; continue; }
             try
             {
+                if (history.Repository.StorageOwnership is { } ownership)
+                {
+                    history.CloudJobs.RequireCleanupSafe();
+                    await ownership.DeleteVerifiedAsync(history.ConfigId, file, token).ConfigureAwait(false);
+                    checkpoint?.Invoke("file-reclaimed");
+                    continue;
+                }
                 if (!File.Exists(file.Path)) continue;
                 var info = new FileInfo(file.Path);
                 if (info.Length != file.Size || !StringComparer.Ordinal.Equals(await HashAsync(file.Path, token).ConfigureAwait(false), file.StorageSha256))
@@ -201,9 +227,10 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
                 File.Delete(file.Path);
                 checkpoint?.Invoke("file-reclaimed");
             }
+            catch (HistoryStorageConflictException) { complete = false; SharedStorageProtected = true; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { complete = false; }
         }
-        CleanupOperationTree(journal.OperationId, false, journal.BackupRoot);
+        complete &= await CleanupOperationTreeAsync(journal.OperationId, false, journal.BackupRoot, token).ConfigureAwait(false);
         Save(journal with { Complete = complete });
         return complete;
     }
@@ -255,57 +282,78 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         public void Dispose() { for (int i = _guards.Count - 1; i >= 0; i--) _guards[i].Dispose(); }
     }
 
-    internal void CleanupOwnedTree(string path)
+    internal Task<bool> CleanupOwnedTreeAsync(string path, CancellationToken token = default)
     {
         var full = Path.GetFullPath(path);
         var relative = Path.GetRelativePath(history.Repository.Paths.RepositoryRoot, full);
-        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar))
+        if (Path.IsPathRooted(relative) || relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar))
             throw new InvalidDataException("Rewrite cleanup escapes the repository.");
-        DeleteTree(full, history.Repository.Paths.RepositoryRoot);
+        return DeleteTreeAsync(full, history.Repository.Paths.RepositoryRoot, token);
     }
 
-    internal void CleanupOperationTree(HistoryTransactionId id, bool payloads)
-        => CleanupOperationTree(id, payloads, BackupRoot);
+    internal Task<bool> CleanupOperationTreeAsync(HistoryTransactionId id, bool payloads, CancellationToken token)
+        => CleanupOperationTreeAsync(id, payloads, BackupRoot, token);
 
-    internal void CleanupWorkSubtree(HistoryTransactionId id, string path)
+    internal Task<bool> CleanupWorkSubtreeAsync(HistoryTransactionId id, string path, CancellationToken token = default)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var work = Path.TrimEndingDirectorySeparator(Path.GetFullPath(WorkRoot(id)));
         if (StringComparer.OrdinalIgnoreCase.Equals(full, work) || !HistoryRewriteStoragePaths.IsWithin(full, work))
             throw new InvalidDataException("Rewrite cleanup escapes its owned work directory.");
-        DeleteTree(full, BackupRoot ?? history.Repository.Paths.RepositoryRoot);
+        return DeleteTreeAsync(full, BackupRoot ?? history.Repository.Paths.RepositoryRoot, token);
     }
 
-    private void CleanupOperationTree(HistoryTransactionId id, bool payloads, string? destination)
+    private Task<bool> CleanupOperationTreeAsync(HistoryTransactionId id, bool payloads, string? destination, CancellationToken token)
     {
         var path = payloads ? PayloadRootAt(id, destination) : WorkRootAt(id, destination);
-        if (destination is null) { CleanupOwnedTree(path); return; } // Existing pre-fix journals.
+        if (destination is null) return CleanupOwnedTreeAsync(path, token); // Existing pre-fix journals.
         var operationRoot = HistoryRewriteStoragePaths.OperationRoot(destination, history.ConfigId, id);
         if (!HistoryRewriteStoragePaths.IsWithin(path, operationRoot)
             || StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(path), operationRoot))
             throw new InvalidDataException("Rewrite cleanup escapes its owned operation directory.");
-        DeleteTree(path, destination);
+        return DeleteTreeAsync(path, destination, token);
     }
 
-    private static void DeleteTree(string full, string trustedRoot)
+    private async Task<bool> DeleteTreeAsync(string full, string trustedRoot, CancellationToken token)
     {
         using var storage = HistoryRewriteStoragePaths.BindStorage(full, trustedRoot);
-        if (!Directory.Exists(full)) return;
+        try
+        {
+            if ((File.GetAttributes(full) & FileAttributes.Directory) == 0)
+                throw new IOException("Rewrite cleanup expected an owned directory.");
+        }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
         var directories = new System.Collections.Generic.Stack<string>();
+        var entities = new List<(string Path, RestoreObjectIdentity Identity)>();
         directories.Push(full);
         while (directories.TryPop(out var directory))
         {
+            token.ThrowIfCancellationRequested();
             if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Rewrite cleanup refuses linked directories.");
+            entities.Add((directory, WindowsRestoreFileSystem.Identity(directory)));
             foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
             {
                 if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                     throw new IOException("Rewrite cleanup refuses filesystem aliases inside its owned tree.");
                 if ((entry.Attributes & FileAttributes.Directory) != 0) directories.Push(entry.FullName);
-                else File.SetAttributes(entry.FullName, FileAttributes.Normal);
+                else entities.Add((entry.FullName, WindowsRestoreFileSystem.Identity(entry.FullName)));
             }
         }
-        Directory.Delete(full, recursive: true);
+        var ownership = history.Repository.StorageOwnership;
+        using var permission = ownership is null ? null : await ownership.TryPinCollectionAsync(history.ConfigId, full, token,
+            includeOwnRegistrations: true).ConfigureAwait(false);
+        if (ownership is not null && permission is null) { SharedStorageProtected = true; return false; }
+        // Retire only the observed entities. Additions or substitutions leave the operation
+        // pending and cannot be included in an implicit recursive delete.
+        for (var index = entities.Count - 1; index >= 0; index--)
+        {
+            token.ThrowIfCancellationRequested();
+            var entity = entities[index];
+            WindowsRestoreFileSystem.DeleteOwned(entity.Path, entity.Identity);
+        }
+        return true;
     }
 
     private static HistoryChainRewriteJournal Read(string path)

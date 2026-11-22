@@ -32,7 +32,8 @@ public static class VerifiedArchiveCaptureFactory
         VersionId? expectedBaseVersionId = null,
         IEnumerable<string>? deletedFiles = null,
         string? stateFingerprint = null,
-        string? captureVerificationLevel = null)
+        string? captureVerificationLevel = null,
+        Func<CancellationToken, ValueTask>? cleanupArchive = null)
     {
         ArgumentNullException.ThrowIfNull(currentStates);
         ArgumentNullException.ThrowIfNull(dependencies);
@@ -97,7 +98,7 @@ public static class VerifiedArchiveCaptureFactory
             payload,
             expectedWorkspaceRevision: -1,
             expectedBaseVersionId,
-            new DeleteUncommittedArchiveCleanupHandle(absolutePath),
+            new DeleteUncommittedArchiveCleanupHandle(absolutePath, cleanupArchive),
             diagnostics: [],
             baselineCandidate: new SourceCaptureBaselineCandidate(
                 baseline?.Revision ?? SourceCaptureBaselineCache.MissingRevision,
@@ -124,7 +125,8 @@ public static class VerifiedArchiveCaptureFactory
         return builder.ToImmutable();
     }
 
-    private sealed class DeleteUncommittedArchiveCleanupHandle(string path) : ICaptureCleanupHandle, ICapturePublicationOwnership
+    private sealed class DeleteUncommittedArchiveCleanupHandle(string path, Func<CancellationToken, ValueTask>? cleanupArchive)
+        : ICaptureCleanupHandle, ICapturePublicationOwnership
     {
         private int _publicationStarted;
         public void BeginPublication() => Interlocked.Exchange(ref _publicationStarted, 1);
@@ -133,6 +135,7 @@ public static class VerifiedArchiveCaptureFactory
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (Volatile.Read(ref _publicationStarted) != 0) return ValueTask.CompletedTask;
+            if (cleanupArchive is not null) return cleanupArchive(cancellationToken);
             if (File.Exists(path))
             {
                 try { File.SetAttributes(path, FileAttributes.Normal); } catch { }

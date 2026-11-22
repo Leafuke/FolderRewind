@@ -74,7 +74,7 @@ public static class NativeHistoryCoreGateway
             // Reading an existing repository must not trigger legacy takeover or persist a binding.
             var descriptor = HistoryRepositoryDescriptor.Parse(File.ReadAllBytes(paths.DescriptorPath));
             if (descriptor.ConfigId != identity) throw new HistoryIntegrityConflictException("Repository identity differs from configuration.");
-            return new FileHistoryRepository(identity, paths);
+            return new FileHistoryRepository(identity, paths) { StorageOwnership = ProjectArchiveStorage.Ownership };
         }, token), cancellationToken).ConfigureAwait(false);
         await Task.Run(() => runtime.RefreshLocalStateHealthAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
         return runtime;
@@ -392,6 +392,7 @@ public static class NativeHistoryCoreGateway
                     throw new InvalidOperationException(migration.Diagnostic);
                 }
                 migration.Repository.CloudAdmissionExpected = config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0;
+                migration.Repository.StorageOwnership = ProjectArchiveStorage.Ownership;
                 return migration.Repository;
             }
         }
@@ -402,6 +403,7 @@ public static class NativeHistoryCoreGateway
         if (!binding.IsReady || binding.Repository is null)
             throw new HistoryRepositoryBindingException(binding.Status, binding.Diagnostic);
         binding.Repository.CloudAdmissionExpected = config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0;
+        binding.Repository.StorageOwnership = ProjectArchiveStorage.Ownership;
         return binding.Repository;
     }
 

@@ -40,6 +40,20 @@ public static class NativeArtifactRetention
             var removable = representations.Where(NativePluginArtifactBackend.IsSupported)
                 .Where(r => !protectedVersions.Contains(r.VersionId) && !protectedRepresentations.Contains(r.RepresentationId))
                 .Select(r => r.RepresentationId).ToHashSet();
+            if (history.Repository.StorageOwnership is { } ownership)
+                foreach (var group in catalog.Entries.Where(e => removable.Contains(e.RepresentationId)).GroupBy(e => e.RepresentationId))
+                {
+                    var paths = group.Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath)
+                        .Select(e => e.Locator.AbsolutePath).ToArray();
+                    if (paths.Length != group.Count()) { removable.Remove(group.Key); continue; }
+                    try
+                    {
+                        using var storage = await ownership.PinAsync(history.ConfigId, paths, token,
+                            releasing: group.Select(e => e.LocalReplicaId).ToHashSet()).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    { removable.Remove(group.Key); }
+                }
             if (catalog.Entries.Any(e => removable.Contains(e.RepresentationId)))
             {
                 var updated = new LocalReplicaCatalog(history.ConfigId, checked(catalog.CatalogRevision + 1),

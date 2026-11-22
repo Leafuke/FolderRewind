@@ -198,6 +198,7 @@ public sealed class LocalReplicaCatalogStore : IDisposable
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var references = await Storage.HistoryArchiveStorageOwnership.EnterReferenceMutationAsync(cancellationToken).ConfigureAwait(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

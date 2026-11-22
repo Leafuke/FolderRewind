@@ -8043,6 +8043,7 @@ Affected projects: {1}</value></data>
   <data name="Maintenance_Pause" xml:space="preserve"><value>Pause</value></data>
   <data name="Maintenance_Resume" xml:space="preserve"><value>Resume</value></data>
   <data name="Maintenance_ManualCleanup.Content" xml:space="preserve"><value>Open manual cleanup settings</value></data>
+  <data name="Maintenance_SharedArchiveProtected" xml:space="preserve"><value>Another project still references this archive, so it was kept.</value></data>
   <data name="Maintenance_JobDetail" xml:space="preserve"><value>Maintenance job: {0}; requested generation: {1}; processed generation: {2}. Automatic cleanup runs only when idle and does not rebuild incremental chains. Reclaim now retains all safety and resource limits.</value></data>
   <data name="Retention_Status_NeedsCompaction" xml:space="preserve"><value>Dependencies retained; rebuilding is required for further cleanup</value></data>
   <data name="Retention_Stage_reclaiming" xml:space="preserve"><value>Safely reclaiming old archives…</value></data>
