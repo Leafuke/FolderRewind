@@ -6525,6 +6525,7 @@ Cloud: {2} {3}</value>
   <data name="Migration_State_Blocked" xml:space="preserve">
     <value>Needs attention</value>
   </data>
+  <data name="Migration_BackupPaused" xml:space="preserve"><value>Local backup is waiting for your approval. Review the sources in Data migration.</value></data>
   <data name="Migration_CloudPaused" xml:space="preserve">
     <value>Cloud actions for this project are paused. Review and confirm in Data migration.</value>
   </data>
@@ -8080,6 +8081,7 @@ Affected projects: {1}</value></data>
   <data name="Retention_Status_Deferred" xml:space="preserve"><value>Scheduled for a later batch</value></data>
   <data name="Maintenance_State_WaitingForIdle" xml:space="preserve"><value>Waiting for idle time; limited resource usage</value></data>
   <data name="Maintenance_State_WaitingForCloud" xml:space="preserve"><value>Waiting for cloud uploads to release local protection</value></data>
+  <data name="Maintenance_State_WaitingForAuthorization" xml:space="preserve"><value>Waiting for local backup approval</value></data>
   <data name="Maintenance_State_Preparing" xml:space="preserve"><value>Checking retention rules and recovery dependencies</value></data>
   <data name="Maintenance_State_Committing" xml:space="preserve"><value>Committing safely; pausing is available after this step</value></data>
   <data name="Maintenance_State_Reclaiming" xml:space="preserve"><value>Reclaiming old archives in batches</value></data>

@@ -31,7 +31,7 @@ internal static class MigrationBatchRecoveryService
         || !string.IsNullOrWhiteSpace(config.Cloud.ConnectionProfileId) || !string.IsNullOrWhiteSpace(config.Cloud.RcloneConfigPath);
 
     internal static bool NeedsCloudPermission(BackupConfig config) => HasCloudConfiguration(config)
-        && MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id);
+        && MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId);
 
     internal static Task<BackupConfig[]> CaptureAsync() => UiDispatcherService.RunOnUiAsync(() =>
         Task.FromResult(ConfigService.CurrentConfig.BackupConfigs.Select(ConfigSnapshotMapper.Copy).ToArray()));
@@ -51,8 +51,8 @@ internal static class MigrationBatchRecoveryService
     internal static Task<MigrationProjectAssessment> CheckProjectAsync(BackupConfig snapshot, CancellationToken token = default)
         => Task.Run(async () =>
         {
-            var backupPending = MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, snapshot.Id);
-            var cloudPending = MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, snapshot.Id);
+            var backupPending = MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, snapshot.Id, snapshot.CloudAdoptionPermissionId);
+            var cloudPending = MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, snapshot.Id, snapshot.CloudAdoptionPermissionId);
             var isMigrated = backupPending || cloudPending || MigrationSetupStateStore.HasRequirement(ConfigService.ConfigDirectory, snapshot.Id);
             if (!isMigrated) return new MigrationProjectAssessment(snapshot, "", MigrationCapabilityStatus.Released,
                 MigrationCapabilityStatus.Released, "", "", false);
@@ -142,6 +142,7 @@ internal static class MigrationBatchRecoveryService
                 throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
             // The tiny atomic permission record and final comparison share one dispatcher turn.
             MigrationSetupStateStore.Grant(ConfigService.ConfigDirectory, expected.Id, backup, cloud);
+            if (backup) HistoryMaintenanceService.BackupAuthorized(expected.Id);
             ConfigService.PublishSaved();
             return Task.CompletedTask;
         });
@@ -157,7 +158,7 @@ internal static class MigrationBatchRecoveryService
             var backup = request.Backup && fresh.CanConfirmBackup;
             var cloud = request.Cloud && fresh.CanConfirmCloud;
             if (!backup && !cloud) return new MigrationResumeResult(id, false, false, "");
-            if (backup || MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, id))
+            if (backup || MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, id, live.CloudAdoptionPermissionId))
                 await MigrationProjectSetupService.CompleteAsync(live, live, releaseBackup: backup, releaseCloud: cloud,
                     expectedEvidence: fresh.Evidence, cancellationToken: cancellation).ConfigureAwait(false);
             else

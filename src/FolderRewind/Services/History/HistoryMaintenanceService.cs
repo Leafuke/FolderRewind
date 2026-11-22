@@ -101,6 +101,7 @@ internal static class HistoryMaintenanceService
         if (Store(id).Read().State == HistoryMaintenanceState.Paused) { Worker.Value.Resume(id); Start(); }
         else Worker.Value.Pause(id);
     }
+    internal static void BackupAuthorized(string id) { if (Worker.IsValueCreated) Worker.Value.Wake(id); }
     internal static void ConfigurationChanged(string id) => RequestAndStart(id, "configuration");
     internal static void ReclamationPending(string id) => RequestAndStart(id, "reclamation");
     private static void RequestAndStart(string id, string reason)
@@ -116,6 +117,8 @@ internal static class HistoryMaintenanceService
             ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == job.ConfigId) is { } current
                 ? ConfigSnapshotMapper.Copy(current) : null)).ConfigureAwait(false);
         if (config is null) return HistoryMaintenanceState.Completed;
+        if (MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId))
+            return HistoryMaintenanceState.WaitingForAuthorization;
         ConfigMutationProtection.RequireWritable(config);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
         await ProjectBackupRelocationService.RecoverAsync(config, runtime, token, insideOperation: true).ConfigureAwait(false);

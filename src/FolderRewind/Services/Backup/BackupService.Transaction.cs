@@ -122,11 +122,16 @@ public static partial class BackupService
 
         invocationOptions ??= BackupInvocationOptions.Default;
 
+        if (await Task.Run(() => MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id,
+            config.CloudAdoptionPermissionId), cancellationToken).ConfigureAwait(false))
+            return BackupTransactionExecutionResult.Blocked(I18n.GetString("Migration_BackupPaused"));
         if (existingOperation is null) _ = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
         else existingOperation.Require(new(config.Id));
         await using var ownedOperation = existingOperation is null ? await NativeHistoryConfigurationOperationGate
             .EnterAsync(config.Id, cancellationToken).ConfigureAwait(false) : null;
         var operationLease = existingOperation ?? ownedOperation!;
+        if (MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId))
+            return BackupTransactionExecutionResult.Blocked(I18n.GetString("Migration_BackupPaused"));
         var operationRuntime = NativeHistoryCoreGateway.GetRequiredRuntime(config.Id);
         operationLease.Require(operationRuntime.ConfigId);
         await ProjectBackupRelocationService.RecoverAsync(config, operationRuntime, cancellationToken, insideOperation: true).ConfigureAwait(false);

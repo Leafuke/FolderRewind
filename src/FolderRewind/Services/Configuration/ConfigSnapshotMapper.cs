@@ -108,6 +108,7 @@ internal static class ConfigSnapshotMapper
         Name = value.Name,
         DestinationPath = value.DestinationPath,
         ConfigRevision = value.ConfigRevision,
+        CloudAdoptionPermissionId = value.CloudAdoptionPermissionId,
         Kind = Copy(value.Kind),
         ProviderStates = value.ProviderStates is null ? null! : value.ProviderStates.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), StringComparer.OrdinalIgnoreCase),
         HostOrigin = Copy(value.HostOrigin),

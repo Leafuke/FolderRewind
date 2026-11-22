@@ -45,6 +45,14 @@ public sealed class MigrationRecoveryTests
         Assert.IsFalse(MigrationSetupStateStore.IsBackupPending(_root, healthy));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => MigrationSetupStateStore.Validate(_root, damaged));
     }
+    [TestMethod] public void MissingAdoptionPermissionBlocksOnlyTheExpectingProject()
+    {
+        var project = Id();
+        var expected = Id();
+        Assert.IsTrue(MigrationSetupStateStore.IsBackupPending(_root, project, expected));
+        Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project, expected));
+        Assert.IsFalse(MigrationSetupStateStore.IsBackupPending(_root, Id(), null));
+    }
     [TestMethod] public void AnotherImportCannotReusePermissionsEvenWithIdenticalBytes()
     {
         var id = Id(); var store = Activate([id]); MigrationSetupStateStore.Confirm(_root, id);

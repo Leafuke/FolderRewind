@@ -8,7 +8,7 @@ namespace FolderRewind.History.Retention;
 public enum HistoryMaintenanceState
 {
     WaitingForIdle, WaitingForCloud, Preparing, Committing, Reclaiming, Paused,
-    NeedsCompaction, Completed, NeedsAttention, RetryPending
+    NeedsCompaction, Completed, NeedsAttention, RetryPending, WaitingForAuthorization
 }
 
 public sealed record HistoryMaintenanceJob
@@ -87,7 +87,7 @@ public sealed class HistoryMaintenanceCoordinator(
     private readonly ConcurrentDictionary<string, HistoryMaintenanceJobStore> _stores = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _immediate = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _disabled = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, byte> _cloudReleaseDuringAttempt = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _wakeDuringAttempt = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, HistoryMaintenanceJob> _queueFaults = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _execution = new(1, 1);
     private readonly object _sync = new();
@@ -239,7 +239,7 @@ public sealed class HistoryMaintenanceCoordinator(
             // Pause and preparation share the durable store lock.
             if (!j.HasPending || j.State is HistoryMaintenanceState.Paused or HistoryMaintenanceState.NeedsAttention
                 or HistoryMaintenanceState.NeedsCompaction || _disabled.ContainsKey(j.ConfigId)) return j;
-            _cloudReleaseDuringAttempt.TryRemove(j.ConfigId, out _);
+            _wakeDuringAttempt.TryRemove(j.ConfigId, out _);
             started = true;
             return j with { State = HistoryMaintenanceState.Preparing, LastAttemptUtc = _clock.GetUtcNow() };
         }, out var current) || !started) return false;
@@ -269,7 +269,7 @@ public sealed class HistoryMaintenanceCoordinator(
                 State = j.State == HistoryMaintenanceState.Paused ? j.State
                     : j.RequestedGeneration > generation ? HistoryMaintenanceState.WaitingForIdle : state,
                 ProcessedGeneration = state is HistoryMaintenanceState.Completed or HistoryMaintenanceState.NeedsCompaction ? generation : j.ProcessedGeneration,
-                NotBeforeUtc = CloudAwareDeadline(j.ConfigId, state),
+                NotBeforeUtc = RetryDeadline(j.ConfigId, state),
                 Failures = 0, Diagnostic = ""
             };
         }
@@ -332,9 +332,10 @@ public sealed class HistoryMaintenanceCoordinator(
     { try { return store.Read().LastAttemptUtc ?? DateTimeOffset.MinValue; } catch { return DateTimeOffset.MinValue; } }
     private void Publish(HistoryMaintenanceJob job) => Changed?.Invoke(job);
     private sealed class Stage(Action<string> callback) : IProgress<string> { public void Report(string value) => callback(value); }
-    private DateTimeOffset CloudAwareDeadline(string configId, HistoryMaintenanceState state)
+    private DateTimeOffset RetryDeadline(string configId, HistoryMaintenanceState state)
     {
-        var released = _cloudReleaseDuringAttempt.TryRemove(configId, out _);
+        var released = _wakeDuringAttempt.TryRemove(configId, out _);
+        if (state == HistoryMaintenanceState.WaitingForAuthorization) return released ? _clock.GetUtcNow() : _clock.GetUtcNow().AddMinutes(5);
         return _clock.GetUtcNow().AddSeconds(state == HistoryMaintenanceState.WaitingForCloud ? released ? 0 : 300 : 5);
     }
 
@@ -347,8 +348,8 @@ public sealed class HistoryMaintenanceCoordinator(
             if (!j.HasPending) return j;
             // Share the store lock with the transition to WaitingForCloud: a
             // release can arrive after the attempt observes Held but before it publishes waiting.
-            if (j.IsExecuting) _cloudReleaseDuringAttempt[j.ConfigId] = 0;
-            if (j.State != HistoryMaintenanceState.WaitingForCloud) return j;
+            if (j.IsExecuting) _wakeDuringAttempt[j.ConfigId] = 0;
+            if (j.State is not (HistoryMaintenanceState.WaitingForCloud or HistoryMaintenanceState.WaitingForAuthorization)) return j;
             awakened = true;
             return j with { NotBeforeUtc = _clock.GetUtcNow() };
         }, out var updated) && awakened) Publish(updated);
@@ -372,7 +373,7 @@ public sealed class HistoryMaintenanceCoordinator(
             _stores.TryRemove(configId, out _);
             _immediate.TryRemove(configId, out _);
             _queueFaults.TryRemove(configId, out _);
-            _cloudReleaseDuringAttempt.TryRemove(configId, out _);
+            _wakeDuringAttempt.TryRemove(configId, out _);
         }
         finally { _execution.Release(); }
     }

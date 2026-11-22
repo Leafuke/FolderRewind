@@ -172,9 +172,10 @@ internal sealed class ConfigSettingsDraftService
             CloudConnectionCatalog.ClearInlineConnection(replacement.Cloud);
             if (cloudRuntime is not null)
             {
-                cloudRuntime.CloudJobs.ConfigureAdmission(replacement.Cloud.Enabled && replacement.Cloud.WritableEvidence.Length != 0
+                var admit = CloudSyncService.HasAutomaticCloudPermission(replacement);
+                cloudRuntime.CloudJobs.ConfigureAdmission(admit
                     ? CloudSyncService.FreezeTarget(replacement) : null, replacement.Cloud.PublishMetadataOnly);
-                cloudRuntime.Repository.CloudAdmissionExpected = replacement.Cloud.Enabled && replacement.Cloud.WritableEvidence.Length != 0;
+                cloudRuntime.Repository.CloudAdmissionExpected = admit;
             }
             configs[index] = replacement;
         }, () =>
@@ -182,9 +183,10 @@ internal sealed class ConfigSettingsDraftService
             configs[index] = current;
             if (cloudRuntime is not null)
             {
-                cloudRuntime.CloudJobs.ConfigureAdmission(current.Cloud.Enabled && current.Cloud.WritableEvidence.Length != 0 ? CloudSyncService.FreezeTarget(current) : null,
+                var admit = CloudSyncService.HasAutomaticCloudPermission(current);
+                cloudRuntime.CloudJobs.ConfigureAdmission(admit ? CloudSyncService.FreezeTarget(current) : null,
                     current.Cloud.PublishMetadataOnly);
-                cloudRuntime.Repository.CloudAdmissionExpected = current.Cloud.Enabled && current.Cloud.WritableEvidence.Length != 0;
+                cloudRuntime.Repository.CloudAdmissionExpected = admit;
             }
         }, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed")); }
         catch (ConfigEditRollbackException) { rootReservation?.Keep(); throw; }

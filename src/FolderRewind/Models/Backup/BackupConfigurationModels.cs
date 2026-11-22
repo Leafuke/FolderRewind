@@ -49,6 +49,9 @@ namespace FolderRewind.Models
                 : value.Trim());
         }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CloudAdoptionPermissionId { get; set; }
+
         /// <summary>v3 配置身份；显示名称不得作为持久化身份使用。</summary>
         public ConfigKindReference Kind
         {

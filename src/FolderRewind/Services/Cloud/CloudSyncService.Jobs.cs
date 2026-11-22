@@ -55,20 +55,23 @@ public static partial class CloudSyncService
             Convert.ToHexString(SHA256.HashData(HistoryRepositoryDescriptor.Create(new(config.Id)).ToCanonicalBytes())), credentialRevision, working);
     }
 
+    internal static bool HasAutomaticCloudPermission(BackupConfig config) => config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0
+        && !MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId);
+
     internal static async Task PrepareCloudAdmissionAsync(BackupConfig config, HistoryRuntime runtime, CancellationToken token)
     {
         await using var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false);
         try
         {
             // 仅接纳此机器今后的备份提交；升级、开启开关不自动追认旧 History 或导入 Pack。
-            runtime.CloudJobs.ConfigureAdmission(config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0
-                && !MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id)
+            runtime.CloudJobs.ConfigureAdmission(HasAutomaticCloudPermission(config)
                 ? FreezeTarget(config) : null, config.Cloud.PublishMetadataOnly);
         }
         catch (Exception ex) { runtime.CloudJobs.ObserveFailure(ex); }
     }
     internal static async Task InitializeMissingCloudAdmissionAsync(BackupConfig config, CancellationToken token)
     {
+        RequireMigrationCloudPermission(config);
         if (config.Cloud.WritableEvidence.Length == 0) throw new InvalidOperationException(I18n.GetString("CloudJob_WriteVerificationRequired"));
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
         await using var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false);

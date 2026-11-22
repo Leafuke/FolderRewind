@@ -27,7 +27,7 @@ public static partial class CloudSyncService
 
     private static void RequireMigrationCloudPermission(BackupConfig config)
     {
-        if (MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id))
+        if (MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId))
             throw new InvalidOperationException(I18n.GetString("Migration_CloudPaused"));
         if (MigrationSetupStateStore.HasRequirement(ConfigService.ConfigDirectory, config.Id) && CheckMigrationConnection(config) is { } error)
             throw new InvalidOperationException(error);

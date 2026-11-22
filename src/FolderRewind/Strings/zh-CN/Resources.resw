@@ -6525,6 +6525,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="Migration_State_Blocked" xml:space="preserve">
     <value>需要处理</value>
   </data>
+  <data name="Migration_BackupPaused" xml:space="preserve"><value>此项目的本地备份正在等待授权。请在“数据迁移”中核对来源后确认。</value></data>
   <data name="Migration_CloudPaused" xml:space="preserve">
     <value>此项目的云操作暂停中，请在数据迁移中检查并确认。</value>
   </data>
@@ -8080,6 +8081,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Retention_Status_Deferred" xml:space="preserve"><value>已安排后续批次</value></data>
   <data name="Maintenance_State_WaitingForIdle" xml:space="preserve"><value>等待空闲，将以低占用执行</value></data>
   <data name="Maintenance_State_WaitingForCloud" xml:space="preserve"><value>等待云上传释放本地保护</value></data>
+  <data name="Maintenance_State_WaitingForAuthorization" xml:space="preserve"><value>等待本机备份授权</value></data>
   <data name="Maintenance_State_Preparing" xml:space="preserve"><value>正在检查保留规则与恢复依赖</value></data>
   <data name="Maintenance_State_Committing" xml:space="preserve"><value>正在安全提交，完成后可暂停</value></data>
   <data name="Maintenance_State_Reclaiming" xml:space="preserve"><value>正在分批回收旧归档</value></data>

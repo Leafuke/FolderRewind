@@ -257,11 +257,13 @@ public sealed class HistoryMaintenanceTests
     }
 
     [TestMethod]
-    public async Task CloudReleaseRetriesSameGenerationWithoutAnotherBackup()
+    [DataRow(HistoryMaintenanceState.WaitingForCloud)]
+    [DataRow(HistoryMaintenanceState.WaitingForAuthorization)]
+    public async Task ReleasingProtectionRetriesSameGenerationWithoutAnotherBackup(HistoryMaintenanceState waiting)
     {
         var clock = new Clock(); var store = Store(); bool held = true; int calls = 0;
         await using var coordinator = new HistoryMaintenanceCoordinator(Idle, () => false,
-            (_, _, _) => { calls++; return Task.FromResult(held ? HistoryMaintenanceState.WaitingForCloud : HistoryMaintenanceState.Completed); }, clock);
+            (_, _, _) => { calls++; return Task.FromResult(held ? waiting : HistoryMaintenanceState.Completed); }, clock);
         coordinator.Request(store, "capture"); clock.Advance(120); await Samples(coordinator);
         Assert.AreEqual(1, calls); Assert.IsTrue(store.Read().HasPending);
         await coordinator.RunOnceAsync(); Assert.AreEqual(1, calls);

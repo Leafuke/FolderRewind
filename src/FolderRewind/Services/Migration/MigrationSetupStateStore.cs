@@ -16,19 +16,26 @@ internal static class MigrationSetupStateStore
     internal static bool IsPending(string directory, string id) => IsBackupPending(directory, id);
     internal static bool IsBackupPending(string directory, string id) => IsPendingSafely(directory, id, false);
     internal static bool IsCloudPending(string directory, string id) => IsPendingSafely(directory, id, true);
-    private static bool IsPendingSafely(string directory, string id, bool cloud)
+    internal static bool IsBackupPending(string directory, string id, string? expectedAdoptionToken)
+        => IsPendingSafely(directory, id, false, expectedAdoptionToken);
+    internal static bool IsCloudPending(string directory, string id, string? expectedAdoptionToken)
+        => IsPendingSafely(directory, id, true, expectedAdoptionToken);
+    private static bool IsPendingSafely(string directory, string id, bool cloud, string? expectedAdoptionToken = null)
     {
-        try { return IsCapabilityPending(directory, id, cloud); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
+        try { return IsCapabilityPending(directory, id, cloud, expectedAdoptionToken); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
         { return true; } // A damaged project record must not stop other projects' scheduler snapshots.
     }
     internal static void Validate(string directory, string id)
     {
         if (Token(directory, id) is not null) _ = Read(directory, id);
     }
-    private static bool IsCapabilityPending(string directory, string id, bool cloud)
+    private static bool IsCapabilityPending(string directory, string id, bool cloud, string? expectedAdoptionToken)
     {
-        var token = Token(directory, id);
+        var adopted = CloudAdoptionStateStore.RequiredToken(directory, new(id), expectedAdoptionToken);
+        if (adopted is not null && CloudAdoptionStateStore.Load(directory, new(id))?.Phase != CloudAdoptionPhase.Active)
+            return true;
+        var token = adopted ?? Token(directory, id);
         if (token is not null)
         {
             var permissions = Read(directory, id);
@@ -38,6 +45,7 @@ internal static class MigrationSetupStateStore
             }
             else
             {
+                if (adopted is not null) return true;
                 // Preserve confirmations issued by the first migration implementation.
                 var confirmed = PathFor(directory, id, ".confirmed");
                 if (!File.Exists(confirmed) || File.ReadAllText(confirmed) != token) return true;
@@ -53,6 +61,8 @@ internal static class MigrationSetupStateStore
         {
             var token = Token(directory, id);
             if (token is null) return;
+            if (CloudAdoptionStateStore.Load(directory, new(id)) is { Phase: not CloudAdoptionPhase.Active })
+                throw new InvalidOperationException("Cloud project adoption has not finished activating.");
             var previous = Read(directory, id);
             if (previous is null)
             {
@@ -78,6 +88,8 @@ internal static class MigrationSetupStateStore
     internal static bool HasRequirement(string directory, string id) => Token(directory, id) is not null;
     private static string? Token(string directory, string id)
     {
+        var adoptionToken = CloudAdoptionStateStore.RequiredToken(directory, new(id));
+        if (adoptionToken is not null) return adoptionToken;
         var configToken = new ConfigImportTransactionStore(Path.Combine(directory, "config.json")).PendingToken(id);
         if (configToken is not null) return configToken;
         var paths = HistoryRepositoryPaths.ForConfigDirectory(directory, new HistoryConfigId(id));
