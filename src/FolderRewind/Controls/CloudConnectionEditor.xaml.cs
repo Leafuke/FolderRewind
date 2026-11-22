@@ -115,7 +115,11 @@ public sealed partial class CloudConnectionEditor : UserControl
                     break;
                 case 3:
                     await ViewModel.ValidateReauthenticationTargetAsync(token);
-                    if (ViewModel.RecoveryMode) await ViewModel.BrowseAsync(token);
+                    if (ViewModel.RecoveryMode)
+                    {
+                        if (await ViewModel.TryUseCachedRecoveryLocationAsync(token)) break;
+                        await ViewModel.BrowseAsync(token);
+                    }
                     else { await ViewModel.VerifyWriteAsync(token); if (!ViewModel.HasCurrentWriteEvidence) return; }
                     if (ViewModel.IsProject && !ViewModel.RecoveryMode) await ViewModel.LoadVersionsAsync(token);
                     ViewModel.AcceptLocation();

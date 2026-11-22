@@ -67,36 +67,4 @@ public sealed partial class CloudSetupViewModel
         return failed ? CloudFailurePresentation.Message(CloudFailurePresentation.Kind("", job.Diagnostic)) + "\n" + protection : protection;
     }
 
-    private async Task<string> RepositoryLabelAsync(RcloneExecutionContext context, string folder, CancellationToken token)
-    {
-        var descriptorBytes = await RcloneConnectionService.RunBytesAsync(context.CreateStartInfo(["cat",
-            CloudRemotePath.Append(context.RemoteRoot, "_folderrewind/history", folder, "repository.json")]), OnboardingOperationBudgets.RemoteBrowse, token, 4096);
-        var descriptor = FolderRewind.History.Storage.HistoryRepositoryDescriptor.Parse(descriptorBytes);
-        if (FolderRewind.History.Storage.HistoryRepositoryPaths.EncodeConfigPathSegment(descriptor.ConfigId) != folder)
-            throw new InvalidDataException("Repository identity differs from its directory.");
-        var display = await CloudRepositoryDisplayService.ReadAsync(context, descriptor.ConfigId, token);
-        var shortId = descriptor.ConfigId.Value[..Math.Min(12, descriptor.ConfigId.Value.Length)];
-        if (display is not null) return I18n.Format("CloudRecovery_NamedOption", display.ProjectName,
-            UserDisplayFormatter.LongDateTime(display.LatestVersionUtc.LocalDateTime), shortId);
-        // Older repositories only contain source names in their metadata. No payload is downloaded.
-        var root = Path.Combine(ConfigService.ConfigDirectory, "onboarding", "cloud-list", Guid.NewGuid().ToString("N"));
-        var runtime = new HistoryRuntime(new FolderRewind.History.Storage.FileHistoryRepository(descriptor.ConfigId,
-            new FolderRewind.History.Storage.HistoryRepositoryPaths(root)));
-        try
-        {
-            await runtime.InitializeAsync(token);
-            var pull = await new FolderRewind.History.Cloud.HistoryMetadataSyncService(runtime, new RcloneNativeHistoryTransport(context)).PullAsync(token);
-            if (!pull.Succeeded) return I18n.Format("CloudRecovery_UnnamedOption", shortId);
-            var latest = (await runtime.Query.GetAllVersionsAsync(token)).OrderByDescending(v => v.CreatedAtUtc).FirstOrDefault();
-            return latest is null ? I18n.Format("CloudRecovery_UnnamedOption", shortId)
-                : I18n.Format("CloudRecovery_NamedOption", latest.SourceDescriptorSnapshot.DisplayName,
-                    UserDisplayFormatter.LongDateTime(latest.CreatedAtUtc.LocalDateTime), shortId);
-        }
-        finally
-        {
-            await runtime.DisposeAsync();
-            try { Directory.Delete(root, true); }
-            catch (IOException error) { LogService.LogWarning(error.GetType().Name, nameof(CloudSetupViewModel)); }
-        }
-    }
 }

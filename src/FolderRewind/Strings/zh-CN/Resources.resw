@@ -7640,6 +7640,23 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudRecovery_DisplayPublishFailed" xml:space="preserve"><value>“{0}”已上传，云恢复列表的项目名称尚未更新，下次上传时会重试。</value></data>
   <data name="CloudRecovery_NamedOption" xml:space="preserve"><value>{0} · {1} · ID {2}</value></data>
   <data name="CloudRecovery_UnnamedOption" xml:space="preserve"><value>云备份项目 · ID {0}</value></data>
+  <data name="CloudRecovery_AutoRefresh.Content" xml:space="preserve"><value>停留此页时每 15 分钟刷新</value></data>
+  <data name="CloudRecovery_PreviousPage.Content" xml:space="preserve"><value>上一页</value></data>
+  <data name="CloudRecovery_NextPage.Content" xml:space="preserve"><value>下一页</value></data>
+  <data name="CloudRecovery_PageSummary" xml:space="preserve"><value>第 {0} 页，共 {1} 页</value></data>
+  <data name="CloudRecovery_CachedLocation" xml:space="preserve"><value>此云位置的项目列表已保存在本机。打开后会尝试刷新。</value></data>
+  <data name="CloudRecovery_LastDirectoryRefresh" xml:space="preserve"><value>上次完整刷新于 {0}</value></data>
+  <data name="CloudRecovery_LastHistoryRefresh" xml:space="preserve"><value>上次完整读取历史于 {0}</value></data>
+  <data name="CloudRecovery_PreviousProjects" xml:space="preserve"><value>正在显示此前确认的云端项目。</value></data>
+  <data name="CloudRecovery_PreviousVersions" xml:space="preserve"><value>正在显示此设备已读取的历史版本。</value></data>
+  <data name="CloudRecovery_NoProjects" xml:space="preserve"><value>此位置没有云端备份项目。</value></data>
+  <data name="CloudRecovery_DiscoveryListingIncomplete" xml:space="preserve"><value>云端项目列表未能完整刷新。</value></data>
+  <data name="CloudRecovery_DiscoveryRepositoryMissing" xml:space="preserve"><value>未找到所需的云端历史仓库或描述符。</value></data>
+  <data name="CloudRecovery_DiscoveryInvalidDescriptor" xml:space="preserve"><value>云端历史描述符与仓库身份不符，或其格式无效。</value></data>
+  <data name="CloudRecovery_DiscoveryHistoryIncomplete" xml:space="preserve"><value>云端仓库缺少读取完整历史所需的数据。</value></data>
+  <data name="CloudRecovery_DiscoveryIncompatibleHistory" xml:space="preserve"><value>此版本的 FolderRewind 无法读取该云端仓库的历史格式。</value></data>
+  <data name="CloudRecovery_DiscoveryIntegrityConflict" xml:space="preserve"><value>云端历史未通过内容或身份校验。</value></data>
+  <data name="CloudRecovery_DiscoveryAccessUnconfirmed" xml:space="preserve"><value>无法确认云端历史的读取状态，请刷新后重试。</value></data>
   <data name="CloudRecovery_LoadingOption" xml:space="preserve"><value>正在读取项目信息 · ID {0}</value></data>
   <data name="CloudRecovery_UnavailableOption" xml:space="preserve"><value>项目信息暂不可读 · ID {0}（可重试分析）</value></data>
   <data name="SettingsProject_Conflict" xml:space="preserve"><value>项目的{0}已变化，当前编辑已保留。可继续编辑，或重新加载最新设置。</value></data>

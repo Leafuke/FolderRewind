@@ -15,9 +15,20 @@
    <Button x:Uid="CloudRepair_Action" Click="OnBack" Visibility="{x:Bind ViewModel.HasRepair, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
    <Button x:Name="Reconnect" x:Uid="CloudRecovery_ReconnectProject" Click="OnReconnect"/>
    <StackPanel x:Name="DiscoverPanel" Spacing="12">
-    <Button AutomationProperties.AutomationId="CloudDiscoverProjects" x:Uid="CloudRecovery_Discover" Click="OnDiscover"/>
-    <ComboBox x:Uid="CloudRecovery_Repository_Input" ItemsSource="{x:Bind ViewModel.RecoveryRepositories, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedRepositoryIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
-    <Button AutomationProperties.AutomationId="CloudAnalyzeProject" x:Uid="CloudRecovery_Analyze" Click="OnAnalyze"/>
+    <Button AutomationProperties.AutomationId="CloudDiscoverProjects" x:Uid="CloudRecovery_Discover" Click="OnDiscover" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
+    <CheckBox x:Uid="CloudRecovery_AutoRefresh" IsChecked="{x:Bind ViewModel.RefreshRecoveryAutomatically, Mode=OneWay}" Checked="OnRefreshModeChanged" Unchecked="OnRefreshModeChanged"/>
+    <TextBlock AutomationProperties.AutomationId="CloudDiscoveryCatalogStatus" AutomationProperties.LiveSetting="Polite"
+        Text="{x:Bind ViewModel.DiscoveryCatalogStatus, Mode=OneWay}" TextWrapping="Wrap"
+        Visibility="{x:Bind ViewModel.HasDiscoveryCatalogStatus, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+    <ComboBox x:Uid="CloudRecovery_Repository_Input" AutomationProperties.AutomationId="CloudRecoveryRepository"
+        ItemsSource="{x:Bind ViewModel.RecoveryRepositories, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedRepositoryIndex, Mode=TwoWay}"
+        HorizontalAlignment="Stretch" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
+    <StackPanel Spacing="8" Orientation="Horizontal" Visibility="{x:Bind ViewModel.CanPageRecovery, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+     <Button x:Uid="CloudRecovery_PreviousPage" IsEnabled="{x:Bind ViewModel.CanReturnRecoveryPage, Mode=OneWay}" Click="OnPreviousRecoveryPage"/>
+     <TextBlock Text="{x:Bind ViewModel.RecoveryPageSummary, Mode=OneWay}" VerticalAlignment="Center"/>
+     <Button x:Uid="CloudRecovery_NextPage" IsEnabled="{x:Bind ViewModel.CanAdvanceRecoveryPage, Mode=OneWay}" Click="OnNextRecoveryPage"/>
+    </StackPanel>
+    <Button AutomationProperties.AutomationId="CloudAnalyzeProject" x:Uid="CloudRecovery_Analyze" Click="OnAnalyze" IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
    </StackPanel>
    <ComboBox x:Uid="CloudSetup_Version_Input" ItemsSource="{x:Bind ViewModel.Versions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedVersionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
    <PasswordBox x:Name="RecoveryPassword" x:Uid="CloudRecovery_Password_Input" Header="{x:Bind PasswordLabel, Mode=OneTime}"/>

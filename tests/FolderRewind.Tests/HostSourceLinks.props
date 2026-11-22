@@ -14,6 +14,9 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudFailurePresentation.cs" Link="Host/Services/Cloud/CloudFailurePresentation.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudConnectionObservationStore.cs" Link="Host/Services/Cloud/CloudConnectionObservationStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDisplayService.cs" Link="Host/Services/Cloud/CloudRepositoryDisplayService.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryCache.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryCache.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryReader.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryReader.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryService.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferManifest.cs" Link="Host/Services/Cloud/FolderTransferManifest.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.cs" Link="Host/Services/Cloud/FolderTransferService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.Receive.cs" Link="Host/Services/Cloud/FolderTransferService.Receive.cs" />

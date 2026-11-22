@@ -7640,6 +7640,23 @@ The environment and authorization are checked before startup.</value></data>
   <data name="CloudRecovery_DisplayPublishFailed" xml:space="preserve"><value>“{0}” was uploaded. Its name in the recovery list could not be updated; the next upload will retry.</value></data>
   <data name="CloudRecovery_NamedOption" xml:space="preserve"><value>{0} · {1} · ID {2}</value></data>
   <data name="CloudRecovery_UnnamedOption" xml:space="preserve"><value>Cloud backup project · ID {0}</value></data>
+  <data name="CloudRecovery_AutoRefresh.Content" xml:space="preserve"><value>Refresh every 15 minutes on this page</value></data>
+  <data name="CloudRecovery_PreviousPage.Content" xml:space="preserve"><value>Previous page</value></data>
+  <data name="CloudRecovery_NextPage.Content" xml:space="preserve"><value>Next page</value></data>
+  <data name="CloudRecovery_PageSummary" xml:space="preserve"><value>Page {0} of {1}</value></data>
+  <data name="CloudRecovery_CachedLocation" xml:space="preserve"><value>The project list for this cloud location is saved on this device. Opening it will try to refresh the list.</value></data>
+  <data name="CloudRecovery_LastDirectoryRefresh" xml:space="preserve"><value>Last complete project refresh at {0}</value></data>
+  <data name="CloudRecovery_LastHistoryRefresh" xml:space="preserve"><value>Last complete history refresh at {0}</value></data>
+  <data name="CloudRecovery_PreviousProjects" xml:space="preserve"><value>Showing previously confirmed cloud projects.</value></data>
+  <data name="CloudRecovery_PreviousVersions" xml:space="preserve"><value>Showing history versions previously read on this device.</value></data>
+  <data name="CloudRecovery_NoProjects" xml:space="preserve"><value>There are no cloud backup projects at this location.</value></data>
+  <data name="CloudRecovery_DiscoveryListingIncomplete" xml:space="preserve"><value>The cloud project list could not be fully refreshed.</value></data>
+  <data name="CloudRecovery_DiscoveryRepositoryMissing" xml:space="preserve"><value>A required cloud history repository or descriptor was missing.</value></data>
+  <data name="CloudRecovery_DiscoveryInvalidDescriptor" xml:space="preserve"><value>A cloud history descriptor has an invalid format or a different repository identity.</value></data>
+  <data name="CloudRecovery_DiscoveryHistoryIncomplete" xml:space="preserve"><value>The cloud repository is missing data needed to read the full history.</value></data>
+  <data name="CloudRecovery_DiscoveryIncompatibleHistory" xml:space="preserve"><value>This version of FolderRewind cannot read the cloud repository’s history format.</value></data>
+  <data name="CloudRecovery_DiscoveryIntegrityConflict" xml:space="preserve"><value>Cloud history did not pass its content or identity check.</value></data>
+  <data name="CloudRecovery_DiscoveryAccessUnconfirmed" xml:space="preserve"><value>Cloud history access could not be confirmed. Refresh and try again.</value></data>
   <data name="CloudRecovery_LoadingOption" xml:space="preserve"><value>Reading project information · ID {0}</value></data>
   <data name="CloudRecovery_UnavailableOption" xml:space="preserve"><value>Project information unavailable · ID {0} (retry analysis)</value></data>
   <data name="SettingsProject_Conflict" xml:space="preserve"><value>The project’s {0} changed. Your edits are preserved. Continue editing or reload the latest settings.</value></data>

@@ -30,9 +30,12 @@ internal static class RcloneCredentialStore
     }
 
     internal static bool HasFreshOrigin(string source, bool managed)
+        => GetTrustedOriginRevision(source, managed) is not null;
+
+    internal static string? GetTrustedOriginRevision(string source, bool managed, byte[]? current = null)
     {
         var path = source + OriginSuffix;
-        if (!managed || !File.Exists(path)) return false;
+        if (!managed || !File.Exists(path)) return null;
         try
         {
             RcloneCredentialRefresh.RejectReparsePoints(path);
@@ -44,7 +47,8 @@ internal static class RcloneCredentialStore
             var origin = JsonSerializer.Deserialize(bytes, CredentialRefreshJsonContext.Default.CredentialOrigin);
             if (origin is null || origin.Version != 1 || origin.StorageKey != RcloneConnectionDiagnostics.StorageKey(source)
                 || origin.InitialRevision is not { Length: 64 } || !origin.InitialRevision.All(Uri.IsHexDigit)) throw new JsonException();
-            return RcloneCredentialRefresh.AcceptsFrozenRevision(source, origin.InitialRevision, RcloneExecutionContext.ReadConfigurationBytes(source));
+            return RcloneCredentialRefresh.AcceptsFrozenRevision(source, origin.InitialRevision,
+                current ?? RcloneExecutionContext.ReadConfigurationBytes(source)) ? origin.InitialRevision : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
