@@ -16,7 +16,8 @@ namespace FolderRewind.History.Storage;
 
 internal sealed record HistoryStorageSource(SourceId Id, string DisplayName, string Path);
 internal sealed record HistoryStorageProject(HistoryConfigId Id, string Name, string BackupRoot,
-    HistoryRepositoryPaths Repository, IReadOnlyList<HistoryStorageSource> Sources, string? StoredConfigId = null);
+    HistoryRepositoryPaths Repository, IReadOnlyList<HistoryStorageSource> Sources, string? StoredConfigId = null,
+    string? ConfigDirectory = null);
 internal sealed record HistoryStorageConflict(string Path, HistoryStorageProject Project, bool OwnershipUnknown);
 internal sealed class HistoryStorageConflictException(HistoryStorageConflict conflict)
     : IOException(conflict.OwnershipUnknown ? "Local backup ownership could not be verified." : "Another project or source owns the local backup storage.")
@@ -116,6 +117,10 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
         {
             token.ThrowIfCancellationRequested();
             var own = project.Id == owner;
+            if (own && project.ConfigDirectory is { } configDirectory
+                && Path.IsPathFullyQualified(project.BackupRoot)
+                && UsesConfiguredRoot(project.BackupRoot, targets))
+                ProjectBackupRootReservation.RequireRecordedOwnership(project.BackupRoot, owner, configDirectory);
             if (!own || source is not null)
                 foreach (var slot in StorageSlots(project, own ? source : null, includeProjectSlots: !own))
                     Compare(project, slot, targets);
@@ -221,6 +226,17 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
 
     private static bool Overlaps(string first, string second)
         => DirectoryPathBoundary.Contains(first, second) || DirectoryPathBoundary.Contains(second, first);
+
+    private static bool UsesConfiguredRoot(string root, IReadOnlyList<StorageLocation> targets)
+    {
+        if (targets.Any(target => DirectoryPathBoundary.Contains(root, target.LogicalPath))) return true;
+        try
+        {
+            using var configured = StorageLocation.Bind(root);
+            return targets.Any(target => DirectoryPathBoundary.Contains(configured.PhysicalPath, target.PhysicalPath));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private static bool Exists(string path)
     {

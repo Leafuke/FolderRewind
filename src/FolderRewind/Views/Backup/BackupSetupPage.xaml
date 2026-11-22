@@ -60,7 +60,7 @@
       </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
      </settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_NameCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.Name, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
-     <settings:SettingsCard x:Uid="Setup_LocationCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.Destination, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
+     <settings:SettingsCard x:Uid="Setup_ActualBackupRootCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.PlannedDestination, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_KindCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.KindDisplay, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_EncryptionCard"><TextBlock Text="{x:Bind ViewModel.EncryptionDisplay, Mode=OneWay}"/></settings:SettingsCard>
     </StackPanel>

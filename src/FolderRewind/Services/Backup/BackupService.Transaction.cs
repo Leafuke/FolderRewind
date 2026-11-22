@@ -129,6 +129,7 @@ public static partial class BackupService
         var operationLease = existingOperation ?? ownedOperation!;
         var operationRuntime = NativeHistoryCoreGateway.GetRequiredRuntime(config.Id);
         operationLease.Require(operationRuntime.ConfigId);
+        await ProjectBackupRelocationService.RecoverAsync(config, operationRuntime, cancellationToken, insideOperation: true).ConfigureAwait(false);
         using var journalReads = operationRuntime.Repository.Journals.BeginReadScope();
         using var captureOwnership = Plugin.Runtime.Artifacts.NativeArtifactStore.TrackConfigurationCapture(config.Id);
         if (invocationOptions.ConfigurationHandoff is { } handoff)

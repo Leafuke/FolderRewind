@@ -64,7 +64,7 @@ public sealed partial class ConfigSettingsDialogViewModel
         RefreshSemanticAvailability();
         if (ExperimentalSemanticBackupEnabled && _semanticUnavailableReason is not null)
             return I18n.GetString(_semanticUnavailableReason);
-        foreach (var folder in Config.SourceFolders ?? new ObservableCollection<ManagedFolder>())
+        foreach (var folder in _editingDraft is null ? Config.SourceFolders ?? new ObservableCollection<ManagedFolder>() : [])
         {
             if (!BackupStoragePathService.TryResolveBackupStoragePaths(
                     Config.DestinationPath,

@@ -5196,7 +5196,7 @@ Pull Request：{1}</value>
   <data name="Setup_Discard.Content" xml:space="preserve"><value>丢弃已保存草稿</value></data>
   <data name="Setup_Name.Header" xml:space="preserve"><value>备份项目名称</value></data>
   <data name="Setup_Destination.Header" xml:space="preserve"><value>备份保存位置</value></data>
-  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>选择保存目录</value></data>
+  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>选择父目录</value></data>
   <data name="Setup_LocationHelp.Text" xml:space="preserve"><value>使用项目当前规则。新建普通项目沿用标准资源与保留策略，不自动开启周期备份或云上传。同一设备的副本不能保证应对设备损坏。</value></data>
   <data name="Setup_ConfirmHelp.Text" xml:space="preserve"><value>请核对本次保护范围与保存位置。可以创建后立即备份，也可以稍后手动备份。</value></data>
   <data name="Setup_ViewProject.Content" xml:space="preserve"><value>打开项目</value></data>
@@ -5581,7 +5581,21 @@ Pull Request：{1}</value>
   <data name="Setup_SelectScenario" xml:space="preserve"><value>选择备份场景</value></data>
   <data name="Setup_StepNumber" xml:space="preserve"><value>步骤 {0} / 3</value></data>
   <data name="Setup_NameCard.Header" xml:space="preserve"><value>项目名称</value></data>
-  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>保存位置</value></data>
+  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>备份父目录</value></data>
+  <data name="Setup_ActualBackupRootCard.Header" xml:space="preserve"><value>实际备份目录</value></data>
+  <data name="BackupStorage_MoveRequired" xml:space="preserve"><value>项目已有备份。请使用“迁到独立目录”保留并核验已有备份。</value></data>
+  <data name="BackupStorage_OwnershipUnavailable" xml:space="preserve"><value>无法确认这个备份目录的归属，请检查路径或选择其他父目录。</value></data>
+  <data name="BackupStorage_Inspect.Content" xml:space="preserve"><value>检查备份目录</value></data>
+  <data name="BackupStorage_Move.Content" xml:space="preserve"><value>迁到独立目录</value></data>
+  <data name="BackupStorage_InspectionSource" xml:space="preserve"><value>项目 {0} · 来源 {1}&#10;归档目录 {2}&#10;旧元数据目录 {3}&#10;来源历史版本数 {4}</value></data>
+  <data name="BackupStorage_InspectionUnknown" xml:space="preserve"><value>待核验</value></data>
+  <data name="BackupStorage_InspectionConflict" xml:space="preserve"><value>与项目 {0} 的本地备份归属冲突。</value></data>
+  <data name="BackupStorage_InspectionClear" xml:space="preserve"><value>未发现该来源的归属冲突。</value></data>
+  <data name="BackupStorage_MoveSaveEdits" xml:space="preserve"><value>请先保存或取消当前设置修改，再迁移备份目录。</value></data>
+  <data name="BackupStorage_MoveConfirmation" xml:space="preserve"><value>将备份从 {0} 复制到 {1}。核验完成后切换项目位置，保留原始归档。</value></data>
+  <data name="BackupStorage_MoveComplete" xml:space="preserve"><value>已核验并切换到 {0}。原始归档仍在原目录。</value></data>
+  <data name="BackupStorage_MovePendingHistory" xml:space="preserve"><value>有进行中的历史维护或归档事务。请完成后重试迁移。</value></data>
+  <data name="BackupStorage_ResumeMove" xml:space="preserve"><value>已有待续办的迁移，请选择上次使用的父目录。</value></data>
   <data name="Setup_KindCard.Header" xml:space="preserve"><value>项目类型</value></data>
   <data name="Setup_IconCard.Header" xml:space="preserve"><value>图标</value></data>
   <data name="Setup_ReviewContent.Header" xml:space="preserve"><value>备份内容</value></data>

@@ -40,6 +40,10 @@ public sealed partial class ConfigSettingsPage
 
     private void OnOpenDestinationClick(object sender, RoutedEventArgs e)
         => ExecuteAction(ConfigSettingsAction.OpenDestination);
+    private void OnInspectBackupRootClick(object sender, RoutedEventArgs e)
+        => TaskObserver.Observe(ShowChildAndRestoreAsync(ConfigSettingsAction.InspectBackupRoot), nameof(ConfigSettingsPage));
+    private void OnMoveBackupRootClick(object sender, RoutedEventArgs e)
+        => TaskObserver.Observe(ShowChildAndRestoreAsync(ConfigSettingsAction.MoveBackupRoot), nameof(ConfigSettingsPage));
 
     private void OnSaveAsTemplateClick(object sender, RoutedEventArgs e)
         => TaskObserver.Observe(ShowChildAndRestoreAsync(ConfigSettingsAction.SaveAsTemplate), nameof(ConfigSettingsPage));

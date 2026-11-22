@@ -455,7 +455,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         .Select(resource => resource.Candidate)
         .ToList();
 
-    public BackupConfigDraftCommitResult CommitDrafts()
+    public async Task<BackupConfigDraftCommitResult> CommitDraftsAsync()
     {
         if (IsBusy)
         {
@@ -477,7 +477,10 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             item.Draft.ProposedConfig.Name = item.ConfigName.Trim();
             item.Draft.ProposedConfig.DestinationPath = item.DestinationPath.Trim();
         }
-        var result = DiscoveryDraftService.Commit(Drafts.Select(item => item.Draft));
+        BackupConfigDraftCommitResult result;
+        IsBusy = true;
+        try { result = await DiscoveryDraftService.CommitAsync(Drafts.Select(item => item.Draft)); }
+        finally { IsBusy = false; }
         if (result.Success)
         {
             Drafts.Clear();
@@ -488,7 +491,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         return result;
     }
 
-    public BackupConfigDraftCommitResult CommitPluginBatch()
+    public async Task<BackupConfigDraftCommitResult> CommitPluginBatchAsync()
     {
         if (!CanCommitPluginBatch || _pluginBatchPlan == null)
         {
@@ -498,7 +501,10 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             };
         }
 
-        var result = DiscoveryDraftService.Commit(_pluginBatchPlan.Drafts);
+        BackupConfigDraftCommitResult result;
+        IsBusy = true;
+        try { result = await DiscoveryDraftService.CommitAsync(_pluginBatchPlan.Drafts); }
+        finally { IsBusy = false; }
         if (result.Success)
         {
             _pluginBatchPlan = null;
@@ -516,6 +522,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         var saved = SetupReentry?.ResumingSelections.SingleOrDefault(s => s.Identity.HasSameStableIdentity(config.DiscoveryOrigin?.Identity));
         if (saved is not null)
         {
+            if (Guid.TryParse(saved.ConfigId, out var draftId) && draftId != Guid.Empty) config.Id = draftId.ToString("D");
             config.Name = saved.Name; config.DestinationPath = saved.DestinationPath;
             if (!string.Equals(saved.Kind.OwnerId, config.Kind.OwnerId, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(saved.Kind.KindId, config.Kind.KindId, StringComparison.Ordinal))

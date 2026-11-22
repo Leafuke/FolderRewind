@@ -14,6 +14,64 @@ namespace FolderRewind.Tests;
 public sealed class HistoryRewriteStorageTests
 {
     [TestMethod]
+    public async Task StableRootRecordsConfigOwnershipAndRejectsAMarkerlessReplacement()
+    {
+        await using var fixture = new HistoryChainRewriteFixture();
+        await fixture.InitializeAsync();
+        var parent = Path.Combine(fixture.Root, "shared");
+        var config = Path.Combine(fixture.Root, "config");
+        string active;
+        using (var reservation = ProjectBackupRootReservation.Reserve(parent, fixture.Config))
+        {
+            active = reservation.Root;
+            reservation.Record(config);
+            reservation.Keep();
+        }
+        Assert.AreEqual(ProjectBackupRootReservation.PreviewPath(parent, fixture.Config), active);
+        using (var reopened = ProjectBackupRootReservation.Reserve(parent, fixture.Config)) reopened.Verify();
+        ProjectBackupRootReservation.RequireRecordedOwnership(active, fixture.Config, config);
+        Directory.Move(active, active + "-original");
+        Directory.CreateDirectory(active);
+        File.WriteAllText(Path.Combine(active, "user-entry"), "keep");
+        Assert.ThrowsExactly<IOException>(() => ProjectBackupRootReservation.RequireRecordedOwnership(active, fixture.Config, config));
+        Assert.ThrowsExactly<IOException>(() => ProjectBackupRootReservation.Reserve(parent, fixture.Config));
+        Assert.AreEqual("keep", File.ReadAllText(Path.Combine(active, "user-entry")));
+    }
+
+    [TestMethod]
+    public async Task StableRootRejectsParentAliasRetargetAndRollsBackOnlyAnOwnedEmptyChild()
+    {
+        await using var fixture = new HistoryChainRewriteFixture();
+        await fixture.InitializeAsync();
+        var config = Path.Combine(fixture.Root, "config");
+        var first = Path.Combine(fixture.Root, "first-parent");
+        var second = Path.Combine(fixture.Root, "second-parent");
+        Directory.CreateDirectory(first); Directory.CreateDirectory(second);
+        var alias = Path.Combine(fixture.Root, "chosen-alias");
+        Directory.CreateSymbolicLink(alias, first);
+        string active;
+        using (var reserve = ProjectBackupRootReservation.Reserve(alias, fixture.Config))
+        { active = reserve.Root; reserve.Record(config); reserve.Keep(); }
+        Directory.Delete(alias);
+        Directory.CreateSymbolicLink(alias, second);
+        Directory.CreateDirectory(active);
+        File.Copy(Directory.EnumerateFiles(ProjectBackupRootReservation.PreviewPath(first, fixture.Config)).Single(),
+            Path.Combine(active, ".folderrewind-project.json"));
+        Assert.ThrowsExactly<IOException>(() => ProjectBackupRootReservation.RequireRecordedOwnership(active, fixture.Config, config));
+
+        var unused = new HistoryConfigId(Guid.NewGuid().ToString());
+        string unusedRoot;
+        using (var reserve = ProjectBackupRootReservation.Reserve(second, unused))
+        { unusedRoot = reserve.Root; reserve.Record(config); }
+        Assert.IsFalse(Directory.Exists(unusedRoot));
+        var reserved = ProjectBackupRootReservation.PreviewPath(second, unused);
+        Directory.CreateDirectory(reserved);
+        File.WriteAllText(Path.Combine(reserved, "user-entry"), "keep");
+        Assert.ThrowsExactly<IOException>(() => ProjectBackupRootReservation.Reserve(second, unused));
+        Assert.AreEqual("keep", File.ReadAllText(Path.Combine(reserved, "user-entry")));
+    }
+
+    [TestMethod]
     public async Task SharedParentAllowsDisjointSlotsAndDetectsSanitizedCollisionThroughAlias()
     {
         await using var first = new HistoryChainRewriteFixture();

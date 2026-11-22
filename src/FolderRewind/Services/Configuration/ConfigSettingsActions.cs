@@ -17,7 +17,7 @@ using Microsoft.UI.Xaml.Automation;
 
 namespace FolderRewind.Services;
 
-internal enum ConfigSettingsAction { Browse, OpenDestination, OpenConfigFolder, OpenConfigFile, SaveAsTemplate, OpenCloudSync, CleanNow, CleanupReport }
+internal enum ConfigSettingsAction { Browse, OpenDestination, OpenConfigFolder, OpenConfigFile, SaveAsTemplate, OpenCloudSync, CleanNow, CleanupReport, InspectBackupRoot, MoveBackupRoot }
 
 internal interface IConfigSettingsActions
 {
@@ -51,8 +51,45 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
         ConfigSettingsAction.OpenCloudSync => OpenCloudSyncAsync(),
         ConfigSettingsAction.CleanNow => OpenCleanupAsync(false),
         ConfigSettingsAction.CleanupReport => OpenCleanupAsync(true),
+        ConfigSettingsAction.InspectBackupRoot => InspectBackupRootAsync(),
+        ConfigSettingsAction.MoveBackupRoot => MoveBackupRootAsync(),
         _ => Task.CompletedTask
     };
+    private async Task InspectBackupRootAsync()
+    {
+        var project = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == Config.Id);
+        var items = await ProjectArchiveStorage.InspectAsync(project, _token);
+        var lines = items.Select(item =>
+            I18n.Format("BackupStorage_InspectionSource", item.Project, item.Source, item.ArchiveSlot, item.MetadataSlot,
+                item.Versions?.ToString() ?? I18n.GetString("BackupStorage_InspectionUnknown"))
+            + Environment.NewLine + (item.OwnershipUnknown ? I18n.GetString("BackupStorage_OwnershipUnavailable")
+                : item.Conflict is { } conflict ? I18n.Format("BackupStorage_InspectionConflict", conflict) : I18n.GetString("BackupStorage_InspectionClear")));
+        await AppDialogService.Default.ShowMessageAsync(I18n.GetString("BackupStorage_Inspect.Content"),
+            items.Count == 0 ? I18n.GetString("BackupStorage_InspectionUnknown") : string.Join(Environment.NewLine + Environment.NewLine, lines),
+            XamlRoot, cancellationToken: _token);
+    }
+
+    private async Task MoveBackupRootAsync()
+    {
+        if (ViewModel.HasUnsavedChanges)
+        {
+            await AppDialogService.Default.ShowMessageAsync(I18n.GetString("BackupStorage_Move.Content"),
+                I18n.GetString("BackupStorage_MoveSaveEdits"), XamlRoot, cancellationToken: _token);
+            return;
+        }
+        var project = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == Config.Id);
+        var parent = await MainWindowService.PickFolderPathAsync("FolderRewind.ConfigSettings.MoveBackupRoot",
+            MainWindowService.SuggestedPickerLocation.ComputerFolder);
+        if (string.IsNullOrWhiteSpace(parent)) return;
+        var destination = History.Storage.ProjectBackupRootReservation.PreviewPath(parent, new(project.Id));
+        if (!await AppDialogService.Default.ConfirmAsync(I18n.GetString("BackupStorage_Move.Content"),
+            I18n.Format("BackupStorage_MoveConfirmation", project.DestinationPath, destination),
+            I18n.GetString("BackupStorage_Move.Content"), XamlRoot, cancellationToken: _token)) return;
+        var installed = await ProjectBackupRelocationService.MoveAsync(project, parent, _token);
+        ViewModel.BeginDraft(project.Id);
+        await AppDialogService.Default.ShowMessageAsync(I18n.GetString("BackupStorage_Move.Content"),
+            I18n.Format("BackupStorage_MoveComplete", installed), XamlRoot, cancellationToken: _token);
+    }
     private async Task OpenCleanupAsync(bool reportOnly)
     {
         var dialog = new HistoryCleanupDialog(ViewModel, reportOnly);

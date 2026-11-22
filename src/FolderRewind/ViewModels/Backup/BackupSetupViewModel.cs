@@ -1,4 +1,5 @@
 using FolderRewind.Models;
+using FolderRewind.History.Storage;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using System;
@@ -80,7 +81,19 @@ public sealed class BackupSetupViewModel : ViewModelBase
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
     public void ShowError(string message) { MessageSeverity = SetupMessageSeverity.Error; Message = message; }
     public string Name { get => Draft.Name; set { if (Draft.Name == value) return; Draft.Name = value; if (_selectedProject < ProjectNames.Count) ProjectNames[_selectedProject] = value; OnPropertyChanged(); Refresh(); } }
-    public string Destination { get => Draft.DestinationPath; set { if (Draft.DestinationPath == value) return; Draft.DestinationPath = value; OnPropertyChanged(); } }
+    public string Destination
+    {
+        get => Draft.DestinationPath;
+        set
+        {
+            if (Draft.DestinationPath == value) return;
+            Draft.DestinationPath = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PlannedDestination));
+        }
+    }
+    public string PlannedDestination => _created ? Destination : Path.IsPathFullyQualified(Destination)
+        ? ProjectBackupRootReservation.PreviewPath(Destination, new(Draft.Id)) : "";
     public IReadOnlyList<string> IconOptions => IconCatalog.ConfigIconGlyphs;
     // SelectedItem must use the collection's string instance. Restored JSON creates a
     // different instance; echoing the same glyph back into x:Bind can recurse in WinUI.
@@ -141,7 +154,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
     {
         SourcePaths.Clear(); foreach (var source in Draft.SourceFolders) SourcePaths.Add(source.Path);
         _selectedKind = Array.FindIndex(_kinds, k => k.Kind.OwnerId == Draft.Kind.OwnerId && k.Kind.KindId == Draft.Kind.KindId && k.IsEncrypted == Draft.IsEncrypted);
-        OnPropertyChanged(nameof(SelectedKindIndex)); OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Destination));
+        OnPropertyChanged(nameof(SelectedKindIndex)); OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Destination)); OnPropertyChanged(nameof(PlannedDestination));
         OnPropertyChanged(nameof(IconGlyph));
         Refresh();
     }
@@ -261,6 +274,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
             var selections = _projects.Select(p => new BackupSetupDraftSelection
             {
                 Identity = new() { ProviderId = p.DiscoveryOrigin?.Identity.ProviderId ?? "", DefinitionId = p.DiscoveryOrigin?.Identity.DefinitionId ?? "", SetId = p.DiscoveryOrigin?.Identity.SetId ?? "" },
+                ConfigId = p.Id,
                 Name = p.Name, DestinationPath = p.DestinationPath, Kind = new() { OwnerId = p.Kind.OwnerId, KindId = p.Kind.KindId }, IsEncrypted = p.IsEncrypted, IconGlyph = p.IconGlyph
             }).ToList();
             _draftGeneration = await BackupSetupSessionStore.SaveWithGenerationAsync(new() { DiscoveryReentry = _discoveryReentry, Selections = selections });
@@ -268,7 +282,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
             return;
         }
         // 有复杂预设的草稿由预设重建；此处只保存用户选择，不存 provider state/秘密。
-        _draftGeneration = await BackupSetupSessionStore.SaveWithGenerationAsync(new() { Name = Name, DestinationPath = Destination,
+        _draftGeneration = await BackupSetupSessionStore.SaveWithGenerationAsync(new() { ConfigId = Draft.Id, Name = Name, DestinationPath = Destination,
             Stage = Stage, SourcePaths = SourcePaths.ToList(), PresetShareId = _presetId,
             Kind = new() { OwnerId = Draft.Kind.OwnerId, KindId = Draft.Kind.KindId }, IsEncrypted = Draft.IsEncrypted, IconGlyph = Draft.IconGlyph });
         MessageSeverity = SetupMessageSeverity.Success;
@@ -302,6 +316,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
         }
         else Draft = new BackupConfig { Name = session.Name, DestinationPath = session.DestinationPath, Kind = session.Kind,
             IsEncrypted = session.IsEncrypted, IconGlyph = session.IconGlyph };
+        if (Guid.TryParse(session.ConfigId, out var draftId) && draftId != Guid.Empty) Draft.Id = draftId.ToString("D");
         _presetId = session.PresetShareId;
         Draft.Automation.AutoBackupEnabled = false; Draft.Cloud.Enabled = false;
         _projects.Clear(); _projects.Add(Draft); _selectedProject = 0;
@@ -312,7 +327,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
         Stage = BackupSetupStage.Content; // 不信任上次检查/就绪；不重放执行。
         _selectedKind = Array.FindIndex(_kinds, k => k.Kind.OwnerId == Draft.Kind.OwnerId && k.Kind.KindId == Draft.Kind.KindId && k.IsEncrypted == Draft.IsEncrypted);
         OnPropertyChanged(nameof(SelectedKindIndex));
-        OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Destination));
+        OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Destination)); OnPropertyChanged(nameof(PlannedDestination));
         OnPropertyChanged(nameof(IsBatch)); OnPropertyChanged(nameof(SelectedProjectIndex));
         RefreshSelectedDraft();
     }

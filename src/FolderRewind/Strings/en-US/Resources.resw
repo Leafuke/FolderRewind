@@ -5196,7 +5196,7 @@ Confirm to use the historical scope.</value></data>
   <data name="Setup_Discard.Content" xml:space="preserve"><value>Discard saved draft</value></data>
   <data name="Setup_Name.Header" xml:space="preserve"><value>Project name</value></data>
   <data name="Setup_Destination.Header" xml:space="preserve"><value>Backup location</value></data>
-  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>Choose destination</value></data>
+  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>Choose parent folder</value></data>
   <data name="Setup_LocationHelp.Text" xml:space="preserve"><value>The project uses its current rules. New folder projects use standard resource and retention settings without scheduled backup or cloud upload. A copy on the same device cannot guarantee protection against device failure.</value></data>
   <data name="Setup_ConfirmHelp.Text" xml:space="preserve"><value>Review the selected content and destination. Back up now or create the project for later.</value></data>
   <data name="Setup_ViewProject.Content" xml:space="preserve"><value>Open project</value></data>
@@ -5581,7 +5581,21 @@ Remote locations come from history records and have not been checked online. Dow
   <data name="Setup_SelectScenario" xml:space="preserve"><value>Choose what to back up</value></data>
   <data name="Setup_StepNumber" xml:space="preserve"><value>Step {0} of 3</value></data>
   <data name="Setup_NameCard.Header" xml:space="preserve"><value>Project name</value></data>
-  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>Backup location</value></data>
+  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>Backup parent folder</value></data>
+  <data name="Setup_ActualBackupRootCard.Header" xml:space="preserve"><value>Actual backup folder</value></data>
+  <data name="BackupStorage_MoveRequired" xml:space="preserve"><value>This project has backups. Use Move to a dedicated folder to copy and verify them.</value></data>
+  <data name="BackupStorage_OwnershipUnavailable" xml:space="preserve"><value>Ownership of this backup folder could not be verified. Check the path or choose another parent folder.</value></data>
+  <data name="BackupStorage_Inspect.Content" xml:space="preserve"><value>Inspect backup folders</value></data>
+  <data name="BackupStorage_Move.Content" xml:space="preserve"><value>Move to a dedicated folder</value></data>
+  <data name="BackupStorage_InspectionSource" xml:space="preserve"><value>Project {0} · Source {1}&#10;Archive folder {2}&#10;Legacy metadata folder {3}&#10;Source history versions {4}</value></data>
+  <data name="BackupStorage_InspectionUnknown" xml:space="preserve"><value>Not yet verified</value></data>
+  <data name="BackupStorage_InspectionConflict" xml:space="preserve"><value>Conflicts with local backup storage for project {0}.</value></data>
+  <data name="BackupStorage_InspectionClear" xml:space="preserve"><value>No ownership conflict found for this source.</value></data>
+  <data name="BackupStorage_MoveSaveEdits" xml:space="preserve"><value>Save or discard pending settings changes before moving the backup folder.</value></data>
+  <data name="BackupStorage_MoveConfirmation" xml:space="preserve"><value>Copy backups from {0} to {1}. The project switches after verification. Original archives remain in place.</value></data>
+  <data name="BackupStorage_MoveComplete" xml:space="preserve"><value>Verified and switched to {0}. Original archives are still in their previous folder.</value></data>
+  <data name="BackupStorage_MovePendingHistory" xml:space="preserve"><value>Finish pending history maintenance or archive transactions before retrying the move.</value></data>
+  <data name="BackupStorage_ResumeMove" xml:space="preserve"><value>A move is pending. Select the parent folder used for that move.</value></data>
   <data name="Setup_KindCard.Header" xml:space="preserve"><value>Project type</value></data>
   <data name="Setup_IconCard.Header" xml:space="preserve"><value>Icon</value></data>
   <data name="Setup_ReviewContent.Header" xml:space="preserve"><value>Content</value></data>

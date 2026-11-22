@@ -355,7 +355,7 @@ public sealed partial class GameDiscoveryPage : Page
             catch (Exception ex) { await ShowMessageAsync(I18n.GetString("Common_Failed"), ex.Message); }
             return;
         }
-        var result = ViewModel.CommitDrafts();
+        var result = await ViewModel.CommitDraftsAsync();
         if (!result.Success)
         {
             await ShowMessageAsync(I18n.GetString("GameDiscoveryPage_CommitFailed"), result.ErrorMessage);
@@ -380,7 +380,7 @@ public sealed partial class GameDiscoveryPage : Page
             return;
         }
         var skippedCount = ViewModel.PluginBatchSkippedCount;
-        var result = ViewModel.CommitPluginBatch();
+        var result = await ViewModel.CommitPluginBatchAsync();
         if (!result.Success)
         {
             await ShowMessageAsync(

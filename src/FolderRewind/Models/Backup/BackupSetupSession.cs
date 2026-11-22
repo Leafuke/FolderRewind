@@ -8,6 +8,7 @@ public sealed class BackupSetupSession
 {
     public int SchemaVersion { get; set; } = 1;
     public string GenerationId { get; set; } = "";
+    public string? ConfigId { get; set; }
     public BackupSetupStage Stage { get; set; }
     public string Name { get; set; } = string.Empty;
     public string DestinationPath { get; set; } = string.Empty;
@@ -24,6 +25,7 @@ public sealed class BackupSetupSession
 public sealed class BackupSetupDraftSelection
 {
     public DiscoverySetIdentity Identity { get; set; } = new();
+    public string? ConfigId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string DestinationPath { get; set; } = string.Empty;
     public ConfigKindReference Kind { get; set; } = new();

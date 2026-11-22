@@ -118,6 +118,7 @@ internal static class HistoryMaintenanceService
         if (config is null) return HistoryMaintenanceState.Completed;
         ConfigMutationProtection.RequireWritable(config);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
+        await ProjectBackupRelocationService.RecoverAsync(config, runtime, token, insideOperation: true).ConfigureAwait(false);
         var cloud = runtime.CloudJobs.Read();
         if (cloud.Jobs.Any(j => j.Protection == History.Cloud.CloudProtectionDisposition.Held)) return HistoryMaintenanceState.WaitingForCloud;
         runtime.CloudJobs.RequireKnownProtection();

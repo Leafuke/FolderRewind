@@ -1,4 +1,5 @@
 using FolderRewind.Models;
+using FolderRewind.History.Storage;
 using FolderRewind.Services.Plugins;
 using FolderRewind.Services.Plugins.V3;
 using System;
@@ -301,7 +302,7 @@ public static class DiscoveryDraftService
         catch { return false; }
     }
 
-    public static BackupConfigDraftCommitResult Commit(IEnumerable<BackupConfigDraft> drafts)
+    public static async Task<BackupConfigDraftCommitResult> CommitAsync(IEnumerable<BackupConfigDraft> drafts)
     {
         var selected = (drafts ?? Array.Empty<BackupConfigDraft>())
             .Where(draft => draft.IsSelected)
@@ -320,13 +321,55 @@ public static class DiscoveryDraftService
             .Where(draft => draft.Reconciliation == BackupConfigDraftReconciliation.NewConfiguration)
             .Select(draft => draft.ProposedConfig)
             .ToList();
-        var validationError = ValidateCommit(selected, newConfigs);
-        if (string.IsNullOrWhiteSpace(validationError)) validationError = BackupSetupCoordinator.ValidateNewProjects(newConfigs);
+        var validationError = BackupSetupCoordinator.ValidateNewProjects(newConfigs);
+        if (string.IsNullOrWhiteSpace(validationError)) validationError = ValidateCommit(selected, newConfigs);
         if (!string.IsNullOrWhiteSpace(validationError))
         {
             return new BackupConfigDraftCommitResult { ErrorMessage = validationError };
         }
 
+        var roots = new List<(BackupConfig Config, string Parent, ProjectBackupRootReservation Reservation)>();
+        var keep = false;
+        try
+        {
+            var directory = ConfigService.ConfigDirectory;
+            foreach (var config in newConfigs)
+            {
+                var parent = config.DestinationPath;
+                var reservation = await Task.Run(() => ProjectBackupRootReservation.Reserve(parent, new(config.Id)));
+                roots.Add((config, parent, reservation));
+                using var storage = await ProjectArchiveStorage.Ownership.PinAsync(new(config.Id), [reservation.Root], CancellationToken.None);
+                await Task.Run(() => reservation.Record(directory));
+                config.DestinationPath = reservation.Root;
+            }
+            validationError = BackupSetupCoordinator.ValidateNewProjects(newConfigs, destinationsAreParents: false);
+            if (validationError.Length > 0) return new() { ErrorMessage = validationError };
+            var committed = CommitSelected(selected);
+            keep = committed.Success;
+            if (!keep && roots.Count > 0 && !(await ConfigService.SaveAsync(publishSavedEvent: false)).Success)
+            {
+                // A queued snapshot may contain the failed edit. Preserve each claimed root
+                // when the compensated configuration cannot be confirmed on disk.
+                keep = true;
+                return new() { ErrorMessage = I18n.GetString("Setup_SaveUncertain") };
+            }
+            return committed;
+        }
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
+        { return new() { ErrorMessage = I18n.GetString("BackupStorage_OwnershipUnavailable") }; }
+        finally
+        {
+            foreach (var item in roots)
+            {
+                if (keep) item.Reservation.Keep();
+                else item.Config.DestinationPath = item.Parent;
+                item.Reservation.Dispose();
+            }
+        }
+    }
+
+    private static BackupConfigDraftCommitResult CommitSelected(IReadOnlyList<BackupConfigDraft> selected)
+    {
         var addedConfigs = new List<BackupConfig>();
         var addedFolders = new List<(BackupConfig Config, ManagedFolder Folder)>();
         var removedFolders = new List<(BackupConfig Config, ManagedFolder Folder, int Index)>();
@@ -480,7 +523,7 @@ public static class DiscoveryDraftService
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var newDestinations = newConfigs
-            .Select(config => FolderNameConflictService.NormalizeDestinationPath(config.DestinationPath))
+            .Select(config => ProjectBackupRootReservation.PreviewPath(config.DestinationPath, new(config.Id)))
             .ToList();
         if (newDestinations.GroupBy(path => path, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() > 1)
             || newDestinations.Any(existingDestinations.Contains))
@@ -508,8 +551,10 @@ public static class DiscoveryDraftService
                     .ToList();
             foreach (var folder in folders)
             {
+                var destination = draft.Reconciliation == BackupConfigDraftReconciliation.NewConfiguration
+                    ? ProjectBackupRootReservation.PreviewPath(config.DestinationPath, new(config.Id)) : config.DestinationPath;
                 if (!BackupStoragePathService.TryResolveBackupStoragePaths(
-                        config.DestinationPath,
+                        destination,
                         folder.DisplayName,
                         folder.Path,
                         out _,
