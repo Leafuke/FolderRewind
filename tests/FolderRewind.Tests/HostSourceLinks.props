@@ -152,6 +152,7 @@
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationRecoveryPolicy.cs" Link="Host/Services/Migration/MigrationRecoveryPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationSetupStateStore.cs" Link="Host/Services/Migration/MigrationSetupStateStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/CloudAdoptionStateStore.cs" Link="Host/Services/Migration/CloudAdoptionStateStore.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Migration/CloudAdoptionHistoryReader.cs" Link="Host/Services/Migration/CloudAdoptionHistoryReader.cs" />
     <Compile Include="../../src/FolderRewind/Services/Configuration/ConfigImportTransactionStore.cs" Link="Host/Services/Configuration/ConfigImportTransactionStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/DataMigrationStateStore.cs" Link="Host/Services/Migration/DataMigrationStateStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/History/HistoryInteractionContracts.cs" Link="Host/Services/History/HistoryInteractionContracts.cs" />

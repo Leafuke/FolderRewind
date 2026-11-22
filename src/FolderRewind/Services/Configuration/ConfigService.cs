@@ -102,7 +102,7 @@ namespace FolderRewind.Services
             var activating = false;
             try
             {
-                activating = ImportStore.BeginActivation(ValidateHostPayload);
+                activating = ImportStore.BeginActivation(ValidateMigrationActivationPayload);
                 InitializeCore(deferMachineBindings: activating);
                 if (activating)
                 {
@@ -131,6 +131,10 @@ namespace FolderRewind.Services
                 try { RegisterRcloneCredentialMigrations(); }
                 catch (Exception error) { LogService.LogError("Imported cloud credentials require setup.", nameof(ConfigService), error); }
             }
+            if (_initialized && !IsRecoveryMode)
+                foreach (var adopted in CurrentConfig.BackupConfigs.Where(config => config.CloudAdoptionPermissionId is not null))
+                    try { CloudAdoptionService.ReconcileActive(adopted); }
+                    catch (Exception error) { LogService.LogError("Cloud adoption needs local recovery.", nameof(ConfigService), error); }
         }
 
         private static void InitializeCore(bool deferMachineBindings = false)
@@ -1061,6 +1065,7 @@ namespace FolderRewind.Services
             foreach (var profile in config.CloudConnections) RemoveOnboardingMachineBindings(profile);
             foreach (var project in config.BackupConfigs)
             {
+                project.CloudAdoptionPermissionId = null;
                 if (project.Cloud is not { } cloud) continue;
                 if (!string.IsNullOrWhiteSpace(cloud.RcloneConfigPath) || !string.IsNullOrWhiteSpace(cloud.LocalOpenListServiceUri))
                 {

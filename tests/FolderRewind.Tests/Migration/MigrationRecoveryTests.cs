@@ -53,6 +53,44 @@ public sealed class MigrationRecoveryTests
         Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project, expected));
         Assert.IsFalse(MigrationSetupStateStore.IsBackupPending(_root, Id(), null));
     }
+    [TestMethod] public void AdoptionResumesAMarkerWrittenBeforeTheIntentWithoutInheritingOldPermissions()
+    {
+        var project = Id();
+        Activate([project]);
+        MigrationSetupStateStore.Confirm(_root, project);
+        var id = new HistoryConfigId(project);
+        var token = Id();
+        var sidecars = Directory.CreateDirectory(Path.Combine(_root, "migration", "adoptions"));
+        File.WriteAllText(Path.Combine(sidecars.FullName, project + ".required"), token);
+        Assert.IsTrue(MigrationSetupStateStore.IsBackupPending(_root, project));
+        Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project));
+        Assert.AreEqual(token, CloudAdoptionStateStore.PendingTokenForResume(_root, id));
+        var intent = new CloudAdoptionIntent(1, id, token, new("partition", "source:remote", "target", "credential", null, null),
+            project, "Selected project", _root, [new(Id(), "World", Path.Combine(_root, "source"), Id())],
+            "folderrewind.core", "default", false, new('A', 64));
+
+        CloudAdoptionStateStore.Begin(_root, intent);
+
+        Assert.AreEqual(token, CloudAdoptionStateStore.RequiredToken(_root, id, token));
+        Assert.ThrowsExactly<InvalidOperationException>(() => MigrationSetupStateStore.Grant(_root, project, true, false));
+        CloudAdoptionStateStore.Save(_root, intent with { Phase = CloudAdoptionPhase.Active, ActivationId = Id() });
+        Assert.IsTrue(MigrationSetupStateStore.IsBackupPending(_root, project, token));
+        MigrationSetupStateStore.Grant(_root, project, true, false);
+        Assert.IsFalse(MigrationSetupStateStore.IsBackupPending(_root, project, token));
+        Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project, token));
+
+        var target = new CloudAdoptionCloudPermission(project, new('A', 64), Id(), Id(), Id(),
+            "source:remote", new('B', 64), new('C', 64), _root);
+        Assert.ThrowsExactly<InvalidOperationException>(() => MigrationSetupStateStore.Grant(_root, project, false, true));
+        MigrationSetupStateStore.Grant(_root, project, false, true, target);
+        Assert.IsFalse(MigrationSetupStateStore.IsCloudPending(_root, project, token, target));
+        Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project, token, target with { RemoteRoot = "source:other" }));
+        Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project, token, target with { CredentialLineage = new('D', 64) }));
+        Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project, token));
+        MigrationSetupStateStore.Revoke(_root, project, false, true);
+        Assert.IsTrue(MigrationSetupStateStore.IsCloudPending(_root, project, token, target));
+        Assert.IsFalse(MigrationSetupStateStore.IsBackupPending(_root, project, token));
+    }
     [TestMethod] public void AnotherImportCannotReusePermissionsEvenWithIdenticalBytes()
     {
         var id = Id(); var store = Activate([id]); MigrationSetupStateStore.Confirm(_root, id);

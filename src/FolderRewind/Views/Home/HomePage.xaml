@@ -26,7 +26,12 @@
             <StackPanel Spacing="16" Margin="0,0,0,32" Visibility="{x:Bind ViewModel.HasProjects, Mode=OneWay, Converter={StaticResource BoolToVisInvertConverter}}">
                 <TextBlock x:Uid="Setup_HomeTitle" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"/>
                 <controls:BackupScenarioPicker ScenarioChosen="OnScenarioChosen"/>
-                <HyperlinkButton x:Uid="CloudRecovery_Open" Click="OnOpenCloudRecovery" Padding="0" AutomationProperties.AutomationId="HomeOpenCloudRecovery"/>
+                <StackPanel Spacing="4">
+                    <TextBlock x:Uid="Home_RecoveryGroup" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    <HyperlinkButton x:Uid="Home_RecoveryLocal" Click="OnOpenHistory" Padding="0" AutomationProperties.AutomationId="HomeOpenLocalRecovery"/>
+                    <HyperlinkButton x:Uid="Home_RecoveryPackage" Click="OnOpenMigrationPackage" Padding="0" AutomationProperties.AutomationId="HomeOpenMigrationPackage"/>
+                    <HyperlinkButton x:Uid="Home_RecoveryCloud" Click="OnOpenCloudRecovery" Padding="0" AutomationProperties.AutomationId="HomeOpenCloudRecovery"/>
+                </StackPanel>
             </StackPanel>
 
             <!-- 第一部分：收藏的文件夹 -->

@@ -87,12 +87,17 @@ internal static class CloudAdoptionStateStore
     {
         if (intent.FormatVersion != 1 || intent.ConfigId != id || !Guid.TryParseExact(intent.Token, "N", out var token) || token == Guid.Empty
             || !Guid.TryParseExact(id.Value, "N", out var config) || config == Guid.Empty
-            || intent.Target is null || string.IsNullOrWhiteSpace(intent.ProjectName) || !Path.IsPathFullyQualified(intent.Parent)
+            || intent.Target is null || string.IsNullOrWhiteSpace(intent.Target.Key) || string.IsNullOrWhiteSpace(intent.Target.RemoteRoot)
+            || string.IsNullOrWhiteSpace(intent.Target.TargetRevision) || string.IsNullOrWhiteSpace(intent.Target.CredentialRevision)
+            || string.IsNullOrWhiteSpace(intent.ProjectName) || string.IsNullOrWhiteSpace(intent.KindOwner) || string.IsNullOrWhiteSpace(intent.KindId)
+            || !Path.IsPathFullyQualified(intent.Parent)
             || intent.RepositoryFolder != HistoryRepositoryPaths.EncodeConfigPathSegment(id)
-            || intent.Sources.IsDefaultOrEmpty || intent.Sources.Any(source => !Guid.TryParse(source.SourceId, out var parsed)
-                || parsed == Guid.Empty || !Path.IsPathFullyQualified(source.LocalPath))
+            || intent.Sources.IsDefaultOrEmpty || intent.Sources.Any(source => source is null || !Guid.TryParse(source.SourceId, out var parsed)
+                || parsed == Guid.Empty || !Path.IsPathFullyQualified(source.LocalPath) || string.IsNullOrWhiteSpace(source.Name)
+                || !Guid.TryParse(source.BranchUpdateId, out var branch) || branch == Guid.Empty)
             || intent.Sources.Select(source => Guid.Parse(source.SourceId)).Distinct().Count() != intent.Sources.Length
-            || !Enum.IsDefined(intent.Phase) || intent.HistoryFingerprint is not { Length: 64 })
+            || !Enum.IsDefined(intent.Phase) || intent.HistoryFingerprint is not { Length: 64 } || !intent.HistoryFingerprint.All(Uri.IsHexDigit)
+            || intent.Phase >= CloudAdoptionPhase.ConfigurationStaged && !Guid.TryParseExact(intent.ActivationId, "N", out _))
             throw new InvalidDataException("Invalid cloud adoption intent.");
     }
 

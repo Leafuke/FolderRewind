@@ -8161,4 +8161,31 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="HistoryOffline_StatusPasswordRequired" xml:space="preserve"><value>Storage files present. The archive password is required to verify recovery.</value></data>
   <data name="HistoryOffline_InsufficientSpace" xml:space="preserve"><value>There is not enough disk space to prepare this copy. Free space or release eligible downloads, then try again.</value></data>
   <data name="History_Branch_PreserveTips" xml:space="preserve"><value>Choose the checkpoint to continue from. Confirming keeps each side and their common bases on separate branches. To merge files, open the branch comparison afterwards.</value></data>
+  <data name="CloudAdoption_IdentityUnsupported" xml:space="preserve"><value>This repository identity cannot be adopted.</value></data>
+  <data name="CloudAdoption_CurrentHistoryRequired" xml:space="preserve"><value>Read the current cloud repository successfully before adopting it.</value></data>
+  <data name="CloudAdoption_HistoryChanged" xml:space="preserve"><value>The cloud history changed. Review the sources and branches again.</value></data>
+  <data name="CloudAdoption_InvalidSources" xml:space="preserve"><value>Select historical sources and choose a valid local folder for each one.</value></data>
+  <data name="CloudAdoption_BranchRequired" xml:space="preserve"><value>Select a current branch tip for each source.</value></data>
+  <data name="CloudAdoption_NameConflict" xml:space="preserve"><value>Enter a name that is unused by local projects.</value></data>
+  <data name="CloudAdoption_SourceConflict" xml:space="preserve"><value>A selected historical source belongs to another local project.</value></data>
+  <data name="CloudAdoption_UseSavedConnection" xml:space="preserve"><value>Save this cloud connection before adopting or reconnecting the project.</value></data>
+  <data name="CloudAdoption_ActivationBusy" xml:space="preserve"><value>Another configuration import is awaiting restart.</value></data>
+  <data name="CloudAdoption_Open.Content" xml:space="preserve"><value>Continue on this computer</value></data>
+  <data name="CloudAdoption_Title" xml:space="preserve"><value>Adopt cloud project</value></data>
+  <data name="CloudAdoption_Confirm" xml:space="preserve"><value>Stage project and continue</value></data>
+  <data name="CloudAdoption_Reconnect" xml:space="preserve"><value>Reconnect existing project</value></data>
+  <data name="CloudAdoption_ReconnectPrompt" xml:space="preserve"><value>This repository matches the identity of local project “{0}”. Update its binding to use this connection?</value></data>
+  <data name="CloudAdoption_Reconnected" xml:space="preserve"><value>The cloud connection for the existing project was updated.</value></data>
+  <data name="CloudAdoption_SourceHeader" xml:space="preserve"><value>Historical sources and local folders</value></data>
+  <data name="CloudAdoption_SourceTip" xml:space="preserve"><value>Current branch</value></data>
+  <data name="CloudAdoption_NoTip" xml:space="preserve"><value>This source has no unambiguous branch tip to continue.</value></data>
+  <data name="CloudAdoption_LocalPath" xml:space="preserve"><value>Local source folder</value></data>
+  <data name="CloudAdoption_Parent" xml:space="preserve"><value>Local backup parent folder</value></data>
+  <data name="CloudAdoption_Id" xml:space="preserve"><value>Project identity {0}</value></data>
+  <data name="CloudAdoption_PendingOtherSelection" xml:space="preserve"><value>An adoption for a different target or binding is already pending for this project.</value></data>
+  <data name="CloudAdoption_LocalRecovery" xml:space="preserve"><value>After completing local recovery checks, you can authorize backups and uploads separately.</value></data>
+  <data name="Home_RecoveryGroup.Text" xml:space="preserve"><value>Recover or migrate a project</value></data>
+  <data name="Home_RecoveryLocal.Content" xml:space="preserve"><value>Local backup or backup drive</value></data>
+  <data name="Home_RecoveryPackage.Content" xml:space="preserve"><value>Migration package</value></data>
+  <data name="Home_RecoveryCloud.Content" xml:space="preserve"><value>Cloud location</value></data>
 </root>

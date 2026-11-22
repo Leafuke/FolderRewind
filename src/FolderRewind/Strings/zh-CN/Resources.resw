@@ -8161,4 +8161,31 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="HistoryOffline_StatusPasswordRequired" xml:space="preserve"><value>存储文件已就绪，需要归档密码才能验证恢复。</value></data>
   <data name="HistoryOffline_InsufficientSpace" xml:space="preserve"><value>磁盘空间不足，无法准备此副本。请腾出空间或释放符合条件的下载后重试。</value></data>
   <data name="History_Branch_PreserveTips" xml:space="preserve"><value>选择要继续的检查点。确认后，各侧进度和共同基点会保存在独立分支中。要合并文件，可以随后打开分支比较。</value></data>
+  <data name="CloudAdoption_IdentityUnsupported" xml:space="preserve"><value>此仓库标识不能用于接管。</value></data>
+  <data name="CloudAdoption_CurrentHistoryRequired" xml:space="preserve"><value>需要成功读取当前云仓后才能接管。</value></data>
+  <data name="CloudAdoption_HistoryChanged" xml:space="preserve"><value>当前云仓历史已变化。请重新检查来源和分支。</value></data>
+  <data name="CloudAdoption_InvalidSources" xml:space="preserve"><value>请选择历史来源并逐个指定有效的本机目录。</value></data>
+  <data name="CloudAdoption_BranchRequired" xml:space="preserve"><value>请为每个来源选择一个当前分支端点。</value></data>
+  <data name="CloudAdoption_NameConflict" xml:space="preserve"><value>请输入未被本机项目使用的名称。</value></data>
+  <data name="CloudAdoption_SourceConflict" xml:space="preserve"><value>所选历史来源已归属其他本机项目。</value></data>
+  <data name="CloudAdoption_UseSavedConnection" xml:space="preserve"><value>请保存这项云连接，再接管或重新连接项目。</value></data>
+  <data name="CloudAdoption_ActivationBusy" xml:space="preserve"><value>另一项配置导入正在等待重启。</value></data>
+  <data name="CloudAdoption_Open.Content" xml:space="preserve"><value>在这台电脑继续</value></data>
+  <data name="CloudAdoption_Title" xml:space="preserve"><value>接管云仓项目</value></data>
+  <data name="CloudAdoption_Confirm" xml:space="preserve"><value>暂存项目并继续</value></data>
+  <data name="CloudAdoption_Reconnect" xml:space="preserve"><value>重新连接现有项目</value></data>
+  <data name="CloudAdoption_ReconnectPrompt" xml:space="preserve"><value>此仓库与本机项目“{0}”的身份一致。使用此云连接更新该项目的绑定？</value></data>
+  <data name="CloudAdoption_Reconnected" xml:space="preserve"><value>已更新现有项目的云连接。</value></data>
+  <data name="CloudAdoption_SourceHeader" xml:space="preserve"><value>历史来源与本机目录</value></data>
+  <data name="CloudAdoption_SourceTip" xml:space="preserve"><value>当前分支</value></data>
+  <data name="CloudAdoption_NoTip" xml:space="preserve"><value>此来源没有可接续的单一分支端点。</value></data>
+  <data name="CloudAdoption_LocalPath" xml:space="preserve"><value>本机来源目录</value></data>
+  <data name="CloudAdoption_Parent" xml:space="preserve"><value>本地备份父目录</value></data>
+  <data name="CloudAdoption_Id" xml:space="preserve"><value>项目标识 {0}</value></data>
+  <data name="CloudAdoption_PendingOtherSelection" xml:space="preserve"><value>此项目已有为其他目标或绑定暂存的接管。</value></data>
+  <data name="CloudAdoption_LocalRecovery" xml:space="preserve"><value>在本机完成恢复检查后，可分别授权备份和上传。</value></data>
+  <data name="Home_RecoveryGroup.Text" xml:space="preserve"><value>找回或迁入项目</value></data>
+  <data name="Home_RecoveryLocal.Content" xml:space="preserve"><value>本机旧数据或备份盘</value></data>
+  <data name="Home_RecoveryPackage.Content" xml:space="preserve"><value>迁移包</value></data>
+  <data name="Home_RecoveryCloud.Content" xml:space="preserve"><value>云位置</value></data>
 </root>

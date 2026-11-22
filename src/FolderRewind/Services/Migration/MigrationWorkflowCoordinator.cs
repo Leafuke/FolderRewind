@@ -40,7 +40,7 @@ internal static class MigrationWorkflowCoordinator
             if (state is { RecoveryCompleted: false } || state is not null && state.CompletedConfigSignature != signature
                 || state is null && (configToken is not null || MigrationSetupStateStore.HasRequirement(ConfigService.ConfigDirectory, config.Id)
                     && MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id))) return MigrationHistoryStatus.AwaitingRecovery;
-            if (MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id)) return MigrationHistoryStatus.AwaitingPermissions;
+            if (MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId)) return MigrationHistoryStatus.AwaitingPermissions;
             if (MigrationBatchRecoveryService.NeedsCloudPermission(config)) return MigrationHistoryStatus.AwaitingCloudPermissions;
             if (state is null) return MigrationHistoryStatus.None;
             var finished = ReadWorkflows().LastOrDefault(d => d.IsFinished && d.Projects.Any(p => p.ConfigId == id.Value
@@ -97,7 +97,7 @@ internal static class MigrationWorkflowCoordinator
             {
                 var id = new HistoryConfigId(config.Id); var state = DataMigrationStateStore.Load(ConfigService.ConfigDirectory, id);
                 var pending = new ConfigImportTransactionStore(ConfigService.ConfigFilePath).PendingToken(config.Id) ?? "";
-                var backupPending = MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id);
+                var backupPending = MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId);
                 var needsPermission = backupPending || MigrationBatchRecoveryService.NeedsCloudPermission(config);
                 if (state is null && pending.Length == 0 && !needsPermission) continue;
                 if (state is not null && !DataMigrationStateStore.IsActive(ConfigService.ConfigDirectory, state)) continue;
@@ -248,8 +248,19 @@ internal static class MigrationWorkflowCoordinator
             if (document.Stage == MigrationWorkflowStage.AwaitingConfirmation) return document;
             if (document.Stage == MigrationWorkflowStage.PartiallyCompleted)
             {
-                document = document with { Stage = MigrationWorkflowStage.NeedsAttention, Projects = [.. document.Projects.Select(p => p.ReadyVersions < p.TotalVersions
-                    ? p with { RecoveryVerified = false, RetainMissingArchives = false, Phase = MigrationProjectPhase.Pending } : p)] }; Save(document);
+                var pendingAdoptionCloud = (await MigrationBatchRecoveryService.CaptureAsync().ConfigureAwait(false))
+                    .Where(config => config.CloudAdoptionPermissionId is { } token
+                        && !MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, token)
+                        && MigrationBatchRecoveryService.NeedsCloudPermission(config))
+                    .Select(config => new HistoryConfigId(config.Id).Value).ToHashSet(StringComparer.Ordinal);
+                document = document with
+                {
+                    Stage = MigrationWorkflowStage.NeedsAttention,
+                    Projects = [.. document.Projects.Select(project => project.ReadyVersions < project.TotalVersions
+                        && !pendingAdoptionCloud.Contains(project.ConfigId)
+                        ? project with { RecoveryVerified = false, RetainMissingArchives = false, Phase = MigrationProjectPhase.Pending } : project)]
+                };
+                Save(document);
             }
             var correlated = new ConfigImportTransactionStore(ConfigService.ConfigFilePath).ImportForWorkflow(document.WorkflowId, out var correlatedId);
             if ((!document.ImportCommitted || document.ActivationToken != correlatedId && document.Projects.Any(p => p.ImportPending))
@@ -262,8 +273,23 @@ internal static class MigrationWorkflowCoordinator
                         ? p with { ConfigImportId = committed.Contains(p.ConfigId) ? correlatedId : "", ImportPending = !committed.Contains(p.ConfigId),
                             Phase = committed.Contains(p.ConfigId) ? MigrationProjectPhase.Pending : MigrationProjectPhase.Blocked } : p)] }; Save(document);
             }
-            if (document.Stage == MigrationWorkflowStage.AwaitingRestart && correlated?.Status == ConfigImportStatus.RolledBack)
-            { document = document with { Stage = MigrationWorkflowStage.NeedsAttention, ImportCommitted = false, ActivationToken = "" }; Save(document); }
+            if (document.Stage == MigrationWorkflowStage.AwaitingRestart
+                && correlated?.Status is ConfigImportStatus.RolledBack or ConfigImportStatus.Failed or ConfigImportStatus.Canceled)
+            {
+                if (document.PackagePath.Length == 0 && document.Projects.Length == 1
+                    && CloudAdoptionStateStore.Load(ConfigService.ConfigDirectory, new(document.Projects[0].ConfigId))?.Token == document.WorkflowId)
+                {
+                    document = document with { Stage = MigrationWorkflowStage.Paused, Projects = [document.Projects[0] with
+                        { Phase = MigrationProjectPhase.AwaitingConfiguration, Diagnostics = [I18n.GetString("MigrationWizard_ActivationChanged")] }] };
+                    Save(document);
+                    return document;
+                }
+                if (correlated.Status == ConfigImportStatus.RolledBack)
+                {
+                    document = document with { Stage = MigrationWorkflowStage.NeedsAttention, ImportCommitted = false, ActivationToken = "" };
+                    Save(document);
+                }
+            }
             if (document.Stage == MigrationWorkflowStage.AwaitingRestart)
             {
                 var configStore = new ConfigImportTransactionStore(ConfigService.ConfigFilePath);

@@ -7,7 +7,11 @@ using System.Text.Json;
 
 namespace FolderRewind.Services;
 
-internal sealed record MigrationPermission(int FormatVersion, string ImportId, bool Backup, bool Cloud);
+internal sealed record CloudAdoptionCloudPermission(string ConfigId, string DescriptorSha256, string ProfileId,
+    string ProfileRevision, string BindingRevision, string RemoteRoot, string TargetRevision, string CredentialLineage,
+    string WorkingDirectory);
+internal sealed record MigrationPermission(int FormatVersion, string ImportId, bool Backup, bool Cloud,
+    CloudAdoptionCloudPermission? AdoptionCloud = null);
 
 internal static class MigrationSetupStateStore
 {
@@ -20,9 +24,12 @@ internal static class MigrationSetupStateStore
         => IsPendingSafely(directory, id, false, expectedAdoptionToken);
     internal static bool IsCloudPending(string directory, string id, string? expectedAdoptionToken)
         => IsPendingSafely(directory, id, true, expectedAdoptionToken);
-    private static bool IsPendingSafely(string directory, string id, bool cloud, string? expectedAdoptionToken = null)
+    internal static bool IsCloudPending(string directory, string id, string expectedAdoptionToken, CloudAdoptionCloudPermission current)
+        => IsPendingSafely(directory, id, true, expectedAdoptionToken, current);
+    private static bool IsPendingSafely(string directory, string id, bool cloud, string? expectedAdoptionToken = null,
+        CloudAdoptionCloudPermission? current = null)
     {
-        try { return IsCapabilityPending(directory, id, cloud, expectedAdoptionToken); }
+        try { return IsCapabilityPending(directory, id, cloud, expectedAdoptionToken, current); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
         { return true; } // A damaged project record must not stop other projects' scheduler snapshots.
     }
@@ -30,7 +37,8 @@ internal static class MigrationSetupStateStore
     {
         if (Token(directory, id) is not null) _ = Read(directory, id);
     }
-    private static bool IsCapabilityPending(string directory, string id, bool cloud, string? expectedAdoptionToken)
+    private static bool IsCapabilityPending(string directory, string id, bool cloud, string? expectedAdoptionToken,
+        CloudAdoptionCloudPermission? current)
     {
         var adopted = CloudAdoptionStateStore.RequiredToken(directory, new(id), expectedAdoptionToken);
         if (adopted is not null && CloudAdoptionStateStore.Load(directory, new(id))?.Phase != CloudAdoptionPhase.Active)
@@ -42,6 +50,7 @@ internal static class MigrationSetupStateStore
             if (permissions is not null)
             {
                 if (permissions.ImportId != token || !(cloud ? permissions.Cloud : permissions.Backup)) return true;
+                if (adopted is not null && cloud && (current is null || permissions.AdoptionCloud != current)) return true;
             }
             else
             {
@@ -55,14 +64,17 @@ internal static class MigrationSetupStateStore
         return new HistoryMigrationStateStore(new HistoryConfigId(id), paths.LocalStateRoot).Load()?.InitializationPending == true;
     }
     internal static void Confirm(string directory, string id) => Grant(directory, id, true, true);
-    internal static void Grant(string directory, string id, bool backup, bool cloud)
+    internal static void Grant(string directory, string id, bool backup, bool cloud, CloudAdoptionCloudPermission? adoptionCloud = null)
     {
         lock (Sync)
         {
             var token = Token(directory, id);
             if (token is null) return;
-            if (CloudAdoptionStateStore.Load(directory, new(id)) is { Phase: not CloudAdoptionPhase.Active })
+            var adoption = CloudAdoptionStateStore.Load(directory, new(id));
+            if (adoption is { Phase: not CloudAdoptionPhase.Active })
                 throw new InvalidOperationException("Cloud project adoption has not finished activating.");
+            if (adoption is not null && cloud && (adoptionCloud is null || adoptionCloud.ConfigId != adoption.ConfigId.Value))
+                throw new InvalidOperationException("Cloud adoption requires approval for a verified repository target.");
             var previous = Read(directory, id);
             if (previous is null)
             {
@@ -71,7 +83,8 @@ internal static class MigrationSetupStateStore
                 previous = new(2, token, confirmed, confirmed);
             }
             if (previous.ImportId != token) previous = new(2, token, false, false);
-            Write(directory, id, previous with { Backup = previous.Backup || backup, Cloud = previous.Cloud || cloud });
+            Write(directory, id, previous with { Backup = previous.Backup || backup, Cloud = previous.Cloud || cloud,
+                AdoptionCloud = cloud ? adoptionCloud : previous.AdoptionCloud });
         }
     }
     internal static void Revoke(string directory, string id, bool backup, bool cloud)
@@ -82,7 +95,8 @@ internal static class MigrationSetupStateStore
             if (token is null) return;
             var previous = Read(directory, id) ?? new(2, token, !IsBackupPending(directory, id), !IsCloudPending(directory, id));
             if (previous.ImportId != token) previous = new(2, token, false, false);
-            Write(directory, id, previous with { Backup = previous.Backup && !backup, Cloud = previous.Cloud && !cloud });
+            Write(directory, id, previous with { Backup = previous.Backup && !backup, Cloud = previous.Cloud && !cloud,
+                AdoptionCloud = cloud ? null : previous.AdoptionCloud });
         }
     }
     internal static bool HasRequirement(string directory, string id) => Token(directory, id) is not null;

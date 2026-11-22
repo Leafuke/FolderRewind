@@ -26,6 +26,55 @@ public sealed class CloudRepositoryDiscoveryTests
     }
 
     [TestMethod]
+    public async Task AdoptionProofReadsOriginalBytesEvenWhenDiscoveryCacheContainsTheSamePackId()
+    {
+        using var context = Context();
+        var target = CloudRepositoryDiscoveryTarget.FromConnection(context);
+        var reader = new ReadOnlyReader();
+        var entry = reader.Add(new(Guid.NewGuid().ToString("N")));
+        var original = CloudDiscoveryFixturePack.Create(entry.Id, "original source");
+        entry.Packs.Add(original.Id, original.Bytes);
+        var discovery = new CloudRepositoryDiscoveryService(CacheRoot);
+        var repository = (await discovery.RefreshAsync(target, reader, null, default)).Repositories.Single();
+        await using (var cached = await discovery.OpenAsync(target, repository, reader, default))
+            Assert.AreEqual(original.Version, cached.Versions.Single().VersionId);
+        var confirmed = await CloudAdoptionHistoryReader.ReadAsync(target, repository, reader, default);
+        var replacement = CloudDiscoveryFixturePack.Create(entry.Id, "different source");
+        var codec = new HistoryPackCodec();
+        var decoded = codec.Decode(replacement.Bytes).Pack;
+        entry.Packs[original.Id] = codec.Encode(new(original.Id, decoded.TransactionId, decoded.CreatedAtUtc, decoded.Objects));
+
+        var changed = await CloudAdoptionHistoryReader.ReadAsync(target, repository, reader, default);
+
+        Assert.AreNotEqual(confirmed.Fingerprint, changed.Fingerprint);
+        Assert.AreEqual("different source", changed.Sources.Single().Name);
+        Assert.AreEqual(original.Id, changed.Packs.Single().Pack.PackId);
+        reader.AcquireFailure = new IOException("the current remote is unavailable");
+        await Assert.ThrowsExactlyAsync<IOException>(() => CloudAdoptionHistoryReader.ReadAsync(target, repository, reader, default));
+        Assert.IsFalse(Directory.Exists(HistoryRepositoryPaths.ForConfigDirectory(CacheRoot, entry.Id).RepositoryRoot));
+    }
+
+    [TestMethod]
+    public async Task AdoptionProofRejectsAPackAddedWhileTheSnapshotIsReading()
+    {
+        using var context = Context();
+        var target = CloudRepositoryDiscoveryTarget.FromConnection(context);
+        var reader = new ReadOnlyReader();
+        var entry = reader.Add(new(Guid.NewGuid().ToString("N")));
+        var original = CloudDiscoveryFixturePack.Create(entry.Id, "original source");
+        var later = CloudDiscoveryFixturePack.Create(entry.Id, "later source");
+        entry.Packs.Add(original.Id, original.Bytes);
+        reader.PauseDownload = _ => { entry.Packs.TryAdd(later.Id, later.Bytes); return Task.CompletedTask; };
+        var repository = new DiscoveredCloudRepository(entry.Folder, entry.Id, null, null);
+
+        var failure = await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+            CloudAdoptionHistoryReader.ReadAsync(target, repository, reader, default));
+
+        Assert.AreEqual("CloudAdoption_HistoryChanged", failure.Message);
+        CollectionAssert.AreEqual(new[] { original.Id }, reader.Downloads);
+    }
+
+    [TestMethod]
     public async Task CompleteDiscoveryPaginatesWithoutPullingLegacyPacksAndSelectedPullImportsOnlyMissingPacks()
     {
         using var context = Context();

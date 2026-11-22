@@ -56,7 +56,7 @@ public static partial class CloudSyncService
     }
 
     internal static bool HasAutomaticCloudPermission(BackupConfig config) => config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0
-        && !MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId);
+        && !CloudAdoptionCloudPermissionService.IsPending(config);
 
     internal static async Task PrepareCloudAdmissionAsync(BackupConfig config, HistoryRuntime runtime, CancellationToken token)
     {

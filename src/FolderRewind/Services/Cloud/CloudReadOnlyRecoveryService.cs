@@ -56,7 +56,7 @@ internal static class CloudReadOnlyRecoveryService
             id => sizes.TryGetValue(id, out var bytes) ? bytes : null);
     }
 
-    private static async Task<System.Collections.Generic.IReadOnlyList<StorageReplica>> GetActiveCloudReplicasAsync(
+    internal static async Task<System.Collections.Generic.IReadOnlyList<StorageReplica>> GetActiveCloudReplicasAsync(
         HistoryRuntime runtime, RepresentationId id, CancellationToken token)
     {
         var result = new System.Collections.Generic.List<StorageReplica>();

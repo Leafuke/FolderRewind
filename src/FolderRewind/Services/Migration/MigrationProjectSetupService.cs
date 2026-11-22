@@ -80,7 +80,7 @@ internal static class MigrationProjectSetupService
 
     internal static async Task CompleteAsync(BackupConfig originalSnapshot, BackupConfig draft,
         bool releaseBackup = true, bool releaseCloud = false, string? expectedEvidence = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, CloudAdoptionCloudPermission? cloudApproval = null)
     {
         if (!MigrationRecoveryPolicy.SameId(draft.Id, originalSnapshot.Id)
             || !draft.SourceFolders.Select(f => f.Id).SequenceEqual(originalSnapshot.SourceFolders.Select(f => f.Id)))
@@ -166,6 +166,6 @@ internal static class MigrationProjectSetupService
         if (expectedApplied.HistoryRepositoryBinding is null)
             expectedApplied.HistoryRepositoryBinding = new() { FormatVersion = HistoryRepositoryDescriptor.CurrentFormatVersion };
         cancellationToken.ThrowIfCancellationRequested();
-        await MigrationBatchRecoveryService.GrantIfUnchangedAsync(expectedApplied, releaseBackup, releaseCloud).ConfigureAwait(false);
+        await MigrationBatchRecoveryService.GrantIfUnchangedAsync(expectedApplied, releaseBackup, releaseCloud, cloudApproval).ConfigureAwait(false);
     }
 }

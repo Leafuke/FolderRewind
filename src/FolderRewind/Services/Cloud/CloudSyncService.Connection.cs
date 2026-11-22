@@ -27,7 +27,7 @@ public static partial class CloudSyncService
 
     private static void RequireMigrationCloudPermission(BackupConfig config)
     {
-        if (MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId))
+        if (CloudAdoptionCloudPermissionService.IsPending(config))
             throw new InvalidOperationException(I18n.GetString("Migration_CloudPaused"));
         if (MigrationSetupStateStore.HasRequirement(ConfigService.ConfigDirectory, config.Id) && CheckMigrationConnection(config) is { } error)
             throw new InvalidOperationException(error);
@@ -78,7 +78,7 @@ public static partial class CloudSyncService
     }
     private static RcloneExecutionContext? CreateBoundConnection(BackupConfig config)
         => CreateBoundConnection(config.Cloud);
-    private static RcloneExecutionContext? CreateBoundConnection(CloudSettings settings)
+    internal static RcloneExecutionContext? CreateBoundConnection(CloudSettings settings)
     {
         if (settings.CommandMode != CloudCommandMode.Rclone || string.IsNullOrWhiteSpace(settings.RcloneConfigPath)) return null;
         if (!TryResolveRcloneRuntime(settings, out var executable, out var working, out var error)) throw new IOException(error);

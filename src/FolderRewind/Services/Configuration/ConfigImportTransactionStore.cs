@@ -16,7 +16,7 @@ public sealed record ConfigImportResult(ConfigImportStatus Status, string Diagno
 internal sealed record ConfigImportJournal(int FormatVersion, ConfigImportStatus Status,
     string CandidateSha256, bool HadOriginal = false, string OriginalSha256 = "", string Diagnostic = "",
     string[]? PendingConfigIds = null, string ImportId = "", bool HadSetupRegistry = false, string SetupRegistrySha256 = "", ConfigImportMode Mode = ConfigImportMode.CrossDevice,
-    bool PreserveOtherProjectSetup = false, string MigrationWorkflowId = "");
+    bool PreserveOtherProjectSetup = false, string MigrationWorkflowId = "", string ExpectedActiveSha256 = "");
 internal sealed record ConfigImportProjectSetup(string ImportId, ConfigImportMode Mode, string OriginalSha256);
 internal sealed record ConfigImportSetupRegistry(string ImportId, string[] ConfigIds, int FormatVersion = 1,
     ConfigImportMode Mode = ConfigImportMode.CrossDevice, string OriginalSha256 = "", Dictionary<string, ConfigImportProjectSetup>? ProjectSetups = null);
@@ -46,23 +46,28 @@ internal sealed class ConfigImportTransactionStore(string configPath)
         ? journal.PendingConfigIds ?? [] : [];
 
     internal ConfigImportResult Stage(byte[] bytes, Func<byte[], string?> validate, string[]? projectIds = null, ConfigImportMode mode = ConfigImportMode.CrossDevice,
-        bool preserveOtherProjectSetup = false, string migrationWorkflowId = "")
+        bool preserveOtherProjectSetup = false, string migrationWorkflowId = "", string expectedActiveSha256 = "")
     {
         if (migrationWorkflowId.Length > 0 && !Guid.TryParseExact(migrationWorkflowId, "N", out _)) throw new ArgumentException("Invalid migration workflow identity.");
-        lock (PreparationSync) return StageInsideLock(bytes, validate, projectIds, mode, preserveOtherProjectSetup, migrationWorkflowId);
+        lock (PreparationSync) return StageInsideLock(bytes, validate, projectIds, mode, preserveOtherProjectSetup, migrationWorkflowId, expectedActiveSha256);
     }
-    private ConfigImportResult StageInsideLock(byte[] bytes, Func<byte[], string?> validate, string[]? projectIds, ConfigImportMode mode, bool preserveOtherProjectSetup, string migrationWorkflowId)
+    private ConfigImportResult StageInsideLock(byte[] bytes, Func<byte[], string?> validate, string[]? projectIds, ConfigImportMode mode,
+        bool preserveOtherProjectSetup, string migrationWorkflowId, string expectedActiveSha256)
     {
         Validate(bytes, validate);
-        if (Load()?.Status == ConfigImportStatus.Activating)
+        var existing = Load();
+        if (existing?.Status == ConfigImportStatus.Activating)
             throw new InvalidOperationException("An interrupted configuration activation must be recovered first.");
+        if (existing is { Status: ConfigImportStatus.StagedRequiresRestart, ExpectedActiveSha256.Length: > 0 }
+            && existing.MigrationWorkflowId != migrationWorkflowId)
+            throw new InvalidOperationException("A project adoption is awaiting configuration activation.");
         var hash = Hash(bytes);
         AtomicFileService.Write(Candidate(hash), stream => stream.Write(bytes));
         var readBack = File.ReadAllBytes(Candidate(hash));
         Validate(readBack, validate);
         if (!bytes.AsSpan().SequenceEqual(readBack)) throw new IOException("Candidate configuration changed during preparation.");
         Save(new(2, ConfigImportStatus.StagedRequiresRestart, Hash(bytes), PendingConfigIds: projectIds, ImportId: Guid.NewGuid().ToString("N"), Mode: mode,
-            PreserveOtherProjectSetup: preserveOtherProjectSetup, MigrationWorkflowId: migrationWorkflowId));
+            PreserveOtherProjectSetup: preserveOtherProjectSetup, MigrationWorkflowId: migrationWorkflowId, ExpectedActiveSha256: expectedActiveSha256));
         return Result;
     }
 
@@ -81,6 +86,8 @@ internal sealed class ConfigImportTransactionStore(string configPath)
             if (Hash(candidate) != journal.CandidateSha256) throw new InvalidDataException("Candidate configuration hash changed.");
             Validate(candidate, validate);
             var original = File.Exists(configPath) ? File.ReadAllBytes(configPath) : null;
+            if (!string.IsNullOrEmpty(journal.ExpectedActiveSha256) && Hash(original ?? []) != journal.ExpectedActiveSha256)
+                throw new InvalidDataException("The active configuration changed before adoption; confirm the latest configuration again.");
             if (original is not null) AtomicFileService.Write(Original(journal.ImportId), stream => stream.Write(original));
             var setup = File.Exists(SetupRegistryPath) ? File.ReadAllBytes(SetupRegistryPath) : null;
             if (setup is not null) AtomicFileService.Write(OriginalSetupRegistry(journal.ImportId), stream => stream.Write(setup));
