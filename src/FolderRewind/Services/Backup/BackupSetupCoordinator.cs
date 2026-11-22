@@ -126,8 +126,8 @@ public static class BackupSetupCoordinator
                 var parent = config.DestinationPath;
                 ProjectBackupRootReservation root;
                 try { root = await Task.Run(() => ProjectBackupRootReservation.Reserve(parent, new(config.Id)), token); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                { throw new IOException(I18n.GetString("BackupStorage_OwnershipUnavailable"), error); }
+                catch (Exception storageError) when (storageError is IOException or UnauthorizedAccessException)
+                { throw new IOException(I18n.GetString("BackupStorage_OwnershipUnavailable"), storageError); }
                 roots.Add((config, parent, root));
                 config.DestinationPath = root.Root;
                 foreach (var source in config.SourceFolders)
