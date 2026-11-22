@@ -20,7 +20,7 @@ public static partial class CloudSyncService
             var success = job.Phase == CloudJobPhase.Succeeded;
             var active = job.Phase is CloudJobPhase.Resolving or CloudJobPhase.Uploading or CloudJobPhase.Verifying or CloudJobPhase.Checking or CloudJobPhase.SyncingMetadata;
             var failed = job.Phase is CloudJobPhase.NeedsAttention or CloudJobPhase.RetryableFailure;
-            var phase = I18n.GetString("CloudJob_Phase_" + job.Phase);
+            var phase = I18n.GetString(job.MetadataOnly && success ? "CloudPublication_CatalogPublished" : "CloudJob_Phase_" + job.Phase);
             var request = new InAppNotificationRequest
             {
                 Correlation = new("cloud:" + job.ProjectId + ":" + job.JobId, job.JobId, job.CreatedUtc, job.UpdatedUtc ?? DateTimeOffset.UtcNow),
@@ -65,12 +65,13 @@ public static partial class CloudSyncService
     }
 
     private static async Task PublishDisplayAfterSuccessAsync(HistoryRuntime runtime, RcloneExecutionContext context,
-        BackupConfig config, HistoryCloudJob job)
+        BackupConfig config, HistoryCloudJob job, HistoryCloudPublicationService publication)
     {
         try
         {
             using var budget = new CancellationTokenSource(OnboardingOperationBudgets.RemoteBrowse);
-            await CloudRepositoryDisplayService.PublishAsync(runtime, context, config.Name, job.Representations, budget.Token).ConfigureAwait(false);
+            await publication.RequireExistingAsync(job.Target, budget.Token).ConfigureAwait(false);
+            await CloudRepositoryDisplayService.PublishAsync(runtime, context, config.Name, job.Representations, budget.Token, job.MetadataOnly).ConfigureAwait(false);
         }
         catch (Exception error)
         {

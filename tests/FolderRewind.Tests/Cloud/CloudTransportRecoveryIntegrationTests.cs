@@ -4,6 +4,7 @@ using FolderRewind.History.Domain;
 using FolderRewind.History.Representation;
 using FolderRewind.History.Storage;
 using FolderRewind.Services;
+using System.Security.Cryptography;
 
 namespace FolderRewind.Tests;
 
@@ -11,6 +12,8 @@ namespace FolderRewind.Tests;
 [TestCategory("ExternalTool")]
 public sealed class CloudTransportRecoveryIntegrationTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -27,12 +30,78 @@ public sealed class CloudTransportRecoveryIntegrationTests
         var tasks = Path.Combine(fixture.Root, "tasks");
         using (var connection = new RcloneExecutionContext(executable, config, cloud, "old_name:repository", tasks))
         {
-            var transport = new RcloneNativeHistoryTransport(connection);
+            var transport = new RcloneNativeHistoryTransport(connection, verifyAfterUpload: encrypted);
             var metadata = new HistoryMetadataSyncService(fixture.History, transport);
-            var result = await new HistoryCloudBackupService(fixture.History, transport, token => metadata.SyncAsync(token))
+            var target = new CloudJobTarget("fixture", "revision", "binding", connection.RemoteRoot, fixture.Config.Value,
+                connection.TargetRevisionEvidence, Convert.ToHexString(SHA256.HashData(HistoryRepositoryDescriptor.Create(fixture.Config).ToCanonicalBytes())),
+                connection.RevisionEvidence, connection.WorkingDirectory);
+            var publication = new HistoryCloudPublicationService(fixture.History, transport);
+            var missing = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => publication.RequireExistingAsync(target));
+            StringAssert.Contains(missing.Message, "[cloud.publication-descriptor-missing]");
+            Assert.AreEqual(HistoryMetadataSyncStatus.RemoteRepositoryIncomplete, (await metadata.SyncExistingAsync()).Status);
+            Assert.IsFalse(Directory.Exists(Path.Combine(cloud, "repository")));
+            await publication.InitializeAsync(target, async token =>
+            {
+                try { return await transport.ListPacksAsync(fixture.Config, token); }
+                catch (RcloneProcessException ex) when (ex.ExitCode is 3 or 4) { return []; }
+            });
+            var root = Path.Combine(cloud, "repository", "_folderrewind");
+            Assert.HasCount(1, Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).ToArray());
+            var catalogResult = await metadata.SyncExistingAsync();
+            Assert.IsTrue(catalogResult.Succeeded);
+            Assert.IsGreaterThan(0, catalogResult.UploadedPacks);
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "replicas")));
+            var anchor = await publication.RequireExistingAsync(target);
+            Assert.IsNotNull(anchor);
+            Assert.AreEqual(anchor, fixture.History.CloudJobs.Read().PublicationTargets.Single().Anchor);
+            var anchorPath = Path.Combine(root, "history", HistoryRepositoryPaths.EncodeConfigPathSegment(fixture.Config),
+                "packs", anchor.PackId.ToString()[..2], anchor.PackId + ".frpack");
+            var displaced = anchorPath + ".displaced";
+            File.Move(anchorPath, displaced);
+            var rebound = target with { BindingRevision = "rebound", ProfileRevision = "reauthenticated" };
+            var conflict = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => publication.RequireExistingAsync(rebound));
+            StringAssert.Contains(conflict.Message, "[cloud.publication-anchor-missing]");
+            transport.BeforeLocalUpload = async token => await publication.RequireExistingAsync(target, token);
+            var late = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => transport.UploadAsync(ReplicaId.New(),
+                full.Entry.Locator.AbsolutePath, default));
+            StringAssert.Contains(late.Message, "[cloud.publication-anchor-missing]");
+            transport.BeforeLocalUpload = null;
+            Assert.IsFalse(File.Exists(anchorPath));
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "replicas")));
+            File.Move(displaced, anchorPath);
+            var unanchored = (await transport.ListPacksAsync(fixture.Config, default)).First(id => id != anchor.PackId);
+            var unanchoredPath = Path.Combine(root, "history", HistoryRepositoryPaths.EncodeConfigPathSegment(fixture.Config),
+                "packs", unanchored.ToString()[..2], unanchored + ".frpack");
+            var knownBytes = await File.ReadAllBytesAsync(unanchoredPath);
+            await File.WriteAllBytesAsync(unanchoredPath, [0, 1, 2, 3]);
+            var wrongPack = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => publication.VerifyPublishedAsync(target, unanchored, []));
+            StringAssert.Contains(wrongPack.Message, "[cloud.publication-pack-mismatch]");
+            var localHistoryPack = (await fixture.History.Repository.ReadAllPacksAsync()).Single(pack => pack.Pack.PackId == unanchored);
+            var historyVersion = (SourceVersion)new HistoryPackCodec().DeserializeKnown(localHistoryPack.Pack.Objects
+                .Single(value => value.Kind == HistoryObjectKinds.SourceVersion));
+            var now = DateTimeOffset.UtcNow;
+            var reused = new BackupRun(RunId.New(), fixture.Config, now, now, BackupInvocationKind.Manual, BackupRunOutcome.Completed,
+                new[] { new BackupRunSourceResult(historyVersion.SourceId, BackupRunSourceOutcome.Reused, historyVersion.VersionId, []) }, []);
+            var reusedPack = new HistoryCommitPack(PackId.New(), HistoryTransactionId.New(), now, [new HistoryPackCodec().CreateObject(reused)]);
+            await fixture.History.Repository.CommitAsync(reusedPack);
+            Assert.IsTrue((await metadata.SyncExistingAsync()).Succeeded);
+            var reusedCheck = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => publication.VerifyPublishedAsync(target, reusedPack.PackId, []));
+            StringAssert.Contains(reusedCheck.Message, "[cloud.publication-pack-mismatch]");
+            await File.WriteAllBytesAsync(unanchoredPath, knownBytes);
+            var result = await new HistoryCloudBackupService(fixture.History, transport, async token =>
+                {
+                    await publication.RequireExistingAsync(target, token);
+                    return await metadata.SyncExistingAsync(token);
+                })
                 .UploadClosureAsync([delta.Representation.RepresentationId], (id, _) => Task.FromResult<string?>(fixture.Nodes.First(n => n.Representation.RepresentationId == id).Entry.Locator.AbsolutePath));
             Assert.IsTrue(result.Complete);
             Assert.HasCount(2, result.Items);
+            await publication.VerifyPublishedAsync(target, unanchored, result.Items);
+            Assert.IsTrue(result.Items.All(item => item.ReplicaId is not null && item.RemoteCheck ==
+                (encrypted ? HistoryReplicaCheckKind.Hash : HistoryReplicaCheckKind.Existence)));
+            TestContext.WriteLine($"encrypted={encrypted} writesBeforeInitialization=0 explicitDescriptors=1 "
+                + $"catalogPacks={catalogResult.UploadedPacks} catalogPayloads=0 movedAnchorWrites=0 lateGuardWrites=0 corruptRequiredPack=blocked reusedVersionDependency=blocked "
+                + $"closurePayloads={result.Items.Count} payloadCheck={result.Items[0].RemoteCheck}");
         }
         await using var fresh = new HistoryRuntime(new FileHistoryRepository(fixture.Config, new(Path.Combine(fixture.Root, "fresh-device"))));
         await fresh.InitializeAsync();

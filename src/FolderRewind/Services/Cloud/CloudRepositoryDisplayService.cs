@@ -40,9 +40,9 @@ internal static class CloudRepositoryDisplayService
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or ArgumentException) { return null; }
     }
     internal static async Task PublishAsync(HistoryRuntime runtime, RcloneExecutionContext context, string name,
-        System.Collections.Generic.IEnumerable<RepresentationId> representations, CancellationToken token)
+        System.Collections.Generic.IEnumerable<RepresentationId> representations, CancellationToken token, bool metadataOnly = false)
     {
-        SourceVersion? latest = null;
+        SourceVersion? latest = metadataOnly ? (await runtime.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).MaxBy(v => v.CreatedAtUtc) : null;
         foreach (var id in representations)
             if (await runtime.Query.GetRepresentationAsync(id, token).ConfigureAwait(false) is { } representation
                 && await runtime.Query.GetVersionAsync(representation.VersionId, token).ConfigureAwait(false) is { } version

@@ -1,3 +1,4 @@
+using FolderRewind.History.Cloud;
 using FolderRewind.Models;
 using FolderRewind.Services;
 using FolderRewind.ViewModels;
@@ -56,7 +57,7 @@ public sealed partial class CloudProjectPage : Page
     {
         _refreshing = true;
         ProjectSummary.Text = I18n.Format("CloudStatus_ProjectConnection", ViewModel.ProjectName, ViewModel.CurrentConnectionSummary, ViewModel.RemoteRoot, ViewModel.AutomaticSummary);
-        Automatic.IsOn = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(p => p.Id == ViewModel.ProjectId)?.Cloud.Enabled == true;
+        Automatic.SelectedIndex = ViewModel.AutomaticPublicationMode;
         Automatic.IsEnabled = ViewModel.CanEdit; Bindings.Update(); _refreshing = false;
     }
     private async Task Run(Func<CancellationToken, Task> action) { await ViewModel.RunCheckAsync(action); if (_active) Refresh(); }
@@ -80,14 +81,50 @@ public sealed partial class CloudProjectPage : Page
         if (profile is not null) NavigationService.NavigateTo("CloudSetup", new CloudSetupNavigationParameter(ViewModel.ProjectId, ManageConnection: true, ProfileId: profile.Id));
         else ViewModel.ReportConnectionFailure(RcloneConnectionDiagnostics.CredentialFailure(CredentialFailureReason.MissingProfile, CredentialFailureStage.Initialize));
     }
-    private async void OnAutomatic(object s, RoutedEventArgs e) { if (!_refreshing && _active) { var enabled = Automatic.IsOn; await Run(t => ViewModel.SetAutomaticUploadAsync(enabled, t)); } }
+    private async void OnAutomatic(object s, SelectionChangedEventArgs e)
+    {
+        if (_refreshing || !_active || !ViewModel.CanEdit || Automatic.SelectedIndex < 0
+            || Automatic.SelectedIndex == ViewModel.AutomaticPublicationMode) return;
+        var mode = Automatic.SelectedIndex;
+        var confirmed = mode == 0 || await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"),
+            I18n.GetString("CloudPublication_AutomaticConfirm"), I18n.GetString("Common_Confirm"), XamlRoot);
+        if (!_active) return;
+        if (confirmed) await Run(token => ViewModel.SetAutomaticPublicationAsync(mode, token));
+        else Refresh();
+    }
+    private void OnCancelOperation(object s, RoutedEventArgs e) => ViewModel.CancelCheck();
     private async void OnLoadVersions(object s, RoutedEventArgs e) => await Run(ViewModel.LoadVersionsAsync);
     private async void OnRefresh(object s, RoutedEventArgs e) => await Run(ViewModel.RefreshJobsAsync);
     private async void OnRetry(object s, RoutedEventArgs e) => await Run(ViewModel.RetryJobsAsync);
     private async void OnCancelJob(object s, RoutedEventArgs e) => await Run(t => ViewModel.CancelSelectedJobAsync(false, t));
-    private async void OnUpload(object s, RoutedEventArgs e)
+    private async void OnUpload(object s, RoutedEventArgs e) => await PreviewAndPublishAsync(allVersions: false);
+    private async void OnBackfill(object s, RoutedEventArgs e) => await PreviewAndPublishAsync(allVersions: true);
+    private async Task PreviewAndPublishAsync(bool allVersions)
     {
-        if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), I18n.Format("CloudSetup_UploadConfirm", ViewModel.RemoteRoot), I18n.GetString("Common_Confirm"), XamlRoot)) await ViewModel.UploadAsync();
+        CloudPublicationPlan? plan = null;
+        await Run(async token => plan = await ViewModel.PreviewBackupPublicationAsync(allVersions, token));
+        if (!_active || plan is null) return;
+        var summary = CloudSetupViewModel.DescribeBackupPublication(plan);
+        if (plan.Versions.Count == 0)
+        {
+            await AppDialogService.Default.ShowMessageAsync(I18n.GetString("CloudSetup_DialogTitle"), summary, XamlRoot);
+            return;
+        }
+        if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), summary,
+            I18n.GetString("Common_Confirm"), XamlRoot) && _active)
+            await Run(token => ViewModel.QueueBackupPublicationAsync(plan, token));
+    }
+    private async void OnInitializeRepository(object s, RoutedEventArgs e)
+        => await ConfirmTargetActionAsync("CloudPublication_InitializeConfirm", ViewModel.InitializePublicationAsync);
+    private async void OnPublishCatalog(object s, RoutedEventArgs e)
+        => await ConfirmTargetActionAsync("CloudPublication_CatalogConfirm", ViewModel.PublishCatalogAsync);
+    private async Task ConfirmTargetActionAsync(string resource, Func<CloudJobTarget, CancellationToken, Task> action)
+    {
+        CloudJobTarget? target = null;
+        await Run(_ => { target = ViewModel.FreezePublicationTarget(); return Task.CompletedTask; });
+        if (target is null || !_active) return;
+        if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), I18n.Format(resource, target.RemoteRoot),
+            I18n.GetString("Common_Confirm"), XamlRoot) && _active) await Run(token => action(target, token));
     }
     private async void OnAbandon(object s, RoutedEventArgs e)
     {

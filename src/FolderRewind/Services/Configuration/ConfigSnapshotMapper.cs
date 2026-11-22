@@ -332,6 +332,7 @@ internal static class ConfigSnapshotMapper
         BindingRevision = value.BindingRevision,
         LegacyConversionRequired = value.LegacyConversionRequired,
         WritableEvidence = value.WritableEvidence,
+        PublishMetadataOnly = value.PublishMetadataOnly,
         ReadableEvidence = value.ReadableEvidence,
         Enabled = value.Enabled,
         VerifyAfterUpload = value.VerifyAfterUpload,

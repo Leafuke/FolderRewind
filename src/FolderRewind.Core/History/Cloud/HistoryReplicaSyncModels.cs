@@ -36,4 +36,7 @@ public enum HistoryReplicaOperationStatus
 public sealed record HistoryReplicaOperationResult(
     HistoryReplicaOperationStatus Status,
     ReplicaId ReplicaId,
-    string Diagnostic);
+    string Diagnostic)
+{
+    public HistoryReplicaCheckKind? RemoteCheck { get; init; }
+}

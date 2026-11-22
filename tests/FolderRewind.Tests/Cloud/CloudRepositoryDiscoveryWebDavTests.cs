@@ -1,10 +1,12 @@
 using FolderRewind.History.Domain;
 using FolderRewind.History.Storage;
+using FolderRewind.History.Cloud;
 using FolderRewind.Services;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -16,6 +18,39 @@ namespace FolderRewind.Tests;
 public sealed class CloudRepositoryDiscoveryWebDavTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public async Task RealReadOnlyWebDavWithoutHashesReportsSizeEvidenceOnly()
+    {
+        var executable = Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_RCLONE");
+        if (string.IsNullOrEmpty(executable) || !File.Exists(executable)) Assert.Inconclusive("Set FOLDERREWIND_TEST_RCLONE.");
+        var root = Path.Combine(Path.GetTempPath(), "FolderRewindCloudWebDavEvidence", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var replica = ReplicaId.New();
+            var key = HistoryRepositoryPaths.CreateReplicaObjectKey(replica);
+            byte[] bytes = [1, 2, 3, 4];
+            await using var server = new ReadOnlyWebDav(new Dictionary<string, byte[]> { ["/dav/_folderrewind/" + key] = bytes });
+            using var credentials = await RcloneConnectionService.CreateWebDavAsync(executable!, Path.Combine(root, "connections"),
+                server.Root + "dav/", ReadOnlyWebDav.User, ReadOnlyWebDav.Pass);
+            using var connection = new RcloneExecutionContext(executable!, credentials.ConfigPath, root, credentials.RemoteRoot, Path.Combine(root, "tasks"));
+            Assert.IsTrue(connection.IsDirectWebDav);
+            var manifest = new HistoryReplicaManifest(RepresentationId.New(), replica, null, key, bytes.Length,
+                Convert.ToHexString(SHA256.HashData(bytes)));
+            var transport = new RcloneNativeHistoryTransport(connection, verifyAfterUpload: true);
+            var available = await transport.VerifyRemoteAsync(manifest, null, default);
+            Assert.IsTrue(available.Success);
+            Assert.AreEqual(HistoryReplicaCheckKind.Size, available.Kind);
+            var mismatch = await transport.VerifyRemoteAsync(manifest with { Size = bytes.Length + 1 }, null, default);
+            Assert.IsFalse(mismatch.Success);
+            Assert.AreEqual(HistoryReplicaCheckKind.Size, mismatch.Kind);
+            Assert.IsTrue(server.Requests.All(r => ReadOnlyWebDav.IsRead(r.Method) && r.Authorized));
+            Assert.IsFalse(server.Requests.Any(r => r.Method == "GET"));
+            TestContext.WriteLine($"webDavReads={server.Requests.Count} writes=0 result={available.Kind} payloadDownloads=0 sizeMismatch=blocked");
+        }
+        finally { Directory.Delete(root, true); }
+    }
 
     [TestMethod]
     public async Task RealReadOnlyWebDavListsAndPullsOnlySelectedMissingPacks()

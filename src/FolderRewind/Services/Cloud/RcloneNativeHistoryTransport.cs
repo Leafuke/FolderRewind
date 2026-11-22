@@ -19,6 +19,7 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
 {
     private readonly TimeSpan _timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 86400));
     internal Func<CloudJobPhase, CancellationToken, Task>? ObserveJobPhase { get; set; }
+    internal Func<CancellationToken, Task>? BeforeLocalUpload { get; set; }
     private string Append(params string[] parts) => CloudRemotePath.Append(context.RemoteRoot, parts);
     private RcloneArtifactObjectTransport Objects => new(key => Append("_folderrewind", "artifact-objects", key),
         CopyPayloadAsync, CheckPayloadAsync, DownloadReservedObjectAsync);
@@ -51,7 +52,12 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         }).ConfigureAwait(false);
         return packs.OrderBy(p => p.ToString(), StringComparer.Ordinal).ToArray();
     }
-    public Task<byte[]> DownloadPackAsync(HistoryConfigId id, PackId pack, CancellationToken token) => ReadBytesAsync(PackPath(id, pack), token);
+    public async Task<byte[]> DownloadPackAsync(HistoryConfigId id, PackId pack, CancellationToken token)
+    {
+        try { return await ReadBytesAsync(PackPath(id, pack), token).ConfigureAwait(false); }
+        catch (RcloneProcessException ex) when (ex.ExitCode is 3 or 4)
+        { throw new FileNotFoundException("The listed cloud Pack is missing.", ex); }
+    }
     public Task UploadPackOnceAsync(HistoryConfigId id, PackId pack, byte[] bytes, CancellationToken token) => WriteOnceAsync(PackPath(id, pack), bytes, token);
     public async Task UploadAsync(ReplicaId id, string localPath, CancellationToken token)
     {
@@ -120,6 +126,7 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
                 throw new IOException(I18n.GetString("Preview_CloudWorkspaceRejected"));
             if ((File.GetAttributes(source) & FileAttributes.Directory) != 0)
                 throw new InvalidDataException(I18n.GetString("Cloud_SourceFileRequired"));
+            if (BeforeLocalUpload is not null) await BeforeLocalUpload(token).ConfigureAwait(false);
         }
         // 历史载荷、对象与元数据均是单文件；目录过滤器会使 rclone 拒绝单文件 copyto。
         // 预览目录由 Host 在入口拒绝，目录同步的排除规则仍由对应的目录传输路径负责。

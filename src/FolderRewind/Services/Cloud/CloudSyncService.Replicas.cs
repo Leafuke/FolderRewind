@@ -109,7 +109,7 @@ namespace FolderRewind.Services
                     Directory.CreateDirectory(directory); localPath = Path.Combine(directory, safeName);
                 }
                 var service = new HistoryReplicaSyncService(runtime, CreateReplicaTransport(config),
-                    token => new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config)).SyncAsync(token));
+                    _ => throw new InvalidOperationException("Read-only retrieval cannot publish cloud metadata."));
                 var replicas = await runtime.Query.GetStorageReplicasAsync(representationId, cancellationToken).ConfigureAwait(false);
                 foreach (var replica in replicas.Where(r => r.ProviderKind == ReplicaProviderKind.Cloud && r.ExpectedSize is not null
                     && !string.IsNullOrWhiteSpace(r.ExpectedStorageSha256)).OrderBy(r => r.ReplicaId.ToString(), StringComparer.Ordinal))

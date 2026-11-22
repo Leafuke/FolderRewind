@@ -65,7 +65,9 @@ public sealed class HistoryReplicaSyncService
             var manifest = new HistoryReplicaManifest(
                 representationId, replicaId, artifactRootId, objectKey,
                 expectedSize, expectedHash);
-            await _transport.CommitManifestOnceAsync(manifest, cancellationToken).ConfigureAwait(false);
+            try { await _transport.CommitManifestOnceAsync(manifest, cancellationToken).ConfigureAwait(false); }
+            catch (IOException error)
+            { throw new IOException("[cloud.manifest-write-failed] " + error.Message, error); }
             var remoteManifest = await _transport.ReadManifestAsync(replicaId, cancellationToken).ConfigureAwait(false);
             if (remoteManifest is null || !HistoryCloudReplicaValidity.Matches(remoteManifest, manifest))
                 throw new InvalidDataException("[cloud.manifest-invalid] Remote manifest does not match the upload intent.");
@@ -87,8 +89,9 @@ public sealed class HistoryReplicaSyncService
                 || !HistoryCloudReplicaValidity.IsActive(await _history.Query.GetReplicaLifecycleUpdatesAsync(replicaId, cancellationToken).ConfigureAwait(false)))
                 throw new InvalidDataException("[cloud.replica-lifecycle-conflict] Existing replica facts conflict with the upload intent.");
             var sync = await _syncMetadata(cancellationToken).ConfigureAwait(false);
-            if (!sync.Succeeded) throw new InvalidOperationException("Replica facts are durable locally but metadata sync failed: " + sync.Diagnostic);
-            return new(HistoryReplicaOperationStatus.Succeeded, replicaId, string.Empty);
+            if (!sync.Succeeded)
+                throw new InvalidOperationException("[cloud.metadata-sync-failed] Replica facts are durable locally. " + sync.Diagnostic);
+            return new(HistoryReplicaOperationStatus.Succeeded, replicaId, string.Empty) { RemoteCheck = verification.Kind };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)

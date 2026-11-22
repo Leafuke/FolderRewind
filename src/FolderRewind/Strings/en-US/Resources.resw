@@ -5707,7 +5707,7 @@ Overwrite restore: write the backup files and keep other files.</value></data>
   <data name="CloudSetup_WriteVerifiedShort" xml:space="preserve"><value>Read and write verification passed.</value></data>
   <data name="CloudSetup_WriteFailedShort" xml:space="preserve"><value>Read and write access could not be confirmed. Review diagnostics and try again.</value></data>
   <data name="CloudSetup_ProbeCleanup" xml:space="preserve"><value>Test object cleanup could not be confirmed. Objects are retained when upload or read-back is incomplete. Check the exact path in diagnostics.</value></data>
-  <data name="CloudRecovery_HistorySummary" xml:space="preserve"><value>Loaded {0} versions. Choose content to restore.</value></data>
+  <data name="CloudRecovery_HistorySummary" xml:space="preserve"><value>Choose a version to restore ({0} available).</value></data>
   <data name="CloudRecovery_ReadablePreview" xml:space="preserve"><value>Content: {0}
 Backup time: {1}
 Metadata indicates {2} candidate payloads to download. Remote manifests, sizes, and hashes will be verified before restoration.</value></data>
@@ -7638,7 +7638,7 @@ The environment and authorization are checked before startup.</value></data>
   <data name="CloudFailure_Connection" xml:space="preserve"><value>The connection has changed or is not ready. Review its settings and verify it again.</value></data>
   <data name="CloudFailure_Unknown" xml:space="preserve"><value>The cloud operation did not finish. Check the connection and try again. Diagnostics are available in the details.</value></data>
   <data name="CloudStatus_CheckTitle.Text" xml:space="preserve"><value>Latest connection check</value></data>
-  <data name="CloudStatus_CopyTitle.Text" xml:space="preserve"><value>Latest completed upload</value></data>
+  <data name="CloudStatus_CopyTitle.Text" xml:space="preserve"><value>Latest backup payload publication</value></data>
   <data name="CloudStatus_JobTitle.Text" xml:space="preserve"><value>Latest task</value></data>
   <data name="CloudStatus_CheckUnknown" xml:space="preserve"><value>This connection location has not been checked yet.</value></data>
   <data name="CloudStatus_CheckedAt" xml:space="preserve"><value>{0} · {1}</value></data>
@@ -7674,6 +7674,41 @@ The environment and authorization are checked before startup.</value></data>
   <data name="CloudRecovery_DiscoveryIncompatibleHistory" xml:space="preserve"><value>This version of FolderRewind cannot read the cloud repository’s history format.</value></data>
   <data name="CloudRecovery_DiscoveryIntegrityConflict" xml:space="preserve"><value>Cloud history did not pass its content or identity check.</value></data>
   <data name="CloudRecovery_DiscoveryAccessUnconfirmed" xml:space="preserve"><value>Cloud history access could not be confirmed. Refresh and try again.</value></data>
+  <data name="CloudPublication_Automatic.Header" xml:space="preserve"><value>Automatic cloud publication</value></data>
+  <data name="CloudPublication_ModeOff.Content" xml:space="preserve"><value>Off</value></data>
+  <data name="CloudPublication_ModeCatalog.Content" xml:space="preserve"><value>Version catalog only</value></data>
+  <data name="CloudPublication_ModeBackup.Content" xml:space="preserve"><value>Recoverable backups</value></data>
+  <data name="CloudPublication_AutomaticCatalog" xml:space="preserve"><value>Automatic version catalog publication</value></data>
+  <data name="CloudPublication_AutomaticConfirm" xml:space="preserve"><value>This setting applies to future successful backups. Confirm the backfill scope separately to publish older versions.</value></data>
+  <data name="CloudPublication_Initialize.Content" xml:space="preserve"><value>Initialize cloud history repository</value></data>
+  <data name="CloudPublication_InitializeConfirm" xml:space="preserve"><value>Initialize this project’s cloud history repository at {0}. Existing history is checked against the project identity and known Packs.</value></data>
+  <data name="CloudPublication_Initialized" xml:space="preserve"><value>The cloud history repository at this location is ready.</value></data>
+  <data name="CloudPublication_PublishCatalog.Content" xml:space="preserve"><value>Publish version catalog</value></data>
+  <data name="CloudPublication_CatalogConfirm" xml:space="preserve"><value>Publish this project’s history metadata to {0}. Upload the backup payloads separately to make versions recoverable.</value></data>
+  <data name="CloudPublication_PublishingCatalog" xml:space="preserve"><value>Publishing the version catalog</value></data>
+  <data name="CloudPublication_CatalogPublished" xml:space="preserve"><value>Version catalog published. This task handled history metadata only.</value></data>
+  <data name="CloudPublication_CatalogTitle.Text" xml:space="preserve"><value>Cloud version catalog</value></data>
+  <data name="CloudPublication_NoCatalog" xml:space="preserve"><value>No completed publication has been recorded for this cloud location.</value></data>
+  <data name="CloudPublication_LastCatalog" xml:space="preserve"><value>Last published at {0}</value></data>
+  <data name="CloudPublication_WorkspaceTitle.Text" xml:space="preserve"><value>Local workspace</value></data>
+  <data name="CloudPublication_WorkspaceUnknown" xml:space="preserve"><value>No version baseline has been recorded for the local workspace.</value></data>
+  <data name="CloudPublication_WorkspaceSources" xml:space="preserve"><value>The local workspace records an exact version baseline for {0} sources.</value></data>
+  <data name="CloudPublication_NothingToPublish" xml:space="preserve"><value>There are no history versions to publish.</value></data>
+  <data name="CloudPublication_Backfill.Content" xml:space="preserve"><value>Backfill existing versions</value></data>
+  <data name="CloudPublication_BackfillPreview" xml:space="preserve"><value>Queue {0} eligible versions for {3}, with {2} unique backup representations and dependencies. {1} versions cannot be uploaded now. Queued jobs can be canceled from the task list.</value></data>
+  <data name="CloudPublication_BackfillSize" xml:space="preserve"><value>Up to about {0} MB of local archives. Verified remote replicas can be reused.</value></data>
+  <data name="CloudPublication_BackfillSizeUnknown" xml:space="preserve"><value>The total transfer size is currently unknown.</value></data>
+  <data name="CloudPublication_BackfillQueued" xml:space="preserve"><value>Queued {0} cloud jobs for the selected scope.</value></data>
+  <data name="CloudPublication_CheckUnrecorded" xml:space="preserve"><value>The original job did not record its remote verification level.</value></data>
+  <data name="CloudPublication_CheckExistence" xml:space="preserve"><value>Publication checked that all required payloads existed.</value></data>
+  <data name="CloudPublication_CheckSize" xml:space="preserve"><value>Publication checked the size of all required payloads.</value></data>
+  <data name="CloudPublication_CheckHash" xml:space="preserve"><value>Publication checked the content hashes of all required payloads.</value></data>
+  <data name="CloudFailure_PublicationDescriptorMissing" xml:space="preserve"><value>This project’s cloud history descriptor is missing. Initialize a new location explicitly, or reconnect to or repair an existing repository.</value></data>
+  <data name="CloudFailure_PublicationInitializationRequired" xml:space="preserve"><value>The cloud history is empty. Confirm the location and initialize it explicitly before retrying.</value></data>
+  <data name="CloudFailure_PublicationAnchor" xml:space="preserve"><value>A known cloud Pack is missing or changed. Check the connection and original history before retrying.</value></data>
+  <data name="CloudFailure_PublicationManifest" xml:space="preserve"><value>The cloud manifest for the backup payload could not be committed. Retry the existing job.</value></data>
+  <data name="CloudPublication_FailedStep" xml:space="preserve"><value>The job stopped at “{0}”.</value></data>
+  <data name="CloudFailure_PublicationPack" xml:space="preserve"><value>Required remote history Packs are missing, changed, or no longer reference an active replica. Check the location before retrying the existing job.</value></data>
   <data name="CloudRecovery_LoadingOption" xml:space="preserve"><value>Reading project information · ID {0}</value></data>
   <data name="CloudRecovery_UnavailableOption" xml:space="preserve"><value>Project information unavailable · ID {0} (retry analysis)</value></data>
   <data name="SettingsProject_Conflict" xml:space="preserve"><value>The project’s {0} changed. Your edits are preserved. Continue editing or reload the latest settings.</value></data>

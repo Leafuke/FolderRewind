@@ -7638,7 +7638,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudFailure_Connection" xml:space="preserve"><value>连接信息已变化或尚未就绪，请检查连接设置并重新验证。</value></data>
   <data name="CloudFailure_Unknown" xml:space="preserve"><value>云操作未完成，请检查连接后重试。详情中保留了诊断信息。</value></data>
   <data name="CloudStatus_CheckTitle.Text" xml:space="preserve"><value>最近连接检查</value></data>
-  <data name="CloudStatus_CopyTitle.Text" xml:space="preserve"><value>最近完成上传</value></data>
+  <data name="CloudStatus_CopyTitle.Text" xml:space="preserve"><value>最近的备份实体发布</value></data>
   <data name="CloudStatus_JobTitle.Text" xml:space="preserve"><value>最新任务</value></data>
   <data name="CloudStatus_CheckUnknown" xml:space="preserve"><value>尚未检查此连接位置。</value></data>
   <data name="CloudStatus_CheckedAt" xml:space="preserve"><value>{0} · {1}</value></data>
@@ -7674,6 +7674,41 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudRecovery_DiscoveryIncompatibleHistory" xml:space="preserve"><value>此版本的 FolderRewind 无法读取该云端仓库的历史格式。</value></data>
   <data name="CloudRecovery_DiscoveryIntegrityConflict" xml:space="preserve"><value>云端历史未通过内容或身份校验。</value></data>
   <data name="CloudRecovery_DiscoveryAccessUnconfirmed" xml:space="preserve"><value>无法确认云端历史的读取状态，请刷新后重试。</value></data>
+  <data name="CloudPublication_Automatic.Header" xml:space="preserve"><value>自动云端发布</value></data>
+  <data name="CloudPublication_ModeOff.Content" xml:space="preserve"><value>关闭</value></data>
+  <data name="CloudPublication_ModeCatalog.Content" xml:space="preserve"><value>仅版本目录</value></data>
+  <data name="CloudPublication_ModeBackup.Content" xml:space="preserve"><value>可恢复备份</value></data>
+  <data name="CloudPublication_AutomaticCatalog" xml:space="preserve"><value>自动发布版本目录</value></data>
+  <data name="CloudPublication_AutomaticConfirm" xml:space="preserve"><value>此设置适用于今后成功完成的备份。要发布旧版本，请另行确认补传范围。</value></data>
+  <data name="CloudPublication_Initialize.Content" xml:space="preserve"><value>初始化云端历史仓库</value></data>
+  <data name="CloudPublication_InitializeConfirm" xml:space="preserve"><value>在 {0} 初始化此项目的云端历史仓库。已有历史会先校验身份和已知 Packs。</value></data>
+  <data name="CloudPublication_Initialized" xml:space="preserve"><value>已确认此位置的云端历史仓库。</value></data>
+  <data name="CloudPublication_PublishCatalog.Content" xml:space="preserve"><value>发布版本目录</value></data>
+  <data name="CloudPublication_CatalogConfirm" xml:space="preserve"><value>向 {0} 发布此项目的历史元数据。恢复所需的备份实体需要另外上传。</value></data>
+  <data name="CloudPublication_PublishingCatalog" xml:space="preserve"><value>正在发布版本目录</value></data>
+  <data name="CloudPublication_CatalogPublished" xml:space="preserve"><value>版本目录已发布。此任务只处理历史元数据。</value></data>
+  <data name="CloudPublication_CatalogTitle.Text" xml:space="preserve"><value>云端版本目录</value></data>
+  <data name="CloudPublication_NoCatalog" xml:space="preserve"><value>当前云位置没有完成发布的记录。</value></data>
+  <data name="CloudPublication_LastCatalog" xml:space="preserve"><value>上次成功发布于 {0}</value></data>
+  <data name="CloudPublication_WorkspaceTitle.Text" xml:space="preserve"><value>本机工作区</value></data>
+  <data name="CloudPublication_WorkspaceUnknown" xml:space="preserve"><value>本机工作区尚无已知版本基点。</value></data>
+  <data name="CloudPublication_WorkspaceSources" xml:space="preserve"><value>本机工作区为 {0} 个来源记录了精确版本基点。</value></data>
+  <data name="CloudPublication_NothingToPublish" xml:space="preserve"><value>当前历史中没有可发布的版本。</value></data>
+  <data name="CloudPublication_Backfill.Content" xml:space="preserve"><value>补传已有版本</value></data>
+  <data name="CloudPublication_BackfillPreview" xml:space="preserve"><value>向 {3} 登记 {0} 个可上传版本，包含 {2} 项去重后的备份表示及依赖。当前有 {1} 个版本无法上传。已登记的任务可以在任务列表中取消。</value></data>
+  <data name="CloudPublication_BackfillSize" xml:space="preserve"><value>最多约 {0} MB 本地归档数据，云端已核对的副本可复用。</value></data>
+  <data name="CloudPublication_BackfillSizeUnknown" xml:space="preserve"><value>当前无法估算全部数据量。</value></data>
+  <data name="CloudPublication_BackfillQueued" xml:space="preserve"><value>已为所选范围登记 {0} 项云端任务。</value></data>
+  <data name="CloudPublication_CheckUnrecorded" xml:space="preserve"><value>原任务未记录远端校验等级。</value></data>
+  <data name="CloudPublication_CheckExistence" xml:space="preserve"><value>发布时核对了全部所需实体是否存在。</value></data>
+  <data name="CloudPublication_CheckSize" xml:space="preserve"><value>发布时核对了全部所需实体的大小。</value></data>
+  <data name="CloudPublication_CheckHash" xml:space="preserve"><value>发布时核对了全部所需实体的内容摘要。</value></data>
+  <data name="CloudFailure_PublicationDescriptorMissing" xml:space="preserve"><value>未找到此项目的云端历史描述符。新位置需要显式初始化，已有历史的位置需要重连或恢复。</value></data>
+  <data name="CloudFailure_PublicationInitializationRequired" xml:space="preserve"><value>云端历史为空。请核对此位置并显式初始化后重试。</value></data>
+  <data name="CloudFailure_PublicationAnchor" xml:space="preserve"><value>已知的云端 Pack 缺失或内容已改变。请核对连接和原历史后重试。</value></data>
+  <data name="CloudFailure_PublicationManifest" xml:space="preserve"><value>备份实体的云端清单未能提交。原任务可以重试。</value></data>
+  <data name="CloudPublication_FailedStep" xml:space="preserve"><value>任务停在“{0}”阶段。</value></data>
+  <data name="CloudFailure_PublicationPack" xml:space="preserve"><value>远端所需的历史 Pack 缺失、内容变更或引用已失效。请核对位置后重试原任务。</value></data>
   <data name="CloudRecovery_LoadingOption" xml:space="preserve"><value>正在读取项目信息 · ID {0}</value></data>
   <data name="CloudRecovery_UnavailableOption" xml:space="preserve"><value>项目信息暂不可读 · ID {0}（可重试分析）</value></data>
   <data name="SettingsProject_Conflict" xml:space="preserve"><value>项目的{0}已变化，当前编辑已保留。可继续编辑，或重新加载最新设置。</value></data>

@@ -34,7 +34,12 @@ public sealed partial class CloudSetupViewModel
     public string LocationSummary => RemoteRoot;
     public string CurrentConnectionSummary => _config is null ? ConnectionName :
         ConfigService.CurrentConfig.CloudConnections.FirstOrDefault(p => p.Id == _config.Cloud.ConnectionProfileId)?.DisplayName ?? I18n.GetString("CloudWizard_NoConnection");
-    public string AutomaticSummary => I18n.GetString(_config?.Cloud.Enabled == true ? "CloudWizard_AutoOn" : "CloudWizard_AutoOff");
+    public string AutomaticSummary => I18n.GetString(AutomaticPublicationMode switch
+    {
+        1 => "CloudPublication_AutomaticCatalog",
+        2 => "CloudWizard_AutoOn",
+        _ => "CloudWizard_AutoOff"
+    });
     public string CopySummary { get; private set; } = I18n.GetString("CloudWizard_CopyUnknown");
     public bool HasMaintenanceIssue { get; private set; }
     public bool CanInitializeMissingJournal { get; private set; }
@@ -136,24 +141,6 @@ public sealed partial class CloudSetupViewModel
     public bool HasCurrentWriteEvidence => _writableEvidence is not null;
     public bool AcceptLocation() => _flow.AcceptLocation(_readableEvidence is not null, _writableEvidence is not null);
     public void GoBackWizard() => _flow.Back();
-    public async Task SetAutomaticUploadAsync(bool enabled, CancellationToken token)
-    {
-        if (_config is null) return;
-        var current = ConfigService.CurrentConfig.BackupConfigs.Single(p => p.Id == _config.Id);
-        if (enabled)
-        {
-            using var context = CreateContext();
-            if (current.Cloud.WritableEvidence != context.TargetRevisionEvidence + "|" + context.RemoteRoot || current.Cloud.LegacyConversionRequired
-                || MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, current.Id))
-                throw new InvalidOperationException(I18n.GetString("CloudJob_WriteVerificationRequired"));
-        }
-        var draft = new ConfigSettingsDraftService(current); draft.Draft.Cloud.Enabled = enabled;
-        if (draft.IsDirty)
-        {
-            var result = await draft.CommitAsync(token);
-            if (!result.Success) throw new InvalidOperationException(result.ErrorMessage, result.Exception);
-        }
-        _config = ConfigService.CurrentConfig.BackupConfigs.Single(p => p.Id == current.Id);
-        OnPropertyChanged(nameof(AutomaticSummary));
-    }
+    public Task SetAutomaticUploadAsync(bool enabled, CancellationToken token)
+        => SetAutomaticPublicationAsync(!enabled ? 0 : AutomaticPublicationMode == 1 ? 1 : 2, token);
 }

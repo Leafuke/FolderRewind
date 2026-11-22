@@ -156,7 +156,8 @@ internal sealed class ConfigSettingsDraftService
         foreach (var source in submitted.SourceFolders)
             if (current.SourceFolders.FirstOrDefault(f => f.Id == source.Id) is { } savedSource) source.LastBackupTime = savedSource.LastBackupTime;
         var replacement = BackupConfigCloneService.CloneForRuntimeMutation(submitted, I18n.GetString("Common_Failed"));
-        var cloudChanged = replacement.Cloud.Enabled != current.Cloud.Enabled || replacement.Cloud.RemotePathSuffix != current.Cloud.RemotePathSuffix
+        var cloudChanged = replacement.Cloud.Enabled != current.Cloud.Enabled || replacement.Cloud.PublishMetadataOnly != current.Cloud.PublishMetadataOnly
+            || replacement.Cloud.RemotePathSuffix != current.Cloud.RemotePathSuffix
             || replacement.Cloud.ConnectionProfileId != current.Cloud.ConnectionProfileId
             || replacement.Cloud.WritableEvidence != current.Cloud.WritableEvidence;
         if (cloudChanged)
@@ -172,7 +173,7 @@ internal sealed class ConfigSettingsDraftService
             if (cloudRuntime is not null)
             {
                 cloudRuntime.CloudJobs.ConfigureAdmission(replacement.Cloud.Enabled && replacement.Cloud.WritableEvidence.Length != 0
-                    ? CloudSyncService.FreezeTarget(replacement) : null);
+                    ? CloudSyncService.FreezeTarget(replacement) : null, replacement.Cloud.PublishMetadataOnly);
                 cloudRuntime.Repository.CloudAdmissionExpected = replacement.Cloud.Enabled && replacement.Cloud.WritableEvidence.Length != 0;
             }
             configs[index] = replacement;
@@ -181,7 +182,8 @@ internal sealed class ConfigSettingsDraftService
             configs[index] = current;
             if (cloudRuntime is not null)
             {
-                cloudRuntime.CloudJobs.ConfigureAdmission(current.Cloud.Enabled && current.Cloud.WritableEvidence.Length != 0 ? CloudSyncService.FreezeTarget(current) : null);
+                cloudRuntime.CloudJobs.ConfigureAdmission(current.Cloud.Enabled && current.Cloud.WritableEvidence.Length != 0 ? CloudSyncService.FreezeTarget(current) : null,
+                    current.Cloud.PublishMetadataOnly);
                 cloudRuntime.Repository.CloudAdmissionExpected = current.Cloud.Enabled && current.Cloud.WritableEvidence.Length != 0;
             }
         }, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed")); }

@@ -60,11 +60,19 @@ public sealed partial class CloudSetupViewModel
         ? UserDisplayFormatter.LongDateTime(completed.LocalDateTime) : I18n.GetString("CloudStatus_TimeUnrecorded");
     private static string JobExplanation(HistoryCloudJob job)
     {
+        if (job.Phase == CloudJobPhase.Succeeded)
+            return job.MetadataOnly ? I18n.GetString("CloudPublication_CatalogPublished") : CloudPayloadEvidence(job);
         var protection = I18n.GetString(job.Protection == CloudProtectionDisposition.Held ? "CloudJob_ProtectionHeld"
             : job.Protection == CloudProtectionDisposition.Abandoned ? "CloudJob_ProtectionAbandoned"
-            : job.Phase == CloudJobPhase.Succeeded ? "CloudStatus_UploadDone" : "CloudJob_ProtectionReleased");
+            : "CloudJob_ProtectionReleased");
         var failed = job.Phase is CloudJobPhase.NeedsAttention or CloudJobPhase.RetryableFailure;
-        return failed ? CloudFailurePresentation.Message(CloudFailurePresentation.Kind("", job.Diagnostic)) + "\n" + protection : protection;
+        if (!failed) return protection;
+        var phase = job.FailedPhase is { } step
+            ? "\n" + I18n.Format("CloudPublication_FailedStep", I18n.GetString("CloudJob_Phase_" + step)) : "";
+        return CloudFailurePresentation.Message(CloudFailurePresentation.Kind("", job.Diagnostic)) + phase + "\n" + protection;
     }
+
+    private static string JobPhase(HistoryCloudJob job) => I18n.GetString(job.MetadataOnly && job.Phase == CloudJobPhase.Succeeded
+        ? "CloudPublication_CatalogPublished" : "CloudJob_Phase_" + job.Phase);
 
 }

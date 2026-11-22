@@ -1,6 +1,7 @@
 using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.Cloud;
+using FolderRewind.History.LocalState;
 using FolderRewind.History.Storage;
 using FolderRewind.History.Representation;
 using FolderRewind.Models;
@@ -583,12 +584,19 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         HasMaintenanceIssue = document.Jobs.Any(j => j.Protection == CloudProtectionDisposition.Held);
         var current = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == _config.Id);
-        var target = current is null ? null : CloudSyncService.FreezeTarget(current);
+        var target = current?.Cloud.ConnectionProfileId is null ? null : CloudSyncService.FreezeTarget(current);
         var targetJobs = document.Jobs.Where(j => target is not null && CurrentTarget(j, target)).OrderByDescending(j => j.CreatedUtc).ThenByDescending(j => j.JobId, StringComparer.Ordinal).ToArray();
-        var complete = targetJobs.Where(j => j.Phase == CloudJobPhase.Succeeded).OrderByDescending(j => j.CompletedUtc ?? DateTimeOffset.MinValue).FirstOrDefault();
+        var successful = targetJobs.Where(j => j.Phase == CloudJobPhase.Succeeded).OrderByDescending(j => j.CompletedUtc ?? DateTimeOffset.MinValue).ToArray();
+        var complete = successful.FirstOrDefault(j => !j.MetadataOnly);
+        PublicationCatalogSummary = successful.FirstOrDefault() is { } catalog
+            ? I18n.Format("CloudPublication_LastCatalog", JobTime(catalog)) : I18n.GetString("CloudPublication_NoCatalog");
+        var workspace = (await runtime.WorkspaceStore.LoadAsync(token)).Value;
+        LocalWorkspaceSummary = workspace is null ? I18n.GetString("CloudPublication_WorkspaceUnknown")
+            : I18n.Format("CloudPublication_WorkspaceSources", workspace.SourceBaselines.Count(state => state.Relation == WorkspaceBaselineRelation.Exact && state.BaseVersionId is not null));
+        OnPropertyChanged(nameof(PublicationCatalogSummary)); OnPropertyChanged(nameof(LocalWorkspaceSummary));
         CopySummary = complete is null ? I18n.GetString("CloudStatus_NoCopy") : complete.CompletedUtc is null
-            ? I18n.GetString("CloudStatus_LegacyCopy") : JobTime(complete);
-        LatestJobSummary = targetJobs.FirstOrDefault() is { } latest ? I18n.GetString("CloudJob_Phase_" + latest.Phase) + " · "
+            ? I18n.GetString("CloudStatus_LegacyCopy") : JobTime(complete) + "\n" + CloudPayloadEvidence(complete);
+        LatestJobSummary = targetJobs.FirstOrDefault() is { } latest ? JobPhase(latest) + " · "
             + UserDisplayFormatter.LongDateTime((latest.UpdatedUtc ?? latest.CreatedUtc).LocalDateTime) + "\n" + JobExplanation(latest) : I18n.GetString("CloudStatus_NoJobs");
         PendingJobSummary = I18n.Format("CloudStatus_Pending", document.Jobs.Count(j => j.Protection == CloudProtectionDisposition.Held));
         OnPropertyChanged(nameof(LatestJobSummary)); OnPropertyChanged(nameof(PendingJobSummary));
@@ -602,7 +610,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         Jobs.Clear(); SelectedJobIndex = -1;
         foreach (var job in document.Jobs.OrderByDescending(j => j.CreatedUtc).Take(100)
             .Concat(document.Jobs.Where(j => j.JobId == selected)).DistinctBy(j => j.JobId))
-            Jobs.Add(new(job.JobId, I18n.GetString("CloudJob_Phase_" + job.Phase) + " · " + (job.Phase == CloudJobPhase.Succeeded ? JobTime(job) : UserDisplayFormatter.LongDateTime((job.UpdatedUtc ?? job.CreatedUtc).LocalDateTime)),
+            Jobs.Add(new(job.JobId, JobPhase(job) + " · " + (job.Phase == CloudJobPhase.Succeeded ? JobTime(job) : UserDisplayFormatter.LongDateTime((job.UpdatedUtc ?? job.CreatedUtc).LocalDateTime)),
                 JobExplanation(job), I18n.Format("CloudJob_Detail", job.JobId, I18n.GetString(job.Protection == CloudProtectionDisposition.Held ? "CloudJob_ProtectionHeld" : "CloudJob_ProtectionReleased"), CloudCommandSecurity.Redact(job.Diagnostic), job.Attempt) + "\n" + CloudCommandSecurity.Redact(job.Target.RemoteRoot)));
         SelectedJobIndex = Jobs.ToList().FindIndex(j => j.JobId == selected);
         if (SelectedJobIndex >= 0) RequestedJobId = null;

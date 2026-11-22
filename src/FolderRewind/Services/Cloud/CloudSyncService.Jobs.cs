@@ -63,7 +63,7 @@ public static partial class CloudSyncService
             // 仅接纳此机器今后的备份提交；升级、开启开关不自动追认旧 History 或导入 Pack。
             runtime.CloudJobs.ConfigureAdmission(config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0
                 && !MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id)
-                ? FreezeTarget(config) : null);
+                ? FreezeTarget(config) : null, config.Cloud.PublishMetadataOnly);
         }
         catch (Exception ex) { runtime.CloudJobs.ObserveFailure(ex); }
     }
@@ -72,7 +72,7 @@ public static partial class CloudSyncService
         if (config.Cloud.WritableEvidence.Length == 0) throw new InvalidOperationException(I18n.GetString("CloudJob_WriteVerificationRequired"));
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
         await using var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false);
-        runtime.CloudJobs.InitializeMissingAdmissionFromNow(FreezeTarget(config));
+        runtime.CloudJobs.InitializeMissingAdmissionFromNow(FreezeTarget(config), config.Cloud.PublishMetadataOnly);
     }
     internal static async Task CloseCloudAdmissionAsync(BackupConfig config, CancellationToken token)
     {
@@ -82,15 +82,21 @@ public static partial class CloudSyncService
         runtime.CloudJobs.ConfigureAdmission(null);
     }
     private static bool IsFrozenTargetCurrent(HistoryCloudJob job, out BackupConfig? current)
+        => IsFrozenTargetCurrent(job.Target, out current);
+
+    private static bool IsFrozenTargetCurrent(CloudJobTarget frozen, out BackupConfig? current)
     {
-        current = ConfigService.CurrentConfig.BackupConfigs.SingleOrDefault(p => new HistoryConfigId(job.ProjectId).Matches(p.Id));
+        current = ConfigService.CurrentConfig.BackupConfigs.SingleOrDefault(p => new HistoryConfigId(frozen.ConfigId).Matches(p.Id));
         if (current is null || current.Cloud.LegacyConversionRequired) return false;
         var target = FreezeTarget(current);
-        if (target with { CredentialRevision = job.Target.CredentialRevision } != job.Target) return false;
+        if (!target.SameLocation(frozen)) return false;
         var settings = CloudConnectionCatalog.Resolve(current);
-        return RcloneCredentialRefresh.AcceptsFrozenRevision(settings.RcloneConfigPath, job.Target.CredentialRevision,
+        return RcloneCredentialRefresh.AcceptsFrozenRevision(settings.RcloneConfigPath, frozen.CredentialRevision,
             RcloneExecutionContext.ReadConfigurationBytes(settings.RcloneConfigPath));
     }
+
+    private static bool AutomaticPublicationPaused(HistoryCloudJob job, BackupConfig? current)
+        => job.Automatic && (current?.Cloud.Enabled != true || current.Cloud.PublishMetadataOnly != job.MetadataOnly);
     internal static void ResumeCloudJobs(BackupConfig config)
     {
         lock (AutomaticSyncLock)
@@ -178,7 +184,7 @@ public static partial class CloudSyncService
         HistoryCloudBackupResult Incomplete(string code)
         {
             diagnosticScope.Complete(token.IsCancellationRequested ? "Canceled" : "Blocked", token.IsCancellationRequested ? LogLevel.Info : LogLevel.Warning, "code=" + code);
-            return new([], initial.Representations, null, token.IsCancellationRequested, DateTimeOffset.UtcNow);
+            return new([], initial.Representations, null, token.IsCancellationRequested, DateTimeOffset.UtcNow) { MetadataOnly = initial.MetadataOnly };
         }
         await CommandSemaphore.WaitAsync(token).ConfigureAwait(false);
         if (_automaticSyncStopping) { CommandSemaphore.Release(); return Incomplete("cloud.job-exit-pending"); }
@@ -195,7 +201,7 @@ public static partial class CloudSyncService
                 job = runtime.CloudJobs.Read().Jobs.Single(j => j.JobId == initial.JobId);
                 notificationTrigger = CloudJobAttempt.TakeTrigger(job, scheduled, DateTimeOffset.UtcNow, NotificationOrigins);
                 if (notificationTrigger is null) return Incomplete("cloud.job-rescheduled");
-                job = job with { Phase = CloudJobPhase.Resolving, Attempt = job.Attempt + 1, Diagnostic = "" };
+                job = job with { Phase = CloudJobPhase.Resolving, Attempt = job.Attempt + 1, Diagnostic = "", FailedPhase = null };
                 runtime.CloudJobs.Update(job);
             }
             using var attemptScope = NotificationOperationScope.EnterChild(c => c with { JobAttempt = job.Attempt });
@@ -212,7 +218,7 @@ public static partial class CloudSyncService
                 await UpdateCloudJobAsync(runtime, job with { Phase = CloudJobPhase.NeedsAttention, Diagnostic = "cloud.target-changed" }).ConfigureAwait(false);
                 return Incomplete("cloud.target-changed");
             }
-            if (job.Automatic && !current.Cloud.Enabled)
+            if (AutomaticPublicationPaused(job, current))
             {
                 await UpdateCloudJobAsync(runtime, job with { Phase = CloudJobPhase.Paused, Diagnostic = "cloud.job-paused" }).ConfigureAwait(false); return Incomplete("cloud.job-paused");
             }
@@ -225,25 +231,34 @@ public static partial class CloudSyncService
                 throw new InvalidOperationException("[connection.write-verification-required] " + I18n.GetString("CloudJob_WriteVerificationRequired"));
             context.TargetGuard = () =>
             {
-                if (!IsFrozenTargetCurrent(job, out var now) || now is null || job.Automatic && !now.Cloud.Enabled)
+                if (!IsFrozenTargetCurrent(job, out var now) || now is null || AutomaticPublicationPaused(job, now)
+                    || now.Cloud.WritableEvidence != context.TargetRevisionEvidence + "|" + context.RemoteRoot)
                     throw new InvalidOperationException("[cloud.target-changed] " + I18n.GetString("CloudJob_TargetChanged"));
+                RequireMigrationCloudPermission(now);
             };
             using var connection = new RcloneExecutionScope(context, owns: false);
             await RunOnUIAsync(() =>
             {
                 task = CloudJobTaskRegistry.BeginAttempt(BackupService.ActiveTasks, config.Id, job.JobId, config.Name);
-                task.Status = I18n.GetString("CloudJob_Uploading");
+                task.Status = I18n.GetString(job.MetadataOnly ? "CloudPublication_PublishingCatalog" : "CloudJob_Uploading");
             }).ConfigureAwait(false);
             var activeTask = task ?? throw new InvalidOperationException("Cloud task was not registered on the UI owner.");
+            var transport = new RcloneNativeHistoryTransport(context, config.Cloud.TimeoutSeconds, config.Cloud.VerifyAfterUpload);
+            var metadata = new HistoryMetadataSyncService(runtime, transport);
+            var publication = new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav);
+            await publication.RequireExistingAsync(job.Target, token).ConfigureAwait(false);
+            transport.BeforeLocalUpload = async ct =>
+            {
+                await publication.RequireExistingAsync(job.Target, ct).ConfigureAwait(false);
+                transport.BeforeLocalUpload = null;
+            };
             await runtime.EnsureIndexCurrentAsync(token).ConfigureAwait(false);
             var graph = (await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).ToDictionary(r => r.RepresentationId);
             var closure = job.Representations.SelectMany(id => ExactReplicaPreparation.Closure(graph[id], graph)).Select(r => r.RepresentationId).Distinct().ToArray();
             var intents = job.UploadIntents.ToDictionary(i => i.RepresentationId);
             foreach (var id in closure) if (!intents.ContainsKey(id)) intents.Add(id, new(id, ReplicaId.New(), null));
-            job = job with { UploadIntents = [.. intents.Values], Phase = CloudJobPhase.Uploading };
+            job = job with { UploadIntents = [.. intents.Values], Phase = job.MetadataOnly ? CloudJobPhase.SyncingMetadata : CloudJobPhase.Uploading };
             await UpdateCloudJobAsync(runtime, job).ConfigureAwait(false); // 稳定 ReplicaId 必须先于对应远端写入落盘。
-            var metadata = new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config));
-            var transport = new RcloneNativeHistoryTransport(context, config.Cloud.TimeoutSeconds, config.Cloud.VerifyAfterUpload);
             async Task ObservePhaseAsync(CloudJobPhase phase, CancellationToken ct)
             {
                 await using (var gate = await runtime.MutationGate.EnterAsync(ct).ConfigureAwait(false))
@@ -255,14 +270,18 @@ public static partial class CloudSyncService
                 await RunOnUIAsync(() => activeTask.Status = I18n.GetString("CloudJob_Phase_" + phase)).ConfigureAwait(false);
             }
             transport.ObserveJobPhase = ObservePhaseAsync;
-            var descriptor = await transport.ReadDescriptorAsync(runtime.ConfigId, token).ConfigureAwait(false);
-            if (descriptor is not null && Convert.ToHexString(SHA256.HashData(HistoryRepositoryDescriptor.Parse(descriptor).ToCanonicalBytes())) != job.Target.DescriptorSha256)
-                throw new InvalidDataException("[cloud.history-conflict] Remote repository identity differs.");
-            var service = new HistoryCloudBackupService(runtime, transport, async ct =>
+            var publishedPacks = 0;
+            async Task<HistoryMetadataSyncResult> SyncMetadataAsync(CancellationToken ct)
             {
                 await ObservePhaseAsync(CloudJobPhase.SyncingMetadata, ct).ConfigureAwait(false);
-                return await metadata.SyncAsync(ct).ConfigureAwait(false);
-            });
+                var anchor = await publication.RequireExistingAsync(job.Target, ct).ConfigureAwait(false);
+                var synced = await metadata.SyncExistingAsync(ct).ConfigureAwait(false);
+                publishedPacks += synced.UploadedPacks;
+                if (synced.Succeeded && anchor is null)
+                    await publication.RequireExistingAsync(job.Target, ct).ConfigureAwait(false);
+                return synced;
+            }
+            var service = new HistoryCloudBackupService(runtime, transport, SyncMetadataAsync);
             var catalog = (await runtime.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Value;
             Task<string?> LocalPath(RepresentationId id, CancellationToken _) => Task.FromResult(
                 explicitLocalPath is not null && job.Representations.Length == 1 && job.Representations[0] == id ? explicitLocalPath
@@ -270,9 +289,11 @@ public static partial class CloudSyncService
                         .Select(e => e.Locator.AbsolutePath).FirstOrDefault(File.Exists));
             HistoryReplicaPayloadProtocol payloads = new(LocalPath);
             if (closure.Any(id => graph[id].Kind == RepresentationKind.PluginArtifact)) payloads = new NativeArtifactReplicaService(Plugins.V3.NativeArtifactHostService.Store(config),
-                new HistoryReplicaSyncService(runtime, transport, ct => metadata.SyncAsync(ct)))
+                new HistoryReplicaSyncService(runtime, transport, SyncMetadataAsync))
                 .ForJob(runtime, job, LocalPath, config.Id);
-            var result = await service.UploadClosureAsync(job.Representations, LocalPath, token, id => intents[id].ReplicaId,
+            var result = job.MetadataOnly
+                ? new HistoryCloudBackupResult([], [], await SyncMetadataAsync(token).ConfigureAwait(false), false, DateTimeOffset.UtcNow) { MetadataOnly = true }
+                : await service.UploadClosureAsync(job.Representations, LocalPath, token, id => intents[id].ReplicaId,
                 async (manifest, ct) =>
                 {
                     var intent = intents[manifest.RepresentationId];
@@ -285,12 +306,20 @@ public static partial class CloudSyncService
             var failureDetail = "";
             if (result.Complete)
             {
+                await publication.VerifyPublishedAsync(job.Target, job.PackId, result.Items, token).ConfigureAwait(false);
                 context.TargetGuard();
                 await using var gate = await runtime.MutationGate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
-                job = job with { Phase = CloudJobPhase.Succeeded, Protection = CloudProtectionDisposition.Released };
+                job = job with
+                {
+                    Phase = CloudJobPhase.Succeeded,
+                    Protection = CloudProtectionDisposition.Released,
+                    PublishedPacks = publishedPacks,
+                    PublishedRepresentations = [.. result.Items.Where(item => item.ReplicaId is not null && item.RemoteCheck is not null)
+                        .Select(item => new CloudPublishedRepresentationEvidence(item.RepresentationId, item.ReplicaId!.Value, item.RemoteCheck!.Value))]
+                };
                 runtime.CloudJobs.Update(job); // 成功终态与解除保护一并原子持久化。
                 delivered = result;
-                try { await CompleteNativeJobTransfersAsync(config, runtime, job.JobId, CancellationToken.None).ConfigureAwait(false); }
+                try { if (!job.MetadataOnly) await CompleteNativeJobTransfersAsync(config, runtime, job.JobId, CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception cleanup) { LogService.LogWarning(CloudCommandSecurity.Redact(cleanup.Message), nameof(CloudSyncService)); }
             }
             else
@@ -301,11 +330,12 @@ public static partial class CloudSyncService
                 failureDetail = CloudCommandSecurity.Redact(diagnostic);
                 await RecordJobFailureAsync(runtime, job, diagnostic, result.Canceled).ConfigureAwait(false);
             }
-            if (result.Complete) await PublishDisplayAfterSuccessAsync(runtime, context, config, job).ConfigureAwait(false);
+            if (result.Complete) await PublishDisplayAfterSuccessAsync(runtime, context, config, job, publication).ConfigureAwait(false);
             await RunOnUIAsync(() =>
             {
                 activeTask.IsCompleted = true; activeTask.IsSuccess = result.Complete; activeTask.IsIndeterminate = false;
-                activeTask.Status = I18n.GetString(result.Complete ? "CloudJob_Phase_Succeeded" : result.Canceled ? "CloudJob_Phase_Canceled" : "CloudJob_ProtectedPending");
+                activeTask.Status = I18n.GetString(result.Complete ? job.MetadataOnly ? "CloudPublication_CatalogPublished" : "CloudJob_Phase_Succeeded"
+                    : result.Canceled ? "CloudJob_Phase_Canceled" : "CloudJob_ProtectedPending");
                 activeTask.ErrorMessage = result.Complete ? "" : result.Canceled ? I18n.GetString("Common_Canceled")
                     : CloudFailurePresentation.Message(CloudFailurePresentation.Kind("", failureDetail));
                 if (!result.Complete) activeTask.Log += "\n" + failureDetail;
@@ -365,15 +395,17 @@ public static partial class CloudSyncService
         if (job.Protection != CloudProtectionDisposition.Held) return;
         var current = ConfigService.CurrentConfig.BackupConfigs.SingleOrDefault(c => new HistoryConfigId(job.ProjectId).Matches(c.Id));
         var maximumAttempts = Math.Clamp(current?.Cloud.RetryCount ?? 0, 0, 5) + 1;
-        var paused = job.Automatic && current?.Cloud.Enabled == false;
+        var paused = AutomaticPublicationPaused(job, current);
         var retryable = !canceled && job.Attempt < maximumAttempts && !diagnostic.Contains("[connection.", StringComparison.Ordinal)
             && !diagnostic.Contains("[cloud.target-changed]", StringComparison.Ordinal) && !diagnostic.Contains("[cloud.manifest-invalid]", StringComparison.Ordinal)
-            && !diagnostic.Contains("[cloud.payload-missing]", StringComparison.Ordinal) && !diagnostic.Contains("[cloud.payload-changed]", StringComparison.Ordinal);
+            && !diagnostic.Contains("[cloud.payload-missing]", StringComparison.Ordinal) && !diagnostic.Contains("[cloud.payload-changed]", StringComparison.Ordinal)
+            && !diagnostic.Contains("[cloud.publication-", StringComparison.Ordinal);
         runtime.CloudJobs.Update(job with
         {
             Phase = paused ? CloudJobPhase.Paused : canceled ? CloudJobPhase.Canceled : retryable ? CloudJobPhase.RetryableFailure : CloudJobPhase.NeedsAttention,
             NextEligibleUtc = DateTimeOffset.UtcNow.AddSeconds(Math.Min(900, 5 * Math.Pow(2, job.Attempt)) + Random.Shared.NextDouble() * 3),
-            Diagnostic = diagnostic
+            Diagnostic = diagnostic,
+            FailedPhase = job.Phase
         });
     }
 }

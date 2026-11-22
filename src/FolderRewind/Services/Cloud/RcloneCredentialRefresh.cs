@@ -442,6 +442,8 @@ internal sealed partial class RcloneCredentialRefresh : IAsyncDisposable
     internal static string TargetRevision(byte[] bytes)
         => Hash(Encoding.UTF8.GetBytes(string.Join("\n", Parse(bytes).Where(p => !p.Key.EndsWith("\0token", StringComparison.Ordinal))
             .OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value))));
+    internal static bool IsDirectWebDav(byte[] bytes, string remoteName)
+        => Parse(bytes).TryGetValue(remoteName + "\0type", out var type) && type == "webdav";
     private static InvalidOperationException Conflict() => RcloneConnectionDiagnostics.CredentialFailure(CredentialFailureReason.RefreshConflict, CredentialFailureStage.Merge);
     private static InvalidOperationException EvidenceInvalid(string source)
         => RcloneConnectionDiagnostics.CredentialFailure(CredentialFailureReason.InvalidEvidence, CredentialFailureStage.Recover, source);

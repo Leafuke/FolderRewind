@@ -69,6 +69,31 @@ public sealed class NativeCloudPayloadTests
     }
 
     [TestMethod]
+    public async Task LostNativeDependencyAfterLastMetadataSyncCannotCompletePublication()
+    {
+        await using var f = new Fixture();
+        await f.InitializeAsync();
+        var remote = new MemoryTransport();
+        var job = f.Job("native-late-loss");
+        var result = await f.UploadAsync(job, remote, metadataSynced: calls =>
+        {
+            if (calls == 2) remote.Objects.Remove(remote.Objects.Keys.First());
+        });
+
+        Assert.IsTrue(result.Metadata?.Succeeded);
+        Assert.IsFalse(result.Complete);
+        Assert.HasCount(1, remote.Manifests);
+        Assert.HasCount(1, remote.Objects);
+        StringAssert.Contains(result.Items.Single().Diagnostic, "[cloud.payload-check-failed]");
+        Assert.AreEqual(CloudProtectionDisposition.Held, f.History.CloudJobs.Read().Jobs.Single().Protection);
+        Assert.AreEqual(f.Representation.RepresentationId, f.History.CloudJobs.ProtectedRoots().Single());
+
+        Assert.IsTrue((await f.UploadAsync(job, remote)).Complete);
+        Assert.AreEqual(job.UploadIntents.Single().ReplicaId, remote.Manifests.Keys.Single());
+        Assert.AreEqual(3, remote.ObjectWrites);
+    }
+
+    [TestMethod]
     public async Task TwoTargetsUseDifferentJobReplicasAndAFrozenTargetCannotBeRebound()
     {
         await using var f = new Fixture(); await f.InitializeAsync();
@@ -251,9 +276,16 @@ public sealed class NativeCloudPayloadTests
         }
         public HistoryReplicaSyncService Replicas(IHistoryReplicaTransport transport) => new(History, transport,
             _ => Task.FromResult(Metadata(transport is not MemoryTransport { FailAt: "metadata" })));
-        public Task<HistoryCloudBackupResult> UploadAsync(HistoryCloudJob job, IHistoryReplicaTransport transport, CancellationToken token = default)
+        public Task<HistoryCloudBackupResult> UploadAsync(HistoryCloudJob job, IHistoryReplicaTransport transport,
+            CancellationToken token = default, Action<int>? metadataSynced = null)
         {
-            var service = new HistoryCloudBackupService(History, transport, _ => Task.FromResult(Metadata(transport is not MemoryTransport { FailAt: "metadata" })));
+            var calls = 0;
+            var service = new HistoryCloudBackupService(History, transport, _ =>
+            {
+                var result = Metadata(transport is not MemoryTransport { FailAt: "metadata" });
+                if (result.Succeeded) metadataSynced?.Invoke(++calls);
+                return Task.FromResult(result);
+            });
             return service.UploadClosureAsync([Representation.RepresentationId], (_, _) => Task.FromResult<string?>(null), token,
                 _ => job.UploadIntents.Single().ReplicaId, async (manifest, ct) =>
                 {

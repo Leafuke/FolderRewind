@@ -139,6 +139,40 @@ public sealed class HistoryCommitCoordinatorTests
     }
 
     [TestMethod]
+    public async Task CatalogAdmissionStartsWithTheNextCommittedBackupAndDoesNotProtectPayloads()
+    {
+        await using var runtime = await CreateRuntimeAsync();
+        var source = SourceId.New();
+        var snapshot = Snapshot(Source(source, "source"));
+        var first = await runtime.Commit.CommitAsync(Request(snapshot, null, CreateCapture(source, "first", -1, null)));
+        var target = new CloudJobTarget("profile", "revision", "binding", "remote:backup", _configId.Value);
+        runtime.CloudJobs.ConfigureAdmission(target, metadataOnly: true);
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.IsEmpty(runtime.CloudJobs.Read().Jobs);
+
+        var workspace = (await runtime.WorkspaceStore.LoadAsync()).Value!;
+        var unchanged = SourceCaptureResult.NoChanges(source, CaptureScope.FullSource, workspace.StateRevision,
+            first.NewVersions.Single().VersionId, "state-first");
+        var next = await runtime.Commit.CommitAsync(Request(snapshot, workspace, unchanged));
+        var job = runtime.CloudJobs.Read().Jobs.Single();
+        Assert.IsTrue(job.Automatic);
+        Assert.IsTrue(job.MetadataOnly);
+        Assert.AreEqual(next.Pack.PackId, job.PackId);
+        Assert.AreEqual(CloudJobPhase.Pending, job.Phase);
+        Assert.IsEmpty(job.Representations);
+        Assert.IsEmpty(job.UploadIntents);
+        Assert.IsEmpty(runtime.CloudJobs.ProtectedRoots());
+        runtime.CloudJobs.RequireCleanupSafe();
+        Assert.AreEqual(2, runtime.CloudJobs.Read().Version);
+
+        runtime.CloudJobs.ConfigureAdmission(target);
+        Assert.HasCount(2, runtime.CloudJobs.Read().Admissions);
+        Assert.IsFalse(runtime.CloudJobs.Read().Admissions.Last().MetadataOnly);
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.AreEqual(job.JobId, runtime.CloudJobs.Read().Jobs.Single().JobId);
+    }
+
+    [TestMethod]
     public async Task CloudAdmissionIncludesReusedVersionAndCancelKeepsProtection()
     {
         await using var runtime = await CreateRuntimeAsync();

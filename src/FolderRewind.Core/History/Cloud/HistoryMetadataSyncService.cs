@@ -25,7 +25,13 @@ public sealed class HistoryMetadataSyncService
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
     }
 
-    public async Task<HistoryMetadataSyncResult> SyncAsync(CancellationToken cancellationToken = default)
+    public Task<HistoryMetadataSyncResult> SyncAsync(CancellationToken cancellationToken = default)
+        => SyncCoreAsync(allowCreation: true, cancellationToken);
+
+    public Task<HistoryMetadataSyncResult> SyncExistingAsync(CancellationToken cancellationToken = default)
+        => SyncCoreAsync(allowCreation: false, cancellationToken);
+
+    private async Task<HistoryMetadataSyncResult> SyncCoreAsync(bool allowCreation, CancellationToken cancellationToken)
     {
         int downloaded = 0;
         int uploaded = 0;
@@ -33,7 +39,7 @@ public sealed class HistoryMetadataSyncService
         {
             var descriptor = await _transport.ReadDescriptorAsync(_history.ConfigId, cancellationToken)
                 .ConfigureAwait(false);
-            if (descriptor is null)
+            if (descriptor is null && allowCreation)
             {
                 var canonical = HistoryRepositoryDescriptor.Create(_history.ConfigId).ToCanonicalBytes();
                 await _transport.CreateDescriptorOnceAsync(_history.ConfigId, canonical, cancellationToken)
@@ -42,7 +48,8 @@ public sealed class HistoryMetadataSyncService
                     .ConfigureAwait(false);
             }
             if (descriptor is null)
-                return Result(HistoryMetadataSyncStatus.Failed, downloaded, uploaded, "Remote descriptor creation was not observable.");
+                return Result(HistoryMetadataSyncStatus.RemoteRepositoryIncomplete, downloaded, uploaded,
+                    "[cloud.publication-descriptor-missing] Remote history descriptor is missing.");
             var remoteDescriptor = HistoryRepositoryDescriptor.Parse(descriptor);
             if (remoteDescriptor.ConfigId != _history.ConfigId
                 || !descriptor.AsSpan().SequenceEqual(HistoryRepositoryDescriptor.Create(_history.ConfigId).ToCanonicalBytes()))
@@ -156,7 +163,10 @@ public sealed class HistoryMetadataSyncService
         var decodedIncoming = new List<HistoryPackReadResult>();
         foreach (var packId in remote.Where(id => !local.Contains(id)).OrderBy(id => id.ToString(), StringComparer.Ordinal))
         {
-            var bytes = await _transport.DownloadPackAsync(_history.ConfigId, packId, cancellationToken).ConfigureAwait(false);
+            byte[] bytes;
+            try { bytes = await _transport.DownloadPackAsync(_history.ConfigId, packId, cancellationToken).ConfigureAwait(false); }
+            catch (FileNotFoundException)
+            { return new(HistoryMetadataSyncStatus.RemoteRepositoryIncomplete, 0, "A listed remote Pack is unavailable."); }
             HistoryPackReadResult decoded;
             try
             {

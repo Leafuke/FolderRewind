@@ -95,12 +95,12 @@ public sealed class NativeArtifactReplicaService
             catch { held.Dispose(); throw; }
         }
 
-        public override async Task<bool> CanReuseAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
+        public override async Task<HistoryReplicaCheck?> CheckReuseAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
             IHistoryReplicaTransport transport, CancellationToken token)
         {
-            if (representation.Kind != RepresentationKind.PluginArtifact) return await base.CanReuseAsync(representation, manifest, transport, token);
+            if (representation.Kind != RepresentationKind.PluginArtifact) return await base.CheckReuseAsync(representation, manifest, transport, token);
             RequireSupported(representation);
-            if (manifest.Size is < 1 or > 16 * 1024 * 1024 || transport is not INativeArtifactObjectTransport objects) return false;
+            if (manifest.Size is < 1 or > 16 * 1024 * 1024 || transport is not INativeArtifactObjectTransport objects) return null;
             await using var workspaceOwner = await OwnedPluginTemporaryStorage.CreateAsync(Path.Combine(owner._store.Root, "transfer-workspaces"), token);
             var workspace = await workspaceOwner.CreateDirectoryAsync(token);
             var file = Path.Combine(workspace, "probe.bundle");
@@ -109,14 +109,15 @@ public sealed class NativeArtifactReplicaService
                 await transport.DownloadAsync(manifest, file, token);
                 await using (var input = File.OpenRead(file))
                     if (input.Length != manifest.Size || !StringComparer.OrdinalIgnoreCase.Equals(
-                        Convert.ToHexString(await SHA256.HashDataAsync(input, token)), manifest.StorageSha256)) return false;
+                        Convert.ToHexString(await SHA256.HashDataAsync(input, token)), manifest.StorageSha256)) return null;
                 var version = await history.Query.GetVersionAsync(representation.VersionId, token)
                     ?? throw new InvalidDataException("Native source Version is missing.");
                 var descriptor = NativeArtifactStore.ReadObjectClosure(file, Root(representation),
                     representation.RepresentationSpecificMetadata["storageSha256"], configId, version.SourceId.Value);
-                return await NativeArtifactStore.AreObjectsAvailableAsync(descriptor, objects, token, owner._store.ExistingPayloadPath);
+                var available = await NativeArtifactStore.AreObjectsAvailableAsync(descriptor, objects, token, owner._store.ExistingPayloadPath);
+                return new(available, HistoryReplicaCheckKind.Existence, "");
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException) { return false; }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException) { return null; }
             finally { HostArtifactWorkspace.DeleteOwnedDirectory(workspace); }
         }
     }
