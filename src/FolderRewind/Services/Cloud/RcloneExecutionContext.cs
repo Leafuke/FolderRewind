@@ -212,7 +212,8 @@ public sealed class RcloneExecutionContext : IDisposable
     {
         TargetGuard?.Invoke();
         RequireUnchanged();
-        if (arguments.Count == 0 || !new[] { "ls", "lsf", "lsl", "lsjson", "cat", "copy", "copyto", "sync", "move", "moveto", "delete", "deletefile", "purge", "mkdir", "check", "checksum", "hashsum", "size", "about", "version" }
+        var features = arguments.Count == 3 && arguments[0] == "backend" && arguments[1] == "features" && arguments[2] == RemoteRoot;
+        if (arguments.Count == 0 || !features && !new[] { "ls", "lsf", "lsl", "lsjson", "cat", "copy", "copyto", "sync", "move", "moveto", "delete", "deletefile", "purge", "mkdir", "check", "checksum", "hashsum", "size", "about", "version" }
             .Contains(arguments[0], StringComparer.OrdinalIgnoreCase)
             || arguments.Any(arg => arg.Contains('\r') || arg.Contains('\n') || arg.StartsWith('-') &&
                 (arg.TrimStart('-').Split('=', 2)[0].Equals("config", StringComparison.OrdinalIgnoreCase)

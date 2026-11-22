@@ -17,6 +17,7 @@
             <TextBlock x:Uid="BackupTasksPage_Title" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1"/>
             <TextBlock Text="{x:Bind ViewModel.TaskSummary, Mode=OneWay}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <HyperlinkButton x:Uid="FolderTransfer_Open" Click="OnOpenFolderTransfer" AutomationProperties.AutomationId="OpenFolderTransfer"/>
             <InfoBar x:Uid="NotificationCenter_TaskFilter" IsClosable="False" Severity="Informational"
                      IsOpen="{x:Bind ViewModel.IsFiltered, Mode=OneWay}">
                 <InfoBar.ActionButton><Button x:Uid="NotificationCenter_ShowAllTasks" Click="OnShowAllTasks" AutomationProperties.AutomationId="NotificationShowAllTasks"/></InfoBar.ActionButton>

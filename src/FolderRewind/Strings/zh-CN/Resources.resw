@@ -8026,4 +8026,37 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Maintenance_JobDetail" xml:space="preserve"><value>维护任务：{0}；请求代际：{1}；已处理代际：{2}。自动回收仅在空闲时执行，不主动重建增量链；立即回收仍遵守资源与安全限制。</value></data>
   <data name="Retention_Status_NeedsCompaction" xml:space="preserve"><value>依赖已保留，需要重建才能进一步清理</value></data>
   <data name="Retention_Stage_reclaiming" xml:space="preserve"><value>正在安全回收旧归档…</value></data>
+  <data name="FolderTransfer_Title.Text" xml:space="preserve"><value>传递文件夹</value></data>
+  <data name="FolderTransfer_Open.Content" xml:space="preserve"><value>传递文件夹</value></data>
+  <data name="FolderTransfer_Connections.Content" xml:space="preserve"><value>管理共享云连接</value></data>
+  <data name="FolderTransfer_Profile.Header" xml:space="preserve"><value>已验证的共享连接</value></data>
+  <data name="FolderTransfer_SendTitle.Text" xml:space="preserve"><value>发送文件夹</value></data>
+  <data name="FolderTransfer_Pick.Content" xml:space="preserve"><value>选择源目录并预览</value></data>
+  <data name="FolderTransfer_Pending.Header" xml:space="preserve"><value>待发送的投递</value></data>
+  <data name="FolderTransfer_Send.Content" xml:space="preserve"><value>发送到此云位置</value></data>
+  <data name="FolderTransfer_ReceiveTitle.Text" xml:space="preserve"><value>接收文件夹</value></data>
+  <data name="FolderTransfer_Plain.Header" xml:space="preserve"><value>普通云目录的相对路径（留空可查看已完成的投递）</value></data>
+  <data name="FolderTransfer_Browse.Content" xml:space="preserve"><value>查看可接收内容</value></data>
+  <data name="FolderTransfer_Offers.Header" xml:space="preserve"><value>可接收的文件夹</value></data>
+  <data name="FolderTransfer_NewName.Header" xml:space="preserve"><value>新目录名称</value></data>
+  <data name="FolderTransfer_Receive.Content" xml:space="preserve"><value>选择父目录并接收</value></data>
+  <data name="FolderTransfer_Cancel.Content" xml:space="preserve"><value>停止本次操作</value></data>
+  <data name="FolderTransfer_ChooseConnection" xml:space="preserve"><value>请先选择已验证的共享连接。</value></data>
+  <data name="FolderTransfer_PrepareFirst" xml:space="preserve"><value>请先选择源目录或待发送的投递。</value></data>
+  <data name="FolderTransfer_PreviewFirst" xml:space="preserve"><value>请先预览并选择要接收的文件夹。</value></data>
+  <data name="FolderTransfer_Summary" xml:space="preserve"><value>{0} · {1} 个文件 · {2:N0} 字节</value></data>
+  <data name="FolderTransfer_Preparing" xml:space="preserve"><value>正在准备文件夹投递</value></data>
+  <data name="FolderTransfer_Publishing" xml:space="preserve"><value>正在发送并核验文件夹</value></data>
+  <data name="FolderTransfer_Published" xml:space="preserve"><value>已发布，并已读回完成清单。</value></data>
+  <data name="FolderTransfer_Browsing" xml:space="preserve"><value>正在读取云目录</value></data>
+  <data name="FolderTransfer_NoOffers" xml:space="preserve"><value>此位置还没有已完成的投递。</value></data>
+  <data name="FolderTransfer_ManifestVerified" xml:space="preserve"><value>已读取发送端清单，接收时会核验每个文件。</value></data>
+  <data name="FolderTransfer_NoSenderDigest" xml:space="preserve"><value>普通云目录没有发送端清单。复制时会复查远端目录。</value></data>
+  <data name="FolderTransfer_Receiving" xml:space="preserve"><value>正在下载并核验新目录</value></data>
+  <data name="FolderTransfer_Received" xml:space="preserve"><value>文件夹已接收到 {0}。</value></data>
+  <data name="FolderTransfer_Stopped" xml:space="preserve"><value>已停止等待。可以重新查看投递并续办。</value></data>
+  <data name="FolderTransfer_InvalidName" xml:space="preserve"><value>不支持这个文件或目录名称。</value></data>
+  <data name="FolderTransfer_InvalidManifest" xml:space="preserve"><value>投递清单、文件或校验信息不一致。</value></data>
+  <data name="FolderTransfer_Overlap" xml:space="preserve"><value>请选择与传递工作目录分开的位置。</value></data>
+  <data name="FolderTransfer_Occupied" xml:space="preserve"><value>目标已被占用，请选择新的目录名称。</value></data>
 </root>

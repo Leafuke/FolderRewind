@@ -132,6 +132,7 @@ namespace FolderRewind.Views
                 "Home" => typeof(HomePage),
                 "Manager" => typeof(FolderManagerPage),
                 "Tasks" => typeof(BackupTasksPage),
+                "FolderTransfer" => typeof(FolderTransferPage),
                 "History" => typeof(HistoryPage),
                 "Merge" => typeof(MergePage),
                 "Logs" => typeof(LogPage),
@@ -327,6 +328,7 @@ namespace FolderRewind.Views
             if (sourcePageType == typeof(HomePage)) return "Home";
             if (sourcePageType == typeof(FolderManagerPage)) return "Manager";
             if (sourcePageType == typeof(BackupTasksPage)) return "Tasks";
+            if (sourcePageType == typeof(FolderTransferPage)) return "FolderTransfer";
             if (sourcePageType == typeof(HistoryPage)) return "History";
             if (sourcePageType == typeof(MergePage)) return "Merge";
             if (sourcePageType == typeof(LogPage)) return "Logs";
