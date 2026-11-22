@@ -57,7 +57,7 @@ internal sealed class ConfigSettingsDraftService
     { target.LastRunUtc = source.LastRunUtc; target.LastExitCode = source.LastExitCode; target.LastErrorMessage = source.LastErrorMessage; }
     private static string Serialize(BackupConfig config) => JsonSerializer.Serialize(config, AppJsonContext.Default.BackupConfig);
     public Task<ConfigSaveResult> CommitAsync() => CommitAsync(default);
-    public async Task<ConfigSaveResult> CommitAsync(System.Threading.CancellationToken token)
+    public async Task<ConfigSaveResult> CommitAsync(System.Threading.CancellationToken token, Action? validateBeforeApply = null)
     {
         ConflictSections = [];
         var submitted = BackupConfigCloneService.CloneForRuntimeMutation(Draft, I18n.GetString("Common_Failed"));
@@ -75,26 +75,36 @@ internal sealed class ConfigSettingsDraftService
             using var expectedDocument = JsonDocument.Parse(_expected);
             var expectedRevision = expectedDocument.RootElement.GetProperty("ConfigRevision").GetString();
             LogService.LogWarning($"Settings commit conflict: Project={_original.Id}; ExpectedRevision={expectedRevision}; CurrentRevision={current?.ConfigRevision}; Replaced={!ReferenceEquals(current, _original)}; Sections={string.Join(',', ConflictSections)}", nameof(ConfigSettingsDraftService));
-            return new() { Success = false, ErrorMessage = I18n.Format("SettingsProject_Conflict", string.Join(", ", ConflictSections.Select(SectionLabel))) };
+            return Failed(current is null ? ConfigProjectSaveFailureKind.ProjectMissing : ConfigProjectSaveFailureKind.StaleRevision,
+                I18n.Format("SettingsProject_Conflict", string.Join(", ", ConflictSections.Select(SectionLabel))));
         }
-        if (string.IsNullOrWhiteSpace(submitted.Name) || configs.Any(c => c.Id != submitted.Id && string.Equals(c.Name.Trim(), submitted.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
-            return new() { Success = false, ErrorMessage = I18n.GetString("Setup_InvalidName") };
-        if (string.IsNullOrWhiteSpace(submitted.DestinationPath) || configs.Any(c => c.Id != submitted.Id && string.Equals(
-            FolderNameConflictService.NormalizeDestinationPath(c.DestinationPath), FolderNameConflictService.NormalizeDestinationPath(submitted.DestinationPath), StringComparison.OrdinalIgnoreCase)))
-            return new() { Success = false, ErrorMessage = I18n.GetString("Setup_InvalidDestination") };
+        if (string.IsNullOrWhiteSpace(submitted.Name))
+            return Failed(ConfigProjectSaveFailureKind.InvalidName, I18n.GetString("Setup_InvalidName"));
+        var sameName = configs.FirstOrDefault(c => c.Id != submitted.Id
+            && string.Equals(c.Name.Trim(), submitted.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (sameName is not null)
+            return Failed(ConfigProjectSaveFailureKind.ConflictingName, I18n.GetString("Setup_InvalidName"), conflict: sameName);
+        if (string.IsNullOrWhiteSpace(submitted.DestinationPath))
+            return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, I18n.GetString("Setup_InvalidDestination"), submitted.DestinationPath);
+        var sameRoot = configs.FirstOrDefault(c => c.Id != submitted.Id && string.Equals(
+            FolderNameConflictService.NormalizeDestinationPath(c.DestinationPath),
+            FolderNameConflictService.NormalizeDestinationPath(submitted.DestinationPath), StringComparison.OrdinalIgnoreCase));
+        if (sameRoot is not null)
+            return Failed(ConfigProjectSaveFailureKind.ConflictingBackupRoot, I18n.GetString("Setup_InvalidDestination"), submitted.DestinationPath, sameRoot);
         if (submitted.DestinationPath != current.DestinationPath)
         {
             if (!Path.IsPathFullyQualified(submitted.DestinationPath))
-                return new() { Success = false, ErrorMessage = I18n.GetString("Setup_InvalidDestination") };
+                return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, I18n.GetString("Setup_InvalidDestination"), submitted.DestinationPath);
             foreach (var source in submitted.SourceFolders)
             {
                 if (!BackupStoragePathService.TryResolveBackupStoragePaths(submitted.DestinationPath, source.DisplayName, source.Path,
                     out _, out var archivePath, out var metadataPath)
                     || !BackupPathOverlapPolicy.Validate(source.Path, submitted.DestinationPath, archivePath, metadataPath).IsSafe)
-                    return new() { Success = false, ErrorMessage = I18n.GetString("Setup_PathOverlap") };
+                    return Failed(ConfigProjectSaveFailureKind.SourcePathOverlap, I18n.GetString("Setup_PathOverlap"), submitted.DestinationPath);
             }
         }
         ConfigMutationProtection.RequireWritable(current);
+        validateBeforeApply?.Invoke();
         CopyCloudRuntime(current.Cloud, submitted.Cloud);
         foreach (var source in submitted.SourceFolders)
             if (current.SourceFolders.FirstOrDefault(f => f.Id == source.Id) is { } savedSource) source.LastBackupTime = savedSource.LastBackupTime;
@@ -102,9 +112,7 @@ internal sealed class ConfigSettingsDraftService
         var cloudChanged = replacement.Cloud.Enabled != current.Cloud.Enabled || replacement.Cloud.RemotePathSuffix != current.Cloud.RemotePathSuffix
             || replacement.Cloud.ConnectionProfileId != current.Cloud.ConnectionProfileId
             || replacement.Cloud.WritableEvidence != current.Cloud.WritableEvidence;
-        if (replacement.Cloud.Enabled != current.Cloud.Enabled || replacement.Cloud.RemotePathSuffix != current.Cloud.RemotePathSuffix
-            || replacement.Cloud.ConnectionProfileId != current.Cloud.ConnectionProfileId
-            || replacement.Cloud.WritableEvidence != current.Cloud.WritableEvidence)
+        if (cloudChanged)
             await CloudSyncService.CloseCloudAdmissionAsync(current, token);
         var cloudRuntime = cloudChanged ? await History.Application.NativeHistoryCoreGateway.EnsureReadyAsync(current, token) : null;
         await using var cloudGate = cloudRuntime is not null ? await cloudRuntime.MutationGate.EnterAsync(token) : null;
@@ -112,6 +120,7 @@ internal sealed class ConfigSettingsDraftService
         var index = configs.IndexOf(current);
         await ConfigEditTransaction.ApplyAsync(() =>
         {
+            validateBeforeApply?.Invoke();
             CloudConnectionCatalog.ClearInlineConnection(replacement.Cloud);
             if (cloudRuntime is not null)
             {
@@ -142,6 +151,14 @@ internal sealed class ConfigSettingsDraftService
         CloudSyncService.ResumeCloudJobs(replacement);
         HistoryMaintenanceService.ConfigurationChanged(replacement.Id);
         return new() { Success = true };
+
+        ConfigSaveResult Failed(ConfigProjectSaveFailureKind kind, string message, string? backupRoot = null, BackupConfig? conflict = null)
+            => new()
+            {
+                ErrorMessage = message,
+                ProjectFailure = new(kind, _original.Id, current?.Name ?? _original.Name, current?.ConfigRevision,
+                    backupRoot, conflict?.Id, conflict?.Name)
+            };
     }
     internal static string SectionLabel(string section) => I18n.GetString("SettingsConflict_" + (section switch
     {

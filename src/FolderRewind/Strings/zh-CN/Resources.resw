@@ -7534,6 +7534,9 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudWizard_BackToConnection.Content" xml:space="preserve"><value>返回连接设置</value></data>
   <data name="CloudWizard_NewConnectionRequired" xml:space="preserve"><value>这会修改已保存连接的目标。请明确编辑该连接，或建立新连接后换绑。</value></data>
   <data name="CloudWizard_SaveUncertain" xml:space="preserve"><value>保存结果尚不能确定，凭据已保留。重试将先核对配置状态，暂不开启上传。</value></data>
+  <data name="MigrationWizard_HistoryImported" xml:space="preserve"><value>历史已导入</value></data>
+  <data name="CloudWizard_LocalBackupConflict" xml:space="preserve"><value>云连接已保存。项目“{0}”与“{1}”的本地备份目录存在冲突（{2}）。</value></data>
+  <data name="CloudWizard_FixLocalBackupFolder.Content" xml:space="preserve"><value>检查本地备份目录</value></data>
   <data name="CloudWizard_BindingFailed" xml:space="preserve"><value>连接已保存，但项目绑定未完成。可以重试，无需重新创建连接。</value></data>
   <data name="CloudWizard_SaveFailed" xml:space="preserve"><value>连接保存失败，请查看诊断后重试。</value></data>
   <data name="CloudWizard_ConnectionSaved" xml:space="preserve"><value>连接信息已保存，不会因此上传备份。</value></data>

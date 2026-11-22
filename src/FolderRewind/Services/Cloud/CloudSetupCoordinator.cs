@@ -39,6 +39,10 @@ internal sealed record CloudSetupSaveResult(bool ConnectionSaved, bool ProjectBo
     CloudSetupSaveStage FailedStage, Exception? Error = null)
 {
     public bool Success => PersistenceCertain && FailedStage == CloudSetupSaveStage.None;
+    public string? ProfileId { get; init; }
+    public string? ProjectId { get; init; }
+    public string? ProjectRevision { get; init; }
+    public ConfigProjectSaveFailure? LocalFailure { get; init; }
 }
 
 // This state belongs to the wizard session, not to an individual page or list snapshot.
@@ -74,13 +78,17 @@ internal sealed class CloudSetupSaveSession
 internal sealed record CloudSetupSaveRequest(CloudConnectionProfile Profile, string? ProjectId,
     string RemoteRoot, string ReadableEvidence, string WritableEvidence, string? ExpectedProjectRevision = null,
     bool CredentialTargetChanged = false);
+internal sealed record CloudSetupBindingResult(string? ProjectRevision, ConfigProjectSaveFailure? LocalFailure = null, Exception? Error = null)
+{
+    public bool Success => LocalFailure is null && Error is null;
+}
 
 internal interface ICloudSetupPersistence
 {
     CloudConnectionProfile? FindProfile(string id);
     Task ConfirmPersistenceAsync(CancellationToken token);
     Task SaveProfileAsync(CloudConnectionProfile profile, CloudConnectionProfile? expected, CancellationToken token);
-    Task BindProjectAsync(CloudSetupSaveRequest request, CancellationToken token);
+    Task<CloudSetupBindingResult> BindProjectAsync(CloudSetupSaveRequest request, CancellationToken token);
 }
 
 internal sealed class CloudSetupCoordinator(ICloudSetupPersistence persistence)
@@ -125,14 +133,26 @@ internal sealed class CloudSetupCoordinator(ICloudSetupPersistence persistence)
             if (request.ProjectId is not null)
             {
                 stage = CloudSetupSaveStage.Binding;
-                await persistence.BindProjectAsync(request with { Profile = profile }, token);
+                var binding = await persistence.BindProjectAsync(request with { Profile = profile }, token);
+                return new(true, binding.Success, true, binding.Success ? CloudSetupSaveStage.None : stage, binding.Error)
+                {
+                    ProfileId = profile.Id,
+                    ProjectId = request.ProjectId,
+                    ProjectRevision = binding.ProjectRevision,
+                    LocalFailure = binding.LocalFailure
+                };
             }
-            return new(true, request.ProjectId is not null, true, CloudSetupSaveStage.None);
+            return new(true, false, true, CloudSetupSaveStage.None) { ProfileId = profile.Id };
         }
         catch (Exception ex)
         {
             session.PersistenceUncertain |= ex is ConfigEditRollbackException;
-            return new(connected, false, !session.PersistenceUncertain, stage, ex);
+            return new(connected, false, !session.PersistenceUncertain, stage, ex)
+            {
+                ProfileId = connected ? session.ProfileId : null,
+                ProjectId = request.ProjectId,
+                ProjectRevision = request.ExpectedProjectRevision
+            };
         }
         finally { _gate.Release(); }
     }

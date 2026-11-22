@@ -7534,6 +7534,9 @@ Inspection and batch checking are separate. Decisions affect complete merge item
   <data name="CloudWizard_BackToConnection.Content" xml:space="preserve"><value>Return to connection setup</value></data>
   <data name="CloudWizard_NewConnectionRequired" xml:space="preserve"><value>This changes a saved connection target. Edit it explicitly, or create a new connection and switch the binding.</value></data>
   <data name="CloudWizard_SaveUncertain" xml:space="preserve"><value>The save result is uncertain. Credentials are retained. Retry first reconciles configuration state; upload remains disabled.</value></data>
+  <data name="MigrationWizard_HistoryImported" xml:space="preserve"><value>History imported</value></data>
+  <data name="CloudWizard_LocalBackupConflict" xml:space="preserve"><value>Cloud connection saved. Projects ‘{0}’ and ‘{1}’ use conflicting local backup folders ({2}).</value></data>
+  <data name="CloudWizard_FixLocalBackupFolder.Content" xml:space="preserve"><value>Check local backup folder</value></data>
   <data name="CloudWizard_BindingFailed" xml:space="preserve"><value>The connection is saved but project binding is incomplete. Retry without creating another connection.</value></data>
   <data name="CloudWizard_SaveFailed" xml:space="preserve"><value>Connection save failed. Review the diagnostic and retry.</value></data>
   <data name="CloudWizard_ConnectionSaved" xml:space="preserve"><value>Connection information is saved; this does not upload a backup.</value></data>
