@@ -289,6 +289,8 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
             var representations = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
             foreach (var r in representations.OrderBy(r => r.RepresentationId.ToString(), StringComparer.Ordinal)) text.Append(r.RepresentationId);
             foreach (var r in history.MergeSessions.ProtectedRepresentations(representations).OrderBy(r => r.ToString(), StringComparer.Ordinal)) text.Append("active:").Append(r);
+            foreach (var r in (await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false)).OrderBy(r => r.ToString(), StringComparer.Ordinal))
+                text.Append("offline:").Append(r);
             var versions = (await history.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).Where(v => sources.Contains(v.SourceId)).Select(v => v.VersionId).ToHashSet();
             var ids = (await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).Where(r => versions.Contains(r.VersionId)).Select(r => r.RepresentationId).ToHashSet();
             foreach (var version in versions.OrderBy(v => v.ToString(), StringComparer.Ordinal))

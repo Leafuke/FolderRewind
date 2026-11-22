@@ -53,6 +53,8 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         if (request.MaximumDeltaDepth < 0) blockers.Add("Invalid maximum delta depth.");
         foreach (var entry in catalog.Entries.Where(e => targets.Contains(e.LocalReplicaId)))
         {
+            if (entry.OfflineCache is not null)
+                blockers.Add("Managed downloads require the separate verified cache release.");
             if (entry.Locator.Kind != LocalReplicaLocatorKind.ControlledAbsolutePath || Directory.Exists(entry.Locator.AbsolutePath))
                 blockers.Add("Only controlled archive files can be deleted.");
             else if (protectedWitnesses.Contains(entry.Locator.AbsolutePath))
@@ -68,6 +70,9 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         var mergeProtected = history.MergeSessions.ProtectedRepresentations(representations);
         if (catalog.Entries.Any(e => targets.Contains(e.LocalReplicaId) && mergeProtected.Contains(e.RepresentationId)))
             blockers.Add("Representation is protected by an unfinished Merge Session.");
+        var offlineProtected = await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false);
+        if (catalog.Entries.Any(e => targets.Contains(e.LocalReplicaId) && offlineProtected.Contains(e.RepresentationId)))
+            blockers.Add("Representation is protected by device offline storage or preparation.");
         if (request.Origin == HistoryChainRewriteOrigin.Manual)
             foreach (var id in removedVersions)
                 try { await history.MaterializationPolicies.EnsureCanReleaseAsync(id, token).ConfigureAwait(false); }
@@ -170,7 +175,8 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         var text = string.Join("|", packs.Select(p => p.Pack.PackId.ToString()).Order(StringComparer.Ordinal))
             + JsonSerializer.Serialize(catalog.Value) + JsonSerializer.Serialize(workspace.Value)
             + history.CloudJobs.ProtectionFingerprint()
-            + string.Join("|", history.MergeSessions.ProtectedRepresentations(representations).Select(r => r.ToString()).Order(StringComparer.Ordinal));
+            + string.Join("|", history.MergeSessions.ProtectedRepresentations(representations).Select(r => r.ToString()).Order(StringComparer.Ordinal))
+            + string.Join("|", (await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false)).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

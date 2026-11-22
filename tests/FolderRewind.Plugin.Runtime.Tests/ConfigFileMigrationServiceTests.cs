@@ -1,4 +1,5 @@
 using FolderRewind.Plugin.Runtime.Configuration;
+using System.Text.Json.Nodes;
 
 namespace FolderRewind.Plugin.Runtime.Tests;
 
@@ -63,6 +64,40 @@ public sealed class ConfigFileMigrationServiceTests
         CollectionAssert.AreEqual(original, File.ReadAllBytes(result.RecoveryCopyPath));
         Assert.AreEqual(ConfigDocumentKind.Current, ConfigDocumentParser.Parse(File.ReadAllBytes(path)).Kind);
         Assert.AreEqual(2, Directory.EnumerateFiles(Path.GetDirectoryName(path)!).Count());
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void UpgradeProtectsOriginalConfigurationAndPreservesExistingHistoryIdentities(int previousSchema)
+    {
+        var path = Path.Combine(CreateDirectory(), "config.json");
+        var document = JsonNode.Parse("""
+            { "schemaVersion": 2, "GlobalSettings": {}, "BackupConfigs": [{
+                "Id": "existing-world", "Name": "World", "DestinationPath": "D:/backups",
+                "Kind": { "OwnerId": "folderrewind.core", "KindId": "default" },
+                "BackupScope": { "OwnerId": "", "ScopeId": "", "Parameters": {} },
+                "ProviderStates": {}, "Cloud": { "Enabled": true, "RemoteBasePath": "drive:archive" },
+                "SourceFolders": [{ "Id": "36679ea5-eaba-470f-948b-8c361942cc11", "Path": "D:/world", "ProviderStates": {} }]
+            }] }
+            """)!;
+        document["schemaVersion"] = previousSchema;
+        File.WriteAllText(path, document.ToJsonString());
+        var before = File.ReadAllBytes(path);
+        var service = new ConfigFileMigrationService();
+        var result = service.Prepare(path);
+        Assert.AreEqual(ConfigFilePreparationStatus.Migrated, result.Status, result.Diagnostic?.Message);
+        Assert.IsNotNull(result.RecoveryCopyPath);
+        CollectionAssert.AreEqual(before, File.ReadAllBytes(result.RecoveryCopyPath));
+        var upgraded = JsonNode.Parse(File.ReadAllBytes(path))!;
+        Assert.AreEqual(3, upgraded["schemaVersion"]!.GetValue<int>());
+        var project = upgraded["BackupConfigs"]![0]!;
+        Assert.AreEqual("existing-world", (string?)project["Id"]);
+        Assert.AreEqual("D:/backups", (string?)project["DestinationPath"]);
+        Assert.AreEqual("drive:archive", (string?)project["Cloud"]!["RemoteBasePath"]);
+        Assert.AreEqual("36679ea5-eaba-470f-948b-8c361942cc11", (string?)project["SourceFolders"]![0]!["Id"]);
+        Assert.AreEqual("D:/world", (string?)project["SourceFolders"]![0]!["Path"]);
+        Assert.AreEqual(ConfigFilePreparationStatus.Current, service.Prepare(path).Status);
     }
 
     [TestMethod]

@@ -122,7 +122,7 @@ public sealed class CloudRepositoryDiscoveryWebDavTests
         finally { Directory.Delete(root, true); }
     }
 
-    private sealed class ReadOnlyWebDav : IAsyncDisposable
+    internal sealed class ReadOnlyWebDav : IAsyncDisposable
     {
         internal const string User = "friend";
         internal const string Pass = "synthetic-read-only";

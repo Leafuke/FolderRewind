@@ -8131,4 +8131,32 @@ Affected projects: {1}</value></data>
   <data name="FolderTransfer_InvalidManifest" xml:space="preserve"><value>The delivery manifest, files or integrity evidence do not match.</value></data>
   <data name="FolderTransfer_Overlap" xml:space="preserve"><value>Choose a location outside the transfer workspace.</value></data>
   <data name="FolderTransfer_Occupied" xml:space="preserve"><value>The destination already exists. Choose a new folder name.</value></data>
+  <data name="History_OfflineVersion.Text" xml:space="preserve"><value>Offline copy on this device</value></data>
+  <data name="History_OfflineSource.Text" xml:space="preserve"><value>Offline copies for this source</value></data>
+  <data name="History_OfflineRelease.Text" xml:space="preserve"><value>Release unprotected downloads</value></data>
+  <data name="HistoryOffline_VersionTitle" xml:space="preserve"><value>Offline copy of this version</value></data>
+  <data name="HistoryOffline_DownloadTitle" xml:space="preserve"><value>Download this version</value></data>
+  <data name="HistoryOffline_Preview" xml:space="preserve"><value>Selected version {0}. Its representation uses {1} storage item(s). {2} item(s) require download, estimated {3}.</value></data>
+  <data name="HistoryOffline_UnknownSize" xml:space="preserve"><value>size unknown</value></data>
+  <data name="HistoryOffline_Unavailable" xml:space="preserve"><value>No local or downloadable representation covers the required data for this version.</value></data>
+  <data name="HistoryOffline_LocalPolicy" xml:space="preserve"><value>This device will retain the selected representation and its dependencies.</value></data>
+  <data name="HistoryOffline_Keep" xml:space="preserve"><value>Keep on this device</value></data>
+  <data name="HistoryOffline_Download" xml:space="preserve"><value>Download</value></data>
+  <data name="HistoryOffline_StopVersion" xml:space="preserve"><value>Stop keeping this version</value></data>
+  <data name="HistoryOffline_StopVersionPrompt" xml:space="preserve"><value>{0}
+  <data name="HistoryOffline_SourceTitle" xml:space="preserve"><value>Offline copies for this source</value></data>
+  <data name="HistoryOffline_SourceOn" xml:space="preserve"><value>Keep the available versions of {0} and future versions from this source on this device. FolderRewind checks and downloads the required data in the background.</value></data>
+  <data name="HistoryOffline_SourceOff" xml:space="preserve"><value>Stop automatically keeping versions of {0} on this device? Individual version protection still applies. Downloaded files stay until they are eligible for release.</value></data>
+  <data name="HistoryOffline_SourceStart" xml:space="preserve"><value>Enable offline copies</value></data>
+  <data name="HistoryOffline_SourceStop" xml:space="preserve"><value>Turn off offline copies</value></data>
+  <data name="HistoryOffline_StatusPending" xml:space="preserve"><value>Offline preparation pending</value></data>
+  <data name="HistoryOffline_StatusFilesPresent" xml:space="preserve"><value>Storage files present, recovery verification pending</value></data>
+  <data name="HistoryOffline_StatusReady" xml:space="preserve"><value>Verified for offline recovery</value></data>
+  <data name="HistoryOffline_ReleaseTitle" xml:space="preserve"><value>Release downloaded copies</value></data>
+  <data name="HistoryOffline_ReleasePrompt" xml:space="preserve"><value>FolderRewind will verify that the remote data can still be retrieved, then release eligible downloaded copies for this project. Verification can use network bandwidth.</value></data>
+  <data name="HistoryOffline_Release" xml:space="preserve"><value>Verify and release</value></data>
+  <data name="HistoryOffline_ReleaseResult" xml:space="preserve"><value>Released {0} downloaded copy record(s), reclaiming {1}. Retained {2} record(s).</value></data>
+  <data name="HistoryOffline_StatusPluginRequired" xml:space="preserve"><value>Storage files present. A compatible plugin is required to verify recovery.</value></data>
+  <data name="HistoryOffline_StatusPasswordRequired" xml:space="preserve"><value>Storage files present. The archive password is required to verify recovery.</value></data>
+  <data name="HistoryOffline_InsufficientSpace" xml:space="preserve"><value>There is not enough disk space to prepare this copy. Free space or release eligible downloads, then try again.</value></data>
 </root>

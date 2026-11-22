@@ -217,6 +217,10 @@
                                                         Command="{x:Bind ViewModel.ManageSafetySnapshotsCommand}">
                                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72E;"/></MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Uid="History_OfflineSource" AutomationProperties.AutomationId="HistoryOfflineSource"
+                                                        Command="{x:Bind ViewModel.SetOfflineSourceCommand}"/>
+                                        <MenuFlyoutItem x:Uid="History_OfflineRelease" AutomationProperties.AutomationId="HistoryOfflineRelease"
+                                                        Command="{x:Bind ViewModel.ReleaseOfflineCacheCommand}"/>
                                         <MenuFlyoutSeparator/>
                                         <ToggleMenuFlyoutItem x:Name="UseColorsToggleMenuItem"
                                                               x:Uid="HistoryPage_UseColorsMenuItem"
@@ -336,6 +340,8 @@
                                         <Grid Grid.Column="1" Tag="HistoryReadiness" HorizontalAlignment="Left" ColumnSpacing="8">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <controls:SemanticStatusPresenter Text="{x:Bind ReadinessText, Mode=OneTime}" TextSize="14" Status="{x:Bind ReadinessStatus, Mode=OneWay}" Glyph="{x:Bind ReadinessGlyph, Mode=OneWay}"/>
+                                            <TextBlock Text="{x:Bind DeviceOfflineStatusText, Mode=OneTime}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       Visibility="{x:Bind HasOfflineStatus, Converter={StaticResource BoolToVisConverter}}" TextTrimming="CharacterEllipsis"/>
                                             <FontIcon Grid.Column="1" Glyph="&#xE753;" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"
                                                       Visibility="{x:Bind HasCloudCopy, Converter={StaticResource BoolToVisConverter}}" ToolTipService.ToolTip="{x:Bind CloudStatusText, Mode=OneTime}" AutomationProperties.Name="{x:Bind CloudStatusText, Mode=OneTime}"/>
                                         </Grid>
@@ -377,6 +383,7 @@
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuComment" Click="OnEditCommentClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionEditComment}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuUpload" Click="OnUploadToCloudClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionUploadCloud}" IsEnabled="{x:Bind CanUploadToCloud, Mode=OneTime}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuDownload" Click="OnDownloadFromCloudClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionDownloadCloud}" IsEnabled="{x:Bind CanDownloadFromCloud, Mode=OneTime}"/>
+                                            <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_OfflineVersion" Click="OnManageOfflineVersionClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionOffline}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuBranch" Click="OnCreateBranchFromVersionClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionCreateBranch}" IsEnabled="{x:Bind CanCreateBranch, Mode=OneTime}" Visibility="{x:Bind IsAdvanced, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuDelete" Click="OnDeleteClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionDelete}"/>
                                         </MenuFlyout></Button.Flyout>

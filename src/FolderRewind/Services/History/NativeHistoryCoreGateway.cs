@@ -125,6 +125,7 @@ public static class NativeHistoryCoreGateway
     {
         var id = new HistoryConfigId(configId);
         await HistoryMaintenanceService.StopForConfigAsync(configId, cancellationToken).ConfigureAwait(false);
+        await CloudSyncService.StopOfflineCopiesAsync(configId, cancellationToken).ConfigureAwait(false);
         Failed.TryRemove(id.Value, out _);
         var runtime = await Runtimes.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
         if (runtime is null)

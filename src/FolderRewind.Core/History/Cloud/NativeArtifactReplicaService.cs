@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using FolderRewind.History.Application;
 using FolderRewind.History.Representation;
 using FolderRewind.History.Domain;
+using FolderRewind.History.LocalState;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Artifacts;
 
@@ -147,7 +148,7 @@ public sealed class NativeArtifactReplicaService
     }
 
     public async Task<HistoryReplicaOperationResult> DownloadAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
-        string configId, Guid folderId, CancellationToken token)
+        string configId, Guid folderId, CancellationToken token, bool managedCache = false)
     {
         RequireSupported(representation);
         var root = Root(representation);
@@ -168,8 +169,11 @@ public sealed class NativeArtifactReplicaService
             await _store.SaveTransferAsync(intent, token);
         }
         var bundle = Path.Combine(directory, id + ".bundle");
+        System.Collections.Generic.IReadOnlyList<ArtifactId> owned = [];
         var result = await _replicas.DownloadAsync(manifest, bundle, token,
-            (file, ct) => ImportDescriptorAsync(file, representation, configId, folderId, ct));
+            (file, ct) => ImportDescriptorAsync(file, representation, configId, folderId, ct, managedCache ? ids => owned = ids : null),
+            managedCache ? () => new LocalOfflineCacheOrigin(manifest.ReplicaId, manifest.Size, manifest.StorageSha256, null)
+            { NativeObjects = [.. owned.Select(artifact => artifact.Value)] } : null);
         if (result.Status == HistoryReplicaOperationStatus.Succeeded)
         {
             using (await _store.EnterAsync(token)) await _store.SaveTransferAsync(intent with { Complete = true }, token);
@@ -201,7 +205,8 @@ public sealed class NativeArtifactReplicaService
         }
     }
 
-    private Task<string> ImportDescriptorAsync(string path, VersionRepresentation representation, string configId, Guid folderId, CancellationToken token)
+    private Task<string> ImportDescriptorAsync(string path, VersionRepresentation representation, string configId, Guid folderId, CancellationToken token,
+        Action<System.Collections.Generic.IReadOnlyList<ArtifactId>>? recordNewObjects)
     {
         var root = Root(representation);
         var descriptor = ArtifactMetadataFile.ReadJson<NativeArtifactObjectClosure>(path, 16 * 1024 * 1024)
@@ -210,7 +215,8 @@ public sealed class NativeArtifactReplicaService
             ?? throw new InvalidDataException("Missing Native root binding.");
         if (!new HistoryConfigId(configId).Matches(storedConfigId)) throw new InvalidDataException("Foreign Native configuration binding.");
         return _store.ImportObjectsAsync(path, root, representation.RepresentationSpecificMetadata["storageSha256"], storedConfigId, folderId,
-            _replicas.ArtifactObjects ?? throw new InvalidOperationException("Artifact object transport is required."), token);
+            _replicas.ArtifactObjects ?? throw new InvalidOperationException("Artifact object transport is required."), token, recordNewObjects,
+            storageOnly: recordNewObjects is not null);
     }
 
     private static void RequireSupported(VersionRepresentation representation)

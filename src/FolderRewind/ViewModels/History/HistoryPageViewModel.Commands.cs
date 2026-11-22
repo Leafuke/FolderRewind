@@ -45,6 +45,9 @@ public sealed partial class HistoryPageViewModel
         CreateBranchFromVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(CreateBranchFromVersionCommandAsync, CanExecuteItemOperation);
         UploadVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(UploadVersionCommandAsync, CanExecuteItemOperation);
         DownloadVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(DownloadVersionCommandAsync, CanExecuteItemOperation);
+        ManageOfflineVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(ManageOfflineVersionCommandAsync, CanExecuteItemOperation);
+        SetOfflineSourceCommand = new AsyncRelayCommand(SetOfflineSourceCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
+        ReleaseOfflineCacheCommand = new AsyncRelayCommand(ReleaseOfflineCacheCommandAsync, () => CanExecuteOperation() && _currentConfig is not null);
         RestoreVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(RestoreVersionCommandAsync, CanExecuteItemOperation);
         ExportVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>((item, token) => item is null ? Task.CompletedTask
             : ExecuteOperationAsync("version export", ct => ExportVersionCoreAsync(item, ct), token), CanExecuteItemOperation);
@@ -88,6 +91,9 @@ public sealed partial class HistoryPageViewModel
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> CreateBranchFromVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> UploadVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> DownloadVersionCommand { get; }
+    public IAsyncRelayCommand<NativeHistoryVersionViewItem> ManageOfflineVersionCommand { get; }
+    public IAsyncRelayCommand SetOfflineSourceCommand { get; }
+    public IAsyncRelayCommand ReleaseOfflineCacheCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> RestoreVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> ExportVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> DeleteVersionCommand { get; }
@@ -889,11 +895,7 @@ public sealed partial class HistoryPageViewModel
             ? Task.CompletedTask
             : ExecuteOperationAsync(
                 "cloud download",
-                async token =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    await DownloadFromCloudAsync(item);
-                },
+                token => PrepareOfflineVersionCoreAsync(item, keep: false, token),
                 cancellationToken);
 
     private Task OpenCloudSyncCommandAsync(CancellationToken cancellationToken)
@@ -1108,6 +1110,9 @@ public sealed partial class HistoryPageViewModel
         CreateBranchFromVersionCommand.NotifyCanExecuteChanged();
         UploadVersionCommand.NotifyCanExecuteChanged();
         DownloadVersionCommand.NotifyCanExecuteChanged();
+        ManageOfflineVersionCommand.NotifyCanExecuteChanged();
+        SetOfflineSourceCommand.NotifyCanExecuteChanged();
+        ReleaseOfflineCacheCommand.NotifyCanExecuteChanged();
         RestoreVersionCommand.NotifyCanExecuteChanged();
         ExportVersionCommand.NotifyCanExecuteChanged();
         PreviewWorldCommand.NotifyCanExecuteChanged();
@@ -1148,6 +1153,9 @@ public sealed partial class HistoryPageViewModel
         CreateBranchFromVersionCommand.Cancel();
         UploadVersionCommand.Cancel();
         DownloadVersionCommand.Cancel();
+        ManageOfflineVersionCommand.Cancel();
+        SetOfflineSourceCommand.Cancel();
+        ReleaseOfflineCacheCommand.Cancel();
         RestoreVersionCommand.Cancel();
         ExportVersionCommand.Cancel();
         DeleteVersionCommand.Cancel();

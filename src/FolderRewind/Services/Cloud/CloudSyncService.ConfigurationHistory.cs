@@ -20,7 +20,9 @@ namespace FolderRewind.Services
             using var dependency = await AcquireHistoryDependencyAsync(config, token).ConfigureAwait(false);
             using var connection = CaptureConnection(config);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
-            return await new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config)).PullAsync(token).ConfigureAwait(false);
+            var result = await new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config)).PullAsync(token).ConfigureAwait(false);
+            if (result.Succeeded) ResumeOfflineCopies(config);
+            return result;
         }
         public static async Task<(bool Success, int RecoveredCount, string Message)> DownloadConfigurationHistoryAsync(
             BackupConfig? config)
@@ -187,6 +189,7 @@ namespace FolderRewind.Services
             var result = allowUploads ? await service.SyncExistingAsync().ConfigureAwait(false) : await service.PullAsync().ConfigureAwait(false);
             if (result.Succeeded && publication is not null && publicationTarget is not null && confirmed is not null)
                 await publication.VerifyCatalogAsync(publicationTarget, confirmed).ConfigureAwait(false);
+            if (result.Succeeded) ResumeOfflineCopies(config);
             var message = result.Succeeded
                 ? I18n.Format("CloudHistory_MetadataSynchronized", result.DownloadedPacks, result.UploadedPacks)
                 : result.Diagnostic;

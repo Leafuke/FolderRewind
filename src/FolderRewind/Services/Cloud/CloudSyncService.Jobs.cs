@@ -102,6 +102,7 @@ public static partial class CloudSyncService
         => job.Automatic && (current?.Cloud.Enabled != true || current.Cloud.PublishMetadataOnly != job.MetadataOnly);
     internal static void ResumeCloudJobs(BackupConfig config)
     {
+        ResumeOfflineCopies(config);
         lock (AutomaticSyncLock)
         {
             if (_automaticSyncStopping) return;

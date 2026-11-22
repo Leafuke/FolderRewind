@@ -72,13 +72,34 @@ public sealed class HistoryCloudPublicationService(HistoryRuntime history, IHist
             if (item.ReplicaId is not { } replica)
                 throw new InvalidDataException("[cloud.publication-pack-mismatch] A required representation or replica is missing.");
             pending.Push(new(HistoryObjectKinds.VersionRepresentation, item.RepresentationId.ToString()));
-            pending.Push(new(HistoryObjectKinds.StorageReplica, replica.ToString()));
-            var updates = await history.Query.GetReplicaLifecycleUpdatesAsync(replica, token).ConfigureAwait(false);
-            if (!HistoryCloudReplicaValidity.IsActive(updates))
-                throw new InvalidDataException("[cloud.publication-pack-mismatch] A required cloud replica is no longer active.");
-            foreach (var update in updates)
-                pending.Push(new(HistoryObjectKinds.ReplicaLifecycleUpdate, update.UpdateId.ToString()));
+            await AddReplicaFactsAsync(pending, replica, token).ConfigureAwait(false);
         }
+        await VerifyMetadataClosureAsync(published, pending, publishedPack, token).ConfigureAwait(false);
+    }
+
+    internal async Task VerifyRetrievableMetadataAsync(IEnumerable<ReplicaId> replicaIds, CancellationToken token)
+    {
+        RequireDescriptor(await transport.ReadDescriptorAsync(history.ConfigId, token).ConfigureAwait(false),
+            HistoryRepositoryDescriptor.Create(history.ConfigId).ToCanonicalBytes());
+        var pending = new Stack<HistoryObjectKey>();
+        foreach (var replica in replicaIds.Distinct())
+            await AddReplicaFactsAsync(pending, replica, token).ConfigureAwait(false);
+        await VerifyMetadataClosureAsync(await history.Repository.ReadAllPacksAsync(token).ConfigureAwait(false), pending, null, token).ConfigureAwait(false);
+    }
+
+    private async Task AddReplicaFactsAsync(Stack<HistoryObjectKey> pending, ReplicaId replica, CancellationToken token)
+    {
+        pending.Push(new(HistoryObjectKinds.StorageReplica, replica.ToString()));
+        var updates = await history.Query.GetReplicaLifecycleUpdatesAsync(replica, token).ConfigureAwait(false);
+        if (!HistoryCloudReplicaValidity.IsActive(updates))
+            throw new InvalidDataException("[cloud.publication-pack-mismatch] A required cloud replica is no longer active.");
+        foreach (var update in updates)
+            pending.Push(new(HistoryObjectKinds.ReplicaLifecycleUpdate, update.UpdateId.ToString()));
+    }
+
+    private async Task VerifyMetadataClosureAsync(IReadOnlyList<HistoryPackReadResult> published, Stack<HistoryObjectKey> pending,
+        PackId? publishedPack, CancellationToken token)
+    {
         var objects = HistoryRepositoryValidator.BuildObjectMap(published);
         var codec = new HistoryPackCodec();
         var required = new HashSet<HistoryObjectKey>();

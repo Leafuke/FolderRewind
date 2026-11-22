@@ -64,6 +64,8 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
             && e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
             && StringComparer.OrdinalIgnoreCase.Equals(e.Locator.AbsolutePath, path)).ToArray();
         if (entries.Length == 0) throw new InvalidOperationException("The selected local backup is no longer registered.");
+        if (entries.Any(entry => entry.OfflineCache is not null))
+            throw new InvalidOperationException("Managed downloads require the separate verified cache release.");
         HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot, entries);
         var targets = entries.Select(e => e.LocalReplicaId).ToImmutableArray();
         if (history.Repository.StorageOwnership is { } ownership)
@@ -137,7 +139,8 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
     {
         await history.MaterializationPolicies.EnsureCanReleaseAsync(representation.VersionId, token).ConfigureAwait(false);
         if (history.CloudJobs.ProtectedRoots().Contains(representation.RepresentationId)
-            || history.MergeSessions.ProtectedRepresentations(graph).Contains(representation.RepresentationId))
+            || history.MergeSessions.ProtectedRepresentations(graph).Contains(representation.RepresentationId)
+            || (await history.Offline.ProtectedAsync(graph, token).ConfigureAwait(false)).Contains(representation.RepresentationId))
             throw new InvalidOperationException("The selected local backup is required by an active operation.");
         if (graph.Any(r => r.RepresentationId != representation.RepresentationId && r.DependencyRepresentationIds.Contains(representation.RepresentationId)))
             throw new InvalidOperationException("The selected local backup is required by another Version Representation.");

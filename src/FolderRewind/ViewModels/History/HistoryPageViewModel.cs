@@ -1,5 +1,6 @@
 ﻿using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
+using FolderRewind.History.LocalState;
 using FolderRewind.History.Representation;
 using FolderRewind.History.Retention;
 using FolderRewind.History.Legacy;
@@ -429,7 +430,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
                     CommentFilterText, Cursor: append ? _nextCursor : null,
                     OutcomeNames: Enum.GetValues<BackupRunOutcome>().ToDictionary(outcome => outcome, BackupRunViewItem.GetRunOutcomeText)), token);
             var snapshot = page.Snapshot;
-            var presentation = await BuildPresentationAsync(config, snapshot, token, migrationStatus);
+            var presentation = await BuildPresentationAsync(config, runtime, snapshot, token, migrationStatus);
             token.ThrowIfCancellationRequested();
             if (!request.IsCurrent || !_isActive) return;
             _nextCursor = page.Next;
@@ -663,17 +664,6 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             _currentConfig,
             representationId,
             item.LocalPath).ConfigureAwait(false);
-    }
-    public async Task<bool> DownloadFromCloudAsync(NativeHistoryVersionViewItem item)
-    {
-        if (_currentConfig is null
-            || _currentFolder is null
-            || item.RepresentationId is not { } representationId) return false;
-        return await CloudSyncService.DownloadRepresentationAsync(
-            _currentConfig,
-            _currentFolder,
-            representationId,
-            item.FileName).ConfigureAwait(false);
     }
     public async Task<HistoryRestoreResult?> RestoreVersionAsync(
         NativeHistoryVersionViewItem item,
@@ -941,6 +931,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
 
     private static Task<HistoryPresentationResult> BuildPresentationAsync(
         BackupConfig config,
+        HistoryRuntime runtime,
         HistoryPresentationSnapshot snapshot,
         CancellationToken cancellationToken,
         MigrationHistoryStatus migrationStatus = MigrationHistoryStatus.None)
@@ -953,9 +944,12 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             foreach (var entry in snapshot.Timeline) sourceNames.TryAdd(entry.SourceId, entry.DisplayName);
             var canPreview = Services.Plugins.V3.PluginV3SpatialPreview.CanPreview(config);
             var canCompare = Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(config, SpatialWorkspaceMode.Compare);
+            var offline = runtime.Offline.Read();
+            var pins = offline.Pins.ToDictionary(pin => pin.VersionId);
             var versions = snapshot.Timeline.Select(item => new NativeHistoryVersionViewItem(item, branchNames,
                 MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness))
-                { CanCompareWorld = canCompare && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness), CanPreviewWorld = canPreview && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness)
+                { OfflineStatus = pins.GetValueOrDefault(item.VersionId)?.Status ?? (offline.Sources.Contains(item.SourceId) ? HistoryOfflineStatus.Pending : null),
+                    CanCompareWorld = canCompare && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness), CanPreviewWorld = canPreview && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness)
                     && config.SourceFolders.Any(f => Guid.TryParse(f.Id, out var id) && id == item.SourceId.Value) }).ToArray();
             var runs = snapshot.Runs.Select(item => new BackupRunViewItem(item, sourceNames)).ToArray();
             var branches = snapshot.Branches.Select(branch => new BranchViewItem(branch, null)).ToArray();
@@ -1262,6 +1256,11 @@ public sealed class NativeHistoryVersionViewItem(
     public bool HasLocalFile => _hasLocalFile;
     public bool IsLocalPayloadMissing => _isLocalPayloadMissing;
     public bool HasCloudCopy => summary.Readiness == HistoryPresentationReadiness.PreparationRequired;
+    internal HistoryOfflineStatus? OfflineStatus { get; init; }
+    public bool HasOfflineStatus => OfflineStatus.HasValue;
+    public string DeviceOfflineStatusText => OfflineStatus is { } status
+        ? HistoryPageViewModel.OfflineStatusText(status == HistoryOfflineStatus.Ready && Readiness != HistoryPresentationReadiness.Ready
+            ? HistoryOfflineStatus.Pending : status) : string.Empty;
     public bool IsCloudOnly => HasCloudCopy && !HasLocalFile;
     public IReadOnlyList<BranchId> BranchIds => summary.BranchIds;
     public CheckpointId? BranchableCheckpointId => summary.BranchableCheckpointId;

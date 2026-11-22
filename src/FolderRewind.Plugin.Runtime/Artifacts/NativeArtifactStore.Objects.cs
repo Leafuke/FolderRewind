@@ -124,7 +124,8 @@ public sealed partial class NativeArtifactStore
     }
 
     public async Task<string> ImportObjectsAsync(string descriptorPath, ArtifactId expectedRoot, string expectedStorageHash,
-        string configId, Guid folderId, INativeArtifactObjectTransport transport, CancellationToken token)
+        string configId, Guid folderId, INativeArtifactObjectTransport transport, CancellationToken token,
+        Action<IReadOnlyList<ArtifactId>>? recordNewObjects = null, bool storageOnly = false)
     {
         var descriptor = ReadObjectClosure(descriptorPath, expectedRoot, expectedStorageHash, configId, folderId);
         var graph = new ArtifactLedgerDocument(ArtifactLedgerValidator.CurrentSchemaVersion, new("cloud-objects"), descriptor.Objects.Select(o => o.Node).ToArray());
@@ -138,6 +139,20 @@ public sealed partial class NativeArtifactStore
                         node.StorageSize, transferBudget, ct), cancellation);
                 await using var metadata = await staging.OpenWriteAsync(allocation.Staging, "envelope.json", cancellation);
                 await JsonSerializer.SerializeAsync(metadata, envelopes[node.ArtifactId], cancellationToken: cancellation);
-            }, token);
+            }, token, recordNewObjects, storageOnly ? VerifyCiphertextAsync : null);
+
+        async Task VerifyCiphertextAsync(ArtifactLedgerEntry node, CancellationToken cancellation)
+        {
+            var path = PayloadPath(node);
+            HostArtifactReadService.EnsureNoReparsePoints(Root, path);
+            var envelope = Path.Combine(Path.GetDirectoryName(path)!, "envelope.json");
+            HostArtifactReadService.EnsureNoReparsePoints(Root, envelope);
+            if (ArtifactMetadataFile.ReadJson<NativeEnvelope>(envelope, 4096) != envelopes[node.ArtifactId])
+                throw new InvalidDataException("Native envelope differs from the verified transfer descriptor.");
+            await using var input = File.OpenRead(path);
+            if (input.Length != node.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(
+                await HashStorageAsync(input, cancellation), node.StorageSha256))
+                throw new InvalidDataException("Artifact ciphertext/storage hash mismatch.");
+        }
     }
 }

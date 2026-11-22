@@ -104,7 +104,8 @@ public sealed class HistoryReplicaSyncService
         HistoryReplicaManifest manifest,
         string finalLocalPath,
         CancellationToken cancellationToken = default,
-        Func<string, CancellationToken, Task<string>>? importVerifiedPayload = null)
+        Func<string, CancellationToken, Task<string>>? importVerifiedPayload = null,
+        Func<LocalOfflineCacheOrigin>? recordOfflineCache = null)
     {
         var staging = finalLocalPath + ".download-" + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -116,23 +117,33 @@ public sealed class HistoryReplicaSyncService
             var representation = await _history.Query.GetRepresentationAsync(manifest.RepresentationId, cancellationToken).ConfigureAwait(false);
             if (representation is null || HistoryCloudReplicaValidity.ArtifactRoot(representation) is { } root && root != actual.ArtifactRootId)
                 throw new InvalidDataException("[cloud.manifest-invalid] Artifact root does not match history.");
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(finalLocalPath))!);
             await _transport.DownloadAsync(manifest, staging, cancellationToken).ConfigureAwait(false);
+            var installed = recordOfflineCache is not null && importVerifiedPayload is null
+                ? WindowsRestoreFileSystem.Identity(staging) : null;
             var verification = VerifyLocal(staging, manifest);
             if (!verification.Success) throw new InvalidDataException(verification.Diagnostic);
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(finalLocalPath))!);
             if (File.Exists(finalLocalPath))
             {
                 if (!VerifyLocal(finalLocalPath, manifest).Success)
                     throw new IOException("Existing local realization differs; download will not overwrite it.");
                 File.Delete(staging);
+                installed = null;
             }
+            else if (installed is not null)
+                WindowsRestoreFileSystem.MoveOwnedNoReplace(staging, finalLocalPath, installed, expectedContentHash: verification.StorageSha256.ToUpperInvariant());
             else
             {
                 File.Move(staging, finalLocalPath, false);
             }
             var registrationPath = importVerifiedPayload is null ? finalLocalPath
                 : await importVerifiedPayload(finalLocalPath, cancellationToken).ConfigureAwait(false);
-            await RegisterLocalAsync(manifest.RepresentationId, registrationPath, cancellationToken).ConfigureAwait(false);
+            await using var mutation = recordOfflineCache is null ? null
+                : await _history.MutationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+            var origin = recordOfflineCache?.Invoke();
+            if (origin?.ArchiveId is not null && installed is not null && WindowsRestoreFileSystem.TryIdentity(registrationPath) == installed)
+                origin = origin with { ArchiveFileIdentity = new(installed.Volume, installed.Low, installed.High) };
+            await RegisterLocalAsync(manifest.RepresentationId, registrationPath, origin, cancellationToken).ConfigureAwait(false);
             await _history.Index.UpsertObservationAsync(new HistoryReplicaObservation(
                 manifest.ReplicaId.ToString(), ReplicaAvailabilityObservation.Available,
                 ReplicaIntegrityObservation.Verified, DateTimeOffset.UtcNow, "Downloaded and verified."), cancellationToken)
@@ -163,6 +174,7 @@ public sealed class HistoryReplicaSyncService
     private async Task RegisterLocalAsync(
         RepresentationId representationId,
         string path,
+        LocalOfflineCacheOrigin? offlineCache,
         CancellationToken cancellationToken)
     {
         var load = await _history.LocalReplicaCatalogStore.LoadAsync(cancellationToken).ConfigureAwait(false);
@@ -176,7 +188,8 @@ public sealed class HistoryReplicaSyncService
         var updated = new LocalReplicaCatalog(
             _history.ConfigId, checked(revision + 1),
             (current?.Entries ?? []).Append(new LocalReplicaCatalogEntry(
-                representationId, LocalReplicaId.New(), LocalReplicaLocator.ControlledAbsolute(path), DateTimeOffset.UtcNow)));
+                representationId, LocalReplicaId.New(), LocalReplicaLocator.ControlledAbsolute(path), DateTimeOffset.UtcNow)
+                { OfflineCache = offlineCache }));
         await _history.LocalReplicaCatalogStore.SaveAsync(updated, revision, cancellationToken).ConfigureAwait(false);
     }
 

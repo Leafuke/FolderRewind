@@ -8131,4 +8131,32 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="FolderTransfer_InvalidManifest" xml:space="preserve"><value>投递清单、文件或校验信息不一致。</value></data>
   <data name="FolderTransfer_Overlap" xml:space="preserve"><value>请选择与传递工作目录分开的位置。</value></data>
   <data name="FolderTransfer_Occupied" xml:space="preserve"><value>目标已被占用，请选择新的目录名称。</value></data>
+  <data name="History_OfflineVersion.Text" xml:space="preserve"><value>在此设备保留离线副本</value></data>
+  <data name="History_OfflineSource.Text" xml:space="preserve"><value>此来源的离线副本</value></data>
+  <data name="History_OfflineRelease.Text" xml:space="preserve"><value>释放未受保护的下载</value></data>
+  <data name="HistoryOffline_VersionTitle" xml:space="preserve"><value>此版本的离线副本</value></data>
+  <data name="HistoryOffline_DownloadTitle" xml:space="preserve"><value>下载此版本</value></data>
+  <data name="HistoryOffline_Preview" xml:space="preserve"><value>已选版本 {0}，其表示需要 {1} 个存储项目。需要下载 {2} 个项目，预计 {3}。</value></data>
+  <data name="HistoryOffline_UnknownSize" xml:space="preserve"><value>大小未知</value></data>
+  <data name="HistoryOffline_Unavailable" xml:space="preserve"><value>此版本所需的数据缺少完整的本地或可下载表示。</value></data>
+  <data name="HistoryOffline_LocalPolicy" xml:space="preserve"><value>此设备将保留选中的表示及其依赖项。</value></data>
+  <data name="HistoryOffline_Keep" xml:space="preserve"><value>保留在此设备</value></data>
+  <data name="HistoryOffline_Download" xml:space="preserve"><value>下载</value></data>
+  <data name="HistoryOffline_StopVersion" xml:space="preserve"><value>取消固定此版本</value></data>
+  <data name="HistoryOffline_StopVersionPrompt" xml:space="preserve"><value>{0}
+  <data name="HistoryOffline_SourceTitle" xml:space="preserve"><value>此来源的离线副本</value></data>
+  <data name="HistoryOffline_SourceOn" xml:space="preserve"><value>在此设备保留 {0} 的现有可用版本和未来版本。FolderRewind 会在后台检查并下载所需数据。</value></data>
+  <data name="HistoryOffline_SourceOff" xml:space="preserve"><value>要停止自动在此设备保留 {0} 的版本吗？单独固定的版本仍受保护，已下载文件会保留至符合释放条件。</value></data>
+  <data name="HistoryOffline_SourceStart" xml:space="preserve"><value>启用离线副本</value></data>
+  <data name="HistoryOffline_SourceStop" xml:space="preserve"><value>关闭离线副本</value></data>
+  <data name="HistoryOffline_StatusPending" xml:space="preserve"><value>等待准备离线副本</value></data>
+  <data name="HistoryOffline_StatusFilesPresent" xml:space="preserve"><value>存储文件已就绪，等待验证可恢复性</value></data>
+  <data name="HistoryOffline_StatusReady" xml:space="preserve"><value>已验证可离线恢复</value></data>
+  <data name="HistoryOffline_ReleaseTitle" xml:space="preserve"><value>释放下载的副本</value></data>
+  <data name="HistoryOffline_ReleasePrompt" xml:space="preserve"><value>FolderRewind 会验证远程数据仍可获取，然后释放此项目中符合条件的下载副本。验证可能占用网络带宽。</value></data>
+  <data name="HistoryOffline_Release" xml:space="preserve"><value>验证并释放</value></data>
+  <data name="HistoryOffline_ReleaseResult" xml:space="preserve"><value>已释放 {0} 条下载副本记录，回收 {1}。另保留 {2} 条记录。</value></data>
+  <data name="HistoryOffline_StatusPluginRequired" xml:space="preserve"><value>存储文件已就绪，需要兼容的插件才能验证恢复。</value></data>
+  <data name="HistoryOffline_StatusPasswordRequired" xml:space="preserve"><value>存储文件已就绪，需要归档密码才能验证恢复。</value></data>
+  <data name="HistoryOffline_InsufficientSpace" xml:space="preserve"><value>磁盘空间不足，无法准备此副本。请腾出空间或释放符合条件的下载后重试。</value></data>
 </root>

@@ -42,7 +42,7 @@ public sealed class HistoryChainRewriteRetentionService(HistoryRuntime history, 
             protectedIds.UnionWith(history.MergeSessions.ProtectedRepresentations(graph.Values.ToArray()));
             if (mode == HistoryCleanupExecutionMode.AutomaticPruneOnly)
                 protectedIds.UnionWith(roots.ProtectedClosures.SelectMany(c => c.DependencyFirstRepresentationIds));
-            var eligible = catalog.Entries.Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
+            var eligible = catalog.Entries.Where(e => e.OfflineCache is null && e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
                 && graph.TryGetValue(e.RepresentationId, out var r) && (sourceScope is null || sourceScope.Contains(versions[r.VersionId].SourceId))
                 && !protectedVersions.Contains(r.VersionId) && r.Fidelity == MaterializationFidelity.Exact
                 && r.Kind is RepresentationKind.CoreFull or RepresentationKind.CoreRolling or RepresentationKind.CoreSmartDelta

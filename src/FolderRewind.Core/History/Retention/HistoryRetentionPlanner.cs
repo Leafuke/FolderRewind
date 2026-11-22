@@ -323,6 +323,7 @@ public sealed class HistoryRetentionPlanner
         }
 
         var operationClosure = new HashSet<RepresentationId>();
+        operationClosure.UnionWith(await _history.Offline.ProtectedAsync(allRepresentations, cancellationToken).ConfigureAwait(false));
         foreach (var representationId in request.ActiveOperations.RepresentationIds)
         {
             if (!representationMap.TryGetValue(representationId, out var representation))
@@ -356,7 +357,7 @@ public sealed class HistoryRetentionPlanner
             }
             long reclaimable = selection.Closure
                 .Where(item => representationUseCounts.GetValueOrDefault(item.RepresentationId) == 1)
-                .SelectMany(item => catalog?.Entries.Where(entry => entry.RepresentationId == item.RepresentationId) ?? [])
+                .SelectMany(item => catalog?.Entries.Where(entry => entry.RepresentationId == item.RepresentationId && entry.OfflineCache is null) ?? [])
                 .Select(entry => inspectionCache.GetValueOrDefault(entry.LocalReplicaId))
                 .Where(info => info?.PayloadFileExists == true)
                 .Sum(info => info!.Size);
@@ -381,7 +382,7 @@ public sealed class HistoryRetentionPlanner
         if (blockers.Count == 0 && catalog is not null)
         {
             foreach (var entry in catalog.Entries
-                         .Where(item => !hypotheticalProtected.Contains(item.RepresentationId))
+                         .Where(item => item.OfflineCache is null && !hypotheticalProtected.Contains(item.RepresentationId))
                          .OrderBy(item => item.LocalReplicaId.ToString(), StringComparer.Ordinal))
             {
                 if (representationMap.TryGetValue(entry.RepresentationId, out var experimental)

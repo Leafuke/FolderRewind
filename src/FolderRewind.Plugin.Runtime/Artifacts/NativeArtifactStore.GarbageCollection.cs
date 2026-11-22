@@ -88,14 +88,16 @@ public sealed partial class NativeArtifactStore
         }
     }
 
-    public async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedAsync(IEnumerable<ArtifactId> roots, CancellationToken token)
+    public async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedAsync(IEnumerable<ArtifactId> roots, CancellationToken token,
+        IReadOnlySet<ArtifactId>? eligible = null)
     {
         using var held = await EnterAsync(token);
         _collectionRemaining = Math.Max(1, MaximumCollectionDeletes);
-        return await CollectDetailedWithoutGateAsync(roots, token);
+        return await CollectDetailedWithoutGateAsync(roots, token, eligible);
     }
 
-    private async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedWithoutGateAsync(IEnumerable<ArtifactId> roots, CancellationToken token)
+    private async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedWithoutGateAsync(IEnumerable<ArtifactId> roots, CancellationToken token,
+        IReadOnlySet<ArtifactId>? eligible = null)
     {
         var ledger = await Ledger.LoadAsync(token);
         var ids = ledger.Artifacts.Select(a => a.ArtifactId).ToHashSet();
@@ -107,7 +109,8 @@ public sealed partial class NativeArtifactStore
             return PendingCollectionReceipts();
         var pending = Pending();
         var transferRoots = Transfers().Where(t => !t.Complete).Select(t => t.Root).ToArray();
-        var protectedRoots = explicitRoots.Concat(pending.Select(p => p.Root)).Concat(transferRoots).Where(ids.Contains).Distinct().ToArray();
+        var protectedRoots = explicitRoots.Concat(pending.Select(p => p.Root)).Concat(transferRoots)
+            .Concat(eligible is null ? [] : ids.Except(eligible)).Where(ids.Contains).Distinct().ToArray();
         var garbage = (await Ledger.GarbageCollectUnreachableAsync(protectedRoots, dryRun: true, cancellationToken: token)).ToHashSet();
         if (ProtectReclamationAsync is { } protect && garbage.Count > 0)
         {

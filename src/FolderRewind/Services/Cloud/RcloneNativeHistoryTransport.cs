@@ -110,10 +110,30 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
     }
     public Task DownloadAsync(HistoryReplicaManifest manifest, string stagingPath, CancellationToken token)
     {
-        if (manifest.ArtifactRootId is null) return CopyFileAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", stagingPath, false, token);
-        if (manifest.Size is < 1 or > 16 * 1024 * 1024) throw new InvalidDataException("Native descriptor exceeds its metadata budget.");
+        if (manifest.Size < 0 || manifest.ArtifactRootId is not null && (manifest.Size is < 1 or > 16 * 1024 * 1024))
+            throw new InvalidDataException("Invalid cloud payload size.");
+        if (manifest.Size > 16L * 1024 * 1024 * 1024)
+            return CopyFileAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", Path.GetFullPath(stagingPath), false, token);
         return DownloadBoundedAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", stagingPath, manifest.Size,
-            new FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget(16 * 1024 * 1024), token);
+            new FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget(manifest.Size), token);
+    }
+
+    internal Task<bool> VerifyReplicaContentAsync(HistoryReplicaManifest manifest, CancellationToken token)
+        => VerifyContentAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", manifest.Size, manifest.StorageSha256, token);
+
+    internal Task<bool> VerifyObjectContentAsync(string key, long size, string hash, CancellationToken token)
+        => VerifyContentAsync(Append("_folderrewind", "artifact-objects", ArtifactPathRules.NormalizeRelativePath(key)), size, hash, token);
+
+    private async Task<bool> VerifyContentAsync(string remote, long size, string hash, CancellationToken token)
+    {
+        if (size < 0 || hash.Length != 64 || !hash.All(Uri.IsHexDigit)) return false;
+        var stat = await new RcloneRemotePayloadVerifier(RunAsync, true).VerifyAsync(remote, size, hash, null, token).ConfigureAwait(false);
+        if (!stat.Success) return false;
+        if (stat.Kind == HistoryReplicaCheckKind.Hash) return true; // With no local input, only an exact SHA-256 can yield Hash.
+        var output = await RunAsync(["hashsum", "SHA-256", remote, "--download"], token).ConfigureAwait(false);
+        var lines = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return lines is [{ Length: > 64 } result] && char.IsWhiteSpace(result[64])
+            && StringComparer.OrdinalIgnoreCase.Equals(result[..64], hash);
     }
     private Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken token)
         => RcloneConnectionService.RunAsync(context.CreateStartInfo(arguments), _timeout, token);

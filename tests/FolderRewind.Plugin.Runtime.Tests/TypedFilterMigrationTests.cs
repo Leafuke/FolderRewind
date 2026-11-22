@@ -23,7 +23,7 @@ public sealed class TypedFilterMigrationTests
             """);
         var result = gate.Prepare(Encoding.UTF8.GetBytes(root.ToJsonString()));
         Assert.AreEqual(ConfigDocumentGateStatus.Migrated, result.Status, result.DiagnosticMessage);
-        Assert.AreEqual(2, result.Document!["schemaVersion"]!.GetValue<int>());
+        Assert.AreEqual(ConfigSchema.CurrentVersion, result.Document!["schemaVersion"]!.GetValue<int>());
         var config = result.Document["BackupConfigs"]![0]!;
         Assert.IsTrue(config["Cloud"]!["Enabled"]!.GetValue<bool>());
         Assert.AreEqual("remote:existing", config["Cloud"]!["RemoteBasePath"]!.GetValue<string>());
@@ -65,7 +65,7 @@ public sealed class TypedFilterMigrationTests
         var imported = gate.Prepare(migrated.Utf8Json!);
         Assert.AreEqual(ConfigDocumentGateStatus.Current, imported.Status, imported.DiagnosticMessage);
         var preset = imported.Document!["Templates"]![0]!;
-        Assert.AreEqual(2, preset["SchemaVersion"]!.GetValue<int>());
+        Assert.AreEqual(ConfigSchema.CurrentVersion, preset["SchemaVersion"]!.GetValue<int>());
         var rules = JsonSerializer.Deserialize<PathFilterRule[]>(preset["Filters"]!["Blacklist"]!.ToJsonString())!;
         CollectionAssert.AreEqual(new[] { PathFilterRule.Legacy("*.tmp"), new("./cache/**", PathFilterTarget.Directory) }, rules);
         foreach (var name in new[] { "BackupWhitelist", "RestoreWhitelist" })

@@ -78,7 +78,8 @@ public sealed partial class NativeArtifactStore
     private async Task<string> ImportClosureAsync(NativeArtifactClosure closure, ArtifactId expectedRoot,
         string expectedStorageHash, string configId, Guid folderId,
         Func<ArtifactLedgerEntry, ArtifactTransformStagingArea, ArtifactStagingAllocation, CancellationToken, Task> stageNode,
-        CancellationToken token)
+        CancellationToken token, Action<IReadOnlyList<ArtifactId>>? recordNewObjects = null,
+        Func<ArtifactLedgerEntry, CancellationToken, Task>? verifyStorageOnly = null)
     {
         using var held = await EnterAsync(token);
         await RecoverRepairsWithoutGateAsync(token);
@@ -119,20 +120,25 @@ public sealed partial class NativeArtifactStore
                 var isolated = new ArtifactLedgerDocument(current.SchemaVersion, current.Revision, [old with { Dependencies = [] }]);
                 try
                 {
-                    await using (await OpenWithoutGateAsync(isolated, old.ArtifactId, new ActionLease(() => { }), token, NodeBudget())) { }
+                    if (verifyStorageOnly is null)
+                        await using (await OpenWithoutGateAsync(isolated, old.ArtifactId, new ActionLease(() => { }), token, NodeBudget())) { }
+                    else await verifyStorageOnly(old, token);
                     continue;
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
                 { /* A verified transfer may repair missing/corrupt local bytes, retaining the immutable node identity. */ }
             }
             var allocation = await staging.CreateArtifactAsync(node.ArtifactId, token);
             var path = staging.GetAllocationPath(allocation.Staging);
             await stageNode(node, staging, allocation, token);
             var canonical = node with { ContentRelativePath = "artifacts/" + node.ArtifactId.Value.ToString("N"), TransactionId = transaction };
-            // Reuse exactly the same storage and logical verification as restore before publication.
-            var temporaryGraph = graph with { Artifacts = closure.Nodes.Select(n => n.ArtifactId == node.ArtifactId
-                ? canonical with { ContentRelativePath = Path.GetRelativePath(Root, path).Replace('\\', '/'), Dependencies = [] } : n).ToArray() };
-            await using (await OpenWithoutGateAsync(temporaryGraph, node.ArtifactId, new ActionLease(() => { }), token, NodeBudget())) { }
+            var staged = canonical with { ContentRelativePath = Path.GetRelativePath(Root, path).Replace('\\', '/'), Dependencies = [] };
+            if (verifyStorageOnly is null)
+            {
+                var temporaryGraph = graph with { Artifacts = closure.Nodes.Select(n => n.ArtifactId == node.ArtifactId ? staged : n).ToArray() };
+                await using (await OpenWithoutGateAsync(temporaryGraph, node.ArtifactId, new ActionLease(() => { }), token, NodeBudget())) { }
+            }
+            else await verifyStorageOnly(staged, token);
             if (old is not null)
             {
                 await RepairAsync(old, path, token);
@@ -147,7 +153,8 @@ public sealed partial class NativeArtifactStore
             var candidate = current with { Revision = new(Guid.NewGuid().ToString("N")), Artifacts = current.Artifacts.Concat(additions).ToArray() };
             await Ledger.CommitAsync(current, candidate, transaction, staging, facts, token);
         }
-        // Every node was bounded and verified before publication; avoid decoding the closure again.
+        // The chosen verification ran for every node before the ledger changed.
+        recordNewObjects?.Invoke(additions.Select(node => node.ArtifactId).ToArray());
         return PayloadPath((await Ledger.LoadAsync(token)).Artifacts.Single(n => n.ArtifactId == expectedRoot));
     }
 }

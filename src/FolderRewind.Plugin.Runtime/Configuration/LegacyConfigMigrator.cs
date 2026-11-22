@@ -23,7 +23,7 @@ public sealed class LegacyConfigMigrator
     public LegacyConfigMigrationResult Migrate(JsonObject legacy)
     {
         ArgumentNullException.ThrowIfNull(legacy);
-        if (ConfigDocumentValidator.TryGetInt(legacy, ConfigSchema.VersionPropertyName, out var existingVersion) && existingVersion == 1)
+        if (ConfigDocumentValidator.TryGetInt(legacy, ConfigSchema.VersionPropertyName, out var existingVersion) && existingVersion is 1 or 2)
         {
             var typed = (JsonObject)legacy.DeepClone();
             ConfigFilterRuleMigration.Upgrade(typed);

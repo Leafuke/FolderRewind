@@ -407,6 +407,9 @@ public sealed partial class HistoryPage : Page
     private void OnDownloadFromCloudClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.DownloadVersionCommand);
 
+    private void OnManageOfflineVersionClick(object sender, RoutedEventArgs e)
+        => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.ManageOfflineVersionCommand);
+
     private void OnRestoreClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.RestoreVersionCommand);
     private void OnPreviewWorldClick(object sender, RoutedEventArgs e)

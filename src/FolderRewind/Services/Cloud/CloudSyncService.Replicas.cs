@@ -26,7 +26,8 @@ namespace FolderRewind.Services
             lock (AutomaticSyncLock)
             {
                 _automaticSyncStopping = true;
-                active = CloudWorkers.Values.Select(worker => worker.Task).ToArray();
+                active = CloudWorkers.Values.Select(worker => worker.Task)
+                    .Concat(OfflineWorkers.Values.Select(worker => Task.WhenAll(worker.Cancellation.CancelAsync(), worker.Work))).ToArray();
                 foreach (var worker in CloudWorkers.Values) worker.Wake.Set();
             }
             await Task.WhenAll(active).WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);

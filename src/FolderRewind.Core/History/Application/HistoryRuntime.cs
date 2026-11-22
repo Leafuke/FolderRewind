@@ -68,6 +68,7 @@ public sealed class HistoryRuntime : IAsyncDisposable
         Query = new HistoryQueryService(Index);
         Commit = new HistoryCommitCoordinator(this, _codec);
         CloudJobs = new Cloud.HistoryCloudJobJournal(this);
+        Offline = new(this);
         Branches = new HistoryBranchService(this, _codec);
         Annotations = new HistoryAnnotationService(this, _codec);
         MaterializationPolicies = new MaterializationPolicyService(this, _codec);
@@ -88,6 +89,7 @@ public sealed class HistoryRuntime : IAsyncDisposable
     public HistoryQueryService Query { get; }
     public HistoryCommitCoordinator Commit { get; }
     public Cloud.HistoryCloudJobJournal CloudJobs { get; }
+    internal HistoryOfflineState Offline { get; }
     public HistoryBranchService Branches { get; }
     public HistoryAnnotationService Annotations { get; }
     public MaterializationPolicyService MaterializationPolicies { get; }

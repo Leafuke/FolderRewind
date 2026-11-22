@@ -192,7 +192,8 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return DeferForUnverifiedWitness(); }
         }
         var graph = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
-        var protectedIds = history.MergeSessions.ProtectedRepresentations(graph);
+        var protectedIds = history.MergeSessions.ProtectedRepresentations(graph).ToHashSet();
+        protectedIds.UnionWith(await history.Offline.ProtectedAsync(graph, token).ConfigureAwait(false));
         var protectedPaths = ProtectedWitnessPaths(history.Repository.Paths.LocalStateRoot, journal.OperationId);
         var complete = true;
         int visited = 0;

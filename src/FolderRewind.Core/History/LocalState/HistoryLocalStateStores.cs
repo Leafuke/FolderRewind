@@ -289,5 +289,13 @@ public sealed class LocalReplicaCatalogStore : IDisposable
         {
             throw new InvalidDataException("Local Replica Catalog contains duplicate LocalReplicaId values.");
         }
+        if (catalog.Entries.Any(entry => entry.OfflineCache is { } cache
+            && (entry.Locator.Kind != LocalReplicaLocatorKind.ControlledAbsolutePath || cache.ReplicaId.Value == Guid.Empty
+                || cache.Size < 0 || cache.StorageSha256 is not { Length: 64 } hash || !hash.All(Uri.IsHexDigit)
+                || cache.ArchiveId == Guid.Empty || cache.ArchiveId is null && cache.ArchiveFileIdentity is not null
+                || cache.ArchiveFileIdentity is { Low: 0, High: 0 } || cache.NativeObjects.IsDefault || cache.NativeObjects.Length > 4096
+                || cache.ArchiveId is not null && !cache.NativeObjects.IsEmpty || cache.NativeObjects.Contains(Guid.Empty)
+                || cache.NativeObjects.Distinct().Count() != cache.NativeObjects.Length)))
+            throw new InvalidDataException("Local offline cache ownership evidence is invalid.");
     }
 }

@@ -247,7 +247,9 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
         // A pending earlier journal may still reference those paths, so defer that case.
         var relocatedIds = new HashSet<LocalReplicaId>();
         var relocatedPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var protectedRepresentations = history.MergeSessions.ProtectedRepresentations(plan.Representations);
+        var protectedRepresentations = history.MergeSessions.ProtectedRepresentations(plan.Representations).ToHashSet();
+        protectedRepresentations.UnionWith(await history.Offline.ProtectedAsync(plan.Representations, token).ConfigureAwait(false));
+        protectedRepresentations.UnionWith(plan.Catalog.Entries.Where(e => e.OfflineCache is not null).Select(e => e.RepresentationId));
         async Task<string> RelocateAsync(RepresentationId id, string oldPath)
         {
             if (relocatedPaths.TryGetValue(oldPath, out var known)) return known;

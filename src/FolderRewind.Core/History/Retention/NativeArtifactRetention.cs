@@ -38,7 +38,8 @@ public static class NativeArtifactRetention
             var protectedRepresentations = plan.ProtectedClosures.SelectMany(c => c.DependencyFirstRepresentationIds)
                 .Concat(plan.ProtectedOperationRepresentations).ToHashSet();
             var removable = representations.Where(NativePluginArtifactBackend.IsSupported)
-                .Where(r => !protectedVersions.Contains(r.VersionId) && !protectedRepresentations.Contains(r.RepresentationId))
+                .Where(r => !protectedVersions.Contains(r.VersionId) && !protectedRepresentations.Contains(r.RepresentationId)
+                    && !catalog.Entries.Any(entry => entry.RepresentationId == r.RepresentationId && entry.OfflineCache is not null))
                 .Select(r => r.RepresentationId).ToHashSet();
             if (history.Repository.StorageOwnership is { } ownership)
                 foreach (var group in catalog.Entries.Where(e => removable.Contains(e.RepresentationId)).GroupBy(e => e.RepresentationId))
@@ -77,7 +78,8 @@ public static class NativeArtifactRetention
 
     // Caller owns the History mutation gate. Unregistered graph nodes are orphans regardless of KeepCount.
     internal static async Task<IReadOnlyList<NativeArtifactCollectionResult>> CollectRegisteredAsync(
-        HistoryRuntime history, NativeArtifactStore store, CancellationToken token, bool deferAcknowledgment = false)
+        HistoryRuntime history, NativeArtifactStore store, CancellationToken token, bool deferAcknowledgment = false,
+        IReadOnlySet<ArtifactId>? eligible = null)
     {
         history.CloudJobs.RequireKnownProtection();
         var reports = deferAcknowledgment ? null : new HistoryCleanupReportStore(history.Repository.Paths.LocalStateRoot);
@@ -87,6 +89,7 @@ public static class NativeArtifactRetention
         var registered = catalog.Entries.Select(e => e.RepresentationId).ToHashSet();
         registered.UnionWith(history.CloudJobs.ProtectedRoots());
         registered.UnionWith(history.MergeSessions.ProtectedRepresentations(representations));
+        registered.UnionWith(await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false));
         var roots = new HashSet<ArtifactId>();
         foreach (var representation in representations.Where(r => registered.Contains(r.RepresentationId) && NativePluginArtifactBackend.IsSupported(r)))
         {
@@ -94,7 +97,7 @@ public static class NativeArtifactRetention
                 throw new InvalidDataException("Invalid Native History binding.");
             roots.Add(new(root));
         }
-        var receipts = await store.CollectDetailedAsync(roots, token).ConfigureAwait(false);
+        var receipts = await store.CollectDetailedAsync(roots, token, eligible).ConfigureAwait(false);
         var results = receipts.SelectMany(receipt => receipt.Objects.GroupBy(o => o.FolderId).Select(group =>
             new NativeArtifactCollectionResult(new(group.Key), group.Count(), group.Sum(o => o.PhysicalBytes))
             {
