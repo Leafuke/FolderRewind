@@ -269,16 +269,30 @@ public sealed class HistoryBranchAndAnnotationTests
             VersionId.New(), _configId, source, [], DateTimeOffset.UtcNow, null,
             CaptureScope.FullSource, CaptureOutcome.Captured, [],
             new SourceDescriptorSnapshot("source", "source"), null, HistoryProvenance.Native("test"));
+        SourceVersion ChildVersion() => new(
+            VersionId.New(), _configId, source, [version.VersionId], DateTimeOffset.UtcNow, null,
+            CaptureScope.FullSource, CaptureOutcome.Captured, [], version.SourceDescriptorSnapshot,
+            null, HistoryProvenance.Native("test"));
+        var left = ChildVersion();
+        var right = ChildVersion();
+        var common = new SourceCheckpoint(
+            CheckpointId.New(), _configId, DateTimeOffset.UtcNow, null, HistoryProvenance.Native("test"),
+            [new CheckpointSource(source, version.SourceDescriptorSnapshot, version.VersionId, CheckpointSourceDisposition.Captured)]);
         var checkpointOne = new SourceCheckpoint(
             firstCheckpoint, _configId, DateTimeOffset.UtcNow, null, HistoryProvenance.Native("test"),
-            [new CheckpointSource(source, version.SourceDescriptorSnapshot, version.VersionId, CheckpointSourceDisposition.Captured)]);
+            [new CheckpointSource(source, left.SourceDescriptorSnapshot, left.VersionId, CheckpointSourceDisposition.Captured)],
+            [common.CheckpointId]);
         var checkpointTwo = new SourceCheckpoint(
             secondCheckpoint, _configId, DateTimeOffset.UtcNow, null, HistoryProvenance.Native("test"),
-            [new CheckpointSource(source, version.SourceDescriptorSnapshot, version.VersionId, CheckpointSourceDisposition.Captured)]);
+            [new CheckpointSource(source, right.SourceDescriptorSnapshot, right.VersionId, CheckpointSourceDisposition.Captured)],
+            [common.CheckpointId]);
         await CommitFactsAsync(
             runtime,
             version,
             ExactRepresentation(version.VersionId),
+            left, ExactRepresentation(left.VersionId),
+            right, ExactRepresentation(right.VersionId),
+            common,
             checkpointOne,
             checkpointTwo,
             first,
@@ -301,6 +315,21 @@ public sealed class HistoryBranchAndAnnotationTests
             [first.UpdateId, second.UpdateId, third.UpdateId],
             selectedWinnerTipId: second.UpdateId);
         Assert.AreEqual(secondCheckpoint, reconciled.BranchUpdate.TargetCheckpointId);
+        var preserved = (await runtime.Query.GetAllBranchUpdatesAsync())
+            .Where(item => item.BranchId != branchId).ToArray();
+        CollectionAssert.AreEquivalent(new[] { firstCheckpoint, secondCheckpoint, common.CheckpointId },
+            preserved.Select(item => item.TargetCheckpointId!.Value).ToArray());
+        Assert.HasCount(3, preserved.Select(item => item.BranchId).Distinct());
+        Assert.IsTrue(preserved.All(item => item.SourceId == source && item.Reason == BranchUpdateReason.Created));
+        var pack = (await runtime.Repository.ReadAllPacksAsync()).Single(item => item.Pack.PackId == reconciled.PackId);
+        CollectionAssert.AreEquivalent(preserved.Append(reconciled.BranchUpdate).Select(item => _codec.CreateObject(item).Id).ToArray(),
+            pack.Pack.Objects.Select(item => item.Id).ToArray());
+        await using var reopened = await CreateRuntimeAsync("reconcile-non-equivalent");
+        foreach (var retained in new[] { version, left, right })
+            await Assert.ThrowsExactlyAsync<MaterializationPolicyCommandException>(() => reopened.MaterializationPolicies.SetAsync(
+                retained.VersionId, MaterializationPolicyState.Released, "must retain both tips and their base"));
+        CollectionAssert.AreEqual(new[] { version.VersionId },
+            (await reopened.Query.GetVersionAsync(right.VersionId))!.ParentVersionIds.ToArray());
     }
 
     [TestMethod]

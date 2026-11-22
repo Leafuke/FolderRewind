@@ -507,7 +507,7 @@ public sealed partial class HistoryPageViewModel
                     var result = await _interactions.ChooseAsync(
                         new HistoryChoiceRequest(
                             I18n.GetString("History_Branch_SelectTipTitle"),
-                            string.Empty,
+                            I18n.GetString("History_Branch_PreserveTips"),
                             branch.Tips
                                 .Select(tip => new HistoryChoiceOption(tip.UpdateId.ToString(), I18n.Format("History_BranchTipName", tip.Name, UserDisplayFormatter.LongDateTime(tip.CreatedAtUtc.ToLocalTime()))))
                                 .ToArray(),

@@ -8159,4 +8159,5 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="HistoryOffline_StatusPluginRequired" xml:space="preserve"><value>存储文件已就绪，需要兼容的插件才能验证恢复。</value></data>
   <data name="HistoryOffline_StatusPasswordRequired" xml:space="preserve"><value>存储文件已就绪，需要归档密码才能验证恢复。</value></data>
   <data name="HistoryOffline_InsufficientSpace" xml:space="preserve"><value>磁盘空间不足，无法准备此副本。请腾出空间或释放符合条件的下载后重试。</value></data>
+  <data name="History_Branch_PreserveTips" xml:space="preserve"><value>选择要继续的检查点。确认后，各侧进度和共同基点会保存在独立分支中。要合并文件，可以随后打开分支比较。</value></data>
 </root>

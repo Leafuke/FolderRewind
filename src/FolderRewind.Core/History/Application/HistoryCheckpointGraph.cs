@@ -46,16 +46,25 @@ public sealed class HistoryCheckpointGraph
         var o = Ancestors(ours); var t = Ancestors(theirs);
         if (o.Contains(theirs)) return new(HistoryMergeMode.NoOp, null);
         if (t.Contains(ours)) return new(HistoryMergeMode.FastForwardLike, null);
-        o.IntersectWith(t);
-        if (o.Count == 0) return new(HistoryMergeMode.NoCommonBase, null);
-        var best = new HashSet<CheckpointId>(o);
-        foreach (var candidate in o)
+        var best = CommonBases(o, t);
+        if (best.Count == 0) return new(HistoryMergeMode.NoCommonBase, null);
+        return best.Count == 1 ? new(HistoryMergeMode.ThreeWay, best.Single())
+            : new(HistoryMergeMode.MultipleMergeBases, null);
+    }
+
+    internal IReadOnlyCollection<CheckpointId> FindPreservationBases(CheckpointId left, CheckpointId right)
+        => CommonBases(Ancestors(left), Ancestors(right));
+
+    private HashSet<CheckpointId> CommonBases(HashSet<CheckpointId> left, HashSet<CheckpointId> right)
+    {
+        left.IntersectWith(right);
+        var best = new HashSet<CheckpointId>(left);
+        foreach (var candidate in left)
         {
             LastTraversalCount++;
             foreach (var parent in _nodes[candidate].ParentCheckpointIds) { LastTraversalCount++; best.Remove(parent); }
         }
-        return best.Count == 1 ? new(HistoryMergeMode.ThreeWay, best.Single())
-            : new(HistoryMergeMode.MultipleMergeBases, null);
+        return best;
     }
 
     private HashSet<CheckpointId> Ancestors(CheckpointId id)

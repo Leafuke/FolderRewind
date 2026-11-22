@@ -8159,4 +8159,5 @@ Affected projects: {1}</value></data>
   <data name="HistoryOffline_StatusPluginRequired" xml:space="preserve"><value>Storage files present. A compatible plugin is required to verify recovery.</value></data>
   <data name="HistoryOffline_StatusPasswordRequired" xml:space="preserve"><value>Storage files present. The archive password is required to verify recovery.</value></data>
   <data name="HistoryOffline_InsufficientSpace" xml:space="preserve"><value>There is not enough disk space to prepare this copy. Free space or release eligible downloads, then try again.</value></data>
+  <data name="History_Branch_PreserveTips" xml:space="preserve"><value>Choose the checkpoint to continue from. Confirming keeps each side and their common bases on separate branches. To merge files, open the branch comparison afterwards.</value></data>
 </root>
