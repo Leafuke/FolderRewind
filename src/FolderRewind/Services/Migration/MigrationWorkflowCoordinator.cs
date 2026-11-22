@@ -76,16 +76,12 @@ internal static class MigrationWorkflowCoordinator
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config.Id, token).ConfigureAwait(false);
         var representation = (await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).Single(r => r.RepresentationId.ToString() == representationId);
         if (representation.Kind == RepresentationKind.PluginArtifact) throw new InvalidOperationException(I18n.GetString("Migration_NativePackageRequired"));
-        HistoryReplicaRecoveryService.RequireRegularPath(config.DestinationPath, path);
-        var facts = await HistoryReplicaRecoveryService.ReadFileFactsAsync(path, token).ConfigureAwait(false);
         var state = DataMigrationStateStore.Load(ConfigService.ConfigDirectory, new(config.Id));
         var hints = state?.Project.Migration?.Replicas.Where(h => h.RepresentationId == representation.RepresentationId).ToArray() ?? [];
-        var shared = (await runtime.Query.GetAllStorageReplicasAsync(token).ConfigureAwait(false)).Where(r => r.RepresentationId == representation.RepresentationId && !string.IsNullOrEmpty(r.ExpectedStorageSha256)).ToArray();
-        var matches = hints.Any(h => h.Size == facts.Size && h.StorageSha256.Equals(facts.Hash, StringComparison.OrdinalIgnoreCase))
-            || shared.Any(r => (r.ExpectedSize is null || r.ExpectedSize == facts.Size) && r.ExpectedStorageSha256!.Equals(facts.Hash, StringComparison.OrdinalIgnoreCase));
-        if (!matches && (hints.Length > 0 || shared.Length > 0)) throw new InvalidDataException(I18n.GetString("MigrationWizard_ArchiveHashMismatch"));
+        var candidate = await new HistoryReplicaRecoveryService(runtime).InspectCandidateAsync(config.DestinationPath, representation, path, hints, token).ConfigureAwait(false)
+            ?? throw new InvalidDataException(I18n.GetString("MigrationWizard_ArchiveHashMismatch"));
         var verified = !config.IsEncrypted && (await BackupPasswordPreparationService.CreateBackend(config).VerifyAsync(representation, path, token).ConfigureAwait(false)).Success;
-        return new(path, facts.Size, facts.Hash, matches, verified, File.GetLastWriteTimeUtc(path));
+        return new(path, candidate.Size, candidate.StorageSha256, candidate.IdentityVerified, verified, File.GetLastWriteTimeUtc(path));
     }
 
     internal static async Task<ImmutableArray<MigrationWorkflowDocument>> PendingAsync(CancellationToken token = default)
@@ -233,6 +229,7 @@ internal static class MigrationWorkflowCoordinator
                 failures.Add(I18n.GetString("MigrationWizard_HistoryNotCommitted"));
             var pending = configurationFailed || preview.Bundle is not null && imported?.CommitStatus is not (HistoryTransferCommitStatus.Committed or HistoryTransferCommitStatus.CommittedRecoveryRequired);
             return p with { ConfigImportId = prepared && !pending ? activation : new ConfigImportTransactionStore(ConfigService.ConfigFilePath).PendingToken(p.ConfigId) ?? "",
+                HistoryImported = p.HistoryImported || imported?.CommitStatus is (HistoryTransferCommitStatus.Committed or HistoryTransferCommitStatus.CommittedRecoveryRequired),
                 ImportPending = pending, Phase = pending ? MigrationProjectPhase.Blocked : document.MetadataOnly ? MigrationProjectPhase.Completed : MigrationProjectPhase.Pending,
                 Diagnostics = [.. failures] };
         });

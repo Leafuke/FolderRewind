@@ -101,7 +101,7 @@ internal sealed class MigrationWorkflowBackend : IMigrationWorkflowBackend
                         || localCatalog?.Entries.Any(e => e.RepresentationId == representation.RepresentationId) == true)
                     || !NativePluginArtifactBackend.IsSupported(representation) && graph.Any(r => r.VersionId == representation.VersionId && r.Kind != RepresentationKind.PluginArtifact))) continue;
             var version = versions.Single(v => v.VersionId == representation.VersionId);
-            var source = config.SourceFolders.Single(f => new SourceId(Guid.Parse(f.Id)) == version.SourceId);
+            var source = config.SourceFolders.SingleOrDefault(f => new SourceId(Guid.Parse(f.Id)) == version.SourceId);
             var candidates = context.Replicas.Candidates.Where(c => c.RepresentationId == representation.RepresentationId).ToArray();
             var choices = ImmutableArray.CreateBuilder<MigrationArchiveCandidate>();
             foreach (var candidate in candidates)
@@ -111,10 +111,11 @@ internal sealed class MigrationWorkflowBackend : IMigrationWorkflowBackend
                     verified = (await BackupPasswordPreparationService.CreateBackend(config).VerifyAsync(representation, candidate.Path, token).ConfigureAwait(false)).Success;
                 choices.Add(new(candidate.Path, candidate.Size, candidate.StorageSha256, candidate.IdentityVerified, verified, File.GetLastWriteTimeUtc(candidate.Path)));
             }
-            archives.Add(new(representation.RepresentationId.ToString(), source.DisplayName,
+            archives.Add(new(representation.RepresentationId.ToString(), source?.DisplayName ?? version.SourceDescriptorSnapshot.DisplayName,
                 representation.RepresentationSpecificMetadata.GetValueOrDefault("fileName")
                     ?? representation.RepresentationSpecificMetadata.GetValueOrDefault("legacyFileName")
-                    ?? I18n.GetString("MigrationWizard_ArchiveFile"), choices.ToImmutable()));
+                    ?? I18n.GetString("MigrationWizard_ArchiveFile"), choices.ToImmutable())
+            { HasHashMismatch = context.Replicas.ConflictingCandidates.Any(c => c.RepresentationId == representation.RepresentationId) });
         }
         var branches = context.Continuation.Sources.Select(s => new MigrationBranchChoice(s.SourceId.ToString(),
             config.SourceFolders.Single(f => Guid.Parse(f.Id) == s.SourceId.Value).DisplayName, s.HasHistory, s.RequiresReconciliation,

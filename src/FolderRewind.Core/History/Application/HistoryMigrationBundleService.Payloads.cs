@@ -95,6 +95,25 @@ public sealed partial class HistoryMigrationBundleService
         }
     }
 
+    internal static IEnumerable<HistoryReplicaRecoveryHint> ReadInstalledArchiveEvidence(HistoryRuntime runtime, string root)
+    {
+        var directory = Path.Combine(runtime.Repository.Paths.LocalStateRoot, "migration-payloads");
+        if (!Directory.Exists(directory)) yield break;
+        foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            var journal = JsonSerializer.Deserialize<HistoryMigrationPayloadJournal>(ArtifactMetadataFile.ReadBytes(path, 128 * 1024 * 1024), JsonOptions)
+                ?? throw new InvalidDataException("Migration payload journal is empty.");
+            if (!journal.Installed || journal.FormatVersion != 1 || journal.ConfigId != runtime.ConfigId
+                || !Guid.TryParseExact(journal.TransferId, "N", out _) || Path.GetFileNameWithoutExtension(path) != journal.TransferId
+                || !Path.TrimEndingDirectorySeparator(Path.GetFullPath(journal.BackupRoot)).Equals(Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var hint in journal.Migration.Replicas)
+                if (IsPortablePath(hint.RelativePath) && journal.Migration.PayloadFiles.Any(file =>
+                    file.RelativePath == hint.RelativePath && file.Size == hint.Size && file.StorageSha256 == hint.StorageSha256))
+                    yield return hint;
+        }
+    }
+
     private async Task RecoverPayloadJournalAsync(string journalPath, HistoryConfigId expectedId, string expectedRoot, CancellationToken token)
     {
         var journal = JsonSerializer.Deserialize<HistoryMigrationPayloadJournal>(ArtifactMetadataFile.ReadBytes(journalPath, 128 * 1024 * 1024), JsonOptions)

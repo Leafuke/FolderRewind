@@ -15,6 +15,7 @@
 
     <None Update="Fixtures\Legacy182\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures\Legacy196\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures\Migration1102\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
