@@ -575,7 +575,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(_config, token);
         _jobSubscription ??= runtime.ChangeFeed.Subscribe(change =>
         {
-            if (change.Kind == HistoryChangeKind.CloudJobChanged && !_disposed)
+            if (change.Kind is HistoryChangeKind.CloudJobChanged or HistoryChangeKind.ProjectSettingsChanged && !_disposed)
                 EnqueueOnUiThread(() => TaskObserver.Observe(RefreshJobsAsync(_lifetime.Token), nameof(CloudSetupViewModel)));
         });
         CanInitializeMissingJournal = !File.Exists(runtime.CloudJobs.JournalPath) && File.Exists(runtime.CloudJobs.JournalPath + ".required");
@@ -586,6 +586,8 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         var current = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == _config.Id);
         var target = current?.Cloud.ConnectionProfileId is null ? null : CloudSyncService.FreezeTarget(current);
         var targetJobs = document.Jobs.Where(j => target is not null && CurrentTarget(j, target)).OrderByDescending(j => j.CreatedUtc).ThenByDescending(j => j.JobId, StringComparer.Ordinal).ToArray();
+        ProjectSettingsPublicationStatus = await Task.Run(() => ReadProjectSettingsStatus(current, target, targetJobs), token);
+        if (_disposed) return;
         var successful = targetJobs.Where(j => j.Phase == CloudJobPhase.Succeeded).OrderByDescending(j => j.CompletedUtc ?? DateTimeOffset.MinValue).ToArray();
         var complete = successful.FirstOrDefault(j => !j.MetadataOnly);
         PublicationCatalogSummary = successful.FirstOrDefault() is { } catalog

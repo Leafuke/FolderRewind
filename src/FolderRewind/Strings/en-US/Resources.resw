@@ -8260,4 +8260,5 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="CloudProjectSettings_FilterAny" xml:space="preserve"><value>Any item</value></data>
   <data name="CloudProjectSettings_FilterFile" xml:space="preserve"><value>File</value></data>
   <data name="CloudProjectSettings_FilterDirectory" xml:space="preserve"><value>Directory</value></data>
+  <data name="CloudProjectSettings_AwaitingReadback" xml:space="preserve"><value>The version job succeeded. Project settings are awaiting readback verification.</value></data>
 </root>

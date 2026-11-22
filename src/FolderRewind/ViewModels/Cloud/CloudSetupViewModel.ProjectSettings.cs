@@ -1,4 +1,5 @@
 using FolderRewind.History.Application;
+using FolderRewind.History.Cloud;
 using FolderRewind.History.Domain;
 using FolderRewind.Models;
 using FolderRewind.Services;
@@ -13,6 +14,41 @@ namespace FolderRewind.ViewModels;
 
 public sealed partial class CloudSetupViewModel
 {
+    private string _projectSettingsPublicationStatus = "";
+    public string ProjectSettingsPublicationStatus
+    {
+        get => _projectSettingsPublicationStatus;
+        private set => SetProperty(ref _projectSettingsPublicationStatus, value);
+    }
+
+    private static string ReadProjectSettingsStatus(BackupConfig? config, CloudJobTarget? target, IReadOnlyList<HistoryCloudJob> jobs)
+    {
+        if (config is null || target is null) return I18n.GetString("CloudProjectSettings_Off");
+        try
+        {
+            var store = ProjectSettingsPublicationService.Store(new(config.Id), ProjectSettingsPublicationService.TargetKey(config, target));
+            if (store.LoadConsent() is not { Fields: not ProjectSettingsFields.None } consent)
+                return I18n.GetString("CloudProjectSettings_Off");
+            foreach (var job in jobs)
+            {
+                if (job.Phase is CloudJobPhase.Aborted or CloudJobPhase.Canceled || store.Load(job.JobId) is not { } intent
+                    || intent.ConsentEpoch != consent.Epoch) continue;
+                return I18n.GetString(intent.Phase switch
+                {
+                    ProjectSettingsPublicationPhase.Verified => "CloudProjectSettings_Published",
+                    ProjectSettingsPublicationPhase.Failed => "CloudProjectSettings_Failed",
+                    _ when job.Phase == CloudJobPhase.Succeeded => "CloudProjectSettings_AwaitingReadback",
+                    _ => "CloudProjectSettings_Pending"
+                });
+            }
+            return I18n.GetString("CloudProjectSettings_On");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            return I18n.GetString("CloudProjectSettings_RequireFresh");
+        }
+    }
+
     internal sealed record ProjectSettingsOptions(BackupConfig Project, string? TargetKey, ProjectSettingsFields Fields);
 
     internal ProjectSettingsOptions ReadProjectSettingsOptions()
@@ -38,6 +74,7 @@ public sealed partial class CloudSetupViewModel
         ProjectSettingsPublicationService.SaveConsent(preview.Project, fields, preview.TargetKey,
             projection.Content is { } content ? ProjectSettingsSnapshotCodec.Fingerprint(content) : null);
         Message = I18n.GetString(fields == ProjectSettingsFields.None ? "CloudProjectSettings_Off" : "CloudProjectSettings_On");
+        ProjectSettingsPublicationStatus = Message;
         RecordCheck("cloud.project-settings-consent", OnboardingCheckState.Ready, Message);
     }
 

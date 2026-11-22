@@ -35,6 +35,7 @@ internal static class ProjectSettingsPublicationService
             var intent = new ProjectSettingsPublicationIntent(job.JobId, consent.Epoch, reused?.SnapshotId ?? Guid.NewGuid().ToString("N"),
                 reused?.CreatedAtUtc ?? DateTimeOffset.UtcNow, content, reused?.Bytes, Sequence: checked((latest?.Sequence ?? 0) + 1));
             store.Save(intent);
+            runtime.ChangeFeed.Publish(runtime.ConfigId, HistoryChangeKind.ProjectSettingsChanged);
             try
             {
                 Guard(job, targetKey, consent.Epoch, connection, token);
@@ -43,6 +44,7 @@ internal static class ProjectSettingsPublicationService
             catch (Exception error)
             {
                 RecordFailure(store, job.JobId, error);
+                runtime.ChangeFeed.Publish(runtime.ConfigId, HistoryChangeKind.ProjectSettingsChanged);
                 throw;
             }
         }
@@ -73,10 +75,12 @@ internal static class ProjectSettingsPublicationService
                     throw new InvalidDataException(I18n.GetString("CloudProjectSettings_RequireFresh"));
                 await remote.WriteOnceAsync(snapshot, bytes, Validate, token).ConfigureAwait(false);
                 store.Save(intent with { Phase = ProjectSettingsPublicationPhase.Verified, Diagnostic = null });
+                runtime.ChangeFeed.Publish(runtime.ConfigId, HistoryChangeKind.ProjectSettingsChanged);
             }
             catch (Exception error)
             {
                 RecordFailure(store, job.JobId, error);
+                runtime.ChangeFeed.Publish(runtime.ConfigId, HistoryChangeKind.ProjectSettingsChanged);
                 throw;
             }
         }

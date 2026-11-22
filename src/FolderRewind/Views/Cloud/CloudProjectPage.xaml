@@ -32,6 +32,8 @@
   </ComboBox>
   <StackPanel Spacing="8">
    <TextBlock x:Uid="CloudProjectSettings_Header" Style="{StaticResource SubtitleTextBlockStyle}"/>
+   <TextBlock Text="{x:Bind ViewModel.ProjectSettingsPublicationStatus, Mode=OneWay}" TextWrapping="Wrap"
+              AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="CloudProjectSettingsResult"/>
    <Button x:Uid="CloudProjectSettings_Configure" Click="OnConfigureProjectSettings" AutomationProperties.AutomationId="CloudProjectSettingsConfigure"
        IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
    <Button x:Uid="CloudProjectSettings_Browse" Click="OnBrowseProjectSettings" AutomationProperties.AutomationId="CloudProjectSettingsBrowse"

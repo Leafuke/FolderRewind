@@ -16,7 +16,8 @@ public enum HistoryChangeKind
     IndexRebuilt = 4,
     MigrationCompleted = 5,
     CloudUnionChanged = 6,
-    CloudJobChanged = 7
+    CloudJobChanged = 7,
+    ProjectSettingsChanged = 8
 }
 
 public sealed record HistoryChange(

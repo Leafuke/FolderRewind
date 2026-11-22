@@ -8260,4 +8260,5 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="CloudProjectSettings_FilterAny" xml:space="preserve"><value>任意项</value></data>
   <data name="CloudProjectSettings_FilterFile" xml:space="preserve"><value>文件</value></data>
   <data name="CloudProjectSettings_FilterDirectory" xml:space="preserve"><value>目录</value></data>
+  <data name="CloudProjectSettings_AwaitingReadback" xml:space="preserve"><value>版本任务已成功，项目设置正在等待读回核验。</value></data>
 </root>
