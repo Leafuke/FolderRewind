@@ -133,7 +133,14 @@ public sealed partial class CloudSetupPage : Page
         if (id.Length == 0) NavigationService.NavigateTo("CloudConnections");
         else NavigationService.NavigateTo("CloudProject", new CloudSetupNavigationParameter(id, Intent: CloudSetupIntent.ProjectStatus));
     }
-    private void OnFinish(object sender, RoutedEventArgs e) { var session = _session; OnProject(sender, e); if (session is not null) CloudWizardSessions.End(session); }
+    private void OnFinish(object sender, RoutedEventArgs e)
+    {
+        var session = _session;
+        if (Frame.CanGoBack && Frame.BackStack[^1].SourcePageType == typeof(MigrationWizardPage))
+            Frame.GoBack();
+        else OnProject(sender, e);
+        if (session is not null) CloudWizardSessions.End(session);
+    }
     private void OnCancel(object sender, RoutedEventArgs e)
     {
         if (_session is null) return;
