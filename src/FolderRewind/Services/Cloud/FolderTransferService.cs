@@ -242,11 +242,26 @@ internal sealed partial class FolderTransferService(string journalRoot)
 
     private static async Task FetchAsync(RcloneExecutionContext context, string remote, string destination, FolderTransferEntry entry, CancellationToken token)
     {
-        await RcloneConnectionService.RunToFileAsync(context.CreateStartInfo(["cat", remote]), Timeout, token,
-            destination, entry.Size, new(entry.Size)).ConfigureAwait(false);
+        using var space = ArtifactSpaceBudget.Shared.Reserve(new ArtifactSpaceRequest(destination, entry.Size));
+        await RcloneConnectionService.RunToNewFileAsync(context.CreateStartInfo(["cat", remote]), Timeout, token,
+            destination, (input, output, ct) => CopyFileAsync(input, output, entry.Size, ct)).ConfigureAwait(false);
         if (entry.Sha256 is null) return;
         using var stream = File.OpenRead(destination);
         var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
         if (!StringComparer.OrdinalIgnoreCase.Equals(actual, entry.Sha256)) throw FolderTransferManifest.Invalid();
+    }
+
+    internal static async Task CopyFileAsync(Stream input, Stream output, long expected, CancellationToken token)
+    {
+        if (expected is < 0 or > FolderTransferManifest.MaximumBytes) throw FolderTransferManifest.Invalid();
+        var buffer = new byte[65536];
+        while (expected != 0)
+        {
+            var read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(expected, buffer.Length)), token).ConfigureAwait(false);
+            if (read == 0) throw FolderTransferManifest.Invalid();
+            await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+            expected -= read;
+        }
+        if (await input.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) != 0) throw FolderTransferManifest.Invalid();
     }
 }

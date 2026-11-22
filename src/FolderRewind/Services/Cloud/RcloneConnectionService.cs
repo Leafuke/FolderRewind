@@ -252,8 +252,12 @@ public static class RcloneConnectionService
         await RunToReservedFileAsync(start, timeout, token, path, expectedLength, transferBudget).ConfigureAwait(false);
     }
     // The caller holds the destination's complete space reservation until this operation finishes.
-    internal static async Task RunToReservedFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
+    internal static Task RunToReservedFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
         string path, long expectedLength, FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget transferBudget)
+        => RunToNewFileAsync(start, timeout, token, path, (input, output, ct) => transferBudget.CopyAsync(input, output, expectedLength, ct));
+
+    internal static async Task RunToNewFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
+        string path, Func<Stream, Stream, CancellationToken, Task> copy)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(timeout);
         using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
@@ -270,7 +274,7 @@ public static class RcloneConnectionService
             await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
                 created = true;
-                await transferBudget.CopyAsync(process.StandardOutput.BaseStream, output, expectedLength, deadline.Token).ConfigureAwait(false);
+                await copy(process.StandardOutput.BaseStream, output, deadline.Token).ConfigureAwait(false);
             }
             await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
             var failure = await error.ConfigureAwait(false);
