@@ -124,14 +124,18 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
         Journal = Journal with { ExpectedWorkspace = expected, DesiredWorkspace = expected };
     }
     internal HistoryRestoreTransactionJournal Freeze(HistoryRestoreFileSystemPlan plan, HistoryWorkspace expected, HistoryWorkspace desired,
-        HistoryStoppedRestoreRequirement? stoppedSource = null)
+        HistoryStoppedRestoreRequirement? stoppedSource = null, string? newTreeDigest = null)
     {
         stoppedSource?.ValidateTarget(Journal.Workspaces);
+        if (newTreeDigest is not null && (stoppedSource is not null || newTreeDigest.Length != 64 || !newTreeDigest.All(Uri.IsHexDigit)
+            || Journal.Workspaces.Length != 1 || Journal.Workspaces[0].Location.TargetIdentity is not null || plan.Actions.Count != 1))
+            throw new InvalidDataException("Publishing a new checkout requires one atomic directory move.");
         var path = Path.Combine(_store.TransactionDirectory(Journal.TransactionId), "restore-plan.json");
         var proof = HistoryRestoreFileSystemPlanStore.Save(path, plan);
         HistoryRestoreFileSystemPlanStore.Reach("after-plan-before-prepared");
         var frozen = Journal with { Phase = HistoryRestoreTransactionPhase.Prepared, ExpectedWorkspace = expected, DesiredWorkspace = desired,
-            FileSystemPlan = proof, ProtocolVersion = stoppedSource is null ? 2 : 3, StoppedSource = stoppedSource,
+            FileSystemPlan = proof, ProtocolVersion = newTreeDigest is not null ? 4 : stoppedSource is null ? 2 : 3,
+            StoppedSource = stoppedSource, NewDirectoryDigest = newTreeDigest,
             Workspaces = [.. Journal.Workspaces.Select(workspace => workspace with { KnownObjects = [] })] };
         _store.Save(frozen); Journal = frozen;
         HistoryRestoreFileSystemPlanStore.Reach("after-prepared"); return Journal;

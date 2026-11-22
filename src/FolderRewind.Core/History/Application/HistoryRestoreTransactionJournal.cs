@@ -46,7 +46,9 @@ internal sealed record HistoryRestoreTransactionJournal(
     bool? CleanupCommitted = null,
     string? ConfigurationSignature = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    HistoryStoppedRestoreRequirement? StoppedSource = null);
+    HistoryStoppedRestoreRequirement? StoppedSource = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? NewDirectoryDigest = null);
 
 internal sealed partial class HistoryRestoreTransactionJournalStore
 {
@@ -73,7 +75,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
         foreach (var path in Directory.EnumerateFiles(root, FileName, SearchOption.AllDirectories))
         {
             var journal = JsonSerializer.Deserialize<HistoryRestoreTransactionJournal>(File.ReadAllBytes(path), JsonOptions);
-            if (journal is not null && journal.ProtocolVersion is not (1 or 2 or 3)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
+            if (journal is not null && journal.ProtocolVersion is not (1 or 2 or 3 or 4)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
             if (journal is not null && !Enum.IsDefined(journal.Phase)) throw new InvalidDataException("Unknown restore journal phase; preserve transaction data.");
             if (journal is not null && journal.ProtocolVersion == 1 && journal.Phase > HistoryRestoreTransactionPhase.Complete)
                 throw new InvalidDataException("Invalid legacy restore journal phase.");
@@ -94,6 +96,10 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
         if ((journal.ProtocolVersion == 3) != (journal.StoppedSource is not null))
             throw new InvalidDataException("The restore journal is missing its stopped-source requirement or has an incompatible protocol.");
         journal.StoppedSource?.ValidateTarget(journal.Workspaces);
+        if ((journal.ProtocolVersion == 4) != (journal.NewDirectoryDigest is not null)
+            || journal.NewDirectoryDigest is { } digest && (digest.Length != 64 || !digest.All(Uri.IsHexDigit)
+                || journal.Workspaces.IsDefault || journal.Workspaces.Length != 1 || journal.Workspaces[0].Location.TargetIdentity is not null))
+            throw new InvalidDataException("Invalid new-directory checkout evidence.");
     }
 
     public void Save(HistoryRestoreTransactionJournal journal)
@@ -125,7 +131,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
                 JsonOptions) ?? throw new InvalidDataException($"Restore journal '{path}' is empty.");
             ValidateJournalEnvelope(journal, path);
             if (journal.ExpectedWorkspace.ConfigId != _runtime.ConfigId) throw new InvalidDataException("Restore journal belongs to another configuration.");
-            if (journal.ProtocolVersion is not (1 or 2 or 3)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
+            if (journal.ProtocolVersion is not (1 or 2 or 3 or 4)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
             if (!Enum.IsDefined(journal.Phase)) throw new InvalidDataException("Unknown restore journal phase; preserve transaction data.");
             if (journal.ProtocolVersion == 1 && journal.Phase > HistoryRestoreTransactionPhase.Complete) throw new InvalidDataException("Invalid legacy restore journal phase.");
             if (HistoryRestorePreparationSession.OwnsPreparing(journal, root)) continue;
@@ -235,6 +241,30 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             throw new InvalidDataException("Restore action escapes its registered Source locations.");
         RestoreActionProgress.Validate(Path.Combine(TransactionDirectory(journal.TransactionId), "restore-progress.bin"), plan);
         var committed = journal.IntendedPackBytes is not null ? IsPackCommitted(journal) : WorkspaceEquals(actual, journal.DesiredWorkspace);
+        if (journal.NewDirectoryDigest is { } expectedDigest)
+        {
+            var location = journal.Workspaces.Single().Location;
+            if (plan.Actions is not [{ } publish] || !publish.Identity.Directory || publish.Source != location.SourceId
+                || !StringComparer.OrdinalIgnoreCase.Equals(publish.To, location.Target)
+                || !StringComparer.OrdinalIgnoreCase.Equals(publish.From, Path.Combine(location.Container, "staging")))
+                throw new InvalidDataException("The frozen new-directory checkout plan is invalid.");
+            var installed = WindowsRestoreFileSystem.TryIdentity(location.Target);
+            if (installed is not null)
+            {
+                // A visible new directory can already contain someone's work. Recovery never takes it back.
+                if (installed != publish.Identity || !committed && !WorkspaceEquals(actual, journal.ExpectedWorkspace))
+                    throw new IOException("The new checkout directory or its workspace changed. Preserve the published files.");
+                using var held = new HistoryWorkingTreeReadLease(new(location.SourceId, location.Target));
+                HistoryRestoreFileSystemPlanStore.ValidatePublished(plan);
+                var tree = await Merge.MergeTreeManifest.ReadAsync(location.Target, _ => true, token).ConfigureAwait(false);
+                held.Validate();
+                if (tree.Digest != expectedDigest) throw new IOException("Files in the published checkout changed. Preserve the directory.");
+                await CompleteLocalStateAsync(journal, token).ConfigureAwait(false);
+                CompleteWithDeferredCleanup(journal, committed: true);
+                return;
+            }
+            if (committed) throw new IOException("The committed checkout directory is missing.");
+        }
         if (!committed && !WorkspaceEquals(actual, journal.ExpectedWorkspace))
             throw new InvalidDataException("Workspace is neither expected nor desired; preserving restore v2 data.");
         if (journal.Phase == HistoryRestoreTransactionPhase.Cleaning && journal.CleanupCommitted != committed)

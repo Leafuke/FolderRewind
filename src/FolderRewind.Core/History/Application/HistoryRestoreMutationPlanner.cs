@@ -13,7 +13,7 @@ internal static class HistoryRestoreMutationPlanner
 {
     internal static HistoryRestoreFileSystemPlan Build(HistoryRestorePreparationSession session,
         IReadOnlyList<HistoryRestoreService.PreparedRestoreSource> sources, bool allowDirectorySwap, bool protectCurrentFiles = false,
-        IReadOnlySet<SourceId>? unchangedTargets = null)
+        IReadOnlySet<SourceId>? unchangedTargets = null, bool publishNewSourceDirectory = false)
     {
         using var timing = Services.HistoryOperationDiagnostics.Current?.Measure("mutation-plan-build");
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Restore mutation planning requires Windows NTFS.");
@@ -30,6 +30,12 @@ internal static class HistoryRestoreMutationPlanner
                 || WindowsRestoreFileSystem.TryIdentity(target) != location.TargetIdentity)
                 throw new IOException("Restore target binding changed during preparation.");
             var boundary = source.Binding.Boundary;
+            if (publishNewSourceDirectory && (sources.Count != 1 || location.TargetIdentity is not null ||
+                source.ApplyMode != HistoryRestoreApplyMode.Clean || source.Fidelity != MaterializationFidelity.Exact ||
+                source.Version.CaptureScope != CaptureScope.FullSource || source.Version.BoundaryConfidence != HistoricalBoundaryConfidence.Known ||
+                boundary.ScopeMode != EffectiveBoundaryScopeMode.All || unchangedTargets?.Contains(source.Binding.SourceId) == true ||
+                new HistoryRestoreTreeScope(source.Binding).Enumerate(staging, includeExcluded: true).Any(item => !item.Managed)))
+                throw new IOException("The approved new directory must be absent and staging must contain only the complete managed world.");
             if (unchangedTargets?.Contains(source.Binding.SourceId) == true)
             {
                 // 一致证据仍被持有时，同一版本只需提交分支状态，无需替换相同文件。
@@ -50,6 +56,7 @@ internal static class HistoryRestoreMutationPlanner
             bool swap = allowDirectorySwap && source.ApplyMode == HistoryRestoreApplyMode.Clean && physicalAll
                 && source.Version.CaptureScope == CaptureScope.FullSource && source.Version.BoundaryConfidence == HistoricalBoundaryConfidence.Known
                 && source.Fidelity == MaterializationFidelity.Exact;
+            swap |= publishNewSourceDirectory;
             string? publishedRootSecurity = null;
             var containerId = workspace.ContainerIdentity ?? throw new IOException("Restore container is unregistered.");
             if (swap && location.TargetIdentity is not null)

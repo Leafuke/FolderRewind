@@ -298,7 +298,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
                 else
                 {
                     bool committed = record.Kind == RestoreCleanupKind.Committed;
-                    if (journal is null || journal.ProtocolVersion is not (2 or 3) || journal.TransactionId != record.TransactionId
+                    if (journal is null || journal.ProtocolVersion is not (2 or 3 or 4) || journal.TransactionId != record.TransactionId
                         || journal.ExpectedWorkspace.ConfigId != _runtime.ConfigId || journal.DesiredWorkspace.ConfigId != _runtime.ConfigId
                         || record.Plan is null || journal.FileSystemPlan != record.Plan || journal.CleanupCommitted != committed
                         || record.DurableOutcomeProof != OutcomeProof(journal, committed)

@@ -35,6 +35,7 @@ public sealed partial class HistoryRestoreService
     internal ArchiveRestoreVerificationContext? VerificationContext { get; set; }
     internal bool UseTargetVolumeWorkspaces { get; init; }
     internal bool AllowDirectorySwap { get; init; } = true;
+    internal bool PublishNewSourceDirectory { get; init; }
     internal bool HoldCurrentReadProtection { get; set; }
     internal Action? ValidateCurrentInputs { get; set; }
     internal IReadOnlySet<SourceId> UnchangedTargetSources { get; set; } = new HashSet<SourceId>();
