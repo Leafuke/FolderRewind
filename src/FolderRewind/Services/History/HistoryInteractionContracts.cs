@@ -34,7 +34,8 @@ internal sealed record HistoryChoiceRequest(
     string? SecondaryButtonText = null,
     string? InitialValue = null,
     bool IsDestructive = false,
-    IReadOnlyList<HistoryReviewField>? Fields = null);
+    IReadOnlyList<HistoryReviewField>? Fields = null,
+    bool ScrollContent = false);
 
 internal sealed record HistoryInteractionResult(
     HistoryInteractionOutcome Outcome,

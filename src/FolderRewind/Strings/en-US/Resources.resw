@@ -8188,4 +8188,30 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="Home_RecoveryLocal.Content" xml:space="preserve"><value>Local backup or backup drive</value></data>
   <data name="Home_RecoveryPackage.Content" xml:space="preserve"><value>Migration package</value></data>
   <data name="Home_RecoveryCloud.Content" xml:space="preserve"><value>Cloud location</value></data>
+  <data name="History_ShareVersion.Text" xml:space="preserve"><value>Share this version</value></data>
+  <data name="History_ShareProject.Text" xml:space="preserve"><value>Share this project read-only</value></data>
+  <data name="HistoryShare_VersionTitle" xml:space="preserve"><value>Export a copy of this version</value></data>
+  <data name="HistoryShare_Title" xml:space="preserve"><value>Review project sharing scope</value></data>
+  <data name="HistoryShare_Intro" xml:space="preserve"><value>Use a dedicated cloud folder and grant a separate account list and read access to it in your storage provider. The recipient connects with their own credentials. Manage any later write access or revocation at the provider.</value></data>
+  <data name="HistoryShare_Incomplete" xml:space="preserve"><value>The full sharing scope could not be verified. Refresh with access to the entire root, choose a dedicated cloud folder, or export a single version.</value></data>
+  <data name="HistoryShare_ProjectMissing" xml:space="preserve"><value>This project is missing from the selected cloud location. Verify the binding and publish the project intentionally before sharing access.</value></data>
+  <data name="HistoryShare_ProjectIdentity" xml:space="preserve"><value>Project and ID</value></data>
+  <data name="HistoryShare_Connection" xml:space="preserve"><value>Cloud location on this device</value></data>
+  <data name="HistoryShare_OtherProjects" xml:space="preserve"><value>Other projects under the same root</value></data>
+  <data name="HistoryShare_Sources" xml:space="preserve"><value>Sources visible in this project</value></data>
+  <data name="HistoryShare_PathHints" xml:space="preserve"><value>Original path hints recorded in history</value></data>
+  <data name="HistoryShare_RootItems" xml:space="preserve"><value>Visible data under the cloud root</value></data>
+  <data name="HistoryShare_Settings" xml:space="preserve"><value>Portable settings under this project</value></data>
+  <data name="HistoryShare_NoneObserved" xml:space="preserve"><value>None found</value></data>
+  <data name="HistoryShare_Unknown" xml:space="preserve"><value>Unverified</value></data>
+  <data name="HistoryShare_More" xml:space="preserve"><value>{0} more items</value></data>
+  <data name="HistoryShare_Copy" xml:space="preserve"><value>Copy connection instructions</value></data>
+  <data name="HistoryShare_Copied" xml:space="preserve"><value>Connection instructions copied. Send them with the storage location you granted access to.</value></data>
+  <data name="HistoryShare_Recipient" xml:space="preserve"><value>In FolderRewind, open Find or bring in a project on the Home page, select Cloud, and connect to the authorized location using your own read-only account. Find project ID {0}, choose a version, then restore a copy to a new location. Ask the storage owner for the location and read access.</value></data>
+  <data name="HistoryShare_Exposure" xml:space="preserve"><value>A reader can see the other data allowed by the root, including the items shown below. Use a dedicated root for a smaller scope, or export an individual version.</value></data>
+  <data name="HistoryShare_Browse" xml:space="preserve"><value>Review selected list</value></data>
+  <data name="HistoryShare_Page" xml:space="preserve"><value>Page {0} of {1}</value></data>
+  <data name="HistoryShare_NextPage" xml:space="preserve"><value>Next page</value></data>
+  <data name="HistoryShare_PreviousPage" xml:space="preserve"><value>Previous page</value></data>
+  <data name="HistoryShare_Back" xml:space="preserve"><value>Back to sharing review</value></data>
 </root>

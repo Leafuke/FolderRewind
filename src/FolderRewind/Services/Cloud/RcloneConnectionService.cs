@@ -254,10 +254,15 @@ public static class RcloneConnectionService
     // The caller holds the destination's complete space reservation until this operation finishes.
     internal static Task RunToReservedFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
         string path, long expectedLength, FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget transferBudget)
-        => RunToNewFileAsync(start, timeout, token, path, (input, output, ct) => transferBudget.CopyAsync(input, output, expectedLength, ct));
+    {
+        bool reachedEnd = false;
+        return RunToNewFileAsync(start, timeout, token, path,
+            (input, output, ct) => transferBudget.CopyAsync(input, output, expectedLength, ct, () => reachedEnd = true),
+            () => reachedEnd);
+    }
 
     internal static async Task RunToNewFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
-        string path, Func<Stream, Stream, CancellationToken, Task> copy)
+        string path, Func<Stream, Stream, CancellationToken, Task> copy, Func<bool>? readCompleted = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(timeout);
         using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
@@ -274,11 +279,15 @@ public static class RcloneConnectionService
             await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
                 created = true;
-                await copy(process.StandardOutput.BaseStream, output, deadline.Token).ConfigureAwait(false);
+                try { await copy(process.StandardOutput.BaseStream, output, deadline.Token).ConfigureAwait(false); }
+                catch (InvalidDataException) when (readCompleted?.Invoke() == true)
+                {
+                    // A provider failure can close stdout without bytes. Prefer its access error over the short read.
+                    await RequireSuccessAsync().ConfigureAwait(false);
+                    throw;
+                }
             }
-            await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
-            var failure = await error.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, RcloneConnectionDiagnostics.ProcessMessage(start, failure));
+            await RequireSuccessAsync().ConfigureAwait(false);
             completed = true;
         }
         finally
@@ -289,6 +298,13 @@ public static class RcloneConnectionService
             try { await error.ConfigureAwait(false); } catch { }
             if (!completed && created && File.Exists(path)) File.Delete(path);
             if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
+        }
+
+        async Task RequireSuccessAsync()
+        {
+            await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+            var failure = await error.ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, RcloneConnectionDiagnostics.ProcessMessage(start, failure));
         }
     }
     internal static async Task RunLinesAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, Action<string> onLine)

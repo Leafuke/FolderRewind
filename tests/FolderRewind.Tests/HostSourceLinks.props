@@ -15,6 +15,7 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudConnectionObservationStore.cs" Link="Host/Services/Cloud/CloudConnectionObservationStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDisplayService.cs" Link="Host/Services/Cloud/CloudRepositoryDisplayService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryCache.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryCache.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudProjectShareService.cs" Link="Host/Services/Cloud/CloudProjectShareService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryReader.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryReader.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryService.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferManifest.cs" Link="Host/Services/Cloud/FolderTransferManifest.cs" />

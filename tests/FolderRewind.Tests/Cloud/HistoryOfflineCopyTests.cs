@@ -202,10 +202,10 @@ public sealed class HistoryOfflineCopyTests
         TestContext.WriteLine($"authorized WebDAV reads={requests} writes=0, retained=2, released=1, restart and offline tree verified");
     }
 
-    private static async Task<IRepresentationEnvironment> OfflineEnvironmentAsync(HistoryRuntime history, CancellationToken token, bool cloud = true)
+    internal static async Task<IRepresentationEnvironment> OfflineEnvironmentAsync(HistoryRuntime history, CancellationToken token, bool cloud = true)
     {
-        var catalog = (await history.LocalReplicaCatalogStore.LoadAsync(token)).Value!;
-        if (!cloud) return new RepresentationEnvironment(catalog.Entries, [], []);
+        var entries = (await history.LocalReplicaCatalogStore.LoadAsync(token)).Value?.Entries ?? [];
+        if (!cloud) return new RepresentationEnvironment(entries, [], []);
         var replicas = new List<StorageReplica>();
         var active = new List<ReplicaId>();
         foreach (var representation in await history.Query.GetAllRepresentationsAsync(token))
@@ -215,6 +215,6 @@ public sealed class HistoryOfflineCopyTests
                 if (HistoryCloudReplicaValidity.IsActive(await history.Query.GetReplicaLifecycleUpdatesAsync(replica.ReplicaId, token)))
                     active.Add(replica.ReplicaId);
             }
-        return new RepresentationEnvironment(catalog.Entries, replicas, active);
+        return new RepresentationEnvironment(entries, replicas, active);
     }
 }

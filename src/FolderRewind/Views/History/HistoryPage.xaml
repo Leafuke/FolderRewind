@@ -221,6 +221,8 @@
                                                         Command="{x:Bind ViewModel.SetOfflineSourceCommand}"/>
                                         <MenuFlyoutItem x:Uid="History_OfflineRelease" AutomationProperties.AutomationId="HistoryOfflineRelease"
                                                         Command="{x:Bind ViewModel.ReleaseOfflineCacheCommand}"/>
+                                        <MenuFlyoutItem x:Uid="History_ShareProject" AutomationProperties.AutomationId="HistoryShareProject"
+                                                        Command="{x:Bind ViewModel.ShareProjectCommand}"/>
                                         <MenuFlyoutSeparator/>
                                         <ToggleMenuFlyoutItem x:Name="UseColorsToggleMenuItem"
                                                               x:Uid="HistoryPage_UseColorsMenuItem"
@@ -379,7 +381,7 @@
                                                             Visibility="{x:Bind CanPreviewWorld, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}"
                                                             AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryPreviewWorld}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="SpatialWorkspace_OpenCompare" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryCompareWorld}" Click="OnCompareWorldClick" IsEnabled="{x:Bind CanCompareWorld, Mode=OneTime}"/>
-                                            <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuExport" Click="OnExportClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryExportVersion}"/>
+                                            <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_ShareVersion" Click="OnExportClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryExportVersion}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuComment" Click="OnEditCommentClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionEditComment}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuUpload" Click="OnUploadToCloudClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionUploadCloud}" IsEnabled="{x:Bind CanUploadToCloud, Mode=OneTime}"/>
                                             <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuDownload" Click="OnDownloadFromCloudClick" AutomationProperties.AutomationId="{x:Bind VersionId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryVersionDownloadCloud}" IsEnabled="{x:Bind CanDownloadFromCloud, Mode=OneTime}"/>

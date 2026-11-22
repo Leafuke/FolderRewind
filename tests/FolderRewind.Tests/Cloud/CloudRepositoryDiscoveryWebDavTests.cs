@@ -128,15 +128,17 @@ public sealed class CloudRepositoryDiscoveryWebDavTests
         internal const string Pass = "synthetic-read-only";
         private static readonly string Authorization = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes(User + ":" + Pass));
         private readonly IReadOnlyDictionary<string, byte[]> _files;
+        private readonly Func<string, string, bool>? _allowsRead;
         private readonly HashSet<string> _folders = new(StringComparer.Ordinal) { "/" };
         private readonly HttpListener _listener = new();
         private readonly Task _loop;
         internal string Root { get; }
         internal ConcurrentQueue<(string Method, string Path, bool Authorized)> Requests { get; } = new();
 
-        internal ReadOnlyWebDav(IReadOnlyDictionary<string, byte[]> files)
+        internal ReadOnlyWebDav(IReadOnlyDictionary<string, byte[]> files, Func<string, string, bool>? allowsRead = null)
         {
             _files = files;
+            _allowsRead = allowsRead;
             foreach (var path in files.Keys)
                 for (var index = path.IndexOf('/', 1); index >= 0; index = path.IndexOf('/', index + 1))
                     _folders.Add(path[..(index + 1)]);
@@ -163,7 +165,7 @@ public sealed class CloudRepositoryDiscoveryWebDavTests
                 var authorized = request.Headers["Authorization"] == Authorization;
                 Requests.Enqueue((request.HttpMethod, path, authorized));
                 if (!authorized) { response.StatusCode = 401; continue; }
-                if (!IsRead(request.HttpMethod)) { response.StatusCode = 403; continue; }
+                if (!IsRead(request.HttpMethod) || _allowsRead?.Invoke(request.HttpMethod, path) == false) { response.StatusCode = 403; continue; }
                 if (request.HttpMethod == "PROPFIND")
                 {
                     var collection = path.EndsWith('/') ? path : path + "/";

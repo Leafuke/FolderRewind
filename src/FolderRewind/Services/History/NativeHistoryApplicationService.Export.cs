@@ -1,6 +1,7 @@
 using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.Representation;
+using FolderRewind.History.Retention;
 using FolderRewind.Models;
 using System.Linq;
 using System.Threading;
@@ -39,7 +40,7 @@ internal static partial class NativeHistoryApplicationService
     }
 
     public static async Task ExportVersionAsync(BackupConfig config, ManagedFolder source, VersionId versionId,
-        string destination, CancellationToken token = default)
+        string destination, CancellationToken token = default, RepresentationId? selected = null)
     {
         var signature = NativeHistoryConfigLease.Signature(config);
         var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(config, token).ConfigureAwait(false);
@@ -51,8 +52,14 @@ internal static partial class NativeHistoryApplicationService
         var roots = ConfigService.CurrentConfig.BackupConfigs.SelectMany(c => c.SourceFolders.Select(s => s.Path).Append(c.DestinationPath))
             .Where(p => !string.IsNullOrWhiteSpace(p)).Append(ConfigService.ConfigDirectory)
             .Append(runtime.Repository.Paths.RepositoryRoot).ToArray();
+        var graph = await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
+        if (selected is { } id)
+        {
+            var byId = graph.ToDictionary(item => item.RepresentationId);
+            graph = HistoryRetentionGraph.DependencyFirst(byId, [id]).Select(dependency => byId[dependency]).ToArray();
+        }
         await new HistoryVersionExportService(CreateExportRuntime(config, runtime)).ExportAsync(versionId,
-            await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false),
+            graph,
             await BuildEnvironmentAsync(runtime, token).ConfigureAwait(false), destination, roots, token,
             version.CaptureScope == CaptureScope.PartialSource || version.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown
                 ? MaterializationFidelity.Partial : MaterializationFidelity.Exact).ConfigureAwait(false);

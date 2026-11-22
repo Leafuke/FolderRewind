@@ -47,7 +47,7 @@ internal static class CloudReadOnlyRecoveryService
                     if (!sizes.ContainsKey(representation.RepresentationId))
                     {
                         if (representation.Kind != RepresentationKind.PluginArtifact) sizes.Add(representation.RepresentationId, replica.ExpectedSize!.Value);
-                        else if (representation.RepresentationSpecificMetadata.TryGetValue("nativeClosureStorageBytes", out var declared)
+                        else if (representation.RepresentationSpecificMetadata.TryGetValue(BackupSizeMetadata.NativeClosureBytesKey, out var declared)
                             && long.TryParse(declared, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bytes)
                             && bytes is >= 0 and <= 16L * 1024 * 1024 * 1024)
                             sizes.Add(representation.RepresentationId, checked(bytes + replica.ExpectedSize!.Value));
@@ -74,42 +74,24 @@ internal static class CloudReadOnlyRecoveryService
         VersionId versionId, string destination, string? password, CancellationToken token = default,
         RepresentationId? confirmedRepresentation = null, Action<RepresentationId, bool>? progress = null)
     {
-        var version = await runtime.Query.GetVersionAsync(versionId, token).ConfigureAwait(false) ?? throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
         var consumer = CreateRepresentations(runtime, password);
-        var representations = consumer.Representations;
-        var preview = await PreviewAsync(runtime, versionId, token).ConfigureAwait(false);
-        if (!preview.CanPrepare || confirmedRepresentation is { } expected && preview.Assessment.Selected?.RepresentationId != expected)
-            throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
-        var fidelity = preview.RequiredFidelity;
-        var graph = (await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).ToDictionary(r => r.RepresentationId);
         var transport = new RcloneNativeHistoryTransport(connection);
-        var replicas = new HistoryReplicaSyncService(runtime, transport, _ => throw new InvalidOperationException("Read-only recovery cannot sync metadata to the remote."));
-        var catalog = (await runtime.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Value;
-        var local = (catalog?.Entries ?? []).Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath && File.Exists(e.Locator.AbsolutePath)).Select(e => e.RepresentationId).ToHashSet();
-        var payloadRoot = Path.Combine(runtime.Repository.Paths.LocalStateRoot, "downloaded-payloads");
-        Directory.CreateDirectory(payloadRoot);
-        await ExactReplicaPreparation.PrepareAsync([(version.SourceId, versionId)], graph,
-            async (id, depth, ct) => await representations.AssessVersionAsync(id, graph.Values.ToArray(), await NativeHistoryApplicationService.BuildEnvironmentAsync(runtime, ct).ConfigureAwait(false), depth, fidelity, ct).ConfigureAwait(false),
-            id => local.Contains(id), async (source, representation, ct) =>
-            {
-                progress?.Invoke(representation.RepresentationId, false);
-                string? diagnostic = null;
-                foreach (var replica in await GetActiveCloudReplicasAsync(runtime, representation.RepresentationId, ct).ConfigureAwait(false))
-                {
-                    var manifest = new HistoryReplicaManifest(representation.RepresentationId, replica.ReplicaId,
-                        HistoryCloudReplicaValidity.ArtifactRoot(representation), replica.ObjectKey, replica.ExpectedSize!.Value, replica.ExpectedStorageSha256!);
-                    var downloaded = representation.Kind == RepresentationKind.PluginArtifact
-                        ? await new NativeArtifactReplicaService(consumer.Store, replicas).DownloadAsync(representation, manifest, runtime.ConfigId.Value, source.Value, ct).ConfigureAwait(false)
-                        : await replicas.DownloadAsync(manifest, Path.Combine(payloadRoot, representation.RepresentationId + ".payload"), ct).ConfigureAwait(false);
-                    if (downloaded.Status == HistoryReplicaOperationStatus.Succeeded) { local.Add(representation.RepresentationId); progress?.Invoke(representation.RepresentationId, true); return true; }
-                    diagnostic = downloaded.Diagnostic;
-                }
-                throw new InvalidDataException(I18n.Format("CloudRecovery_PayloadFailed", representation.RepresentationId,
-                    CloudCommandSecurity.Redact(diagnostic ?? I18n.GetString("CloudRecovery_NoActiveReplica"))));
-            }, token).ConfigureAwait(false);
+        Task<IRepresentationEnvironment> EnvironmentForHistory(CancellationToken ct) => NativeHistoryApplicationService.BuildEnvironmentAsync(runtime, ct);
+        var copies = new HistoryOfflineCopyService(runtime, consumer.Representations, EnvironmentForHistory,
+            (rep, path, hash, ct) => HistoryManagedOfflineCache.VerifyNativeStorageAsync(consumer.Store, rep, path, hash, ct));
+        var cache = new HistoryManagedOfflineCache(runtime, transport, () => consumer.Store);
         var protectedRoots = ConfigService.CurrentConfig.BackupConfigs.SelectMany(c => c.SourceFolders.Select(s => s.Path).Append(c.DestinationPath))
             .Where(p => !string.IsNullOrWhiteSpace(p)).Append(ConfigService.ConfigDirectory).Append(runtime.Repository.Paths.RepositoryRoot).ToArray();
-        await new HistoryVersionExportService(representations).ExportAsync(versionId, graph.Values.ToArray(),
-            await NativeHistoryApplicationService.BuildEnvironmentAsync(runtime, token).ConfigureAwait(false), destination, protectedRoots, token, fidelity).ConfigureAwait(false);
+        try
+        {
+            await new HistorySharedVersionExportService(runtime, consumer.Representations, EnvironmentForHistory, copies, cache)
+                .ExportAsync(versionId, confirmedRepresentation, destination, protectedRoots, token, progress).ConfigureAwait(false);
+        }
+        catch (HistorySharedVersionVerificationException error)
+        { throw new InvalidOperationException(I18n.GetString("HistoryOffline_Status" + error.Status), error); }
+        catch (IOException error) when (CloudFailurePresentation.Kind(error) is "Permission" or "Authentication")
+        { throw new IOException(CloudFailurePresentation.Message(CloudFailurePresentation.Kind(error)), error); }
+        catch (IOException error) when (CloudFailurePresentation.Kind(error) == "History")
+        { throw new IOException(I18n.Format("CloudRecovery_PayloadFailed", versionId, CloudCommandSecurity.Redact(error.Message)), error); }
     }
 }

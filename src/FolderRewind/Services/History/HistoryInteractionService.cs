@@ -141,7 +141,10 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
         var dialog = new ContentDialog
         {
             Title = request.Title,
-            Content = content,
+            Content = request.ScrollContent ? new ScrollViewer
+            {
+                MaxHeight = 400, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = content
+            } : content,
             PrimaryButtonText = request.PrimaryButtonText,
             SecondaryButtonText = request.SecondaryButtonText ?? string.Empty,
             CloseButtonText = I18n.GetString("Common_Cancel"),

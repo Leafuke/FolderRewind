@@ -8188,4 +8188,30 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Home_RecoveryLocal.Content" xml:space="preserve"><value>本机旧数据或备份盘</value></data>
   <data name="Home_RecoveryPackage.Content" xml:space="preserve"><value>迁移包</value></data>
   <data name="Home_RecoveryCloud.Content" xml:space="preserve"><value>云位置</value></data>
+  <data name="History_ShareVersion.Text" xml:space="preserve"><value>分享此版本</value></data>
+  <data name="History_ShareProject.Text" xml:space="preserve"><value>持续只读分享此项目</value></data>
+  <data name="HistoryShare_VersionTitle" xml:space="preserve"><value>导出此版本的副本</value></data>
+  <data name="HistoryShare_Title" xml:space="preserve"><value>预览项目分享范围</value></data>
+  <data name="HistoryShare_Intro" xml:space="preserve"><value>请使用专用云目录，并在存储服务端为单独的接收账号授予该目录的列出和读取权限。接收方使用自己的凭据连接。以后授予写入权限或撤销访问时，请在存储服务端操作。</value></data>
+  <data name="HistoryShare_Incomplete" xml:space="preserve"><value>暂时无法核实完整的分享范围。请使用可查看整个云根的连接刷新，或选择专用云目录，也可以导出单个版本。</value></data>
+  <data name="HistoryShare_ProjectMissing" xml:space="preserve"><value>所选云位置缺少此项目。请核对绑定，并在分享访问权限前主动发布此项目。</value></data>
+  <data name="HistoryShare_ProjectIdentity" xml:space="preserve"><value>项目及 ID</value></data>
+  <data name="HistoryShare_Connection" xml:space="preserve"><value>本机绑定的云位置</value></data>
+  <data name="HistoryShare_OtherProjects" xml:space="preserve"><value>同一云根中的其他项目</value></data>
+  <data name="HistoryShare_Sources" xml:space="preserve"><value>此项目中可见的来源</value></data>
+  <data name="HistoryShare_PathHints" xml:space="preserve"><value>历史内记录的原始路径提示</value></data>
+  <data name="HistoryShare_RootItems" xml:space="preserve"><value>云根下可见的数据</value></data>
+  <data name="HistoryShare_Settings" xml:space="preserve"><value>此项目下可见的便携设置</value></data>
+  <data name="HistoryShare_NoneObserved" xml:space="preserve"><value>未发现</value></data>
+  <data name="HistoryShare_Unknown" xml:space="preserve"><value>待核实</value></data>
+  <data name="HistoryShare_More" xml:space="preserve"><value>另有 {0} 项</value></data>
+  <data name="HistoryShare_Copy" xml:space="preserve"><value>复制连接说明</value></data>
+  <data name="HistoryShare_Copied" xml:space="preserve"><value>已复制连接说明。可以将说明和已授权的存储位置一并交付。</value></data>
+  <data name="HistoryShare_Recipient" xml:space="preserve"><value>在 FolderRewind 首页打开“找回或迁入项目”，选择云端，用自己的只读账号连接已获授权的位置。找到项目 ID {0}，选中版本，再恢复一份到新位置。存储位置与读取权限由存储所有者提供。</value></data>
+  <data name="HistoryShare_Exposure" xml:space="preserve"><value>接收方也能看到该云根权限所覆盖的其他数据，包括下方所示的内容。需要缩小范围时，请使用专用云根或导出单个版本。</value></data>
+  <data name="HistoryShare_Browse" xml:space="preserve"><value>查看所选列表</value></data>
+  <data name="HistoryShare_Page" xml:space="preserve"><value>第 {0} 页，共 {1} 页</value></data>
+  <data name="HistoryShare_NextPage" xml:space="preserve"><value>下一页</value></data>
+  <data name="HistoryShare_PreviousPage" xml:space="preserve"><value>上一页</value></data>
+  <data name="HistoryShare_Back" xml:space="preserve"><value>返回分享预览</value></data>
 </root>
