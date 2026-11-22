@@ -80,7 +80,8 @@ internal sealed partial class FolderTransferService
         if (offer.RemoteRoot != context.RemoteRoot || (offer.CredentialRevision != context.RevisionEvidence &&
             !RcloneCredentialRefresh.AcceptsFrozenRevision(context.ConfigPath, offer.CredentialRevision, context.SourceBytes)))
             throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
-        using var remoteRoot = await GuardLocalRemoteAsync(context, final, token).ConfigureAwait(false);
+        using var remoteRoot = await GuardLocalRemoteAsync(context, final,
+            offer.OrdinaryRoot ?? "_folderrewind/transfers/v1/" + manifest.TransferId.ToString("N"), token).ConfigureAwait(false);
         var key = Hash(JsonSerializer.SerializeToUtf8Bytes(new[] { context.RemoteRoot, context.TargetRevisionEvidence, offer.Evidence, final.ToUpperInvariant() }));
         var record = Path.Combine(journalRoot, key + ".receive.json");
         using var gate = new FileStream(record + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);

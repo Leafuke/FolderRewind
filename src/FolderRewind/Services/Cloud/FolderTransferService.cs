@@ -168,7 +168,7 @@ internal sealed partial class FolderTransferService(string journalRoot)
              !RcloneCredentialRefresh.AcceptsFrozenRevision(context.ConfigPath, target.CredentialRevision, context.SourceBytes)))
             throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
         if (send.Published) return;
-        using var remoteRoot = await GuardLocalRemoteAsync(context, send.Source, token).ConfigureAwait(false);
+        using var remoteRoot = await GuardLocalRemoteAsync(context, send.Source, "_folderrewind/transfers/v1/" + id.ToString("N"), token).ConfigureAwait(false);
         var serialized = await File.ReadAllBytesAsync(ManifestPath(id), token).ConfigureAwait(false);
         if (serialized.Length > FolderTransferManifest.MaximumManifestBytes || Hash(serialized) != send.ManifestSha256)
             throw FolderTransferManifest.Invalid();
@@ -195,13 +195,16 @@ internal sealed partial class FolderTransferService(string journalRoot)
         }
         if (previous is null || !previous.AsSpan().SequenceEqual(serialized)) throw FolderTransferManifest.Invalid();
         Save(Journal(id), send with { Published = true });
-        HostArtifactWorkspace.DeleteOwnedDirectory(Path.Combine(Job(id), "files"));
+        try { HostArtifactWorkspace.DeleteOwnedDirectory(Path.Combine(Job(id), "files")); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { LogService.LogWarning(CloudCommandSecurity.Redact(error.Message), nameof(FolderTransferService)); }
     }
 
     private static Task<string> UploadOnceAsync(RcloneExecutionContext context, string local, string remote, CancellationToken token)
         => RcloneConnectionService.RunAsync(context.CreateStartInfo(["copyto", local, remote, "--immutable", "--ignore-existing"]), Timeout, token);
 
-    private static async Task<DirectoryPathLease?> GuardLocalRemoteAsync(RcloneExecutionContext context, string localPath, CancellationToken token)
+    private static async Task<DirectoryPathLease?> GuardLocalRemoteAsync(RcloneExecutionContext context, string localPath,
+        string relative, CancellationToken token)
     {
         var bytes = await RcloneConnectionService.RunBytesAsync(context.CreateStartInfo(["backend", "features", context.RemoteRoot]),
             Timeout, token, 512 * 1024).ConfigureAwait(false);
@@ -209,6 +212,7 @@ internal sealed partial class FolderTransferService(string journalRoot)
         if (!features.RootElement.GetProperty("Features").GetProperty("IsLocal").GetBoolean()) return null;
         var remote = features.RootElement.GetProperty("Root").GetString()?.Replace('/', Path.DirectorySeparatorChar);
         if (remote is null || !Path.IsPathFullyQualified(remote)) throw new IOException(I18n.GetString("FolderTransfer_Overlap"));
+        remote = ArtifactPathRules.ResolveUnderRoot(remote, relative);
         var path = remote;
         while (true)
         {
