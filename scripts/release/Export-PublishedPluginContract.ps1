@@ -66,5 +66,8 @@ try {
     Copy-Item -LiteralPath $download -Destination $destination -Force
     [IO.File]::WriteAllText((Join-Path $PluginRoot 'contracts/source-manifest.json'), ($provenance | ConvertTo-Json -Depth 8) + "`n", [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText($pluginProject, $projectText, [Text.UTF8Encoding]::new($false))
+    # After the public package and provenance are in place, ordinary branch CI must use them too.
+    $developmentPin = Join-Path $PluginRoot 'contracts/development-host.txt'
+    if (Test-Path -LiteralPath $developmentPin -PathType Leaf) { Remove-Item -LiteralPath $developmentPin }
     Write-Output "Frozen public API $version; package SHA256 $packageHash; assembly SHA256 $($published.assemblySha256)."
 } finally { Pop-Location }
