@@ -136,9 +136,12 @@ public static partial class CloudSyncService
         });
         try
         {
-            await CloudJobScheduler.RunAsync(runtime.CloudJobs.Read,
+            var settings = RunProjectSettingsStepAsync(config.Id, null,
+                () => ProjectSettingsPublicationService.ResumeAsync(runtime, config, token), token);
+            var uploads = CloudJobScheduler.RunAsync(runtime.CloudJobs.Read,
                 async (job, ct) => { await ExecuteCloudJobAsync(runtime, job, ct, scheduled: true).ConfigureAwait(false); },
-                wake, () => _automaticSyncStopping, token).ConfigureAwait(false);
+                wake, () => _automaticSyncStopping, token);
+            await Task.WhenAll(uploads, settings).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error) { LogService.LogWarning(CloudCommandSecurity.Redact(error.Message), nameof(CloudSyncService)); }
@@ -251,6 +254,8 @@ public static partial class CloudSyncService
             var metadata = new HistoryMetadataSyncService(runtime, transport);
             var publication = new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav);
             await publication.RequireExistingAsync(job.Target, token).ConfigureAwait(false);
+            await RunProjectSettingsStepAsync(config.Id, job.JobId,
+                () => ProjectSettingsPublicationService.PrepareAsync(runtime, job, config, context, token), token).ConfigureAwait(false);
             transport.BeforeLocalUpload = async ct =>
             {
                 await publication.RequireExistingAsync(job.Target, ct).ConfigureAwait(false);
@@ -345,6 +350,9 @@ public static partial class CloudSyncService
                 if (!result.Complete) activeTask.Log += "\n" + failureDetail;
             }).ConfigureAwait(false);
 
+            if (result.Complete)
+                await RunProjectSettingsStepAsync(config.Id, job.JobId,
+                    () => ProjectSettingsPublicationService.CompleteAsync(runtime, job, config, context, token), token).ConfigureAwait(false);
             diagnosticScope.Complete(result.Complete ? "Success" : result.Canceled ? "Canceled" : "Failed",
                 result.Complete || result.Canceled ? LogLevel.Info : LogLevel.Error,
                 $"job={job.JobId}; jobAttempt={job.Attempt}; phase={job.Phase}; items={result.Items.Count}; missing={result.Missing.Count}");

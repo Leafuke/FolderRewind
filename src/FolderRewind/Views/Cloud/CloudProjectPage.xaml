@@ -30,6 +30,15 @@
    <ComboBoxItem x:Uid="CloudPublication_ModeCatalog"/>
    <ComboBoxItem x:Uid="CloudPublication_ModeBackup"/>
   </ComboBox>
+  <StackPanel Spacing="8">
+   <TextBlock x:Uid="CloudProjectSettings_Header" Style="{StaticResource SubtitleTextBlockStyle}"/>
+   <Button x:Uid="CloudProjectSettings_Configure" Click="OnConfigureProjectSettings" AutomationProperties.AutomationId="CloudProjectSettingsConfigure"
+       IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
+   <Button x:Uid="CloudProjectSettings_Browse" Click="OnBrowseProjectSettings" AutomationProperties.AutomationId="CloudProjectSettingsBrowse"
+       IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
+   <Button x:Uid="CloudProjectSettings_Retry" Click="OnRetryProjectSettings" AutomationProperties.AutomationId="CloudProjectSettingsRetry"
+       IsEnabled="{x:Bind ViewModel.CanUpload, Mode=OneWay}"/>
+  </StackPanel>
   <Button x:Uid="CloudPublication_Initialize" Click="OnInitializeRepository" AutomationProperties.AutomationId="CloudInitializeRepository" IsEnabled="{x:Bind ViewModel.CanUpload, Mode=OneWay}"/>
   <Button x:Uid="CloudPublication_PublishCatalog" Click="OnPublishCatalog" AutomationProperties.AutomationId="CloudPublishCatalog" IsEnabled="{x:Bind ViewModel.CanUpload, Mode=OneWay}"/>
   <TextBlock x:Uid="CloudWizard_ManualHelp" TextWrapping="Wrap"/>

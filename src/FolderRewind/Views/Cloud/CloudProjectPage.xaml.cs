@@ -89,7 +89,13 @@ public sealed partial class CloudProjectPage : Page
         var confirmed = mode == 0 || await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"),
             I18n.GetString("CloudPublication_AutomaticConfirm"), I18n.GetString("Common_Confirm"), XamlRoot);
         if (!_active) return;
-        if (confirmed) await Run(token => ViewModel.SetAutomaticPublicationAsync(mode, token));
+        if (confirmed)
+        {
+            var wasOff = ViewModel.AutomaticPublicationMode == 0;
+            await Run(token => ViewModel.SetAutomaticPublicationAsync(mode, token));
+            if (_active && wasOff && mode > 0 && ViewModel.AutomaticPublicationMode == mode)
+                await ConfigureProjectSettingsAsync();
+        }
         else Refresh();
     }
     private void OnCancelOperation(object s, RoutedEventArgs e) => ViewModel.CancelCheck();

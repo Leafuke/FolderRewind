@@ -8223,4 +8223,41 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="History_Preserve_RestoreElsewhere" xml:space="preserve"><value>Restore into a new folder</value></data>
   <data name="History_Preserve_Saved" xml:space="preserve"><value>Local files were backed up on the branch “{0}”.</value></data>
   <data name="History_Preserve_Failed" xml:space="preserve"><value>Preservation could not be confirmed. Keep the current folder, refresh history before retrying, or restore the version you need into a new folder.</value></data>
+  <data name="CloudProjectSettings_Header.Text" xml:space="preserve"><value>Portable project settings</value></data>
+  <data name="CloudProjectSettings_Configure.Content" xml:space="preserve"><value>Choose settings to save</value></data>
+  <data name="CloudProjectSettings_Browse.Content" xml:space="preserve"><value>View cloud project settings</value></data>
+  <data name="CloudProjectSettings_Retry.Content" xml:space="preserve"><value>Retry settings publication</value></data>
+  <data name="CloudProjectSettings_Title" xml:space="preserve"><value>Portable project settings</value></data>
+  <data name="CloudProjectSettings_Consent" xml:space="preserve"><value>Save selected portable fields</value></data>
+  <data name="CloudProjectSettings_Off" xml:space="preserve"><value>Settings publication is off on this device.</value></data>
+  <data name="CloudProjectSettings_On" xml:space="preserve"><value>Selected project settings are published separately after the version is published.</value></data>
+  <data name="CloudProjectSettings_ProjectName" xml:space="preserve"><value>Project name</value></data>
+  <data name="CloudProjectSettings_Kind" xml:space="preserve"><value>Project kind</value></data>
+  <data name="CloudProjectSettings_SourceNames" xml:space="preserve"><value>Source display names</value></data>
+  <data name="CloudProjectSettings_BackupFilters" xml:space="preserve"><value>Backup filters</value></data>
+  <data name="CloudProjectSettings_SourceScopes" xml:space="preserve"><value>Source scopes</value></data>
+  <data name="CloudProjectSettings_Skipped" xml:space="preserve"><value>Some selected fields need to be configured on the destination device.</value></data>
+  <data name="CloudProjectSettings_None" xml:space="preserve"><value>No portable project settings are available.</value></data>
+  <data name="CloudProjectSettings_RequireFresh" xml:space="preserve"><value>Read the current cloud candidates successfully before applying changes.</value></data>
+  <data name="CloudProjectSettings_Apply" xml:space="preserve"><value>Apply selected changes</value></data>
+  <data name="CloudProjectSettings_Applied" xml:space="preserve"><value>Selected project settings were applied.</value></data>
+  <data name="CloudProjectSettings_Pending" xml:space="preserve"><value>Project settings are waiting for the version job to succeed.</value></data>
+  <data name="CloudProjectSettings_Failed" xml:space="preserve"><value>Project settings publication failed and can be retried separately.</value></data>
+  <data name="CloudProjectSettings_Published" xml:space="preserve"><value>Cloud project settings were verified.</value></data>
+  <data name="CloudProjectSettings_Stale" xml:space="preserve"><value>The project settings preview expired. Review it again.</value></data>
+  <data name="CloudProjectSettings_NotAvailable" xml:space="preserve"><value>This device cannot apply the selected kind or rules yet.</value></data>
+  <data name="CloudProjectSettings_Disable" xml:space="preserve"><value>Turn off settings publication</value></data>
+  <data name="CloudProjectSettings_SelectSnapshot" xml:space="preserve"><value>Choose a cloud candidate</value></data>
+  <data name="CloudProjectSettings_Review" xml:space="preserve"><value>Review changes</value></data>
+  <data name="CloudProjectSettings_Current" xml:space="preserve"><value>Local values</value></data>
+  <data name="CloudProjectSettings_Proposed" xml:space="preserve"><value>Cloud values</value></data>
+  <data name="CloudProjectSettings_NothingToApply" xml:space="preserve"><value>The selected snapshot has no applicable changes.</value></data>
+  <data name="CloudProjectSettings_UnboundSources" xml:space="preserve"><value>The snapshot contains {0} sources without local bindings. Confirm those sources locally first.</value></data>
+  <data name="CloudProjectSettings_Include" xml:space="preserve"><value>Include only</value></data>
+  <data name="CloudProjectSettings_Exclude" xml:space="preserve"><value>Exclude</value></data>
+  <data name="CloudProjectSettings_WholeSource" xml:space="preserve"><value>Entire source</value></data>
+  <data name="CloudProjectSettings_AdoptedOnly" xml:space="preserve"><value>Unconfirmed sources remain available in the cloud candidate.</value></data>
+  <data name="CloudProjectSettings_FilterAny" xml:space="preserve"><value>Any item</value></data>
+  <data name="CloudProjectSettings_FilterFile" xml:space="preserve"><value>File</value></data>
+  <data name="CloudProjectSettings_FilterDirectory" xml:space="preserve"><value>Directory</value></data>
 </root>

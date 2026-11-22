@@ -64,6 +64,27 @@ public static partial class CloudSyncService
         catch (Exception error) { LogService.LogWarning(CloudCommandSecurity.Redact(error.Message), nameof(CloudSyncService)); }
     }
 
+    private static async Task RunProjectSettingsStepAsync(string projectId, string? jobId, Func<Task> step, CancellationToken token)
+    {
+        try { await step().ConfigureAwait(false); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            var details = CloudCommandSecurity.Redact(error.Message);
+            LogService.LogWarning("Project settings: " + details, nameof(CloudSyncService));
+            var now = DateTimeOffset.UtcNow;
+            var recordId = "cloud-settings:" + projectId + ":" + (jobId ?? "resume");
+            NotificationService.ShowInfoBar(new InAppNotificationRequest
+            {
+                Correlation = new(recordId, jobId ?? projectId, now, now),
+                RecordId = recordId, KeepInCenter = true, ResultKey = "settings-failed:" + details, Details = details,
+                Target = new(NotificationTargetKind.CloudProject, jobId ?? projectId, projectId, JobId: jobId),
+                Title = I18n.GetString("Notification_Warning_Title"),
+                Message = I18n.GetString("CloudProjectSettings_Failed"), Severity = NotificationSeverity.Warning
+            });
+        }
+    }
+
     private static async Task PublishDisplayAfterSuccessAsync(HistoryRuntime runtime, RcloneExecutionContext context,
         BackupConfig config, HistoryCloudJob job, HistoryCloudPublicationService publication)
     {

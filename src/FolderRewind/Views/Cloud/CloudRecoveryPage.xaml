@@ -31,6 +31,8 @@
     <Button AutomationProperties.AutomationId="CloudAnalyzeProject" x:Uid="CloudRecovery_Analyze" Click="OnAnalyze" IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
     <Button AutomationProperties.AutomationId="CloudAdoptProject" x:Uid="CloudAdoption_Open" Click="OnAdopt"
         IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
+    <Button AutomationProperties.AutomationId="CloudRecoveryProjectSettings" x:Uid="CloudProjectSettings_Browse"
+        Click="OnBrowseDiscoveredProjectSettings" IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
    </StackPanel>
    <ComboBox x:Uid="CloudSetup_Version_Input" ItemsSource="{x:Bind ViewModel.Versions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedVersionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
    <PasswordBox x:Name="RecoveryPassword" x:Uid="CloudRecovery_Password_Input" Header="{x:Bind PasswordLabel, Mode=OneTime}"/>

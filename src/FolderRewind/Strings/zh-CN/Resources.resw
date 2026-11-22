@@ -8223,4 +8223,41 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="History_Preserve_RestoreElsewhere" xml:space="preserve"><value>恢复到新目录</value></data>
   <data name="History_Preserve_Saved" xml:space="preserve"><value>已将本机文件备份到分支“{0}”。</value></data>
   <data name="History_Preserve_Failed" xml:space="preserve"><value>未能确认保全完成。请保留当前目录，刷新历史后重试，或把需要的版本恢复到新目录。</value></data>
+  <data name="CloudProjectSettings_Header.Text" xml:space="preserve"><value>便携项目设置</value></data>
+  <data name="CloudProjectSettings_Configure.Content" xml:space="preserve"><value>选择要保存的设置</value></data>
+  <data name="CloudProjectSettings_Browse.Content" xml:space="preserve"><value>查看云端项目设置</value></data>
+  <data name="CloudProjectSettings_Retry.Content" xml:space="preserve"><value>重试设置发布</value></data>
+  <data name="CloudProjectSettings_Title" xml:space="preserve"><value>便携项目设置</value></data>
+  <data name="CloudProjectSettings_Consent" xml:space="preserve"><value>保存已选择的可携字段</value></data>
+  <data name="CloudProjectSettings_Off" xml:space="preserve"><value>此设备尚未授权发布项目设置。</value></data>
+  <data name="CloudProjectSettings_On" xml:space="preserve"><value>所选项目设置在对应版本发布成功后单独发布。</value></data>
+  <data name="CloudProjectSettings_ProjectName" xml:space="preserve"><value>项目名称</value></data>
+  <data name="CloudProjectSettings_Kind" xml:space="preserve"><value>项目类型</value></data>
+  <data name="CloudProjectSettings_SourceNames" xml:space="preserve"><value>来源显示名</value></data>
+  <data name="CloudProjectSettings_BackupFilters" xml:space="preserve"><value>备份过滤规则</value></data>
+  <data name="CloudProjectSettings_SourceScopes" xml:space="preserve"><value>来源范围</value></data>
+  <data name="CloudProjectSettings_Skipped" xml:space="preserve"><value>部分所选字段不可携带，需在目的机配置。</value></data>
+  <data name="CloudProjectSettings_None" xml:space="preserve"><value>云端没有便携项目设置。</value></data>
+  <data name="CloudProjectSettings_RequireFresh" xml:space="preserve"><value>无法核对当前云端候选。重新读取后再应用。</value></data>
+  <data name="CloudProjectSettings_Apply" xml:space="preserve"><value>应用所选差异</value></data>
+  <data name="CloudProjectSettings_Applied" xml:space="preserve"><value>已应用所选项目设置。</value></data>
+  <data name="CloudProjectSettings_Pending" xml:space="preserve"><value>项目设置等待对应版本任务成功。</value></data>
+  <data name="CloudProjectSettings_Failed" xml:space="preserve"><value>项目设置发布失败，可单独重试。</value></data>
+  <data name="CloudProjectSettings_Published" xml:space="preserve"><value>已核对云端项目设置。</value></data>
+  <data name="CloudProjectSettings_Stale" xml:space="preserve"><value>项目设置预览已过期，请重新检查。</value></data>
+  <data name="CloudProjectSettings_NotAvailable" xml:space="preserve"><value>目的机尚不支持所选类型或规则。</value></data>
+  <data name="CloudProjectSettings_Disable" xml:space="preserve"><value>关闭设置发布</value></data>
+  <data name="CloudProjectSettings_SelectSnapshot" xml:space="preserve"><value>选择云端候选</value></data>
+  <data name="CloudProjectSettings_Review" xml:space="preserve"><value>查看差异</value></data>
+  <data name="CloudProjectSettings_Current" xml:space="preserve"><value>本机值</value></data>
+  <data name="CloudProjectSettings_Proposed" xml:space="preserve"><value>云端值</value></data>
+  <data name="CloudProjectSettings_NothingToApply" xml:space="preserve"><value>所选快照无适用于本机项目的差异。</value></data>
+  <data name="CloudProjectSettings_UnboundSources" xml:space="preserve"><value>快照还包含 {0} 个尚未绑定的来源。先在本机确认这些来源。</value></data>
+  <data name="CloudProjectSettings_Include" xml:space="preserve"><value>只包含</value></data>
+  <data name="CloudProjectSettings_Exclude" xml:space="preserve"><value>排除</value></data>
+  <data name="CloudProjectSettings_WholeSource" xml:space="preserve"><value>完整来源</value></data>
+  <data name="CloudProjectSettings_AdoptedOnly" xml:space="preserve"><value>未确认的来源继续保留在云端候选中。</value></data>
+  <data name="CloudProjectSettings_FilterAny" xml:space="preserve"><value>任意项</value></data>
+  <data name="CloudProjectSettings_FilterFile" xml:space="preserve"><value>文件</value></data>
+  <data name="CloudProjectSettings_FilterDirectory" xml:space="preserve"><value>目录</value></data>
 </root>

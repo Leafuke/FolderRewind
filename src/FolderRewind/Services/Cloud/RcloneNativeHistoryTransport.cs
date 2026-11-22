@@ -165,7 +165,7 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
     private Task DownloadReservedObjectAsync(string remote, string path, long expectedLength,
         FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget budget, CancellationToken token)
         => RcloneConnectionService.RunToReservedFileAsync(context.CreateStartInfo(["cat", remote]), _timeout, token, path, expectedLength, budget);
-    private async Task WriteOnceAsync(string remote, byte[] bytes, CancellationToken token)
+    internal async Task WriteOnceAsync(string remote, byte[] bytes, CancellationToken token)
     {
         await using var work = await OwnedArtifactTemporaryWorkspace.CreateAsync(TemporaryRoot, token);
         var temporary = Path.Combine(work.Root, "payload");
