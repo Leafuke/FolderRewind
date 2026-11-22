@@ -44,7 +44,9 @@ internal sealed record HistoryRestoreTransactionJournal(
     ImmutableArray<RestoreWorkspaceRegistration> Workspaces = default,
     RestorePlanProof? FileSystemPlan = null,
     bool? CleanupCommitted = null,
-    string? ConfigurationSignature = null);
+    string? ConfigurationSignature = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    HistoryStoppedRestoreRequirement? StoppedSource = null);
 
 internal sealed partial class HistoryRestoreTransactionJournalStore
 {
@@ -71,7 +73,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
         foreach (var path in Directory.EnumerateFiles(root, FileName, SearchOption.AllDirectories))
         {
             var journal = JsonSerializer.Deserialize<HistoryRestoreTransactionJournal>(File.ReadAllBytes(path), JsonOptions);
-            if (journal is not null && journal.ProtocolVersion is not (1 or 2)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
+            if (journal is not null && journal.ProtocolVersion is not (1 or 2 or 3)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
             if (journal is not null && !Enum.IsDefined(journal.Phase)) throw new InvalidDataException("Unknown restore journal phase; preserve transaction data.");
             if (journal is not null && journal.ProtocolVersion == 1 && journal.Phase > HistoryRestoreTransactionPhase.Complete)
                 throw new InvalidDataException("Invalid legacy restore journal phase.");
@@ -89,6 +91,9 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             || journal.ExpectedWorkspace.ConfigId != journal.DesiredWorkspace.ConfigId
             || !Path.GetFileName(Path.GetDirectoryName(path)!).Equals(journal.TransactionId.ToString(), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Restore journal identity or state evidence is invalid; preserve transaction data.");
+        if ((journal.ProtocolVersion == 3) != (journal.StoppedSource is not null))
+            throw new InvalidDataException("The restore journal is missing its stopped-source requirement or has an incompatible protocol.");
+        journal.StoppedSource?.ValidateTarget(journal.Workspaces);
     }
 
     public void Save(HistoryRestoreTransactionJournal journal)
@@ -105,7 +110,8 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
         HistoryOperationDiagnostics.Current?.Count("journal-flushes");
     }
 
-    public async Task<bool> RecoverIncompleteAsync(CancellationToken cancellationToken)
+    public async Task<bool> RecoverIncompleteAsync(CancellationToken cancellationToken,
+        Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? acquireStoppedSource = null)
     {
         var root = _runtime.Repository.Paths.TransactionsRoot;
         if (!Directory.Exists(root)) return false;
@@ -119,14 +125,21 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
                 JsonOptions) ?? throw new InvalidDataException($"Restore journal '{path}' is empty.");
             ValidateJournalEnvelope(journal, path);
             if (journal.ExpectedWorkspace.ConfigId != _runtime.ConfigId) throw new InvalidDataException("Restore journal belongs to another configuration.");
-            if (journal.ProtocolVersion is not (1 or 2)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
+            if (journal.ProtocolVersion is not (1 or 2 or 3)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
             if (!Enum.IsDefined(journal.Phase)) throw new InvalidDataException("Unknown restore journal phase; preserve transaction data.");
             if (journal.ProtocolVersion == 1 && journal.Phase > HistoryRestoreTransactionPhase.Complete) throw new InvalidDataException("Invalid legacy restore journal phase.");
             if (HistoryRestorePreparationSession.OwnsPreparing(journal, root)) continue;
             if (journal.Phase == HistoryRestoreTransactionPhase.Complete) continue;
-            if (journal.ProtocolVersion == 2)
+            if (journal.ProtocolVersion >= 2)
             {
-                try { await RecoverV2Async(journal, cancellationToken).ConfigureAwait(false); }
+                try
+                {
+                    await using var stopped = journal.StoppedSource is { } required
+                        ? await (acquireStoppedSource ?? throw new IOException("A stopped-source provider is required for checkout recovery."))(
+                            required, cancellationToken).ConfigureAwait(false) ?? throw new IOException("Checkout recovery did not acquire protection.")
+                        : null;
+                    await RecoverV2Async(journal, cancellationToken).ConfigureAwait(false);
+                }
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
                 {
                     HistoryRestoreRecoveryDiagnostics.Report(_runtime.ConfigId, journal.TransactionId, journal.Phase.ToString(),

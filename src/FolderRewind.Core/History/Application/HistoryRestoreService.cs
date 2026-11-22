@@ -29,6 +29,9 @@ public sealed partial class HistoryRestoreService
     internal Func<Services.NativeHistoryConfigurationOperationGate.Lease, CancellationToken, ValueTask<IAsyncDisposable>>? FinalGuardInsideOperation { get; init; }
     internal Func<SourceVersion, CancellationToken, Task>? ValidateVersionTarget { get; init; }
     internal Func<CancellationToken, Task>? BeforeDestinationMutation { get; init; }
+    internal HistoryStoppedRestoreRequirement? StoppedSource { get; init; }
+    internal Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? AcquireStoppedReplay { get; init; }
+    internal (VersionId Version, RepresentationId Representation)? ConfirmedRepresentation { get; init; }
     internal ArchiveRestoreVerificationContext? VerificationContext { get; set; }
     internal bool UseTargetVolumeWorkspaces { get; init; }
     internal bool AllowDirectorySwap { get; init; } = true;
@@ -74,7 +77,7 @@ public sealed partial class HistoryRestoreService
     {
         operation.Require(_history.ConfigId);
         if (ReferenceEquals(_recoveredOperation, operation)) return;
-        await _history.RecoverInsideOperationAsync(operation, _mutation, cancellationToken, RecoverNativeInsideOperation).ConfigureAwait(false);
+        await _history.RecoverInsideOperationAsync(operation, _mutation, cancellationToken, RecoverNativeInsideOperation, AcquireStoppedReplay).ConfigureAwait(false);
         _recoveredOperation = operation;
     }
 
@@ -299,6 +302,7 @@ public sealed partial class HistoryRestoreService
         if (applyMode == HistoryRestoreApplyMode.Clean)
             LegacyRecoveryPolicy.RequireKnownBoundary(version);
         var (allRepresentations, environment) = await GetPreparationInputsAsync(cancellationToken).ConfigureAwait(false);
+        allRepresentations = ReviewedRepresentations(version.VersionId, allRepresentations);
         bool inlineNative = session is not null && _representations.CanPrepareNativeInline(version, allRepresentations);
         var assessment = await _representations.AssessVersionAsync(
             version.VersionId,
@@ -310,6 +314,9 @@ public sealed partial class HistoryRestoreService
         if (assessment.Readiness != HistoryReadiness.Ready || assessment.Selected is null)
             throw new InvalidOperationException(HistoryQuickRestoreResolver.AssessmentDiagnostic(assessment,
                 $"Version {version.VersionId} is not Ready with {requiredFidelity} fidelity."));
+        if (ConfirmedRepresentation is { } reviewed && reviewed.Version == version.VersionId
+            && assessment.Selected.RepresentationId != reviewed.Representation)
+            throw new InvalidDataException("The prepared representation differs from the approved handoff receipt.");
 
         var staging = session?.CreateStaging(source.SourceId) ?? Path.Combine(
             _history.Repository.Paths.TransactionsRoot,
@@ -423,11 +430,21 @@ public sealed partial class HistoryRestoreService
         var environment = await _environmentFactory(cancellationToken).ConfigureAwait(false);
         return await _representations.AssessVersionAsync(
             versionId,
-            allRepresentations,
+            ReviewedRepresentations(versionId, allRepresentations),
             environment,
             depth,
             requiredFidelity,
             cancellationToken, VerificationContext).ConfigureAwait(false);
+    }
+
+    private IReadOnlyList<VersionRepresentation> ReviewedRepresentations(VersionId version,
+        IReadOnlyList<VersionRepresentation> all)
+    {
+        if (ConfirmedRepresentation is not { } selected || selected.Version != version) return all;
+        var graph = all.ToDictionary(item => item.RepresentationId);
+        if (!graph.TryGetValue(selected.Representation, out var root) || root.VersionId != version || root.Fidelity != MaterializationFidelity.Exact)
+            throw new InvalidDataException("The confirmed Exact representation no longer identifies this version.");
+        return Merge.ExactReplicaPreparation.Closure(root, graph);
     }
 
     internal async Task<HistoryWorkspace> RequireExpectedWorkspaceAsync(

@@ -64,7 +64,7 @@ public sealed partial class HistoryRestoreService
             }));
             ValidateCurrentInputs?.Invoke();
             if (BeforeDestinationMutation is { } recheck) await recheck(token).ConfigureAwait(false);
-            journal = session.Freeze(plan, expected, desired);
+            journal = session.Freeze(plan, expected, desired, StoppedSource);
             ReportRestorePhase("mutation-started", journal.TransactionId);
             var locations = new RestorePlanLocations(plan);
             using (HistoryRestoreFileSystemPlanStore.Execute(plan,
@@ -97,7 +97,7 @@ public sealed partial class HistoryRestoreService
             {
                 var actual = (await _history.WorkspaceStore.LoadAsync(CancellationToken.None).ConfigureAwait(false)).Value;
                 committed = actual is not null && HistoryRestoreTransactionJournalStore.WorkspaceEquals(actual, desired);
-                await _journals.RecoverIncompleteAsync(CancellationToken.None).ConfigureAwait(false); session.Finish();
+                await _journals.RecoverIncompleteAsync(CancellationToken.None, AcquireStoppedReplay).ConfigureAwait(false); session.Finish();
                 return new(committed ? HistoryRestoreStatus.CommittedWithPostActionWarning : HistoryRestoreStatus.MutationFailedRolledBack,
                     error.Message, committed, committed ? applied : []);
             }

@@ -412,7 +412,7 @@ internal static partial class NativeHistoryApplicationService
     private static HistoryRestoreService CreateRestoreService(BackupConfig config, HistoryRuntime runtime, bool ordinaryRestore = false,
         string? expectedSignature = null, Func<SourceVersion, CancellationToken, Task>? validateVersionTarget = null,
         ArchiveRestoreVerificationContext? verificationContext = null, bool targetVolumeRestore = false,
-        HistoryRestorePreparationSession? preparationSession = null)
+        HistoryRestorePreparationSession? preparationSession = null, StoppedCheckout? stopped = null)
     {
         var configSignature = expectedSignature ?? NativeHistoryConfigLease.Signature(config);
         var archive = new SevenZipHistoryArchiveBackend(config, verificationContext is not null);
@@ -434,7 +434,11 @@ internal static partial class NativeHistoryApplicationService
         {
             RecoverNativeInsideOperation = (operation, token) => Plugins.V3.NativeArtifactHostService.RecoverInsideOperationAsync(config, runtime, operation, token),
             FinalGuardInsideOperation = (operation, token) => NativeHistoryConfigLease.EnterInsideOperationAsync(config, configSignature, operation, token),
-            BeforeDestinationMutation = NativeHistoryRestoreOrchestrator.RevalidateMutationSafetyAsync,
+            BeforeDestinationMutation = stopped is null ? NativeHistoryRestoreOrchestrator.RevalidateMutationSafetyAsync : stopped.ValidateBeforeWrite,
+            StoppedSource = stopped?.Requirement,
+            AcquireStoppedReplay = (required, ct) => AcquireStoppedReplayAsync(config, required, stopped, ct),
+            ConfirmedRepresentation = stopped is null ? null : (stopped.Version, stopped.Representation),
+            ExistingOperation = stopped?.Operation,
             ValidateVersionTarget = validateVersionTarget,
             VerificationContext = verificationContext,
             PreparationEnvironmentFactory = (graph, token) => BuildPreparationEnvironmentAsync(runtime, graph, token),
@@ -446,7 +450,7 @@ internal static partial class NativeHistoryApplicationService
             ProtectedRestoreRoots = string.IsNullOrWhiteSpace(config.DestinationPath)
                 ? [AppRuntimeInfo.ApplicationBaseDirectory, ConfigService.ConfigDirectory]
                 : [config.DestinationPath, AppRuntimeInfo.ApplicationBaseDirectory, ConfigService.ConfigDirectory],
-            AllowDirectorySwap = !RequiresRestoreCurrentInput(config)
+            AllowDirectorySwap = stopped is null && !RequiresRestoreCurrentInput(config)
         };
         return restore;
     }

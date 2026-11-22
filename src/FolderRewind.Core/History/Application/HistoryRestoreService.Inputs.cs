@@ -103,13 +103,14 @@ public sealed partial class HistoryRestoreService
         var (graph, environment) = await GetPreparationInputsAsync(token).ConfigureAwait(false);
         foreach (var selection in selections)
         {
-            var assessment = await _representations.AssessVersionAsync(selection.Version.VersionId, graph, environment,
-                _representations.CanPrepareNativeInline(selection.Version, graph) ? AssessmentDepth.Fast : AssessmentDepth.Deep,
+            var reviewed = ReviewedRepresentations(selection.Version.VersionId, graph);
+            var assessment = await _representations.AssessVersionAsync(selection.Version.VersionId, reviewed, environment,
+                _representations.CanPrepareNativeInline(selection.Version, reviewed) ? AssessmentDepth.Fast : AssessmentDepth.Deep,
                 selection.Fidelity, token, context).ConfigureAwait(false);
             if (assessment.Readiness != HistoryReadiness.Ready || assessment.Selected is null)
                 throw new IOException(HistoryQuickRestoreResolver.AssessmentDiagnostic(assessment, "Restore input is unavailable."));
             var staging = Path.Combine(session.Journal.Workspaces.Single(w => w.Location.SourceId == selection.Binding.SourceId).Location.Container, "staging");
-            context.ReserveMaterializationSpace(assessment.Selected.RepresentationId, graph, staging, SpaceBudget);
+            context.ReserveMaterializationSpace(assessment.Selected.RepresentationId, reviewed, staging, SpaceBudget);
         }
     }
 }
