@@ -124,6 +124,8 @@ public sealed class FolderTransferTests
             Assert.AreEqual(0L, new FileInfo(Path.Combine(destination, "zero")).Length);
             await service.ReceiveAsync(context, offer, destination, default);
             var ordinary = await FolderTransferService.PreviewOrdinaryAsync(context, "_folderrewind/transfers/v1/" + send.Id.ToString("N") + "/files", default);
+            Assert.AreEqual(manifest.Entries.Single(e => e.Path == "内容.txt").Sha256!.ToLowerInvariant(),
+                ordinary.Manifest.Entries.Single(e => e.Path == "内容.txt").Sha256);
             var other = Path.Combine(root, "普通副本");
             await service.ReceiveAsync(context, ordinary, other, default);
             Assert.AreEqual("测试交付", await File.ReadAllTextAsync(Path.Combine(other, "内容.txt")));

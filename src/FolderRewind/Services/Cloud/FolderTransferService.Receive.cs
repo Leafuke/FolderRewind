@@ -46,20 +46,24 @@ internal sealed partial class FolderTransferService
         var raw = await RcloneConnectionService.RunBytesAsync(context.CreateStartInfo(["lsjson", root, "--recursive", "--hash", "--no-mimetype"]),
             Timeout, token, FolderTransferManifest.MaximumManifestBytes).ConfigureAwait(false);
         using var document = JsonDocument.Parse(raw);
-        var entries = new List<(FolderTransferEntry Entry, string Modified, string Id)>();
+        var entries = new List<(FolderTransferEntry Entry, string Modified, string Id, SortedDictionary<string, string> Hashes)>();
         foreach (var item in document.RootElement.EnumerateArray())
         {
             var path = item.GetProperty("Path").GetString() ?? throw FolderTransferManifest.Invalid();
             var directory = item.GetProperty("IsDir").GetBoolean();
             var size = directory ? 0 : item.GetProperty("Size").GetInt64();
-            var hash = !directory && item.TryGetProperty("Hashes", out var hashes) && hashes.TryGetProperty("SHA-256", out var value)
-                ? value.GetString() : null;
+            var hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            if (!directory && item.TryGetProperty("Hashes", out var hashObject) && hashObject.ValueKind == JsonValueKind.Object)
+                foreach (var hashEntry in hashObject.EnumerateObject())
+                    if (hashEntry.Value.GetString() is { Length: > 0 } digest)
+                        hashes.Add(hashEntry.Name.Replace("-", "").ToLowerInvariant(), digest.ToLowerInvariant());
+            hashes.TryGetValue("sha256", out var hash);
             entries.Add((new(path, directory, size, hash), item.GetProperty("ModTime").GetString() ?? "",
-                item.TryGetProperty("ID", out var remoteId) ? remoteId.GetString() ?? "" : ""));
+                item.TryGetProperty("ID", out var remoteId) ? remoteId.GetString() ?? "" : "", hashes));
             if (entries.Count > FolderTransferManifest.MaximumEntries) throw FolderTransferManifest.Invalid();
         }
         var sorted = entries.OrderBy(e => e.Entry.Path, StringComparer.Ordinal).ToArray();
-        var evidence = Hash(JsonSerializer.SerializeToUtf8Bytes(sorted.Select(e => new { e.Entry, e.Modified, e.Id }), FolderTransferManifest.Json));
+        var evidence = Hash(JsonSerializer.SerializeToUtf8Bytes(sorted.Select(e => new { e.Entry, e.Modified, e.Id, e.Hashes }), FolderTransferManifest.Json));
         var id = new Guid(Convert.FromHexString(evidence).AsSpan(0, 16));
         var manifest = new FolderTransferManifest(1, id, relative.Split('/')[^1], sorted.Select(e => e.Entry).ToArray());
         manifest.Validate(id, requireHashes: false);
