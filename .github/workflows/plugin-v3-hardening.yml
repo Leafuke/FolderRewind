@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       plugin_ref:
-        description: Plugin source branch, tag or commit to validate against the API candidate
+        description: Full plugin source commit to validate against the API candidate
         type: string
       cancellation_iterations:
         description: Number of cancellation stress-test rounds
@@ -19,6 +19,7 @@ on:
     branches:
       - master
       - main
+      - 1.11.x
 
 permissions:
   contents: read
@@ -195,7 +196,10 @@ jobs:
         env:
           PLUGIN_REF: ${{ inputs.plugin_ref }}
         run: |
-          if (-not $env:PLUGIN_REF) { throw 'plugin_ref is required for API publication.' }
+          if ($env:PLUGIN_REF -notmatch '^[0-9a-f]{40}$') { throw 'An exact plugin source SHA is required.' }
+      - uses: actions/checkout@v4
+        with:
+          path: host
       - uses: actions/checkout@v4
         with:
           repository: Leafuke/FolderRewind-Plugin-Minecraft
@@ -211,26 +215,31 @@ jobs:
       - name: Restore, build and test the independent plugin
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           NUGET_PACKAGES: ${{ runner.temp }}/api-candidate-packages
         run: |
-          $feed = [IO.Path]::GetFullPath('feed')
           $packages = @(Get-ChildItem feed -Filter '*.nupkg' -File)
-          if ($packages.Count -ne 1) { throw 'Expected one verified API candidate.' }
-          $archive = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
+          if ($packages.Count -ne 1) { throw 'Expected exactly one verified SDK.' }
+          ./host/scripts/release/New-DevelopmentPluginContract.ps1 -OutputDirectory candidate -CandidatePackage $packages[0].FullName
+          $destination = [IO.Path]::GetFullPath('artifacts/plugin-tests')
+          $plugin = Join-Path $destination 'MineRewind.candidate.frplugin'
+          ./plugin/tools/Build-Plugin.ps1 -Development -Provenance candidate/contract.candidate.json `
+            -NuGetConfig candidate/NuGet.Config -PackageCache $env:NUGET_PACKAGES -EvidenceDirectory $destination -PackageOutput $plugin
+          $env:FOLDERREWIND_TEST_MINEREWIND_PACKAGE = $plugin
+          $env:FOLDERREWIND_TEST_MINEREWIND_SHA256 = (Get-FileHash -LiteralPath $plugin).Hash
+          Push-Location host
           try {
-            $reader = [IO.StreamReader]::new(($archive.Entries | Where-Object FullName -Like '*.nuspec').Open())
-            try { [xml]$spec = $reader.ReadToEnd() } finally { $reader.Dispose() }
-            $apiVersion = [string]$spec.SelectSingleNode('//*[local-name()="metadata"]').version
-          } finally { $archive.Dispose() }
-          "<configuration><packageSources><clear/><add key='candidate' value='$feed'/><add key='nuget.org' value='https://api.nuget.org/v3/index.json'/></packageSources></configuration>" | Set-Content candidate.config
-          dotnet restore plugin/FolderRewind-Plugin-Minecraft.slnx -p:Platform=x64 "-p:PluginApiPackageVersion=$apiVersion" --configfile candidate.config --no-http-cache
-          if ($LASTEXITCODE) { throw 'Candidate plugin restore failed.' }
-          dotnet build plugin/FolderRewind-Plugin-Minecraft.slnx -c Release -p:Platform=x64 "-p:PluginApiPackageVersion=$apiVersion" --no-restore
-          if ($LASTEXITCODE) { throw 'Candidate plugin build failed.' }
-          dotnet test plugin/MineRewind.Tests/MineRewind.Tests.csproj -c Release -p:Platform=x64 "-p:PluginApiPackageVersion=$apiVersion" --no-restore --no-build --filter 'TestCategory!=PerformanceBenchmark' --logger trx --results-directory artifacts/plugin-tests
-          if ($LASTEXITCODE) { throw 'Candidate plugin tests failed.' }
-          dotnet test plugin/MineRewind.World.Tests/MineRewind.World.Tests.csproj -c Release --no-restore --no-build --filter 'TestCategory!=PerformanceBenchmark' --logger trx --results-directory artifacts/plugin-tests
-          if ($LASTEXITCODE) { throw 'Candidate World tests failed.' }
+            ./scripts/test/Initialize-CoreTestEnvironment.ps1
+            dotnet test tests/FolderRewind.Tests/FolderRewind.Tests.csproj -c Release --filter '(FullyQualifiedName~MineRewindPhase3AcceptanceTests|FullyQualifiedName~MineRewindBackupSizeIntegrationTests|FullyQualifiedName~SemanticMergeIntegrationTests)&TestCategory!=PerformanceBenchmark' --logger trx --results-directory $destination
+            if ($LASTEXITCODE) { throw 'Host acceptance of exact plugin candidate failed.' }
+            $reports = @(Get-ChildItem -LiteralPath $destination -Filter '*.trx')
+            if ($reports.Count -ne 3) { throw 'Expected plugin, world and Host test reports.' }
+            foreach ($report in $reports) {
+              [xml]$result = Get-Content -LiteralPath $report.FullName
+              $counts = $result.TestRun.ResultSummary.Counters
+              if ([int]$counts.total -lt 1 -or [int]$counts.total -ne [int]$counts.passed) { throw "Incomplete candidate tests in $report." }
+            }
+          } finally { Pop-Location }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
