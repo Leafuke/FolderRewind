@@ -412,8 +412,12 @@ internal static partial class NativeHistoryApplicationService
     private static HistoryRestoreService CreateRestoreService(BackupConfig config, HistoryRuntime runtime, bool ordinaryRestore = false,
         string? expectedSignature = null, Func<SourceVersion, CancellationToken, Task>? validateVersionTarget = null,
         ArchiveRestoreVerificationContext? verificationContext = null, bool targetVolumeRestore = false,
-        HistoryRestorePreparationSession? preparationSession = null, StoppedCheckout? stopped = null)
+        HistoryRestorePreparationSession? preparationSession = null, StoppedCheckout? stopped = null,
+        bool publishNewSourceDirectory = false, (VersionId Version, RepresentationId Representation)? confirmedRepresentation = null,
+        Func<CancellationToken, Task>? validateNewTargetBeforeWrite = null)
     {
+        if (publishNewSourceDirectory && (!targetVolumeRestore || stopped is not null || confirmedRepresentation is null || validateNewTargetBeforeWrite is null))
+            throw new ArgumentException("Publishing a new bound source requires an approved receipt and destination.");
         var configSignature = expectedSignature ?? NativeHistoryConfigLease.Signature(config);
         var archive = new SevenZipHistoryArchiveBackend(config, verificationContext is not null);
         var representations = HistoryRepresentationRuntimeFactory.Create(config, runtime, archive);
@@ -433,11 +437,17 @@ internal static partial class NativeHistoryApplicationService
             token => NativeHistoryConfigLease.EnterAsync(config, configSignature, token))
         {
             RecoverNativeInsideOperation = (operation, token) => Plugins.V3.NativeArtifactHostService.RecoverInsideOperationAsync(config, runtime, operation, token),
-            FinalGuardInsideOperation = (operation, token) => NativeHistoryConfigLease.EnterInsideOperationAsync(config, configSignature, operation, token),
-            BeforeDestinationMutation = stopped is null ? NativeHistoryRestoreOrchestrator.RevalidateMutationSafetyAsync : stopped.ValidateBeforeWrite,
+            FinalGuardInsideOperation = (operation, token) =>
+            {
+                if (!publishNewSourceDirectory && HistoryHandoffNewLocationState.HasPending(config.Id))
+                    throw new InvalidOperationException(I18n.GetString("HistoryHandoff_NewBindingPending"));
+                return NativeHistoryConfigLease.EnterInsideOperationAsync(config, configSignature, operation, token);
+            },
+            BeforeDestinationMutation = validateNewTargetBeforeWrite ?? (stopped is null ? NativeHistoryRestoreOrchestrator.RevalidateMutationSafetyAsync : stopped.ValidateBeforeWrite),
             StoppedSource = stopped?.Requirement,
             AcquireStoppedReplay = (required, ct) => AcquireStoppedReplayAsync(config, required, stopped, ct),
-            ConfirmedRepresentation = stopped is null ? null : (stopped.Version, stopped.Representation),
+            ConfirmedRepresentation = stopped is null ? confirmedRepresentation : (stopped.Version, stopped.Representation),
+            PublishNewSourceDirectory = publishNewSourceDirectory,
             ExistingOperation = stopped?.Operation,
             ValidateVersionTarget = validateVersionTarget,
             VerificationContext = verificationContext,

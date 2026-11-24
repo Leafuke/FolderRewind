@@ -8261,4 +8261,77 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="CloudProjectSettings_FilterFile" xml:space="preserve"><value>File</value></data>
   <data name="CloudProjectSettings_FilterDirectory" xml:space="preserve"><value>Directory</value></data>
   <data name="CloudProjectSettings_AwaitingReadback" xml:space="preserve"><value>The version job succeeded. Project settings are awaiting readback verification.</value></data>
+  <data name="HistoryPage_ReceiveHandoff.Text" xml:space="preserve"><value>Receive world progress</value></data>
+  <data name="HistoryHandoff_ReceiveTitle" xml:space="preserve"><value>Receive world progress</value></data>
+  <data name="HistoryHandoff_Reading" xml:space="preserve"><value>Reading published handoffs…</value></data>
+  <data name="HistoryHandoff_None" xml:space="preserve"><value>No handoffs are available for this source.</value></data>
+  <data name="HistoryHandoff_Unverified" xml:space="preserve"><value>Some handoffs could not be verified. Refresh to try again.</value></data>
+  <data name="HistoryHandoff_Select" xml:space="preserve"><value>Select a handoff to review.</value></data>
+  <data name="HistoryHandoff_ReceiptChoice" xml:space="preserve"><value>{0} · {1} · Version {2} · {3}</value></data>
+  <data name="HistoryHandoff_UnknownDevice" xml:space="preserve"><value>Unnamed device</value></data>
+  <data name="HistoryHandoff_Review" xml:space="preserve"><value>Review progress</value></data>
+  <data name="HistoryHandoff_Earlier" xml:space="preserve"><value>Earlier handoffs</value></data>
+  <data name="HistoryHandoff_DownloadBytes" xml:space="preserve"><value>Estimated maximum download</value></data>
+  <data name="HistoryHandoff_WorldVersion" xml:space="preserve"><value>World data version</value></data>
+  <data name="HistoryHandoff_Download" xml:space="preserve"><value>Download and verify</value></data>
+  <data name="HistoryHandoff_Downloading" xml:space="preserve"><value>Downloading and verifying version files…</value></data>
+  <data name="HistoryHandoff_DownloadProgress" xml:space="preserve"><value>Downloaded {0} of {1} version files</value></data>
+  <data name="HistoryHandoff_Preview" xml:space="preserve"><value>This version is the current handoff for the branch. Download it to check your local world and apply it.</value></data>
+  <data name="HistoryHandoff_Waiting" xml:space="preserve"><value>Wait for the current branch progress to be handed off before applying in place. You can download this version and restore a copy.</value></data>
+  <data name="HistoryHandoff_Divergent" xml:space="preserve"><value>This branch has parallel progress. Restore this version as a copy or resolve the divergence in History.</value></data>
+  <data name="HistoryHandoff_BoundaryChanged" xml:space="preserve"><value>The current backup scope could not be matched to the handoff. Restore a copy to inspect this version.</value></data>
+  <data name="HistoryHandoff_NewLocationRequired" xml:space="preserve"><value>Applying in place could not be verified. Restore a copy into a new folder.</value></data>
+  <data name="HistoryHandoff_Changed" xml:space="preserve"><value>The handoff, branch or project changed. Refresh and review it again.</value></data>
+  <data name="HistoryHandoff_ApplyReview" xml:space="preserve"><value>The downloaded version is verified. Exit the world before applying the handoff to the current folder.</value></data>
+  <data name="HistoryHandoff_Apply" xml:space="preserve"><value>Apply and continue</value></data>
+  <data name="HistoryHandoff_Applying" xml:space="preserve"><value>Checking world protection and applying progress…</value></data>
+  <data name="HistoryHandoff_PreserveBeforeApply" xml:space="preserve"><value>The current world has local changes. Back them up on a new branch before applying the handoff. Enter a name for that branch.</value></data>
+  <data name="HistoryHandoff_Applied" xml:space="preserve"><value>Progress applied. You can continue this world.</value></data>
+  <data name="HistoryHandoff_AlreadyApplied" xml:space="preserve"><value>The local world was verified against this handoff.</value></data>
+  <data name="HistoryHandoff_RecoveryRequired" xml:space="preserve"><value>This handoff needs recovery. Keep the world closed and complete the pending recovery in History.</value></data>
+  <data name="HistoryHandoff_RestoreCopy" xml:space="preserve"><value>Restore a copy in a new folder</value></data>
+  <data name="HistoryHandoff_CopyReview" xml:space="preserve"><value>Restore the verified version as a separate copy to open in a compatible game instance.</value></data>
+  <data name="HistoryHandoff_Copied" xml:space="preserve"><value>World copy restored to {0}.</value></data>
+  <data name="History_HandoffSendCurrent.Text" xml:space="preserve"><value>Send current world progress</value></data>
+  <data name="History_HandoffSendMerged.Text" xml:space="preserve"><value>Send this merge result</value></data>
+  <data name="History_HandoffOutbox.Text" xml:space="preserve"><value>Pending world handoffs</value></data>
+  <data name="HistoryHandoff_CurrentTitle" xml:space="preserve"><value>Send current world progress</value></data>
+  <data name="HistoryHandoff_MergeTitle" xml:space="preserve"><value>Send a merge result</value></data>
+  <data name="HistoryHandoff_CurrentReview" xml:space="preserve"><value>Exit {0} in Minecraft before confirming. FolderRewind will keep the world stopped while it captures the complete source, or reuse a version if the files are identical. It will verify all required cloud data at {1} before publishing the receipt. Estimated transfer {2}.</value></data>
+  <data name="HistoryHandoff_MergeReview" xml:space="preserve"><value>Exit {0} in Minecraft. Send the selected, verified merge result to {1}. FolderRewind will verify the complete cloud data before publishing the receipt. Estimated payload {2}.</value></data>
+  <data name="HistoryHandoff_MergeChoose" xml:space="preserve"><value>Choose the branch update that committed this merge result.</value></data>
+  <data name="HistoryHandoff_Send" xml:space="preserve"><value>Confirm and send</value></data>
+  <data name="HistoryHandoff_Sending" xml:space="preserve"><value>Preparing world handoff</value></data>
+  <data name="HistoryHandoff_ReadyToReceive" xml:space="preserve"><value>The receipt is verified at the cloud location. The other player can receive this version.</value></data>
+  <data name="HistoryHandoff_SelectionChanged" xml:space="preserve"><value>The source, branch or workspace changed after review. Check the current history and review again.</value></data>
+  <data name="HistoryHandoff_NoPending" xml:space="preserve"><value>There are no pending handoffs for this source.</value></data>
+  <data name="HistoryHandoff_OutboxTitle" xml:space="preserve"><value>Pending world handoffs</value></data>
+  <data name="HistoryHandoff_OutboxHelp" xml:space="preserve"><value>Choose a handoff to retry its original destination and receipt. Keep the world closed if capture is still pending.</value></data>
+  <data name="HistoryHandoff_Retry" xml:space="preserve"><value>Retry selected handoff</value></data>
+  <data name="HistoryHandoff_Abandon" xml:space="preserve"><value>Abandon unpublished handoff</value></data>
+  <data name="HistoryHandoff_AbandonReview" xml:space="preserve"><value>FolderRewind checks for any uncertain receipt before releasing the handoff protection. A receipt already published stays available for the other player.</value></data>
+  <data name="HistoryHandoff_Abandoned" xml:space="preserve"><value>This unpublished handoff was abandoned. Existing backups remain available.</value></data>
+  <data name="HistoryHandoff_WaitCanceled" xml:space="preserve"><value>Stopped waiting. The handoff record and its protection remain for retry.</value></data>
+  <data name="HistoryHandoff_ReceiptConflict" xml:space="preserve"><value>The frozen receipt key contains different bytes. Resolve the remote conflict before retrying.</value></data>
+  <data name="HistoryHandoff_RetryPending" xml:space="preserve"><value>The handoff has not been confirmed. Review the cause or retry from Pending world handoffs.</value></data>
+  <data name="HistoryHandoff_RemoteUnverified" xml:space="preserve"><value>Cloud verification could not confirm the complete data. The handoff protection remains active for retry.</value></data>
+  <data name="HistoryHandoff_PayloadUploaded" xml:space="preserve"><value>Backup data uploaded, handoff receipt pending</value></data>
+  <data name="HistoryHandoff_Phase_Capturing" xml:space="preserve"><value>Awaiting stopped capture</value></data>
+  <data name="HistoryHandoff_Phase_LocalCommitPrepared" xml:space="preserve"><value>Awaiting local commit recovery</value></data>
+  <data name="HistoryHandoff_Phase_PayloadPending" xml:space="preserve"><value>Awaiting cloud data</value></data>
+  <data name="HistoryHandoff_Phase_ReceiptPending" xml:space="preserve"><value>Awaiting receipt confirmation</value></data>
+  <data name="HistoryHandoff_Phase_Conflict" xml:space="preserve"><value>Receipt conflict</value></data>
+  <data name="HistoryHandoff_ContinueElsewhere" xml:space="preserve"><value>Continue the branch in a new folder</value></data>
+  <data name="HistoryHandoff_ChooseNewLocation" xml:space="preserve"><value>Choose a new source folder for this project, or restore a separate copy of the version.</value></data>
+  <data name="HistoryHandoff_ContinueLocationReview" xml:space="preserve"><value>Bind the source to this new folder and continue the branch “{0}”. Choose a game instance compatible with the handoff version.</value></data>
+  <data name="HistoryHandoff_PreviousLocation" xml:space="preserve"><value>Previous source folder</value></data>
+  <data name="HistoryHandoff_NewBindingPending" xml:space="preserve"><value>A handoff to a new source folder is pending. Resume it in History or restore the previous source setting.</value></data>
+  <data name="HistoryHandoff_ResumeLocation" xml:space="preserve"><value>Resume handoff</value></data>
+  <data name="HistoryHandoff_RevertLocation" xml:space="preserve"><value>Restore previous source setting</value></data>
+  <data name="HistoryHandoff_LocationReverted" xml:space="preserve"><value>The previous source setting was restored.</value></data>
+  <data name="HistoryHandoff_Comparing" xml:space="preserve"><value>Comparing the handoff with the version recorded on this device…</value></data>
+  <data name="HistoryHandoff_Changes" xml:space="preserve"><value>Changes between backed-up versions</value></data>
+  <data name="HistoryHandoff_ChangeSummary" xml:space="preserve"><value>{0} added, {1} changed, {2} removed</value></data>
+  <data name="HistoryHandoff_DiffUnavailable" xml:space="preserve"><value>A comparable local version is unavailable.</value></data>
+  <data name="HistoryHandoff_MergeCheckoutRequired" xml:space="preserve"><value>Check out the selected merge result to this world, then exit Minecraft and retry sending it.</value></data>
 </root>

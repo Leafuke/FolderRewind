@@ -138,7 +138,11 @@ public static partial class CloudSyncService
         {
             var settings = RunProjectSettingsStepAsync(config.Id, null,
                 () => ProjectSettingsPublicationService.ResumeAsync(runtime, config, token), token);
-            var uploads = CloudJobScheduler.RunAsync(runtime.CloudJobs.Read,
+            var uploads = CloudJobScheduler.RunAsync(() =>
+            {
+                var state = runtime.CloudJobs.Read();
+                return state with { Jobs = [.. state.Jobs.Where(job => !job.IsHandoff)] };
+            },
                 async (job, ct) => { await ExecuteCloudJobAsync(runtime, job, ct, scheduled: true).ConfigureAwait(false); },
                 wake, () => _automaticSyncStopping, token);
             await Task.WhenAll(uploads, settings).ConfigureAwait(false);
@@ -152,7 +156,7 @@ public static partial class CloudSyncService
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
         await using (var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false))
         {
-            foreach (var job in runtime.CloudJobs.Read().Jobs.Where(j => j.Protection == CloudProtectionDisposition.Held
+            foreach (var job in runtime.CloudJobs.Read().Jobs.Where(j => !j.IsHandoff && j.Protection == CloudProtectionDisposition.Held
                 && j.Phase is CloudJobPhase.NeedsAttention or CloudJobPhase.Paused or CloudJobPhase.RetryableFailure or CloudJobPhase.Canceled))
             {
                 if (!IsFrozenTargetCurrent(job, out _)) continue;
@@ -166,6 +170,7 @@ public static partial class CloudSyncService
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(projectId, token).ConfigureAwait(false);
         await using var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false);
         var job = runtime.CloudJobs.Read().Jobs.Single(j => j.JobId == jobId);
+        if (job.IsHandoff && abandonProtection) throw new InvalidOperationException("[handoff.abandon-via-outbox] Check the handoff receipt before releasing protection.");
         if (job.Protection != CloudProtectionDisposition.Held) return;
         if (JobCancellation.ContainsKey(jobId) || job.Phase is CloudJobPhase.Resolving or CloudJobPhase.Uploading or CloudJobPhase.Verifying or CloudJobPhase.Checking or CloudJobPhase.SyncingMetadata)
         {
@@ -212,7 +217,7 @@ public static partial class CloudSyncService
                 runtime.CloudJobs.Update(job);
             }
             using var attemptScope = NotificationOperationScope.EnterChild(c => c with { JobAttempt = job.Attempt });
-            PublishJobNotification(runtime, job.JobId, notificationTrigger.Value);
+            if (!job.IsHandoff) PublishJobNotification(runtime, job.JobId, notificationTrigger.Value);
             var current = ConfigService.CurrentConfig.BackupConfigs.SingleOrDefault(c => new HistoryConfigId(job.ProjectId).Matches(c.Id));
             if (current is not null)
             {
@@ -250,7 +255,7 @@ public static partial class CloudSyncService
                 task.Status = I18n.GetString(job.MetadataOnly ? "CloudPublication_PublishingCatalog" : "CloudJob_Uploading");
             }).ConfigureAwait(false);
             var activeTask = task ?? throw new InvalidOperationException("Cloud task was not registered on the UI owner.");
-            var transport = new RcloneNativeHistoryTransport(context, config.Cloud.TimeoutSeconds, config.Cloud.VerifyAfterUpload);
+            var transport = new RcloneNativeHistoryTransport(context, config.Cloud.TimeoutSeconds, config.Cloud.VerifyAfterUpload || job.IsHandoff);
             var metadata = new HistoryMetadataSyncService(runtime, transport);
             var publication = new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav);
             await publication.RequireExistingAsync(job.Target, token).ConfigureAwait(false);
@@ -321,14 +326,14 @@ public static partial class CloudSyncService
                 job = job with
                 {
                     Phase = CloudJobPhase.Succeeded,
-                    Protection = CloudProtectionDisposition.Released,
+                    Protection = job.IsHandoff ? CloudProtectionDisposition.Held : CloudProtectionDisposition.Released,
                     PublishedPacks = publishedPacks,
                     PublishedRepresentations = [.. result.Items.Where(item => item.ReplicaId is not null && item.RemoteCheck is not null)
                         .Select(item => new CloudPublishedRepresentationEvidence(item.RepresentationId, item.ReplicaId!.Value, item.RemoteCheck!.Value))]
                 };
                 runtime.CloudJobs.Update(job); // 成功终态与解除保护一并原子持久化。
                 delivered = result;
-                try { if (!job.MetadataOnly) await CompleteNativeJobTransfersAsync(config, runtime, job.JobId, CancellationToken.None).ConfigureAwait(false); }
+                try { if (!job.MetadataOnly && !job.IsHandoff) await CompleteNativeJobTransfersAsync(config, runtime, job.JobId, CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception cleanup) { LogService.LogWarning(CloudCommandSecurity.Redact(cleanup.Message), nameof(CloudSyncService)); }
             }
             else
@@ -339,18 +344,18 @@ public static partial class CloudSyncService
                 failureDetail = CloudCommandSecurity.Redact(diagnostic);
                 await RecordJobFailureAsync(runtime, job, diagnostic, result.Canceled).ConfigureAwait(false);
             }
-            if (result.Complete) await PublishDisplayAfterSuccessAsync(runtime, context, config, job, publication).ConfigureAwait(false);
+            if (result.Complete && !job.IsHandoff) await PublishDisplayAfterSuccessAsync(runtime, context, config, job, publication).ConfigureAwait(false);
             await RunOnUIAsync(() =>
             {
                 activeTask.IsCompleted = true; activeTask.IsSuccess = result.Complete; activeTask.IsIndeterminate = false;
-                activeTask.Status = I18n.GetString(result.Complete ? job.MetadataOnly ? "CloudPublication_CatalogPublished" : "CloudJob_Phase_Succeeded"
+                activeTask.Status = I18n.GetString(result.Complete ? job.IsHandoff ? "HistoryHandoff_PayloadUploaded" : job.MetadataOnly ? "CloudPublication_CatalogPublished" : "CloudJob_Phase_Succeeded"
                     : result.Canceled ? "CloudJob_Phase_Canceled" : "CloudJob_ProtectedPending");
                 activeTask.ErrorMessage = result.Complete ? "" : result.Canceled ? I18n.GetString("Common_Canceled")
                     : CloudFailurePresentation.Message(CloudFailurePresentation.Kind("", failureDetail));
                 if (!result.Complete) activeTask.Log += "\n" + failureDetail;
             }).ConfigureAwait(false);
 
-            if (result.Complete)
+            if (result.Complete && !job.IsHandoff)
                 await RunProjectSettingsStepAsync(config.Id, job.JobId,
                     () => ProjectSettingsPublicationService.CompleteAsync(runtime, job, config, context, token), token).ConfigureAwait(false);
             diagnosticScope.Complete(result.Complete ? "Success" : result.Canceled ? "Canceled" : "Failed",
@@ -385,7 +390,7 @@ public static partial class CloudSyncService
         }
         finally
         {
-            if (notificationTrigger is { } trigger) PublishJobNotification(runtime, initial.JobId, trigger);
+            if (!job.IsHandoff && notificationTrigger is { } trigger) PublishJobNotification(runtime, initial.JobId, trigger);
             JobCancellation.TryRemove(initial.JobId, out _); CommandSemaphore.Release();
         }
     }

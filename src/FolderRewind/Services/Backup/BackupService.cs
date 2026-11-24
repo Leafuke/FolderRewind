@@ -297,7 +297,7 @@ namespace FolderRewind.Services
             HistoryRuntime operationRuntime,
             NativeHistoryConfigurationOperationGate.Lease operationLease,
             CancellationToken cancellationToken = default,
-            HistoryWorkingStatePreservation? preservation = null)
+            HistoryWorkingStatePreservation? preservation = null, Func<CancellationToken, ValueTask>? stopped = null)
         {
             var requestedCancellation = cancellationToken;
             using var coordinatedCancellation = preservation?.RevalidateStoppedSource is null && PluginV3BackupRunOwner.Current is { } runOwner
@@ -590,7 +590,7 @@ namespace FolderRewind.Services
             var captureScope = CaptureScopePolicy.Determine(effectiveBoundary, effectiveBoundary);
             try
             {
-                await v3Session.AcquireConsistencyAsync(cancellationToken, preservation?.RevalidateStoppedSource).ConfigureAwait(false);
+                await v3Session.AcquireConsistencyAsync(cancellationToken, stopped ?? preservation?.RevalidateStoppedSource).ConfigureAwait(false);
                 void CancelLiveRead()
                 {
                     if (PluginV3BackupRunOwner.Current?.IsSourceReadCompleted(sourceId.Value) != true) coordinatedCancellation?.Cancel();
@@ -683,7 +683,7 @@ namespace FolderRewind.Services
                         // A sparse Native view is never a Full source. Start one independent capture.
                         captureInput.Dispose(); captureInput = null;
                         await v3Session.CompleteCaptureAsync().ConfigureAwait(false);
-                        await v3Session.AcquireConsistencyAsync(cancellationToken, preservation?.RevalidateStoppedSource).ConfigureAwait(false);
+                        await v3Session.AcquireConsistencyAsync(cancellationToken, stopped ?? preservation?.RevalidateStoppedSource).ConfigureAwait(false);
                         await v3Session.PrepareMetadataRequirementsAsync(cancellationToken).ConfigureAwait(false);
                         captureInput = ReadCaptureInput(sourcePath, runtimeConfig, runtimeFolder, sourceId, effectiveBoundary, null, cancellationToken);
                         captureInput.MetadataPaths = v3Session.MetadataPaths;

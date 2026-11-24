@@ -8261,4 +8261,77 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="CloudProjectSettings_FilterFile" xml:space="preserve"><value>文件</value></data>
   <data name="CloudProjectSettings_FilterDirectory" xml:space="preserve"><value>目录</value></data>
   <data name="CloudProjectSettings_AwaitingReadback" xml:space="preserve"><value>版本任务已成功，项目设置正在等待读回核验。</value></data>
+  <data name="HistoryPage_ReceiveHandoff.Text" xml:space="preserve"><value>接收世界进度</value></data>
+  <data name="HistoryHandoff_ReceiveTitle" xml:space="preserve"><value>接收世界进度</value></data>
+  <data name="HistoryHandoff_Reading" xml:space="preserve"><value>正在读取已交接的进度…</value></data>
+  <data name="HistoryHandoff_None" xml:space="preserve"><value>此来源尚无可接收的交接。</value></data>
+  <data name="HistoryHandoff_Unverified" xml:space="preserve"><value>部分交接回执无法核验。刷新后可重试。</value></data>
+  <data name="HistoryHandoff_Select" xml:space="preserve"><value>选择要查看的交接。</value></data>
+  <data name="HistoryHandoff_ReceiptChoice" xml:space="preserve"><value>{0} · {1} · 版本 {2} · {3}</value></data>
+  <data name="HistoryHandoff_UnknownDevice" xml:space="preserve"><value>未命名设备</value></data>
+  <data name="HistoryHandoff_Review" xml:space="preserve"><value>查看进度</value></data>
+  <data name="HistoryHandoff_Earlier" xml:space="preserve"><value>较早的交接</value></data>
+  <data name="HistoryHandoff_DownloadBytes" xml:space="preserve"><value>最多预计下载</value></data>
+  <data name="HistoryHandoff_WorldVersion" xml:space="preserve"><value>世界数据版本</value></data>
+  <data name="HistoryHandoff_Download" xml:space="preserve"><value>下载并核验</value></data>
+  <data name="HistoryHandoff_Downloading" xml:space="preserve"><value>正在下载并核验版本文件…</value></data>
+  <data name="HistoryHandoff_DownloadProgress" xml:space="preserve"><value>已下载 {0}/{1} 个版本文件</value></data>
+  <data name="HistoryHandoff_Preview" xml:space="preserve"><value>此版本对应当前已交接的分支进度。下载后可检查本机世界并应用。</value></data>
+  <data name="HistoryHandoff_Waiting" xml:space="preserve"><value>请等待当前分支进度交接后再原地应用。可下载这个版本并恢复为副本。</value></data>
+  <data name="HistoryHandoff_Divergent" xml:space="preserve"><value>此分支有多份并行进度。可单独恢复这份进度，或在历史中处理分歧。</value></data>
+  <data name="HistoryHandoff_BoundaryChanged" xml:space="preserve"><value>无法确认当前备份范围与交接版本一致。请恢复副本以查看该版本。</value></data>
+  <data name="HistoryHandoff_NewLocationRequired" xml:space="preserve"><value>无法确认可以安全原地应用。请选择新目录恢复副本。</value></data>
+  <data name="HistoryHandoff_Changed" xml:space="preserve"><value>交接回执、分支或当前项目已变化。请刷新并重新查看。</value></data>
+  <data name="HistoryHandoff_ApplyReview" xml:space="preserve"><value>已核验下载的版本。请退出世界，再将已交接的进度应用到当前目录。</value></data>
+  <data name="HistoryHandoff_Apply" xml:space="preserve"><value>应用并继续</value></data>
+  <data name="HistoryHandoff_Applying" xml:space="preserve"><value>正在检查停机保护并应用进度…</value></data>
+  <data name="HistoryHandoff_PreserveBeforeApply" xml:space="preserve"><value>当前世界有本机修改。先备份到新分支，再应用交接。请输入保全分支名称。</value></data>
+  <data name="HistoryHandoff_Applied" xml:space="preserve"><value>已应用进度，可以继续这个世界。</value></data>
+  <data name="HistoryHandoff_AlreadyApplied" xml:space="preserve"><value>已核实本机世界与交接版本一致。</value></data>
+  <data name="HistoryHandoff_RecoveryRequired" xml:space="preserve"><value>此交接需要恢复。请保持世界关闭，并在历史中完成待处理的恢复。</value></data>
+  <data name="HistoryHandoff_RestoreCopy" xml:space="preserve"><value>在新目录恢复副本</value></data>
+  <data name="HistoryHandoff_CopyReview" xml:space="preserve"><value>将核验完成的版本恢复为独立副本，以便在合适的游戏实例中试开。</value></data>
+  <data name="HistoryHandoff_Copied" xml:space="preserve"><value>已将世界副本恢复到 {0}。</value></data>
+  <data name="History_HandoffSendCurrent.Text" xml:space="preserve"><value>发送当前世界进度</value></data>
+  <data name="History_HandoffSendMerged.Text" xml:space="preserve"><value>发送此合并结果</value></data>
+  <data name="History_HandoffOutbox.Text" xml:space="preserve"><value>待发送的世界接力</value></data>
+  <data name="HistoryHandoff_CurrentTitle" xml:space="preserve"><value>发送当前世界进度</value></data>
+  <data name="HistoryHandoff_MergeTitle" xml:space="preserve"><value>发送合并结果</value></data>
+  <data name="HistoryHandoff_CurrentReview" xml:space="preserve"><value>请先退出 Minecraft 中的 {0}。FolderRewind 会在停机保护下完整捕获，文件已核实完全相同时会复用版本。它会在 {1} 核验全部云端依赖后发布回执。预计流量 {2}。</value></data>
+  <data name="HistoryHandoff_MergeReview" xml:space="preserve"><value>请先退出 Minecraft 中的 {0}。将选中的已验证合并结果发送到 {1}。FolderRewind 会核验完整云端数据后发布回执。预计载荷 {2}。</value></data>
+  <data name="HistoryHandoff_MergeChoose" xml:space="preserve"><value>选择提交此合并结果的分支更新。</value></data>
+  <data name="HistoryHandoff_Send" xml:space="preserve"><value>确认并发送</value></data>
+  <data name="HistoryHandoff_Sending" xml:space="preserve"><value>正在准备世界接力</value></data>
+  <data name="HistoryHandoff_ReadyToReceive" xml:space="preserve"><value>已在云端读回并核实回执。另一位玩家可接收此版本。</value></data>
+  <data name="HistoryHandoff_SelectionChanged" xml:space="preserve"><value>复核后的来源、分支或工作区发生变化。请查看当前历史并重新确认。</value></data>
+  <data name="HistoryHandoff_NoPending" xml:space="preserve"><value>此来源没有待发送的接力。</value></data>
+  <data name="HistoryHandoff_OutboxTitle" xml:space="preserve"><value>待发送的世界接力</value></data>
+  <data name="HistoryHandoff_OutboxHelp" xml:space="preserve"><value>选择一项以按原云端目标和回执重试。若还待捕获，请先退出世界。</value></data>
+  <data name="HistoryHandoff_Retry" xml:space="preserve"><value>重试所选接力</value></data>
+  <data name="HistoryHandoff_Abandon" xml:space="preserve"><value>放弃未发布接力</value></data>
+  <data name="HistoryHandoff_AbandonReview" xml:space="preserve"><value>FolderRewind 会在解除接力保护前检查结果未知的回执。已发布的回执仍可由另一位玩家接收。</value></data>
+  <data name="HistoryHandoff_Abandoned" xml:space="preserve"><value>已放弃此未发布的接力，现有备份仍可使用。</value></data>
+  <data name="HistoryHandoff_WaitCanceled" xml:space="preserve"><value>已停止等待。接力记录及保护仍在，可继续重试。</value></data>
+  <data name="HistoryHandoff_ReceiptConflict" xml:space="preserve"><value>冻结的回执位置已有不同内容。请处理云端冲突后重试。</value></data>
+  <data name="HistoryHandoff_RetryPending" xml:space="preserve"><value>接力尚待确认。请检查原因，或从待发送的世界接力重试。</value></data>
+  <data name="HistoryHandoff_RemoteUnverified" xml:space="preserve"><value>云端校验尚未确认所有必要数据。接力保护仍生效，可继续重试。</value></data>
+  <data name="HistoryHandoff_PayloadUploaded" xml:space="preserve"><value>备份载荷已上传，接力回执待确认</value></data>
+  <data name="HistoryHandoff_Phase_Capturing" xml:space="preserve"><value>等待停机捕获</value></data>
+  <data name="HistoryHandoff_Phase_LocalCommitPrepared" xml:space="preserve"><value>等待本机提交恢复</value></data>
+  <data name="HistoryHandoff_Phase_PayloadPending" xml:space="preserve"><value>等待云端载荷</value></data>
+  <data name="HistoryHandoff_Phase_ReceiptPending" xml:space="preserve"><value>等待回执确认</value></data>
+  <data name="HistoryHandoff_Phase_Conflict" xml:space="preserve"><value>回执冲突</value></data>
+  <data name="HistoryHandoff_ContinueElsewhere" xml:space="preserve"><value>在新目录沿原分支继续</value></data>
+  <data name="HistoryHandoff_ChooseNewLocation" xml:space="preserve"><value>选择新目录作为本项目的来源并继续，或恢复这个版本的独立副本。</value></data>
+  <data name="HistoryHandoff_ContinueLocationReview" xml:space="preserve"><value>把来源绑定到这个新目录，恢复并接续分支“{0}”。请确认所选游戏实例与交接版本匹配。</value></data>
+  <data name="HistoryHandoff_PreviousLocation" xml:space="preserve"><value>原来源目录</value></data>
+  <data name="HistoryHandoff_NewBindingPending" xml:space="preserve"><value>新来源目录的交接尚待完成。请在历史中继续此交接或恢复原来源设置。</value></data>
+  <data name="HistoryHandoff_ResumeLocation" xml:space="preserve"><value>继续交接</value></data>
+  <data name="HistoryHandoff_RevertLocation" xml:space="preserve"><value>恢复原来源设置</value></data>
+  <data name="HistoryHandoff_LocationReverted" xml:space="preserve"><value>已恢复原来源设置。</value></data>
+  <data name="HistoryHandoff_Comparing" xml:space="preserve"><value>正在比较交接版本与本机记录的版本…</value></data>
+  <data name="HistoryHandoff_Changes" xml:space="preserve"><value>备份版本差异</value></data>
+  <data name="HistoryHandoff_ChangeSummary" xml:space="preserve"><value>新增 {0} 项，修改 {1} 项，移除 {2} 项</value></data>
+  <data name="HistoryHandoff_DiffUnavailable" xml:space="preserve"><value>目前无法读取可比较的本机版本。</value></data>
+  <data name="HistoryHandoff_MergeCheckoutRequired" xml:space="preserve"><value>请先将所选合并结果检出到此世界，再退出 Minecraft 并重试发送。</value></data>
 </root>

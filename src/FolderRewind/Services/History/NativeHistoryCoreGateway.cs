@@ -208,20 +208,21 @@ public static class NativeHistoryCoreGateway
         BackupInvocationKind kind, DateTimeOffset startedAtUtc, string? comment = null,
         CancellationToken cancellationToken = default, HistoryCommitIntent intent = HistoryCommitIntent.AdvanceBranch,
         HistorySafetySnapshotIntent? safetySnapshotIntent = null, bool protect = false,
-        HistoryWorkingStatePreservation? preservation = null)
+        HistoryWorkingStatePreservation? preservation = null, HistoryHandoffCaptureCommit? handoff = null)
     {
         operation.Require(runtime.ConfigId);
         if (runtime.ConfigId != configSnapshot.ConfigId) throw new InvalidOperationException("Backup runtime belongs to another configuration.");
         cancellationToken.ThrowIfCancellationRequested();
         await runtime.RefreshLocalStateHealthAsync(cancellationToken).ConfigureAwait(false);
         return await CommitBackupCoreAsync(runtime, configSnapshot, results, kind, startedAtUtc, comment,
-            cancellationToken, intent, safetySnapshotIntent, protect, preservation).ConfigureAwait(false);
+            cancellationToken, intent, safetySnapshotIntent, protect, preservation, handoff).ConfigureAwait(false);
     }
 
     private static async Task<HistoryCommitBatch> CommitBackupCoreAsync(
         HistoryRuntime runtime, HistoryConfigSnapshot configSnapshot, IEnumerable<SourceCaptureResult> results,
         BackupInvocationKind kind, DateTimeOffset startedAtUtc, string? comment, CancellationToken cancellationToken,
-        HistoryCommitIntent intent, HistorySafetySnapshotIntent? safetySnapshotIntent, bool protect, HistoryWorkingStatePreservation? preservation)
+        HistoryCommitIntent intent, HistorySafetySnapshotIntent? safetySnapshotIntent, bool protect, HistoryWorkingStatePreservation? preservation,
+        HistoryHandoffCaptureCommit? handoff)
     {
         var workspace = (await runtime.WorkspaceStore.LoadAsync(cancellationToken).ConfigureAwait(false)).Value;
         long revision = workspace?.StateRevision ?? -1;
@@ -261,7 +262,7 @@ public static class NativeHistoryCoreGateway
                 var assessment = await restore.AssessVersionAsync(id, MaterializationFidelity.Exact,
                     FolderRewind.History.Representation.AssessmentDepth.Deep, token).ConfigureAwait(false);
                 return assessment.Readiness == HistoryReadiness.Ready && assessment.Selected is not null;
-            } : null) { WorkingStatePreservation = preservation }, cancellationToken).ConfigureAwait(false);
+            } : null) { WorkingStatePreservation = preservation, HandoffCapture = handoff }, cancellationToken).ConfigureAwait(false);
         foreach (var result in normalized.Where(item => item.BaselineCandidate is not null))
         {
             var version = committed.NewVersions.Single(item => item.SourceId == result.SourceId);

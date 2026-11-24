@@ -935,7 +935,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         HistoryPresentationSnapshot snapshot,
         CancellationToken cancellationToken,
         MigrationHistoryStatus migrationStatus = MigrationHistoryStatus.None)
-        => Task.Run(() =>
+        => Task.Run(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var branchNames = snapshot.Branches.ToDictionary(branch => branch.BranchId, branch => branch.Name);
@@ -946,9 +946,20 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             var canCompare = Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(config, SpatialWorkspaceMode.Compare);
             var offline = runtime.Offline.Read();
             var pins = offline.Pins.ToDictionary(pin => pin.VersionId);
+            var storedMerges = new HashSet<VersionId>();
+            if (config.Kind.OwnerId == "com.folderrewind.minerewind" && snapshot.Timeline.Any())
+            {
+                var updates = await runtime.Query.GetAllBranchUpdatesAsync(cancellationToken).ConfigureAwait(false);
+                var merged = updates.Where(update => update.Reason == BranchUpdateReason.Merged && update.MergeProvenance is not null && !update.IsDeleted)
+                    .Select(update => update.TargetCheckpointId).OfType<CheckpointId>().ToHashSet();
+                if (merged.Count > 0)
+                    storedMerges.UnionWith((await runtime.Query.GetAllCheckpointsAsync(cancellationToken).ConfigureAwait(false))
+                        .Where(checkpoint => merged.Contains(checkpoint.CheckpointId)).Select(checkpoint => checkpoint.VersionId));
+            }
             var versions = snapshot.Timeline.Select(item => new NativeHistoryVersionViewItem(item, branchNames,
                 MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness))
                 { OfflineStatus = pins.GetValueOrDefault(item.VersionId)?.Status ?? (offline.Sources.Contains(item.SourceId) ? HistoryOfflineStatus.Pending : null),
+                    CanSendMergedHandoff = storedMerges.Contains(item.VersionId) && item.Fidelity == MaterializationFidelity.Exact,
                     CanCompareWorld = canCompare && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness), CanPreviewWorld = canPreview && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness)
                     && config.SourceFolders.Any(f => Guid.TryParse(f.Id, out var id) && id == item.SourceId.Value) }).ToArray();
             var runs = snapshot.Runs.Select(item => new BackupRunViewItem(item, sourceNames)).ToArray();
@@ -1256,6 +1267,7 @@ public sealed class NativeHistoryVersionViewItem(
     public bool HasLocalFile => _hasLocalFile;
     public bool IsLocalPayloadMissing => _isLocalPayloadMissing;
     public bool HasCloudCopy => summary.Readiness == HistoryPresentationReadiness.PreparationRequired;
+    public bool CanSendMergedHandoff { get; init; }
     internal HistoryOfflineStatus? OfflineStatus { get; init; }
     public bool HasOfflineStatus => OfflineStatus.HasValue;
     public string DeviceOfflineStatusText => OfflineStatus is { } status

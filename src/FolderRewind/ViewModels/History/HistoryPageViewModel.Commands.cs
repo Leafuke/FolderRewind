@@ -69,6 +69,8 @@ public sealed partial class HistoryPageViewModel
         CompareWorkingStateCommand = new AsyncRelayCommand(CompareWorkingStateAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
         CheckoutBranchCommand = new AsyncRelayCommand(CheckoutBranchCommandAsync, () => CanExecuteOperation() && CanStartCheckoutSelectedBranch);
         PreserveWorkingStateCommand = new AsyncRelayCommand(PreserveWorkingStateCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
+        ReceiveHandoffCommand = new AsyncRelayCommand(ReceiveHandoffCommandAsync,
+            () => CanExecuteOperation() && CanUsePerSourceActions && CanUseCloudHistoryActions);
         ReconcileBranchCommand = new AsyncRelayCommand(ReconcileBranchCommandAsync, () => CanExecuteOperation() && CanReconcileSelectedBranch);
         RenameBranchCommand = new AsyncRelayCommand(RenameBranchCommandAsync, () => CanExecuteOperation() && CanRenameSelectedBranch);
         DeleteBranchCommand = new AsyncRelayCommand(DeleteBranchCommandAsync, () => CanExecuteOperation() && CanDeleteSelectedBranch);
@@ -1144,6 +1146,9 @@ public sealed partial class HistoryPageViewModel
         SetOfflineSourceCommand.NotifyCanExecuteChanged();
         ReleaseOfflineCacheCommand.NotifyCanExecuteChanged();
         ShareProjectCommand.NotifyCanExecuteChanged();
+        SendCurrentWorldHandoffCommand.NotifyCanExecuteChanged();
+        SendMergedWorldHandoffCommand.NotifyCanExecuteChanged();
+        WorldHandoffOutboxCommand.NotifyCanExecuteChanged();
         RestoreVersionCommand.NotifyCanExecuteChanged();
         ExportVersionCommand.NotifyCanExecuteChanged();
         PreviewWorldCommand.NotifyCanExecuteChanged();
@@ -1158,6 +1163,7 @@ public sealed partial class HistoryPageViewModel
         MergeBranchCommand.NotifyCanExecuteChanged();
         CheckoutBranchCommand.NotifyCanExecuteChanged();
         PreserveWorkingStateCommand.NotifyCanExecuteChanged();
+        ReceiveHandoffCommand.NotifyCanExecuteChanged();
         CompareWorkingStateCommand.NotifyCanExecuteChanged();
         ReconcileBranchCommand.NotifyCanExecuteChanged();
         RenameBranchCommand.NotifyCanExecuteChanged();
@@ -1189,6 +1195,9 @@ public sealed partial class HistoryPageViewModel
         SetOfflineSourceCommand.Cancel();
         ReleaseOfflineCacheCommand.Cancel();
         ShareProjectCommand.Cancel();
+        SendCurrentWorldHandoffCommand.Cancel();
+        SendMergedWorldHandoffCommand.Cancel();
+        WorldHandoffOutboxCommand.Cancel();
         RestoreVersionCommand.Cancel();
         ExportVersionCommand.Cancel();
         DeleteVersionCommand.Cancel();
@@ -1202,6 +1211,7 @@ public sealed partial class HistoryPageViewModel
         MergeBranchCommand.Cancel();
         CheckoutBranchCommand.Cancel();
         PreserveWorkingStateCommand.Cancel();
+        ReceiveHandoffCommand.Cancel();
         CompareWorkingStateCommand.Cancel();
         CancelWorkingComparison();
         ReconcileBranchCommand.Cancel();

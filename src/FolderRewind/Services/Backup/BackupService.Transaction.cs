@@ -109,7 +109,8 @@ public static partial class BackupService
         HistorySafetySnapshotIntent? safetySnapshotIntent = null,
         CancellationToken cancellationToken = default,
         NativeHistoryConfigurationOperationGate.Lease? existingOperation = null,
-        NativeHistoryApplicationService.WorkingStatePreservationCapture? preservation = null)
+        NativeHistoryApplicationService.WorkingStatePreservationCapture? preservation = null,
+        NativeHistoryApplicationService.WorldHandoffCapture? strictHandoff = null)
     {
         using var timing = BackupTimingService.Begin(config?.Id ?? "");
         using var diagnostics = HistoryOperationDiagnostics.Begin(intent == HistoryCommitIntent.IndependentRecoveryPoint || invocationOptions.Protect ? "safety-snapshot" : "backup");
@@ -133,6 +134,8 @@ public static partial class BackupService
         await using var ownedOperation = existingOperation is null ? await NativeHistoryConfigurationOperationGate
             .EnterAsync(config.Id, cancellationToken).ConfigureAwait(false) : null;
         var operationLease = existingOperation ?? ownedOperation!;
+        if (HistoryHandoffNewLocationState.HasPending(config.Id))
+            return BackupTransactionExecutionResult.Blocked(I18n.GetString("HistoryHandoff_NewBindingPending"));
         if (MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId))
             return BackupTransactionExecutionResult.Blocked(I18n.GetString("Migration_BackupPaused"));
         var operationRuntime = NativeHistoryCoreGateway.GetRequiredRuntime(config.Id);
@@ -334,7 +337,7 @@ public static partial class BackupService
                     operationRuntime,
                     operationLease,
                     cancellationToken,
-                    preservation?.Intent).ConfigureAwait(false);
+                    preservation?.Intent, strictHandoff?.Commit.RequireStopped).ConfigureAwait(false);
                 if (PluginV3BackupRunOwner.Current is { } run)
                 {
                     run.ReportSourceReadCompleted(Guid.Parse(folder.Id));
@@ -372,11 +375,15 @@ public static partial class BackupService
             // 提交到 Native History
             var results = sourceOutcomes.Select((outcome, index) =>
                 EnsureCaptureResult(requestedFolders[index], resolutions[requestedFolders[index].Id].EffectiveBoundary, outcome)).ToArray();
+            if (strictHandoff is not null && (sourceOutcomes.Count != 1 || sourceOutcomes[0].OperationOutcome != OperationOutcome.Success
+                || results[0].Outcome != SourceCaptureOutcome.Captured || results[0].CaptureScope != CaptureScope.FullSource))
+                throw new HistoryCommitConflictException("The stopped Source did not produce a complete, verified capture.");
 
             try
             {
-                await using var configGuard = preservation is null ? null : await NativeHistoryConfigLease.EnterInsideOperationAsync(
-                    config, preservation.ConfigSignature, operationLease, cancellationToken).ConfigureAwait(false);
+                var signature = strictHandoff?.ConfigSignature ?? preservation?.ConfigSignature;
+                await using var configGuard = signature is null ? null : await NativeHistoryConfigLease.EnterInsideOperationAsync(
+                    config, signature, operationLease, cancellationToken).ConfigureAwait(false);
                 timing.MarkPhase("history-commit");
                 committedBatch = await NativeHistoryCoreGateway.CommitBackupInsideOperationAsync(
                     operationRuntime,
@@ -388,7 +395,7 @@ public static partial class BackupService
                     invocationOptions.Comment,
                     cancellationToken,
                     intent,
-                    safetySnapshotIntent, invocationOptions.Protect, preservation?.Intent).ConfigureAwait(false);
+                    safetySnapshotIntent, invocationOptions.Protect, preservation?.Intent, strictHandoff?.Commit).ConfigureAwait(false);
             }
             catch (HistoryCommitOutcomeUnknownException ex)
             {

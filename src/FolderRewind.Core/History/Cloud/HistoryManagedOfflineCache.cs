@@ -216,17 +216,20 @@ internal sealed class HistoryManagedOfflineCache(HistoryRuntime history, IHistor
 
     internal async Task<bool> CanRetrieveClosureAsync(VersionRepresentation root, IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph,
         ReplicaId? selectedReplica, Func<HistoryReplicaManifest, CancellationToken, Task<bool>> verifyArchiveContent,
-        Func<string, long, string, CancellationToken, Task<bool>> verifyObjectContent, CancellationToken token)
+        Func<string, long, string, CancellationToken, Task<bool>> verifyObjectContent, CancellationToken token,
+        IReadOnlyDictionary<RepresentationId, ReplicaId>? selectedClosureReplicas = null)
     {
         if (transport is not IHistoryMetadataTransport metadata) return false;
         var replicas = new List<ReplicaId>();
         foreach (var id in HistoryRetentionGraph.DependencyFirst(graph, [root.RepresentationId]))
         {
             var representation = graph[id];
+            var selectedForItem = selectedClosureReplicas is not null && selectedClosureReplicas.TryGetValue(id, out var exact)
+                ? exact : id == root.RepresentationId ? selectedReplica : null;
             bool proven = false;
             foreach (var expected in await ActiveManifestsAsync(representation, token).ConfigureAwait(false))
             {
-                if (id == root.RepresentationId && selectedReplica is { } replica && expected.ReplicaId != replica) continue;
+                if (selectedForItem is { } replica && expected.ReplicaId != replica) continue;
                 var actual = await transport.ReadManifestAsync(expected.ReplicaId, token).ConfigureAwait(false);
                 if (actual is null || !HistoryCloudReplicaValidity.Matches(actual, expected)) continue;
                 proven = representation.Kind == RepresentationKind.PluginArtifact

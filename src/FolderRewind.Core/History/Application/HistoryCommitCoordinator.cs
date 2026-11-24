@@ -144,7 +144,11 @@ public sealed record HistoryCommitRequest
     public bool Protect { get; }
     public Func<VersionId, CancellationToken, Task<bool>>? ValidateProtectedReuse { get; }
     internal HistoryWorkingStatePreservation? WorkingStatePreservation { get; init; }
+    internal HistoryHandoffCaptureCommit? HandoffCapture { get; init; }
 }
+
+internal sealed record HistoryHandoffCaptureCommit(Func<CancellationToken, ValueTask> RequireStopped,
+    Func<HistoryCommitBatch, CancellationToken, Task> PrepareSelection);
 
 public sealed record HistoryCommitBatch(
     HistoryCommitPack Pack,
@@ -343,6 +347,11 @@ public sealed class HistoryCommitCoordinator
                 await _runtime.Branches.ValidateWorkingStatePreservationAsync(preservation.Plan, request.ConfigSnapshot,
                     (await _runtime.WorkspaceStore.LoadAsync(cancellationToken).ConfigureAwait(false)).Value, cancellationToken).ConfigureAwait(false);
             }
+            if (request.HandoffCapture is { } handoff)
+            {
+                await handoff.RequireStopped(cancellationToken).ConfigureAwait(false);
+                await handoff.PrepareSelection(batch, cancellationToken).ConfigureAwait(false);
+            }
             try
             {
                 var graph = (await _runtime.Query.GetAllRepresentationsAsync(cancellationToken).ConfigureAwait(false))
@@ -372,6 +381,8 @@ public sealed class HistoryCommitCoordinator
                 batch.Pack.TransactionId,
                 batch.Pack.PackId,
                 intents);
+            if (request.HandoffCapture is { } beforePublish)
+                await beforePublish.RequireStopped(cancellationToken).ConfigureAwait(false);
             foreach (var ownership in request.SourceCaptureResults.Select(c => c.CleanupHandle).OfType<ICapturePublicationOwnership>())
                 ownership.BeginPublication();
             publicationAttempted = true;

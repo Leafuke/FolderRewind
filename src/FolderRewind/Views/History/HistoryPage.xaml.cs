@@ -420,6 +420,9 @@ public sealed partial class HistoryPage : Page
     private void OnExportClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.ExportVersionCommand);
 
+    private void OnSendMergedWorldHandoffClick(object sender, RoutedEventArgs e)
+        => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.SendMergedWorldHandoffCommand);
+
     private void OnDeleteClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.DeleteVersionCommand);
 

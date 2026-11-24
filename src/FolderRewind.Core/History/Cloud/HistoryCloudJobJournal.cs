@@ -39,6 +39,7 @@ public sealed record HistoryCloudJob(string JobId, string ProjectId, string Admi
     public DateTimeOffset? UpdatedUtc { get; init; }
     public DateTimeOffset? CompletedUtc { get; init; }
     public bool MetadataOnly { get; init; }
+    internal bool IsHandoff => AdmissionId == "handoff";
     public int? PublishedPacks { get; init; }
     public ImmutableArray<CloudPublishedRepresentationEvidence> PublishedRepresentations { get; init; } = [];
     public CloudJobPhase? FailedPhase { get; init; }
@@ -233,6 +234,24 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         Add(Read(), "manual", pack, target, selected, CloudJobPhase.Pending, false);
         return Read().Jobs.Last(j => j.PackId == pack.PackId && j.Target == target && !j.Automatic && !j.MetadataOnly && j.Representations.SequenceEqual(selected));
     }
+    internal HistoryCloudJob RegisterHandoff(HistoryCommitPack pack, CloudJobTarget target, RepresentationId selected, Guid receiptId)
+    {
+        var document = Read();
+        var id = receiptId.ToString("N");
+        var prior = document.Jobs.SingleOrDefault(job => job.JobId == id);
+        if (prior is not null)
+        {
+            if (prior.PackId != pack.PackId || prior.TransactionId != pack.TransactionId || prior.Target != target
+                || !prior.IsHandoff || prior.Automatic || prior.MetadataOnly || !prior.Representations.SequenceEqual([selected]))
+                throw new InvalidDataException("The durable handoff upload does not match its selection.");
+            return prior;
+        }
+        var now = DateTimeOffset.UtcNow;
+        var job = new HistoryCloudJob(id, history.ConfigId.Value, "handoff", pack.PackId, pack.TransactionId,
+            target, [selected], [], CloudJobPhase.Pending, CloudProtectionDisposition.Held, 0, now, "", now, false);
+        Save(document with { Jobs = document.Jobs.Add(job) });
+        return job;
+    }
     public HistoryCloudJob RegisterCatalogPublication(HistoryCommitPack pack, CloudJobTarget target)
     {
         Add(Read(), "manual", pack, target, [], CloudJobPhase.Pending, false, metadataOnly: true);
@@ -343,18 +362,26 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         }
     }
     public ImmutableArray<RepresentationId> ProtectedRoots()
-        => [.. Read().Jobs.Where(HoldsPayloadProtection).SelectMany(j => j.Representations).Distinct()];
+        => [.. Read().Jobs.Where(HoldsPayloadProtection).SelectMany(j => j.Representations).Concat(history.HandoffSends.ProtectedRoots()).Distinct()];
     private static bool HoldsPayloadProtection(HistoryCloudJob job) => !job.MetadataOnly && job.Protection == CloudProtectionDisposition.Held;
-    public string ProtectionFingerprint() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(Read(), CloudJobJsonContext.Default.HistoryCloudJournalDocument)));
+    public string ProtectionFingerprint()
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(Read(), CloudJobJsonContext.Default.HistoryCloudJournalDocument));
+        foreach (var id in history.HandoffSends.ProtectedRoots().OrderBy(value => value.Value)) hash.AppendData(id.Value.ToByteArray());
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
     public void RequireCleanupSafe()
     {
         var document = Read();
+        _ = history.HandoffSends.Read();
         if (File.Exists(JournalPath + ".attention") || document.Jobs.Any(HoldsPayloadProtection))
             throw new InvalidOperationException("[cloud.intent-reconciliation-required] Pending cloud backups retain local payload protection.");
     }
     public void RequireKnownProtection()
     {
         _ = Read();
+        _ = history.HandoffSends.Read();
         if (File.Exists(JournalPath + ".attention"))
             throw new InvalidOperationException("[cloud.intent-reconciliation-required] Cloud protection evidence needs reconciliation.");
     }

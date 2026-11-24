@@ -59,17 +59,32 @@ internal sealed class ConfigSettingsDraftService
     { target.LastRunUtc = source.LastRunUtc; target.LastExitCode = source.LastExitCode; target.LastErrorMessage = source.LastErrorMessage; }
     private static string Serialize(BackupConfig config) => JsonSerializer.Serialize(config, AppJsonContext.Default.BackupConfig);
     public Task<ConfigSaveResult> CommitAsync() => CommitAsync(default);
-    public async Task<ConfigSaveResult> CommitAsync(System.Threading.CancellationToken token, Action? validateBeforeApply = null)
+    public Task<ConfigSaveResult> CommitAsync(System.Threading.CancellationToken token, Action? validateBeforeApply = null)
+        => CommitCoreAsync(token, validateBeforeApply, null, null);
+
+    internal Task<ConfigSaveResult> CommitHandoffSourceAsync(ConfirmedHandoffSourceBinding confirmed,
+        NativeHistoryConfigurationOperationGate.Lease operation, System.Threading.CancellationToken token)
+        => CommitCoreAsync(token, confirmed.ValidatePath, operation, confirmed);
+
+    private async Task<ConfigSaveResult> CommitCoreAsync(System.Threading.CancellationToken token, Action? validateBeforeApply,
+        NativeHistoryConfigurationOperationGate.Lease? operation, ConfirmedHandoffSourceBinding? confirmedHandoff)
     {
         ConflictSections = [];
         var submitted = BackupConfigCloneService.CloneForRuntimeMutation(Draft, I18n.GetString("Common_Failed"));
 #if NATIVE_ARTIFACT_ACCEPTANCE
         await Development.NativeArtifactAcceptance.PauseUiFixtureAsync("settings-save", token);
 #endif
-        await using var gate = await NativeHistoryConfigurationOperationGate.EnterAsync(_original.Id, token);
+        await using var gate = operation is null ? await NativeHistoryConfigurationOperationGate.EnterAsync(_original.Id, token) : null;
+        operation?.Require(new(_original.Id));
         RefreshBackupTimesAfterOperation();
         var configs = ConfigService.CurrentConfig.BackupConfigs;
         var current = configs.FirstOrDefault(c => c.Id == _original.Id);
+        if (confirmedHandoff is null && HistoryHandoffNewLocationState.HasPending(_original.Id))
+            return Failed(ConfigProjectSaveFailureKind.StaleRevision, I18n.GetString("HistoryHandoff_NewBindingPending"));
+        if (confirmedHandoff is { } confirmed && (!confirmed.Intent.Receipt.ConfigId.Matches(_original.Id)
+            || HistoryHandoffNewLocationState.Read(_original.Id)?.IntentId != confirmed.Intent.IntentId
+            || submitted.SourceFolders.Count(confirmed.IsSource) != 1))
+            return Failed(ConfigProjectSaveFailureKind.StaleRevision, I18n.GetString("HistoryHandoff_Changed"));
         if (current is null || !ReferenceEquals(current, _original) || Serialize(current) != _expected)
         {
             ConflictSections = current is null ? ["Deleted"] : ConfigDraftComparison.ChangedSections(_expected, Serialize(current));
@@ -125,7 +140,7 @@ internal sealed class ConfigSettingsDraftService
             if (changedSources.Length > 0)
             {
                 var problem = await Task.Run(() => BackupSetupCoordinator.ValidateSources(submitted, changedSources,
-                    submitted.SourceFolders.Except(changedSources)), token);
+                    submitted.SourceFolders.Except(changedSources), confirmedHandoff: confirmedHandoff), token);
                 if (problem.Length != 0)
                     return Failed(ConfigProjectSaveFailureKind.SourcePathOverlap, problem, submitted.DestinationPath);
             }
@@ -164,7 +179,7 @@ internal sealed class ConfigSettingsDraftService
             await CloudSyncService.CloseCloudAdmissionAsync(current, token);
         var cloudRuntime = cloudChanged ? await History.Application.NativeHistoryCoreGateway.EnsureReadyAsync(current, token) : null;
         await using var cloudGate = cloudRuntime is not null ? await cloudRuntime.MutationGate.EnterAsync(token) : null;
-        replacement.ConfigRevision = Guid.NewGuid().ToString("N");
+        replacement.ConfigRevision = confirmedHandoff?.Revision ?? Guid.NewGuid().ToString("N");
         var index = configs.IndexOf(current);
         try { await ConfigEditTransaction.ApplyAsync(() =>
         {

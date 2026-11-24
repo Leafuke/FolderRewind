@@ -181,6 +181,15 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
     private string TemporaryRoot => Path.Combine(context.TaskRoot, "native-transfers");
+
+    internal async Task<byte[]?> ReadHandoffReceiptAsync(HistoryHandoffReceipt receipt, CancellationToken token)
+    {
+        try { return await ReadBytesAsync(Append(HistoryHandoffReceiptCodec.Key(receipt)), token, HistoryHandoffReceiptCodec.MaximumBytes).ConfigureAwait(false); }
+        catch (RcloneProcessException error) when (error.ExitCode is 3 or 4 && CloudFailurePresentation.Kind(error) is "Unknown" or "History") { return null; }
+    }
+
+    internal Task WriteHandoffReceiptOnceAsync(HistoryHandoffReceipt receipt, byte[] canonical, CancellationToken token)
+        => WriteOnceAsync(Append(HistoryHandoffReceiptCodec.Key(receipt)), canonical, token);
 }
 
 [JsonSerializable(typeof(HistoryReplicaManifest))]

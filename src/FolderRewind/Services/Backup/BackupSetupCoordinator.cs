@@ -45,7 +45,7 @@ public static class BackupSetupCoordinator
     }
 
     internal static string ValidateSources(BackupConfig config, IEnumerable<ManagedFolder> sources, IEnumerable<ManagedFolder> retained,
-        string? destination = null)
+        string? destination = null, ConfirmedHandoffSourceBinding? confirmedHandoff = null)
     {
         destination ??= config.DestinationPath;
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -58,7 +58,8 @@ public static class BackupSetupCoordinator
         }
         foreach (var source in sources)
         {
-            if (!Path.IsPathFullyQualified(source.Path) || !Directory.Exists(source.Path)) return I18n.GetString("Setup_SourceUnavailable");
+            if (!Path.IsPathFullyQualified(source.Path) || !Directory.Exists(source.Path) && confirmedHandoff?.IsSource(source) != true)
+                return I18n.GetString("Setup_SourceUnavailable");
             if (BackupSourceRootSafetyPolicy.IsBroadRoot(source.Path) && source.SourceScope.Mode == BackupSourceScopeMode.All)
                 return I18n.GetString("Setup_BroadRoot");
             if (!roots.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source.Path)))
