@@ -15,13 +15,22 @@ namespace FolderRewind.Views;
 
 public sealed partial class CloudProjectPage : Page
 {
-    private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
-        => ContentLayout.Width = Math.Min(860, Math.Max(0, e.NewSize.Width - 48));
     public CloudSetupViewModel ViewModel { get; } = new();
     private bool _refreshing, _active;
     private long _navigation;
     public InfoBarSeverity Severity(int value) => (InfoBarSeverity)value;
     public CloudProjectPage() => InitializeComponent();
+    private void OnProjectColumnsSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool wide = e.NewSize.Width >= 840;
+        ProjectColumns.ColumnSpacing = wide ? 24 : 0;
+        StatusColumn.Width = wide ? new GridLength(0.65, GridUnitType.Star) : new GridLength(0);
+        Grid.SetColumn(StatusCard, wide ? 1 : 0);
+        Grid.SetRow(StatusCard, wide ? 0 : 1);
+        Grid.SetRowSpan(StatusCard, wide ? 2 : 1);
+        Grid.SetRow(ProjectOperations, wide ? 1 : 2);
+    }
+
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e); _active = true;
@@ -56,7 +65,11 @@ public sealed partial class CloudProjectPage : Page
     private void Refresh()
     {
         _refreshing = true;
-        ProjectSummary.Text = I18n.Format("CloudStatus_ProjectConnection", ViewModel.ProjectName, ViewModel.CurrentConnectionSummary, ViewModel.RemoteRoot, ViewModel.AutomaticSummary);
+        ProjectNameText.Text = ViewModel.ProjectName;
+        var connection = I18n.Format("CloudStatus_ConnectionLine", ViewModel.CurrentConnectionSummary);
+        ProjectSummary.Text = string.IsNullOrWhiteSpace(ViewModel.RemoteRoot)
+            ? string.Join(Environment.NewLine, connection, ViewModel.AutomaticSummary)
+            : string.Join(Environment.NewLine, connection, I18n.Format("CloudStatus_LocationLine", ViewModel.RemoteRoot), ViewModel.AutomaticSummary);
         Automatic.SelectedIndex = ViewModel.AutomaticPublicationMode;
         Automatic.IsEnabled = ViewModel.CanEdit; Bindings.Update(); _refreshing = false;
     }

@@ -13,8 +13,6 @@ namespace FolderRewind.Views;
 
 public sealed partial class CloudRecoveryPage : Page
 {
-    private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
-        => ContentLayout.Width = Math.Min(860, Math.Max(0, e.NewSize.Width - 48));
     private CloudWizardSession? _session;
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMinutes(15) };
     private bool _active;

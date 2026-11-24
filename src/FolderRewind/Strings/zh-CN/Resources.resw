@@ -7741,10 +7741,8 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudJob_ProtectionAbandoned" xml:space="preserve"><value>已按你的选择结束此任务的文件保留。</value></data>
   <data name="CloudRecovery_Identity" xml:space="preserve"><value>项目 ID：{0}
 版本 ID：{1}</value></data>
-  <data name="CloudStatus_ProjectConnection" xml:space="preserve"><value>项目：{0}
-连接：{1}
-位置：{2}
-{3}</value></data>
+  <data name="CloudStatus_ConnectionLine" xml:space="preserve"><value>连接：{0}</value></data>
+  <data name="CloudStatus_LocationLine" xml:space="preserve"><value>位置：{0}</value></data>
   <data name="CloudRecovery_Cancel.Content" xml:space="preserve"><value>取消当前操作</value></data>
   <data name="CloudRecovery_Cancel.AutomationProperties.Name" xml:space="preserve"><value>取消当前云端检查、读取或恢复操作</value></data>
   <data name="SettingsProject_ReloadChangesBody" xml:space="preserve"><value>重新加载将放弃这些未保存的编辑：{0}。随后显示项目的最新设置。</value></data>
@@ -8228,7 +8226,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="CloudProjectSettings_Browse.Content" xml:space="preserve"><value>查看云端项目设置</value></data>
   <data name="CloudProjectSettings_Retry.Content" xml:space="preserve"><value>重试设置发布</value></data>
   <data name="CloudProjectSettings_Title" xml:space="preserve"><value>便携项目设置</value></data>
-  <data name="CloudProjectSettings_Consent" xml:space="preserve"><value>保存已选择的可携字段</value></data>
+  <data name="CloudProjectSettings_Consent" xml:space="preserve"><value>保存</value></data>
   <data name="CloudProjectSettings_Off" xml:space="preserve"><value>此设备尚未授权发布项目设置。</value></data>
   <data name="CloudProjectSettings_On" xml:space="preserve"><value>所选项目设置在对应版本发布成功后单独发布。</value></data>
   <data name="CloudProjectSettings_ProjectName" xml:space="preserve"><value>项目名称</value></data>
@@ -8246,7 +8244,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="CloudProjectSettings_Published" xml:space="preserve"><value>已核对云端项目设置。</value></data>
   <data name="CloudProjectSettings_Stale" xml:space="preserve"><value>项目设置预览已过期，请重新检查。</value></data>
   <data name="CloudProjectSettings_NotAvailable" xml:space="preserve"><value>目的机尚不支持所选类型或规则。</value></data>
-  <data name="CloudProjectSettings_Disable" xml:space="preserve"><value>关闭设置发布</value></data>
+  <data name="CloudProjectSettings_Disable" xml:space="preserve"><value>关闭发布</value></data>
   <data name="CloudProjectSettings_SelectSnapshot" xml:space="preserve"><value>选择云端候选</value></data>
   <data name="CloudProjectSettings_Review" xml:space="preserve"><value>查看差异</value></data>
   <data name="CloudProjectSettings_Current" xml:space="preserve"><value>本机值</value></data>
@@ -8260,7 +8258,6 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="CloudProjectSettings_FilterAny" xml:space="preserve"><value>任意项</value></data>
   <data name="CloudProjectSettings_FilterFile" xml:space="preserve"><value>文件</value></data>
   <data name="CloudProjectSettings_FilterDirectory" xml:space="preserve"><value>目录</value></data>
-  <data name="CloudProjectSettings_AwaitingReadback" xml:space="preserve"><value>版本任务已成功，项目设置正在等待读回核验。</value></data>
   <data name="HistoryPage_ReceiveHandoff.Text" xml:space="preserve"><value>接收世界进度</value></data>
   <data name="HistoryHandoff_ReceiveTitle" xml:space="preserve"><value>接收世界进度</value></data>
   <data name="HistoryHandoff_Reading" xml:space="preserve"><value>正在读取已交接的进度…</value></data>
@@ -8292,6 +8289,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="HistoryHandoff_RestoreCopy" xml:space="preserve"><value>在新目录恢复副本</value></data>
   <data name="HistoryHandoff_CopyReview" xml:space="preserve"><value>将核验完成的版本恢复为独立副本，以便在合适的游戏实例中试开。</value></data>
   <data name="HistoryHandoff_Copied" xml:space="preserve"><value>已将世界副本恢复到 {0}。</value></data>
+  <data name="CloudProjectSettings_AwaitingReadback" xml:space="preserve"><value>版本任务已成功，项目设置正在等待读回核验。</value></data>
   <data name="History_HandoffSendCurrent.Text" xml:space="preserve"><value>发送当前世界进度</value></data>
   <data name="History_HandoffSendMerged.Text" xml:space="preserve"><value>发送此合并结果</value></data>
   <data name="History_HandoffOutbox.Text" xml:space="preserve"><value>待发送的世界接力</value></data>

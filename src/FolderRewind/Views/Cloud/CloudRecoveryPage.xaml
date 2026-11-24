@@ -1,6 +1,12 @@
-<Page SizeChanged="OnPageSizeChanged" x:Class="FolderRewind.Views.CloudRecoveryPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<Page xmlns:views="using:FolderRewind.Views" x:Class="FolderRewind.Views.CloudRecoveryPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:FolderRewind.Controls">
- <ScrollViewer AutomationProperties.AutomationId="CloudRecoveryPageScroll" Padding="24"><StackPanel x:Name="ContentLayout" Spacing="16" MaxWidth="860" HorizontalAlignment="Stretch">
+ <ScrollViewer AutomationProperties.AutomationId="CloudRecoveryPageScroll" HorizontalContentAlignment="Stretch"
+                HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <Grid views:PageLayout.ResponsivePadding="True">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="860"/>
+            </Grid.ColumnDefinitions>
+   <StackPanel Spacing="16">
   <TextBlock x:Uid="CloudWizard_RecoveryTitle" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"/>
   <TextBlock x:Uid="CloudSetup_RecoveryScope" TextWrapping="Wrap"/>
   <StackPanel x:Name="StartupFailure" Visibility="Collapsed" Spacing="12">
@@ -40,5 +46,7 @@
    <Button x:Uid="CloudWizard_BackToConnection" Click="OnBack"/>
   </StackPanel>
   <Button x:Uid="CloudWizard_Finish" Click="OnFinish"/>
- </StackPanel></ScrollViewer>
+   </StackPanel>
+  </Grid>
+    </ScrollViewer>
 </Page>
