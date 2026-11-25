@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -118,7 +119,10 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
                 if (response.Required("instanceId") != _instance || response.Required("rid") != query.Required("rid")
                     || response["ok"]?.GetValue<bool>() != true) throw new IOException("Interop route verification failed.");
                 Volatile.Write(ref _sender,sender);
+                RetireExitedDescriptors();
+                using var process = Process.GetCurrentProcess();
                 var descriptor = new JsonObject { ["format"] = 1, ["product"] = "folderrewind",
+                    ["pid"] = process.Id, ["processStartUtc"] = process.StartTime.ToUniversalTime().ToString("O"),
                     ["domainId"] = DomainId, ["instanceId"] = _instance, ["label"] = "FolderRewind", ["protocolMajor"] = 3 };
                 AtomicFileService.Write(Descriptor, stream => stream.Write(MinecraftWire.Utf8.GetBytes(MinecraftWire.Encode(descriptor))));
                 if (offlineReported) LogService.LogInfo("Minecraft interop connection restored.", "KnotLink");
@@ -137,6 +141,34 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
             try { await Task.Delay(TimeSpan.FromSeconds(delay + Random.Shared.NextDouble()),_token).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
             delay = Math.Min(30,delay*2);
+        }
+    }
+
+    private void RetireExitedDescriptors()
+    {
+        var directory = Path.GetDirectoryName(Descriptor)!;
+        if (!Directory.Exists(directory)) return;
+        foreach (var file in Directory.EnumerateFiles(directory,"*.json"))
+        {
+            try
+            {
+                var d = MinecraftWire.Parse(File.ReadAllText(file, MinecraftWire.Utf8));
+                if ((string?)d["product"] != "folderrewind" || (string?)d["domainId"] != DomainId ||
+                    Path.GetFileNameWithoutExtension(file) != d.Uuid("instanceId") ||
+                    d["pid"] is not JsonValue pid || !pid.TryGetValue<int>(out var processId) || processId <= 0 ||
+                    !DateTimeOffset.TryParseExact((string?)d["processStartUtc"],"O",null,
+                        System.Globalization.DateTimeStyles.None,out var started)) continue;
+                try
+                {
+                    using var owner = Process.GetProcessById(processId);
+                    if (owner.StartTime.ToUniversalTime() == started.UtcDateTime) continue;
+                }
+                catch (ArgumentException) { /* The recorded process no longer exists. */ }
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InteropError
+                or System.ComponentModel.Win32Exception or InvalidOperationException)
+            { /* Unverified ownership never authorizes deleting a discovery record. */ }
         }
     }
 

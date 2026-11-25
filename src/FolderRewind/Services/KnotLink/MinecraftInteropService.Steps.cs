@@ -13,7 +13,7 @@ namespace FolderRewind.Services.KnotLink;
 internal sealed partial class MinecraftInteropService
 {
     internal sealed class Work(MinecraftInteropService host, string id, string kind, string target,
-        string? initiator) : ICorrelatedOperationSteps
+        string? initiator, string? actionBinding = null) : ICorrelatedOperationSteps
     {
         internal TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal string Id => id;
@@ -111,6 +111,10 @@ internal sealed partial class MinecraftInteropService
             var physical = MinecraftTargetGuard.Canonical(physicalRoot);
             var peers = host._bindings.Values.Where(b => b.Target == ConfigId + "/" + folderId.ToString("D")
                 && SameRoot(MinecraftTargetGuard.Canonical(b.Root), physical)).ToArray();
+            // A submitting game has already proved this exact binding. A stale binding from
+            // an earlier JVM must neither take its action nor prevent the new owner from saving.
+            if (actionBinding is not null && target == ConfigId + "/" + folderId.ToString("D"))
+                peers = peers.Where(b => b.Session == initiator && b.Id == actionBinding).ToArray();
             if (peers.Length != 1) throw new InteropError(peers.Length == 0 ? "stale_binding" : "target_ambiguous");
             var peer = peers[0];
             Pending p;
@@ -120,6 +124,11 @@ internal sealed partial class MinecraftInteropService
                     || (stepKind == "thaw" && (releasesStepId is null || !_acks.TryGetValue(releasesStepId.Value.ToString("D"),out var prior)
                         || prior.Session != peer.Session || prior.Outcome != "frozen")))
                     throw new InteropError("step_conflict");
+                if (stepKind == "open")
+                {
+                    var guard = NativeHistoryRestoreOrchestrator.Current?.Guard ?? throw new InteropError("target_unverified");
+                    guard.PrepareOpen(physicalRoot);
+                }
                 _observers.Add(peer.Session);
                 _step = p = new(peer,stepKind,releasesStepId);
                 Update(s => { s["phase"] = stepKind == "open" ? "postAction" : "waitingGame"; ProjectStep(s,peer.Session); });
@@ -143,6 +152,8 @@ internal sealed partial class MinecraftInteropService
                 lock (_gate)
                 {
                     _step = null;
+                    if (!p.Claimed && stepKind is "saveAndFreeze" or "saveAndExit")
+                        host._bindings.TryRemove(new KeyValuePair<string, Binding>(peer.Session, peer));
                     Update(s => { s.Remove("step"); if (stepKind == "open" && !p.Done.Task.IsCompletedSuccessfully) s["followUp"] = "unconfirmed"; });
                 }
             }

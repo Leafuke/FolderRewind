@@ -85,21 +85,29 @@ def run(args):
         binding = dict(sessionId=session, environment="integrated", worldRoot=str(world))
         target, = query("match", binding)["targets"]
         assert target["scope"] == "world"
+        unrelated = root / "other-world"
+        unrelated.mkdir()
+        assert query("match", dict(binding, worldRoot=str(unrelated)))["targets"] == []
         target_ref = target["targetRef"]
         bound = query("bind", dict(binding, targetRef=target_ref))
         peer = dict(sessionId=session, bindingId=bound["bindingId"])
         visited = []
+        finished = []
         def operate(kind, options, game_lock):
             op = str(uuid.uuid4())
             submit = dict(peer, operationId=op, admissionRef=query("hello", {})["admissionRef"],
                           kind=kind, targetRef=target_ref, options=options)
             query("submit", submit)
             query("submit", submit)  # Lost first ACK, same intent.
+            if kind == "backup":
+                conflict = dict(submit, options=dict(options, comment="different intent"))
+                assert call(ports[2], instance, "submit", conflict)["error"]["code"] == "request_conflict"
             limit = time.monotonic() + 95
             while time.monotonic() < limit:
                 snap = query("get", dict(operationId=op, sessionId=session))
                 if snap["state"] in {"finished", "unresolved"}:
                     assert snap["state"] == "finished" and snap["result"]["outcome"] == "succeeded", snap
+                    finished.append((op,snap["result"]))
                     return snap["result"]
                 step = snap.get("step")
                 if step:
@@ -131,7 +139,25 @@ def run(args):
         assert visited.count("saveAndFreeze") == visited.count("thaw") >= 2, visited
         (work / "interop.done").touch()
         assert children[-1].wait(timeout=20) == 0
-        print("PASS Host + exact MineRewind: bind, duplicate admission/ACK, backup, protection, restore and reopen.", visited)
+        (work / "interop.done").unlink()
+        request = json.loads(request_file.read_text())
+        request["Phase"] = "reopen"
+        request_file.write_text(json.dumps(request))
+        children.append(subprocess.Popen([str(args.host.resolve()), "--native-artifact-acceptance", str(request_file)],
+            cwd=args.host.resolve().parent, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
+        deadline = time.monotonic() + 60
+        while not (endpoints := list((work / "interop/endpoints").glob("*.json"))):
+            if children[-1].poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("Host did not republish its endpoint on restart")
+            time.sleep(.1)
+        descriptor = json.loads(endpoints[0].read_text(encoding="utf-8-sig"))
+        assert descriptor["instanceId"] != instance and descriptor["domainId"] == hello["domainId"]
+        instance = descriptor["instanceId"]
+        for op, result in finished:
+            assert query("get", {"operationId":op})["result"] == result
+        (work / "interop.done").touch()
+        assert children[-1].wait(timeout=20) == 0
+        print("PASS Host + exact MineRewind: binding, duplicate/conflicting submissions, backup, protection, restore, reopen, and receipts after restart.", visited)
     finally:
         for p in reversed(children):
             if p.poll() is None:

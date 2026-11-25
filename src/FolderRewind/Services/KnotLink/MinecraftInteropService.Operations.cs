@@ -123,7 +123,7 @@ internal sealed partial class MinecraftInteropService
                     return queued;
                 });
                 if (!reserved.New) return reserved.Snapshot;
-                var work = new Work(this,id,kind,targetRef,session);
+                var work = new Work(this,id,kind,targetRef,session,bound?.Target == targetRef ? bound.Id : null);
                 _work[id] = work;
                 var job = Task.Run(async () =>
                 {

@@ -57,13 +57,34 @@ public sealed class MinecraftInteropReceiptTests
     }
 
     [TestMethod]
+    public void RestartPreservesTheDiskDecisionAndRejectsConflictingAcknowledgements()
+    {
+        var id = Guid.NewGuid().ToString("D");
+        var ack = new JsonObject { ["operationId"] = id, ["stepId"] = Guid.NewGuid().ToString("D"),
+            ["sessionId"] = Guid.NewGuid().ToString("D"), ["verb"] = "ack", ["outcome"] = "released" };
+        using (var first = new MinecraftReceipts(_directory))
+        {
+            first.Reserve(id,Intent(),() => new JsonObject { ["operationId"] = id, ["kind"] = "restore",
+                ["state"] = "running", ["rev"] = 1L, ["disk"] = "committed", ["reopen"] = "eligible" });
+            first.Change(id,s => s["phase"] = "postAction",ack);
+        }
+        using var restarted = new MinecraftReceipts(_directory);
+        var recovered = restarted.PriorAck(id,ack)!;
+        Assert.AreEqual("committed",recovered.Required("disk"));
+        Assert.AreEqual("blocked",recovered.Required("reopen"));
+        Assert.AreEqual("unresolved",recovered.Required("state"));
+        ack["outcome"] = "failed";
+        Assert.ThrowsExactly<InteropError>(() => restarted.PriorAck(id,ack));
+    }
+
+    [TestMethod]
     public void SharedWireExamplesRoundTripWithoutBrokerDelimiters()
     {
         var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"Fixtures","MinecraftInteropV3","wire.json")))!;
         foreach (var message in fixture["messages"]!.AsArray().Select(x => x!.AsObject()))
         {
             var wire = MinecraftWire.Encode(message);
-            Assert.IsFalse(wire.Contains('&'));
+            Assert.DoesNotContain("&",wire);
             Assert.IsTrue(JsonNode.DeepEquals(message,MinecraftWire.Parse(wire)));
         }
         foreach (var item in fixture["strings"]!.AsArray())
