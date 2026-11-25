@@ -1,6 +1,8 @@
 using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.Models;
+using FolderRewind.Interop;
+using FolderRewind.Services.KnotLink;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Services.Plugins.V3;
 using System;
@@ -41,9 +43,19 @@ public static partial class BackupService
             var blocked = BackupTransactionExecutionResult.Blocked(I18n.GetString("OperationDiagnostic_ApplicationClosing"));
             batch.Complete(blocked); return blocked;
         }
+        using var localInterop = !internalCapture && config is not null && requestedFolders is not null
+            ? MinecraftInteropService.EnterLocal(requestedFolders.Count == 1 ? "backup" : "backupAll",config.Id,requestedFolders) : null;
+        MinecraftTargetGuard? readGuard = null;
         try
         {
             invocationOptions ??= BackupInvocationOptions.Default;
+            if (!internalCapture && config is not null && requestedFolders is { Count: > 0 } &&
+                (MinecraftInteropService.Active.Value is not null ||
+                 System.IO.Directory.Exists(MinecraftInteropService.GuardDirectory) &&
+                 System.IO.Directory.EnumerateFiles(MinecraftInteropService.GuardDirectory,"*.json").Any()))
+                readGuard = MinecraftTargetGuard.Acquire(MinecraftInteropService.GuardDirectory,
+                    MinecraftInteropService.Current?.DomainId ?? config.Id, MinecraftInteropService.Active.Value?.GuidId ?? Guid.NewGuid(),
+                    requestedFolders.Select(f => f.Path), readOnly: true);
             using var restoreCapture = NativeRestoreSafetyCaptureContext.TryEnter(config!, requestedFolders!,
                 invocationOptions, safetySnapshotIntent, existingOperation);
             if (restoreCapture is not null)
@@ -104,6 +116,7 @@ public static partial class BackupService
                 }
                 if (retryAdmission) continue;
                 batch.Complete(result);
+                localInterop?.FinishBackup(result, invocationOptions.Protect);
                 HistoryMaintenanceService.Start();
                 return result;
             }
@@ -124,6 +137,7 @@ public static partial class BackupService
             if (operation.ResultReported) NotificationService.MarkExceptionReported(error);
             throw;
         }
+        finally { readGuard?.Release(); }
     }
 
     private sealed class BackupNotificationBatch : IDisposable

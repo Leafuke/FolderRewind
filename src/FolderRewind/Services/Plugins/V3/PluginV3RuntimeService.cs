@@ -71,6 +71,7 @@ public static class PluginV3RuntimeService
 
     private static void LogTransition(string transition, PluginId pluginId, PluginRuntimeTransitionResult result)
     {
+        if (result.Success) KnotLink.MinecraftInteropService.InvalidateBindings(pluginId);
         using var scope = new NotificationOperationScope(new(Models.NotificationTargetKind.Configuration),
             context: new("", "PluginLifecycle", PluginId: pluginId.Value, Capability: transition));
         LogService.Log($"event=plugin.transition; action={transition}; plugin={pluginId}; outcome={result.Outcome}; state={result.State}; cleanupOutcome={result.CleanupOutcome}; requiresRestart={result.RequiresRestart}; "

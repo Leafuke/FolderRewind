@@ -247,7 +247,8 @@ public static class NativeHistoryCoreGateway
         var committed = await runtime.Commit.CommitAsync(new HistoryCommitRequest(
             configSnapshot,
             new HistoryBackupInvocation(
-                RunId.New(), startedAtUtc, DateTimeOffset.UtcNow, kind, HistoryProvenance.Native("app"), comment ?? string.Empty),
+                intent == HistoryCommitIntent.AdvanceBranch && FolderRewind.Services.KnotLink.MinecraftInteropService.Active.Value is { Kind: "backup" or "backupAll" } work
+                    ? new RunId(work.GuidId) : RunId.New(), startedAtUtc, DateTimeOffset.UtcNow, kind, HistoryProvenance.Native("app"), comment ?? string.Empty),
             workspace,
             normalized,
             branchCreationIntent: preservation?.Branch,

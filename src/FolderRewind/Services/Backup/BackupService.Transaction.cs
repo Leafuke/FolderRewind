@@ -340,7 +340,7 @@ public static partial class BackupService
                     preservation?.Intent, strictHandoff?.Commit.RequireStopped).ConfigureAwait(false);
                 if (PluginV3BackupRunOwner.Current is { } run)
                 {
-                    run.ReportSourceReadCompleted(Guid.Parse(folder.Id));
+                    await run.ReportSourceReadCompletedAsync(Guid.Parse(folder.Id), cancellationToken).ConfigureAwait(false);
                     var warnings = run.DiagnosticsForSource(Guid.Parse(folder.Id)).Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
                     if (warnings.Length > 0)
                     {

@@ -118,7 +118,7 @@ namespace FolderRewind.Services
             return false;
         }
 
-        private static bool TryCreateBackupOperationConfig(KnotLinkCommandRequest request, BackupConfig source,
+        internal static bool TryCreateBackupOperationConfig(KnotLinkCommandRequest request, BackupConfig source,
             out BackupConfig effectiveConfig, out string error)
         {
             if (!KnotLinkBackupOverrideService.TryCreateEffectiveConfig(request, source, out effectiveConfig, out error)) return false;

@@ -50,7 +50,7 @@ public static partial class BackupService
         if (view.IsCopy && PluginV3BackupRunOwner.Current is { } run)
         {
             var source = config.SourceFolders.SingleOrDefault(f => StringComparer.OrdinalIgnoreCase.Equals(f.Path, input.OriginalRoot));
-            if (source is not null) run.ReportSourceReadCompleted(Guid.Parse(source.Id));
+            if (source is not null) await run.ReportSourceReadCompletedAsync(Guid.Parse(source.Id),token).ConfigureAwait(false);
         }
         return view;
     }

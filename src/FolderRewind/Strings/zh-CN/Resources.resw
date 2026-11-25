@@ -8332,4 +8332,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="HistoryHandoff_ChangeSummary" xml:space="preserve"><value>新增 {0} 项，修改 {1} 项，移除 {2} 项</value></data>
   <data name="HistoryHandoff_DiffUnavailable" xml:space="preserve"><value>目前无法读取可比较的本机版本。</value></data>
   <data name="HistoryHandoff_MergeCheckoutRequired" xml:space="preserve"><value>请先将所选合并结果检出到此世界，再退出 Minecraft 并重试发送。</value></data>
+  <data name="MinecraftInterop_UpgradeRequired" xml:space="preserve">
+    <value>请更新 MineRewind 和 MineBackup-Mod，再使用 FolderRewind 联动此世界。</value>
+  </data>
 </root>

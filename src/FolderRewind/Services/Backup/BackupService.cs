@@ -669,7 +669,8 @@ namespace FolderRewind.Services
                             var view = await captureInput.PrepareForModeAsync(plan.Input.AddedFiles.Concat(plan.Input.ModifiedFiles),
                                 runtimeConfig.Archive.SourceReadMode, protect: true, CaptureTemporaryRoot, cancellationToken).ConfigureAwait(false);
                             LogCaptureInput(view, view.IsCopy ? "copy" : "protected_direct", runtimeConfig.Id);
-                            if (view.IsCopy) PluginV3BackupRunOwner.Current?.ReportSourceReadCompleted(Guid.Parse(folder.Id));
+                            if (view.IsCopy && PluginV3BackupRunOwner.Current is { } copiedRun)
+                                await copiedRun.ReportSourceReadCompletedAsync(Guid.Parse(folder.Id), cancellationToken).ConfigureAwait(false);
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
                             Development.NativeArtifactAcceptance.Observe("native-direct-capture");
 #endif
@@ -809,7 +810,11 @@ namespace FolderRewind.Services
 
             var expiredLiveRead = v3Session.SourceCaptureCancellation.IsCancellationRequested
                 && PluginV3BackupRunOwner.Current?.IsSourceReadCompleted(sourceId.Value) != true;
-            PluginV3BackupRunOwner.Current?.ReportSourceReadCompleted(Guid.Parse(folder.Id));
+            if (PluginV3BackupRunOwner.Current is { } finalRun)
+            {
+                try { await finalRun.ReportSourceReadCompletedAsync(Guid.Parse(folder.Id), requestedCancellation).ConfigureAwait(false); }
+                catch (Exception error) { success = false; task.ErrorMessage = error.Message; }
+            }
             if (!requestedCancellation.IsCancellationRequested && (coordinatedCancellation?.IsCancellationRequested == true
                 || expiredLiveRead))
             {

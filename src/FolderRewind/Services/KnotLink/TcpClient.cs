@@ -33,6 +33,8 @@ namespace FolderRewind.Services.KnotLink
 
         private readonly TimeSpan _heartbeatInterval;
         private readonly KnotLinkFrameFormat _frameFormat;
+        private readonly Encoding _encoding;
+        private readonly int _sizeLimit;
         private TcpClient? _client;
         private NetworkStream? _stream;
         private readonly CancellationTokenSource _cts = new();
@@ -50,10 +52,14 @@ namespace FolderRewind.Services.KnotLink
 
         public KlTcpClient(
             TimeSpan? heartbeatInterval = null,
-            KnotLinkFrameFormat frameFormat = KnotLinkFrameFormat.MagicV2)
+            KnotLinkFrameFormat frameFormat = KnotLinkFrameFormat.MagicV2,
+            bool strictUtf8 = false, int sizeLimit = MaxMessageSize)
         {
             _heartbeatInterval = heartbeatInterval ?? TimeSpan.FromMinutes(3);
             _frameFormat = frameFormat;
+            if (sizeLimit <= 0 || sizeLimit > MaxMessageSize) throw new ArgumentOutOfRangeException(nameof(sizeLimit));
+            _sizeLimit = sizeLimit;
+            _encoding = strictUtf8 ? new UTF8Encoding(false, true) : Encoding.UTF8;
         }
 
         // ---------- 连接 ----------
@@ -78,9 +84,9 @@ namespace FolderRewind.Services.KnotLink
                 throw new ObjectDisposedException(nameof(KlTcpClient));
             if (_stream == null) throw new InvalidOperationException("Not connected.");
 
-            byte[] payload = Encoding.UTF8.GetBytes(data);
-            if (payload.Length > MaxMessageSize)
-                throw new ArgumentException($"Message too large: {payload.Length} > {MaxMessageSize}");
+            byte[] payload = _encoding.GetBytes(data);
+            if (payload.Length > _sizeLimit)
+                throw new ArgumentException($"Message too large: {payload.Length} > {_sizeLimit}");
 
             // 4 字节大端长度头
             byte[] lenBytes = BitConverter.GetBytes(payload.Length);
@@ -141,7 +147,7 @@ namespace FolderRewind.Services.KnotLink
                     while (TryExtractMessage(out byte[]? msgBytes))
                     {
                         if (msgBytes == null) break;
-                        string text = Encoding.UTF8.GetString(msgBytes);
+                        string text = _encoding.GetString(msgBytes);
                         if (text == HeartbeatResponse)
                             continue; // 忽略心跳回复
 
@@ -223,7 +229,7 @@ namespace FolderRewind.Services.KnotLink
                 int msgLen = BitConverter.ToInt32(_lenBuffer, 0);
                 if (BitConverter.IsLittleEndian) msgLen = System.Net.IPAddress.NetworkToHostOrder(msgLen);
 
-                if (msgLen <= 0 || msgLen > MaxMessageSize)
+                if (msgLen <= 0 || msgLen > _sizeLimit)
                 {
                     _recvBuffer.SetLength(0);
                     _recvBuffer.Position = 0;

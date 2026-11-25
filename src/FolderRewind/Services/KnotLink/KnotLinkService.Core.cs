@@ -150,6 +150,11 @@ namespace FolderRewind.Services
                     // role connection, so that low-level state must not redefine whether the
                     // host service completed initialization.
                     _initializationState.Record(senderInitialized, responserInitialized);
+                    if (KnotLinkOnboardingWorkflow.IsLocalHost(host))
+                    {
+                        try { await MinecraftInteropService.StartAsync(ct).ConfigureAwait(false); }
+                        catch (Exception error) { LogService.LogWarning("Minecraft interop endpoint unavailable: " + error.GetType().Name, "KnotLink"); }
+                    }
                     if (IsInitialized)
                     {
                         LogService.Log(I18n.Format("KnotLink_InitSuccess", appId, host));
@@ -224,10 +229,7 @@ namespace FolderRewind.Services
 
         private static async Task<string> HandleQuestionAsync(string question)
         {
-            LogService.Log(I18n.Format("KnotLink_CommandReceived", question));
-            var response = await ProcessCommandAsync(question).ConfigureAwait(false);
-            LogService.Log(I18n.Format("KnotLink_CommandResponse", response));
-            return response;
+            return await ProcessCommandAsync(question).ConfigureAwait(false);
         }
 
         private static Task HandleTransportErrorAsync(string component, Exception exception)
@@ -255,6 +257,7 @@ namespace FolderRewind.Services
             {
                 if (KnotLinkCoordinationChannel.Gate.IsBusy) KnotLinkCoordinationChannel.Gate.MarkUncertain();
                 _isEnabled = false;
+                await MinecraftInteropService.StopAsync().ConfigureAwait(false);
 
                 // 停止所有自动备份任务
                 foreach (var kvp in _activeAutoBackups)
@@ -314,6 +317,8 @@ namespace FolderRewind.Services
         /// </summary>
         public static Task<bool> TryBroadcastEventAsync(string eventData, CancellationToken cancellationToken = default)
         {
+            // v3 outcomes and directed steps are observed through their own receipt.
+            if (MinecraftInteropService.Active.Value is not null) return Task.FromResult(false);
             // An unavailable optional sender has no active protocol state to clean up.
             // Once a channel is owned, failed terminal delivery must still be recorded by its owner.
             var acceptanceTransport = false;

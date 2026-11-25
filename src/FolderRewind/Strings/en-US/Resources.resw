@@ -8332,4 +8332,7 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="HistoryHandoff_ChangeSummary" xml:space="preserve"><value>{0} added, {1} changed, {2} removed</value></data>
   <data name="HistoryHandoff_DiffUnavailable" xml:space="preserve"><value>A comparable local version is unavailable.</value></data>
   <data name="HistoryHandoff_MergeCheckoutRequired" xml:space="preserve"><value>Check out the selected merge result to this world, then exit Minecraft and retry sending it.</value></data>
+  <data name="MinecraftInterop_UpgradeRequired" xml:space="preserve">
+    <value>Update MineRewind and MineBackup-Mod to use this Minecraft world with FolderRewind.</value>
+  </data>
 </root>

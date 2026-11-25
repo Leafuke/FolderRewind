@@ -27,7 +27,9 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
     private readonly Dictionary<Guid, (string Path, string Boundary)> _logicalBindings;
     private readonly CancellationTokenSource _lifetimeCapture;
     private readonly KnotLinkCommandContext? _commandContext;
+    private readonly ConsistencyIntent _intent;
     private readonly HashSet<Guid> _sealedSources = [];
+    private readonly List<PluginDiagnostic> _sealDiagnostics = [];
     private readonly object _sourceState = new();
     private CoordinationSignalGate.Admission? _channel;
     private bool _completed;
@@ -41,15 +43,26 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
     internal CancellationToken ChannelInvalidation => _channel?.Invalidated ?? CancellationToken.None;
     internal string CancellationMessageKey => Session.CaptureCancellation.IsCancellationRequested
         ? "OperationDiagnostic_CoordinationWindowExpired" : "OperationDiagnostic_CoordinationDisconnected";
-    internal IReadOnlyList<PluginDiagnostic> Diagnostics => _channel?.Invalidated.IsCancellationRequested == true
-        ? Session.Diagnostics.Append(new PluginDiagnostic("minerewind.coordination_disconnected", DiagnosticSeverity.Warning,
-            "BackupConsistency", _lease.Context.PluginId.Value, new Dictionary<string, string>())).ToArray() : Session.Diagnostics;
+    internal IReadOnlyList<PluginDiagnostic> Diagnostics
+    {
+        get
+        {
+            lock (_sourceState)
+            {
+                var all = Session.Diagnostics.Concat(_sealDiagnostics);
+                if (_channel?.Invalidated.IsCancellationRequested == true) all = all.Append(new PluginDiagnostic(
+                    "minerewind.coordination_disconnected", DiagnosticSeverity.Warning, "BackupConsistency",
+                    _lease.Context.PluginId.Value, new Dictionary<string,string>()));
+                return all.Distinct().ToArray();
+            }
+        }
+    }
 
     private PluginV3BackupRunOwner(string configId, PluginCapabilityLease<IBackupRunCoordinationCapability> lease,
         IBackupRunCoordinationSession session, Dictionary<Guid, BackupCoordinationSource> sources,
-        Dictionary<Guid, (string Path, string Boundary)> logicalBindings, Guid id)
+        Dictionary<Guid, (string Path, string Boundary)> logicalBindings, Guid id, ConsistencyIntent intent)
     {
-        ConfigId = configId; _lease = lease; Session = session; _sources = sources; OperationId = id;
+        ConfigId = configId; _lease = lease; Session = session; _sources = sources; OperationId = id; _intent = intent;
         SignalOwner = KnotLinkCoordinationChannel.Owner ?? id;
         _commandContext = KnotLinkService.CurrentCommandContext;
         _logicalBindings = logicalBindings;
@@ -79,13 +92,14 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
                 sources.Add(snapshot.FolderId, new(snapshot, new HistoryRestoreBoundaryView(binding)) { LogicalPath = folder.Path });
                 logicalBindings.Add(snapshot.FolderId, (folder.Path, resolution.EffectiveBoundary.Fingerprint));
             }
-            var request = new BackupRunCoordinationRequest(Guid.NewGuid(), PluginV3ModelMapper.ToSnapshot(config), sources.Values.ToArray(),
-                config.ConsistencyIntent == PersistedConsistencyIntent.Require ? ConsistencyIntent.Require : ConsistencyIntent.Prefer);
+            var correlated = MinecraftInteropService.Active.Value;
+            var request = new BackupRunCoordinationRequest(correlated?.GuidId ?? Guid.NewGuid(), PluginV3ModelMapper.ToSnapshot(config), sources.Values.ToArray(),
+                options.Protect || config.ConsistencyIntent == PersistedConsistencyIntent.Require ? ConsistencyIntent.Require : ConsistencyIntent.Prefer);
             using var diagnostics = NotificationOperationScope.EnterChild(c => c with { PluginId = lease.Context.PluginId.Value,
                 Capability = "BackupRunCoordination", CoordinationOperationId = request.OperationId.ToString("D") });
             using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
-            var session = await lease.Capability.CreateSessionAsync(request, lease.Context).ConfigureAwait(false);
-            return new(config.Id, lease, session, sources, logicalBindings, request.OperationId);
+            var session = await lease.Capability.CreateSessionAsync(request, lease.Context with { CorrelatedSteps = MinecraftInteropService.Steps }).ConfigureAwait(false);
+            return new(config.Id, lease, session, sources, logicalBindings, request.OperationId, request.Intent);
         }
         catch { lease.Dispose(); throw; }
     }
@@ -111,11 +125,17 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
     internal IDisposable EnterScope() => new Scope(this);
     internal IEnumerable<PluginDiagnostic> DiagnosticsForSource(Guid source) => Diagnostics.Where(d =>
         !d.Arguments.TryGetValue("folderId", out var id) || id.Equals(source.ToString("D"), StringComparison.OrdinalIgnoreCase));
-    internal void ReportSourceReadCompleted(Guid source)
+    internal async ValueTask ReportSourceReadCompletedAsync(Guid source, CancellationToken token)
     {
-        lock (_sourceState) _sealedSources.Add(source);
+        lock (_sourceState) if (_sealedSources.Contains(source)) return;
         using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
-        Session.ReportSourceReadCompleted(source);
+        if (Session is IAsyncSourceReadCompletion completion)
+        {
+            var diagnostics = await completion.ReportSourceReadCompletedAsync(source,token).ConfigureAwait(false);
+            lock (_sourceState) _sealDiagnostics.AddRange(diagnostics);
+        }
+        else Session.ReportSourceReadCompleted(source);
+        lock (_sourceState) _sealedSources.Add(source);
     }
     internal bool IsSourceReadCompleted(Guid source) { lock (_sourceState) return _sealedSources.Contains(source); }
 
@@ -129,9 +149,9 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         lock (_sourceState) _sealedSources.Remove(source.Folder.FolderId);
         using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _lease.Context.PluginLifetime);
-        var lease = await Session.AcquireSourceAsync(new(resolution.ConfigSnapshot, source.Folder, resolution.Intent)
+        var lease = await Session.AcquireSourceAsync(new(resolution.ConfigSnapshot, source.Folder, _intent)
             { CoordinationOnly = true, RunChannelAdmitted = KnotLinkCoordinationChannel.Gate.IsOwnedBy(SignalOwner) },
-            _lease.Context with { OperationCancellation = lifetime.Token }).ConfigureAwait(false);
+            _lease.Context with { OperationCancellation = lifetime.Token, CorrelatedSteps = MinecraftInteropService.Steps }).ConfigureAwait(false);
         if (lease.IsStableSourceView || !StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(lease.SourcePath), Path.GetFullPath(source.Folder.Path)))
         { await lease.DisposeAsync(); throw new InvalidDataException("Run coordinator replaced its Source."); }
         return lease;
@@ -144,7 +164,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var dispatch = BackupTerminalDispatch.NotRequired;
         var finalOutcome = result.ToPluginResult().Outcome;
-        if (SignalOwner == OperationId)
+        if (SignalOwner == OperationId && MinecraftInteropService.Active.Value is null)
         {
             // Preserve the source-level wire fields, but release no game terminal before the whole batch decides.
             var queued = true;
