@@ -35,7 +35,11 @@ internal sealed class MinecraftTargetGuard
         // Directory replacement changes object identity; the normalized publication location
         // and its ancestors remain part of the exclusion even while the leaf is absent.
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        if (!Directory.Exists(full))
+        try
+        {
+            if ((File.GetAttributes(full) & FileAttributes.Directory) == 0) throw new InteropError("target_unverified");
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             var parent = Path.GetDirectoryName(full) ?? throw new InteropError("target_unverified");
             return Path.Combine(Canonical(parent), Path.GetFileName(full));
@@ -82,11 +86,47 @@ internal sealed class MinecraftTargetGuard
         try
         {
             var guard = AcquireForReplay(directory, new(domain, operationId, targets.ToArray()));
-            guard.Release();
-            return true;
+            try
+            {
+                if (guard.Identity.Roots.Length != 1 || !guard.OpenProofMatches(guard.Identity.Roots[0])) return false;
+                guard.Release();
+                return true;
+            }
+            finally { guard.Detach(); }
         }
         catch (Exception error) when (error is IOException or InteropError or UnauthorizedAccessException) { return false; }
     }
+
+    // The publication root can be atomically replaced by restore. Only the committed
+    // successor may consume this handoff, even if a different world later reuses its path.
+    internal void PrepareOpen(string physicalRoot)
+    {
+        Locked(() =>
+        {
+            var root = Canonical(physicalRoot);
+            if (_owner is null || Identity.Roots.Length != 1 || !string.Equals(root, Identity.Roots[0], StringComparison.OrdinalIgnoreCase)
+                || !JsonNode.DeepEquals(_record, MinecraftWire.Parse(File.ReadAllText(_path, MinecraftWire.Utf8))))
+                throw new InteropError("target_unverified");
+            var proof = OpenProof(root);
+            if (File.Exists(_path + ".open-target"))
+            {
+                if (!OpenProofMatches(root)) throw new InteropError("target_unverified");
+                return;
+            }
+            AtomicFileService.Write(_path + ".open-target", stream => stream.Write(MinecraftWire.Utf8.GetBytes(MinecraftWire.Encode(proof))));
+        });
+    }
+
+    private JsonObject OpenProof(string root)
+    {
+        var identity = WindowsRestoreFileSystem.Identity(root);
+        if (!identity.Directory) throw new InteropError("target_unverified");
+        return new JsonObject { ["domainId"] = Identity.DomainId, ["operationId"] = Identity.OperationId.ToString("D"),
+            ["root"] = root, ["object"] = $"{identity.Volume:x16}/{identity.High:x16}/{identity.Low:x16}" };
+    }
+
+    private bool OpenProofMatches(string root) => File.Exists(_path + ".open-target") &&
+        JsonNode.DeepEquals(OpenProof(root), MinecraftWire.Parse(File.ReadAllText(_path + ".open-target", MinecraftWire.Utf8)));
 
     internal static MinecraftTargetGuard AcquireLegacyRecovery(string directory, string domain, Guid id, string[] paths)
     {
@@ -116,7 +156,9 @@ internal sealed class MinecraftTargetGuard
             foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
             {
                 var other = MinecraftWire.Parse(File.ReadAllText(path, MinecraftWire.Utf8));
-                if (other["format"]?.GetValue<int>() != 1 || other["roots"] is not JsonArray { Count: > 0 } existing)
+                if (other["format"]?.GetValue<int>() != 1 || other["roots"] is not JsonArray { Count: > 0 } existing ||
+                    !string.Equals(other.Uuid("operationId"), Path.GetFileNameWithoutExtension(path), StringComparison.Ordinal) ||
+                    !Guid.TryParseExact(other.Required("domainId"), "D", out _) || (string?)other["access"] is not (null or "read" or "write"))
                     throw new InteropError("target_unverified");
                 if (path.Equals(guard._path, StringComparison.OrdinalIgnoreCase))
                 {
@@ -125,6 +167,8 @@ internal sealed class MinecraftTargetGuard
                     continue;
                 }
                 var reading = (string?)other["access"] == "read";
+                if (existing.Any(item => item?.GetValue<string>() is not { } value || !Path.IsPathFullyQualified(value)))
+                    throw new InteropError("target_unverified");
                 if (reading && (string?)other["product"] == "folderrewind" && (string?)other["domainId"] == domain &&
                     TryRetireAbandonedRead(path)) continue;
                 if (reading && readOnly) continue;
@@ -158,6 +202,7 @@ internal sealed class MinecraftTargetGuard
             {
                 if (!File.Exists(_path) || !JsonNode.DeepEquals(_record, MinecraftWire.Parse(File.ReadAllText(_path, MinecraftWire.Utf8))))
                     throw new InteropError("target_unverified");
+                File.Delete(_path + ".open-target");
                 File.Delete(_path);
             }
             finally { Detach(); }

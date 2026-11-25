@@ -68,6 +68,28 @@ public sealed class MinecraftTargetAdmissionTests
     }
 
     [TestMethod]
+    public void HandoffRequiresTheSamePublishedDirectoryObject()
+    {
+        var guards = Path.Combine(_root, "guards");
+        var world = Directory.CreateDirectory(Path.Combine(_root, "World")).FullName;
+        var old = Path.Combine(_root, "moved-world");
+        var operation = Guid.NewGuid();
+        var guard = MinecraftTargetGuard.Acquire(guards, _domain, operation, [world]);
+        try
+        {
+            guard.PrepareOpen(world);
+            guard.Detach();
+            Directory.Move(world, old);
+            Directory.CreateDirectory(world);
+            Assert.IsFalse(MinecraftTargetGuard.TryFinishHandoff(guards, _domain, operation, [world]));
+            Directory.Delete(world);
+            Directory.Move(old, world);
+            Assert.IsTrue(MinecraftTargetGuard.TryFinishHandoff(guards, _domain, operation, [world]));
+        }
+        finally { guard.Detach(); }
+    }
+
+    [TestMethod]
     public void OnlyAbandonedReadMarkersCanBeRetiredWithoutRecovery()
     {
         var guards = Path.Combine(_root, "guards");
