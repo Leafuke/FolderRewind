@@ -36,14 +36,14 @@ internal static partial class NativeHistoryApplicationService
         return !full.StartsWith(@"\\", StringComparison.Ordinal) && new DriveInfo(Path.GetPathRoot(full)!).DriveType != DriveType.Network;
     }
 
-    internal static MinecraftTargetGuard? AcquireInteropGuard(BackupConfig config, Guid id, IReadOnlyList<string> roots)
+    internal static MinecraftTargetGuard? AcquireInteropGuard(BackupConfig config, Guid id, IReadOnlyList<string> roots, bool readOnly = false)
     {
         if (roots.Count == 0 || !IsInteropWorld(config) && !Directory.Exists(MinecraftInteropService.GuardDirectory))
             return null;
         // Remote filesystems are outside the local interoperability contract. Local aliases are resolved by the guard.
         var local = roots.Where(IsLocalTarget).ToArray();
         if (local.Length != roots.Count && IsInteropWorld(config)) throw new IOException(I18n.GetString("Interop_TargetRecoveryBlocked"));
-        return local.Length == 0 ? null : MinecraftTargetGuard.Acquire(MinecraftInteropService.GuardDirectory, GuardDomain(), id, local);
+        return local.Length == 0 ? null : MinecraftTargetGuard.Acquire(MinecraftInteropService.GuardDirectory, GuardDomain(), id, local, readOnly);
     }
 
     private static HistoryRestoreTargetAdmission? AdmitInteropDestination(BackupConfig config,

@@ -49,13 +49,10 @@ public static partial class BackupService
         try
         {
             invocationOptions ??= BackupInvocationOptions.Default;
-            if (!internalCapture && config is not null && requestedFolders is { Count: > 0 } &&
-                (MinecraftInteropService.Active.Value is not null ||
-                 System.IO.Directory.Exists(MinecraftInteropService.GuardDirectory) &&
-                 System.IO.Directory.EnumerateFiles(MinecraftInteropService.GuardDirectory,"*.json").Any()))
-                readGuard = MinecraftTargetGuard.Acquire(MinecraftInteropService.GuardDirectory,
-                    MinecraftInteropService.Current?.DomainId ?? config.Id, MinecraftInteropService.Active.Value?.GuidId ?? Guid.NewGuid(),
-                    requestedFolders.Select(f => f.Path), readOnly: true);
+            if (!internalCapture && config is not null && requestedFolders is { Count: > 0 })
+                readGuard = NativeHistoryApplicationService.AcquireInteropGuard(config,
+                    MinecraftInteropService.Active.Value?.GuidId ?? Guid.NewGuid(),
+                    requestedFolders.Select(f => f.Path).ToArray(), readOnly: true);
             using var restoreCapture = NativeRestoreSafetyCaptureContext.TryEnter(config!, requestedFolders!,
                 invocationOptions, safetySnapshotIntent, existingOperation);
             if (restoreCapture is not null)
