@@ -5,6 +5,7 @@
 - [领域术语](domain.md)：概念、身份与职责含义。
 - [架构决策](adr/)：仍有效的选择、取舍及替代关系；保留编号。
 - [Minecraft 联动边界](adr/0004-minecraft-backup-degrades-restore-fails-closed.md)：Prefer／Require、运行级协调、恢复占用检查及兼容重置。
+- [Minecraft 联动协议 v3](specifications/minecraft-interop-v3.md) 规定两代软件、MineRewind 与游戏模组的目标绑定、受理回执、停机重开及用户反馈，供协同升级实施。
 - [凭据存储隔离](adr/0010-credential-storage-isolation.md)：任务归属、旧快照兼容与显式新凭据恢复边界。
 - [凭据存储与修订证据](specifications/credential-storage.md)：受管路径边界、静态认证任务隔离与有界修订账本。
 - [历史完整性与恢复](specifications/history-integrity.md)：持久化权威、事务和恢复边界；Source 分支以 ADR 0007 为准。
