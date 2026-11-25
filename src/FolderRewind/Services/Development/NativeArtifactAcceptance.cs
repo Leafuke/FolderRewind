@@ -33,7 +33,8 @@ internal static partial class NativeArtifactAcceptance
         string SevenZip, string Source, string SourceId, bool Encrypted, string? Rclone = null, string? CrashAt = null,
         bool Incremental = true, int Iterations = 1, bool Lifecycle = false, bool Benchmark = false, int PreviousVersions = 0,
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
-        bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false);
+        bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
+        int[]? InteropPorts = null);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -148,6 +149,21 @@ internal static partial class NativeArtifactAcceptance
                 new PluginV3ActivationStore(), manifest));
             if (!activation.Success) throw new InvalidOperationException(JsonSerializer.Serialize(activation.Diagnostics));
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+            if (request.InteropPorts is not null)
+            {
+                config.ArtifactTransformPolicy = null;
+                config.ConsistencyIntent = PersistedConsistencyIntent.Require;
+                KnotLink.MinecraftInteropService.ConfigureIsolatedFixture(Path.Combine(root,"interop"),request.InteropPorts);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+                await KnotLink.MinecraftInteropService.StartAsync(deadline.Token);
+                try
+                {
+                    var done = Path.Combine(root,"interop.done");
+                    while (!File.Exists(done)) await Task.Delay(200,deadline.Token);
+                    return 0;
+                }
+                finally { await KnotLink.MinecraftInteropService.StopAsync(); }
+            }
             if (request.CoordinationReview) return await RunCoordinationReviewAsync(config, root);
             if (request.CoordinationDeadline is not null) return await RunCoordinationDeadlineAsync(config, root, request.CoordinationDeadline);
             if (request.CoordinationLifecycle) return await RunCoordinationLifecycleAsync(config, root);
