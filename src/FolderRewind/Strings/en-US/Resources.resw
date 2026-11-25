@@ -8335,4 +8335,26 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="MinecraftInterop_UpgradeRequired" xml:space="preserve">
     <value>Update MineRewind and MineBackup-Mod to use this Minecraft world with FolderRewind.</value>
   </data>
+  <data name="SettingsPage_MinecraftInteropStatus.Content" xml:space="preserve"><value>Minecraft link status</value></data>
+  <data name="Interop_StatusTitle" xml:space="preserve"><value>Minecraft link status</value></data>
+  <data name="Interop_StatusInput" xml:space="preserve"><value>Enter the operation number shown in the game, or leave it blank to see the ten most recent operations.</value></data>
+  <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>For example, 7b2137a0</value></data>
+  <data name="Interop_EndpointOffline" xml:space="preserve"><value>FolderRewind is not connected to the v3 link service. The entries below show the last recorded state.</value></data>
+  <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind has started its v3 link endpoint.</value></data>
+  <data name="Interop_NoReceipt" xml:space="preserve"><value>No matching record was found. Check the operation number and which software or configuration handled it.</value></data>
+  <data name="Interop_TargetRecoveryBlocked" xml:space="preserve"><value>Keep the world closed. Check this restore in History and verify the original target before opening the world.</value></data>
+  <data name="Interop_ResultUnknown" xml:space="preserve"><value>The outcome is still unconfirmed. Wait before submitting it again.</value></data>
+  <data name="Interop_Queued" xml:space="preserve"><value>Accepted and waiting to start.</value></data>
+  <data name="Interop_Running" xml:space="preserve"><value>In progress.</value></data>
+  <data name="Interop_ScriptStarted" xml:space="preserve"><value>The startup script has run. Check whether the original server is accepting connections.</value></data>
+  <data name="Interop_RestoredRejoinUnknown" xml:space="preserve"><value>The world files were restored. Check Link Status on the world selection screen.</value></data>
+  <data name="Interop_RolledBack" xml:space="preserve"><value>The restore did not finish. The previous world state was restored.</value></data>
+  <data name="Interop_Succeeded" xml:space="preserve"><value>Completed.</value></data>
+  <data name="Interop_Failed" xml:space="preserve"><value>The operation did not complete. See History or Notifications for details.</value></data>
+  <data name="Interop_Cancelled" xml:space="preserve"><value>Cancelled.</value></data>
+  <data name="Interop_KindBackup" xml:space="preserve"><value>Backup</value></data>
+  <data name="Interop_KindRestore" xml:space="preserve"><value>Restore</value></data>
+  <data name="Interop_KindOperation" xml:space="preserve"><value>Operation</value></data>
+  <data name="Interop_InvalidOperationId" xml:space="preserve"><value>Enter at least six characters of the operation number or the full number.</value></data>
+  <data name="Interop_StatusUnavailable" xml:space="preserve"><value>The operation records could not be read. Try again in a moment.</value></data>
 </root>

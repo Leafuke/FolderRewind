@@ -8335,4 +8335,26 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="MinecraftInterop_UpgradeRequired" xml:space="preserve">
     <value>请更新 MineRewind 和 MineBackup-Mod，再使用 FolderRewind 联动此世界。</value>
   </data>
+  <data name="SettingsPage_MinecraftInteropStatus.Content" xml:space="preserve"><value>Minecraft 联动状态</value></data>
+  <data name="Interop_StatusTitle" xml:space="preserve"><value>Minecraft 联动状态</value></data>
+  <data name="Interop_StatusInput" xml:space="preserve"><value>输入游戏中显示的操作号，或留空查看最近十项操作。</value></data>
+  <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>例如 7b2137a0</value></data>
+  <data name="Interop_EndpointOffline" xml:space="preserve"><value>FolderRewind 当前未连接 v3 联动服务。下方显示上次记录的状态。</value></data>
+  <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind 已启动 v3 联动端点。</value></data>
+  <data name="Interop_NoReceipt" xml:space="preserve"><value>没有找到匹配的记录。请核对操作号和当时使用的软件或配置。</value></data>
+  <data name="Interop_TargetRecoveryBlocked" xml:space="preserve"><value>请保持世界关闭。在历史记录中检查这次还原，确认原目标安全后再进入世界。</value></data>
+  <data name="Interop_ResultUnknown" xml:space="preserve"><value>尚未确认这次操作的结果。请先不要重复提交。</value></data>
+  <data name="Interop_Queued" xml:space="preserve"><value>已接收，正在排队。</value></data>
+  <data name="Interop_Running" xml:space="preserve"><value>正在执行。</value></data>
+  <data name="Interop_ScriptStarted" xml:space="preserve"><value>启动脚本已运行。请检查原服务器是否已经可以连接。</value></data>
+  <data name="Interop_RestoredRejoinUnknown" xml:space="preserve"><value>世界文件已还原。请在游戏的世界选择页查看联动状态。</value></data>
+  <data name="Interop_RolledBack" xml:space="preserve"><value>本次还原未完成，已恢复到还原前的状态。</value></data>
+  <data name="Interop_Succeeded" xml:space="preserve"><value>已完成。</value></data>
+  <data name="Interop_Failed" xml:space="preserve"><value>操作未完成。请在历史记录或通知中心查看详情。</value></data>
+  <data name="Interop_Cancelled" xml:space="preserve"><value>已取消。</value></data>
+  <data name="Interop_KindBackup" xml:space="preserve"><value>备份</value></data>
+  <data name="Interop_KindRestore" xml:space="preserve"><value>还原</value></data>
+  <data name="Interop_KindOperation" xml:space="preserve"><value>操作</value></data>
+  <data name="Interop_InvalidOperationId" xml:space="preserve"><value>请输入至少六位的操作号前缀或完整操作号。</value></data>
+  <data name="Interop_StatusUnavailable" xml:space="preserve"><value>暂时无法读取操作记录。请稍后重新查看。</value></data>
 </root>

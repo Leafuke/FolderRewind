@@ -240,6 +240,10 @@
                             </StackPanel>
                         </toolkit:SettingsCard>
 
+                        <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Left">
+                            <Button x:Uid="SettingsPage_MinecraftInteropStatus" AutomationProperties.AutomationId="SettingsMinecraftInteropStatus" Style="{StaticResource SettingsActionRowButtonStyle}" Click="OnMinecraftInteropStatusClick" />
+                        </toolkit:SettingsCard>
+
                         <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
                             <toolkit:SettingsExpander Expanded="OnCommandsExpanded" x:Name="CommandsExpander" x:Uid="SettingsPage_KnotLinkCommands" AutomationProperties.AutomationId="SettingsKnotLinkCommands" IsExpanded="False">
                                 <toolkit:SettingsExpander.Description>
