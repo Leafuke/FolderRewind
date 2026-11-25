@@ -12,6 +12,7 @@
   <ItemGroup>
 
     <None Update="Fixtures\AppUpdate\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Fixtures\MinecraftInteropV3\wire.json" Link="Fixtures\MinecraftInteropV3\wire.json" CopyToOutputDirectory="PreserveNewest" />
 
     <None Update="Fixtures\Legacy182\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures\Legacy196\**\*" CopyToOutputDirectory="PreserveNewest" />
