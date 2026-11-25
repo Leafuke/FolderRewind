@@ -41,7 +41,8 @@ public sealed partial class HistoryRestoreService
     }
 
     private async Task<HistoryRestoreResult> ExecuteTargetVolumeMutationAsync(HistoryRestorePreparationSession session,
-        IReadOnlyList<PreparedRestoreSource> prepared, HistoryWorkspace expected, HistoryWorkspace desired, CancellationToken token)
+        IReadOnlyList<PreparedRestoreSource> prepared, HistoryWorkspace expected, HistoryWorkspace desired, CancellationToken token,
+        HistoryRestoreTargetAdmission? admission)
     {
         var applied = prepared.Select(p => p.Binding.SourceId).ToArray();
         HistoryRestoreTransactionJournal? journal = null;
@@ -66,7 +67,8 @@ public sealed partial class HistoryRestoreService
                 ? (await Merge.MergeTreeManifest.ReadAsync(prepared.Single().StagingDirectory, _ => true, token).ConfigureAwait(false)).Digest : null;
             ValidateCurrentInputs?.Invoke();
             if (BeforeDestinationMutation is { } recheck) await recheck(token).ConfigureAwait(false);
-            journal = session.Freeze(plan, expected, desired, StoppedSource, newTreeDigest);
+            journal = session.Freeze(plan, expected, desired, StoppedSource, newTreeDigest, admission?.Evidence);
+            admission?.Starting(journal.TransactionId);
             ReportRestorePhase("mutation-started", journal.TransactionId);
             var locations = new RestorePlanLocations(plan);
             using (HistoryRestoreFileSystemPlanStore.Execute(plan,
@@ -99,7 +101,7 @@ public sealed partial class HistoryRestoreService
             {
                 var actual = (await _history.WorkspaceStore.LoadAsync(CancellationToken.None).ConfigureAwait(false)).Value;
                 committed = actual is not null && HistoryRestoreTransactionJournalStore.WorkspaceEquals(actual, desired);
-                await _journals.RecoverIncompleteAsync(CancellationToken.None, AcquireStoppedReplay).ConfigureAwait(false); session.Finish();
+                await _journals.RecoverIncompleteAsync(CancellationToken.None, AcquireStoppedReplay, admission).ConfigureAwait(false); session.Finish();
                 if (PublishNewSourceDirectory)
                     committed = (await _history.WorkspaceStore.LoadAsync(CancellationToken.None).ConfigureAwait(false)).Value is { } final
                         && HistoryRestoreTransactionJournalStore.WorkspaceEquals(final, desired);

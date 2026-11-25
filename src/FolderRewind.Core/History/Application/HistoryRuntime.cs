@@ -27,6 +27,8 @@ public sealed record HistoryRuntimeIssue(HistoryRuntimeIssueKind Kind, string Di
 
 public sealed class HistoryRuntime : IAsyncDisposable
 {
+    internal Func<HistoryRestoreTransactionJournal, HistoryRestoreTargetAdmission?, CancellationToken,
+        Task<HistoryRestoreReplayAdmission?>>? AdmitRestoreReplay { get; set; }
     private readonly HistoryPackCodec _codec;
     private readonly SemaphoreSlim _initializationGate = new(1, 1);
     private bool _initialized;

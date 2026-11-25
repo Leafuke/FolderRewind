@@ -29,6 +29,8 @@ public sealed partial class HistoryRestoreService
     internal Func<Services.NativeHistoryConfigurationOperationGate.Lease, CancellationToken, ValueTask<IAsyncDisposable>>? FinalGuardInsideOperation { get; init; }
     internal Func<SourceVersion, CancellationToken, Task>? ValidateVersionTarget { get; init; }
     internal Func<CancellationToken, Task>? BeforeDestinationMutation { get; init; }
+    internal Func<CancellationToken, Task>? BeforeImmediateRollback { get; init; }
+    internal Func<IReadOnlyList<HistoryRestoreSourceBinding>, HistoryRestoreTargetAdmission?>? AdmitDestination { get; init; }
     internal HistoryStoppedRestoreRequirement? StoppedSource { get; init; }
     internal Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? AcquireStoppedReplay { get; init; }
     internal (VersionId Version, RepresentationId Representation)? ConfirmedRepresentation { get; init; }
@@ -469,6 +471,18 @@ public sealed partial class HistoryRestoreService
         Action? beforeCommit = null,
         HistoryRestorePreparationSession? preparationSession = null)
     {
+        using var admission = AdmitDestination?.Invoke(prepared.Select(item => item.Binding).ToArray());
+        var result = await ExecuteAdmittedMutationAsync(prepared, currentWorkspace, desiredWorkspace, cancellationToken,
+            commitPack, desiredCatalog, expectedCatalogRevision, beforeCommit, preparationSession, admission).ConfigureAwait(false);
+        admission?.Observe(result);
+        return result;
+    }
+
+    private async Task<HistoryRestoreResult> ExecuteAdmittedMutationAsync(IReadOnlyList<PreparedRestoreSource> prepared,
+        HistoryWorkspace currentWorkspace, HistoryWorkspace desiredWorkspace, CancellationToken cancellationToken,
+        HistoryCommitPack? commitPack, LocalReplicaCatalog? desiredCatalog, long expectedCatalogRevision,
+        Action? beforeCommit, HistoryRestorePreparationSession? preparationSession, HistoryRestoreTargetAdmission? admission)
+    {
         using var phase = Services.HistoryOperationDiagnostics.Current?.Measure("mutation-commit-cleanup");
         foreach (var item in prepared)
         {
@@ -479,7 +493,7 @@ public sealed partial class HistoryRestoreService
         if (preparationSession is not null)
         {
             if (commitPack is not null) throw new InvalidOperationException("Merge Apply retains its existing compatibility backend.");
-            return await ExecuteTargetVolumeMutationAsync(preparationSession, prepared, currentWorkspace, desiredWorkspace, cancellationToken).ConfigureAwait(false);
+            return await ExecuteTargetVolumeMutationAsync(preparationSession, prepared, currentWorkspace, desiredWorkspace, cancellationToken, admission).ConfigureAwait(false);
         }
         var transactionId = commitPack?.TransactionId ?? HistoryTransactionId.New();
         if (BeforeDestinationMutation is { } recheck) await recheck(cancellationToken).ConfigureAwait(false);
@@ -490,8 +504,10 @@ public sealed partial class HistoryRestoreService
             desiredWorkspace,
             prepared.Select(item => item.StagingDirectory).ToImmutableArray(),
             [],
-            [], [], commitPack is null ? null : new HistoryPackCodec().Encode(commitPack), desiredCatalog, expectedCatalogRevision);
+            [], [], commitPack is null ? null : new HistoryPackCodec().Encode(commitPack), desiredCatalog, expectedCatalogRevision,
+            InteropGuard: admission?.Evidence);
         _journals.Save(journal);
+        admission?.Starting(transactionId);
         ReportRestorePhase("mutation-started", transactionId);
         var snapshots = new List<HistoryRestoreRollbackSnapshot>();
         var applied = new List<SourceId>();
@@ -630,6 +646,14 @@ public sealed partial class HistoryRestoreService
                     $"Uncommitted restore Workspace cannot be confirmed; preserve transaction data: {ex.Message}", false, applied.ToImmutableArray());
 
             bool rollbackFailed = false;
+            if (!journal.StartedSources.IsEmpty && BeforeImmediateRollback is { } recheckRollback)
+            {
+                try { await recheckRollback(CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception safety)
+                {
+                    return new(HistoryRestoreStatus.MutationFailedRecoveryRequired, safety.Message, false, applied.ToImmutableArray());
+                }
+            }
             foreach (var snapshot in snapshots.Where(s => journal.StartedSources.Contains(s.SourceId)).Reverse())
             {
                 try { await _mutation.RollbackAsync(snapshot, CancellationToken.None).ConfigureAwait(false); }

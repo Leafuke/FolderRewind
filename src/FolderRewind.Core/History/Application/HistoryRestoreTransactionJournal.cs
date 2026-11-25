@@ -48,7 +48,9 @@ internal sealed record HistoryRestoreTransactionJournal(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     HistoryStoppedRestoreRequirement? StoppedSource = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? NewDirectoryDigest = null);
+    string? NewDirectoryDigest = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    HistoryRestoreGuardEvidence? InteropGuard = null);
 
 internal sealed partial class HistoryRestoreTransactionJournalStore
 {
@@ -117,7 +119,8 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
     }
 
     public async Task<bool> RecoverIncompleteAsync(CancellationToken cancellationToken,
-        Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? acquireStoppedSource = null)
+        Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? acquireStoppedSource = null,
+        HistoryRestoreTargetAdmission? immediate = null)
     {
         var root = _runtime.Repository.Paths.TransactionsRoot;
         if (!Directory.Exists(root)) return false;
@@ -136,6 +139,9 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             if (journal.ProtocolVersion == 1 && journal.Phase > HistoryRestoreTransactionPhase.Complete) throw new InvalidDataException("Invalid legacy restore journal phase.");
             if (HistoryRestorePreparationSession.OwnsPreparing(journal, root)) continue;
             if (journal.Phase == HistoryRestoreTransactionPhase.Complete) continue;
+            await using var targetAdmission = _runtime.AdmitRestoreReplay is { } admit
+                ? await admit(journal, immediate, cancellationToken).ConfigureAwait(false)
+                : journal.InteropGuard is not null ? throw new IOException("Recovery requires its original target admission.") : null;
             if (journal.ProtocolVersion >= 2)
             {
                 try
@@ -145,6 +151,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
                             required, cancellationToken).ConfigureAwait(false) ?? throw new IOException("Checkout recovery did not acquire protection.")
                         : null;
                     await RecoverV2Async(journal, cancellationToken).ConfigureAwait(false);
+                    targetAdmission?.Settled();
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
                 {
@@ -182,6 +189,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             }
             CleanupStaging(journal.StagingDirectories);
             Save(journal with { Phase = HistoryRestoreTransactionPhase.Complete });
+            targetAdmission?.Settled();
             recovered = true;
         }
         if (Directory.Exists(_runtime.MergeSessions.Root))

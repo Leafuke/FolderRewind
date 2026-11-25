@@ -124,7 +124,8 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
         Journal = Journal with { ExpectedWorkspace = expected, DesiredWorkspace = expected };
     }
     internal HistoryRestoreTransactionJournal Freeze(HistoryRestoreFileSystemPlan plan, HistoryWorkspace expected, HistoryWorkspace desired,
-        HistoryStoppedRestoreRequirement? stoppedSource = null, string? newTreeDigest = null)
+        HistoryStoppedRestoreRequirement? stoppedSource = null, string? newTreeDigest = null,
+        HistoryRestoreGuardEvidence? interopGuard = null)
     {
         stoppedSource?.ValidateTarget(Journal.Workspaces);
         if (newTreeDigest is not null && (stoppedSource is not null || newTreeDigest.Length != 64 || !newTreeDigest.All(Uri.IsHexDigit)
@@ -135,7 +136,7 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
         HistoryRestoreFileSystemPlanStore.Reach("after-plan-before-prepared");
         var frozen = Journal with { Phase = HistoryRestoreTransactionPhase.Prepared, ExpectedWorkspace = expected, DesiredWorkspace = desired,
             FileSystemPlan = proof, ProtocolVersion = newTreeDigest is not null ? 4 : stoppedSource is null ? 2 : 3,
-            StoppedSource = stoppedSource, NewDirectoryDigest = newTreeDigest,
+            StoppedSource = stoppedSource, NewDirectoryDigest = newTreeDigest, InteropGuard = interopGuard,
             Workspaces = [.. Journal.Workspaces.Select(workspace => workspace with { KnownObjects = [] })] };
         _store.Save(frozen); Journal = frozen;
         HistoryRestoreFileSystemPlanStore.Reach("after-prepared"); return Journal;
