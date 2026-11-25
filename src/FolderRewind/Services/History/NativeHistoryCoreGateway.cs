@@ -77,6 +77,7 @@ public static class NativeHistoryCoreGateway
             if (descriptor.ConfigId != identity) throw new HistoryIntegrityConflictException("Repository identity differs from configuration.");
             return new FileHistoryRepository(identity, paths) { StorageOwnership = ProjectArchiveStorage.Ownership };
         }, token), cancellationToken).ConfigureAwait(false);
+        NativeHistoryApplicationService.AttachInteropReplay(config, runtime);
         await Task.Run(() => runtime.RefreshLocalStateHealthAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
         return runtime;
     }
@@ -348,6 +349,7 @@ public static class NativeHistoryCoreGateway
                 configId,
                 (_, token) => OpenRepositoryAsync(config, configDirectory, legacy, token),
                 cancellationToken).ConfigureAwait(false);
+            NativeHistoryApplicationService.AttachInteropReplay(config, runtime);
             // Cached Runtime instances can acquire a pending journal after initialization.
             // Report readiness now; the caller's config-operation recovery entry owns repair.
             await runtime.RefreshLocalStateHealthAsync(cancellationToken).ConfigureAwait(false);

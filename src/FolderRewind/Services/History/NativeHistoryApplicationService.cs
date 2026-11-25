@@ -443,7 +443,9 @@ internal static partial class NativeHistoryApplicationService
                     throw new InvalidOperationException(I18n.GetString("HistoryHandoff_NewBindingPending"));
                 return NativeHistoryConfigLease.EnterInsideOperationAsync(config, configSignature, operation, token);
             },
-            BeforeDestinationMutation = validateNewTargetBeforeWrite ?? (stopped is null ? NativeHistoryRestoreOrchestrator.RevalidateMutationSafetyAsync : stopped.ValidateBeforeWrite),
+            BeforeDestinationMutation = validateNewTargetBeforeWrite ?? (stopped is null ? NativeHistoryRestoreOrchestrator.BeforeDestinationMutationAsync : stopped.ValidateBeforeWrite),
+            AdmitDestination = bindings => AdmitInteropDestination(config, bindings),
+            BeforeImmediateRollback = stopped is null ? NativeHistoryRestoreOrchestrator.RevalidateMutationSafetyAsync : stopped.RequireBorrowedOwner,
             StoppedSource = stopped?.Requirement,
             AcquireStoppedReplay = (required, ct) => AcquireStoppedReplayAsync(config, required, stopped, ct),
             ConfirmedRepresentation = stopped is null ? confirmedRepresentation : (stopped.Version, stopped.Representation),
