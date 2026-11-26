@@ -10,7 +10,8 @@ namespace FolderRewind.Services
     {
         private static BackupChangeSet CompareFileStates(
             IReadOnlyDictionary<string, SourceCaptureFileState> currentStates,
-            IReadOnlyDictionary<string, SourceCaptureFileState>? previousStates)
+            IReadOnlyDictionary<string, SourceCaptureFileState>? previousStates,
+            IReadOnlySet<string>? recapture = null)
         {
             using var timing = HistoryOperationDiagnostics.Current?.Measure("source-diff");
             var result = new BackupChangeSet();
@@ -30,7 +31,8 @@ namespace FolderRewind.Services
                 }
 
                 if (pair.Value.Size != previous.Size
-                    || pair.Value.LastWriteTimeUtc != previous.LastWriteTimeUtc)
+                    || pair.Value.LastWriteTimeUtc != previous.LastWriteTimeUtc
+                    || recapture?.Contains(pair.Key) == true)
                 {
                     result.ModifiedFiles.Add(pair.Key);
                 }

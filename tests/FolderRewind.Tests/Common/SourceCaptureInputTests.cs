@@ -96,6 +96,20 @@ public sealed class SourceCaptureInputTests
     }
 
     [TestMethod]
+    public async Task OrdinaryCopySealsFreshStateAfterInventoryBecameStale()
+    {
+        using var input = Inventory();
+        File.AppendAllText(Path.Combine(Source, "changed.bin"), " grew");
+        var view = await input.PrepareForModeAsync(["changed.bin"], BackupSourceReadMode.AlwaysCopy,
+            protect: false, Temp, refreshCopy: true);
+        var staged = Path.Combine(view.SourcePath, "changed.bin");
+        Assert.AreEqual("new content grew", File.ReadAllText(staged));
+        Assert.AreEqual(new FileInfo(staged).Length, view.CopiedStates["changed.bin"].Size);
+        Assert.AreEqual(11L, input.Files["changed.bin"].Size);
+        CollectionAssert.AreEqual(new[] { "changed.bin" }, view.CopyRiskPaths.ToArray());
+    }
+
+    [TestMethod]
     public async Task InputCannotExpandInventoryAndCancellationDoesNotLeaveCopy()
     {
         using var input = Inventory();

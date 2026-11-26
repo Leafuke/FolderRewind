@@ -21,6 +21,21 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
 {
     private readonly Dictionary<string, ArchiveSafeListing> _safeListings = new(StringComparer.OrdinalIgnoreCase);
     public bool TryGetListing(string path, out ArchiveSafeListing? listing) => _safeListings.TryGetValue(Path.GetFullPath(path), out listing);
+    internal async Task<ArchiveSafeListing> ReadCaptureListingAsync(string path, CancellationToken token)
+    {
+        var listing = await RunAsync("l", path, null, null, token).ConfigureAwait(false);
+        if (!listing.Success) throw new InvalidDataException(listing.Diagnostic);
+        if (!SevenZipArchiveListingParser.TryParse(listing.Output, out var files, out var directories, out var failure, out var solid))
+            throw new InvalidDataException($"Archive entries are unsafe or could not be validated. {failure}");
+        return new(files, directories) { IsSolid = solid };
+    }
+
+    internal async Task ExtractCaptureSelectionAsync(string archive, string target, string includeList, CancellationToken token)
+    {
+        var result = await RunAsync("x", archive, target, null, token, includeList).ConfigureAwait(false);
+        if (!result.Success) throw new InvalidDataException(result.Diagnostic);
+    }
+
     // 密码只在操作内存中参与输入绑定，不写入证据、日志或元数据。
     public object InputPolicyIdentity => (encrypted, executablePath(), encrypted ? credential() : null);
     public async ValueTask<PayloadVerificationResult> PreflightAsync(VersionRepresentation representation, string path,

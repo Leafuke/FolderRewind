@@ -50,6 +50,8 @@ public static class HistoryCaptureBaselineRepair
         var representation = graph.Single(r => r.RepresentationId == assessment.Selected.RepresentationId);
         var version = await history.Query.GetVersionAsync(versionId, token).ConfigureAwait(false);
         if (version is null || version.BoundaryConfidence != HistoricalBoundaryConfidence.Known) return null;
+        if ((await CaptureRecaptureState.LoadAsync(history, versionId, version.EffectiveSourceBoundaryFingerprint, token)
+                .ConfigureAwait(false)).FullSource) return null;
         using var held = await engine.LockExactVersionAsync(versionId, graph, environment, token, verification).ConfigureAwait(false);
         var staging = Path.Combine(history.Repository.Paths.TransactionsRoot, "baseline-" + Guid.NewGuid().ToString("N"));
         try

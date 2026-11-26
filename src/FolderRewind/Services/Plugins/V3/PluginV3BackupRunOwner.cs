@@ -127,7 +127,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         !d.Arguments.TryGetValue("folderId", out var id) || id.Equals(source.ToString("D"), StringComparison.OrdinalIgnoreCase));
     internal async ValueTask ReportSourceReadCompletedAsync(Guid source, CancellationToken token)
     {
-        lock (_sourceState) if (_sealedSources.Contains(source)) return;
+        lock (_sourceState) if (!_sealedSources.Add(source)) return;
         using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
         if (Session is IAsyncSourceReadCompletion completion)
         {
@@ -135,7 +135,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
             lock (_sourceState) _sealDiagnostics.AddRange(diagnostics);
         }
         else Session.ReportSourceReadCompleted(source);
-        lock (_sourceState) _sealedSources.Add(source);
+
     }
     internal bool IsSourceReadCompleted(Guid source) { lock (_sourceState) return _sealedSources.Contains(source); }
 
@@ -146,7 +146,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         var expected = _logicalBindings[source.Folder.FolderId];
         if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(resolution.FolderSnapshot.Path), Path.GetFullPath(expected.Path))
             || resolution.EffectiveBoundary.Fingerprint != expected.Boundary) throw new BackupCoordinationAdmissionRequiredException();
-        lock (_sourceState) _sealedSources.Remove(source.Folder.FolderId);
+        if (IsSourceReadCompleted(source.Folder.FolderId)) throw new InvalidOperationException("This Source already completed its live read.");
         using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _lease.Context.PluginLifetime);
         var lease = await Session.AcquireSourceAsync(new(resolution.ConfigSnapshot, source.Folder, _intent)

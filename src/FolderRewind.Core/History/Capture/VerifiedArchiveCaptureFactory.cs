@@ -33,7 +33,8 @@ public static class VerifiedArchiveCaptureFactory
         IEnumerable<string>? deletedFiles = null,
         string? stateFingerprint = null,
         string? captureVerificationLevel = null,
-        Func<CancellationToken, ValueTask>? cleanupArchive = null)
+        Func<CancellationToken, ValueTask>? cleanupArchive = null,
+        VersionMetadataCandidate? recapture = null)
     {
         ArgumentNullException.ThrowIfNull(currentStates);
         ArgumentNullException.ThrowIfNull(dependencies);
@@ -87,6 +88,9 @@ public static class VerifiedArchiveCaptureFactory
                 pair => pair.Value,
                 StringComparer.Ordinal);
 
+        var statistics = new VersionMetadataCandidate(BackupSizeMetadata.ProducerId, BackupSizeMetadata.SchemaId,
+            BackupSizeMetadata.SchemaVersion, BackupSizeMetadata.CapturePayload(storedBytes,
+                nextBaselineStates.Values.Sum(file => file.Size), backupType, recordsRecapture: recapture is not null));
         return new SourceCaptureResult(
             sourceId,
             SourceCaptureOutcome.Captured,
@@ -105,8 +109,7 @@ public static class VerifiedArchiveCaptureFactory
                 absolutePath,
                 consecutiveSmartCaptures,
                 nextBaselineStates),
-            versionMetadataCandidates: [new VersionMetadataCandidate(BackupSizeMetadata.ProducerId, BackupSizeMetadata.SchemaId,
-                BackupSizeMetadata.SchemaVersion, BackupSizeMetadata.CapturePayload(storedBytes, nextBaselineStates.Values.Sum(file => file.Size), backupType))]);
+            versionMetadataCandidates: recapture is null ? [statistics] : [statistics, recapture]);
     }
 
     private static ImmutableSortedDictionary<string, SourceCaptureFileState> MergePartialState(

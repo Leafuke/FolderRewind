@@ -243,7 +243,8 @@ public static class NativeHistoryCoreGateway
                 result.Diagnostics, result.ConcurrencyFence?.PolicyTips ?? tips.Select(item => item.UpdateId).ToImmutableArray(), result.BaselineCandidate,
                 result.EffectiveSourceBoundary, result.VersionMetadataCandidates)
                 { ReservedVersionId = result.ReservedVersionId,
-                    CommitParticipant = result.CommitParticipant, CapturedDirectory = result.CapturedDirectory });
+                    CommitParticipant = result.CommitParticipant, CapturedDirectory = result.CapturedDirectory,
+                    SourceEqualityUnconfirmed = result.SourceEqualityUnconfirmed });
         }
         var committed = await runtime.Commit.CommitAsync(new HistoryCommitRequest(
             configSnapshot,

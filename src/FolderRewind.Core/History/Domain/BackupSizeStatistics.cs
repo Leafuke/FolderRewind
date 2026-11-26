@@ -36,8 +36,14 @@ public static class BackupSizeMetadata
         => producerId == ProducerId && schemaId == SchemaId;
 
     public static JsonElement CapturePayload(long addedStoredBytes, long logicalContentBytes, HistoryBackupType backupType = HistoryBackupType.Unknown)
+        => CapturePayload(addedStoredBytes, logicalContentBytes, backupType, recordsRecapture: false);
+
+    internal static JsonElement CapturePayload(long addedStoredBytes, long logicalContentBytes, HistoryBackupType backupType, bool recordsRecapture)
     {
         _ = new BackupSizeStatistics(addedStoredBytes, logicalContentBytes);
+        if (recordsRecapture)
+            return JsonSerializer.SerializeToElement(new { addedStoredBytes, logicalContentBytes,
+                backupType = backupType.ToString(), recapturePolicy = 1 });
         return backupType == HistoryBackupType.Unknown
             ? JsonSerializer.SerializeToElement(new { addedStoredBytes, logicalContentBytes })
             : JsonSerializer.SerializeToElement(new { addedStoredBytes, logicalContentBytes, backupType = backupType.ToString() });

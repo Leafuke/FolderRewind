@@ -4963,6 +4963,12 @@ Pull request: {1}</value>
   <data name="History_Branch_CheckoutTitle" xml:space="preserve"><value>Switch branch</value></data>
   <data name="History_Branch_CheckoutContent" xml:space="preserve"><value>Restore “{0}” to the target version on branch “{1}”. The affected folders are listed below.</value></data>
   <data name="History_Branch_CheckoutPrimary" xml:space="preserve"><value>Switch branch</value></data>
+  <data name="OperationDiagnostic_CaptureSizeDrift" xml:space="preserve"><value>Some files changed size during capture. This backup contains the captured bytes, and the next backup will read those files again.</value></data>
+  <data name="OperationDiagnostic_CaptureSourceChanged" xml:space="preserve"><value>Files changed during capture and could not be captured with the required evidence.</value></data>
+  <data name="OperationDiagnostic_CaptureRegionInvalid" xml:space="preserve"><value>A captured Minecraft region is truncated or has an invalid record or external chunk reference.</value></data>
+  <data name="OperationDiagnostic_CaptureRegionUnconfirmed" xml:space="preserve"><value>Some captured Minecraft regions could not be checked within the available evidence and time.</value></data>
+  <data name="OperationDiagnostic_CaptureRegionValidationUnavailable" xml:space="preserve"><value>A Minecraft region changed size during capture. Update MineRewind to check the captured data.</value></data>
+  <data name="OperationDiagnostic_CaptureFullRequired" xml:space="preserve"><value>The next backup must capture the complete source before a partial backup can continue.</value></data>
   <data name="BackupService_HistoryCaptureVerificationFailed" xml:space="preserve"><value>Archive verification failed, so Native History was not committed.</value></data>
   <data name="History_NativeInitializationFailedTitle" xml:space="preserve"><value>History initialization failed</value></data>
   <data name="History_NativeInitializationFailed" xml:space="preserve"><value>Native History could not be initialized for “{0}”: {1}</value></data>

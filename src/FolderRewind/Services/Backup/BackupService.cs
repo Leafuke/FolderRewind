@@ -588,6 +588,71 @@ namespace FolderRewind.Services
                 captureBaseline = null;
             }
             var captureScope = CaptureScopePolicy.Determine(effectiveBoundary, effectiveBoundary);
+            var recapture = captureBaseline is not null && !useNative
+                ? await CaptureRecaptureState.LoadAsync(operationRuntime, captureBaseline.BaseVersionId,
+                    effectiveBoundary.Fingerprint, cancellationToken).ConfigureAwait(false)
+                : CaptureRecaptureState.Empty;
+            if (!useNative && invocationOptions.Protect && captureBaseline is not null)
+            {
+                var workspace = (await operationRuntime.WorkspaceStore.LoadAsync(cancellationToken).ConfigureAwait(false)).Value;
+                forceCoreFull |= recapture.HasPending || workspace?.GetSourceState(sourceId).Relation == WorkspaceBaselineRelation.Derived;
+            }
+            var coreRun = new CoreCaptureRun(v3Session, sourceId, recapture,
+                invocationOptions.Protect || forceIndependentCapture || v3Session.SourceResolution.Intent == ConsistencyIntent.Require,
+                SealSourceReadAsync);
+
+            async ValueTask SealSourceReadAsync()
+            {
+                if (PluginV3BackupRunOwner.Current is not { } run || run.IsSourceReadCompleted(sourceId.Value)) return;
+                if (directory is not null && !directory.Matches(WorkspaceSourceDirectory.TryRead(directory.LogicalPath)))
+                    directory = null;
+                using var release = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await run.ReportSourceReadCompletedAsync(sourceId.Value, release.Token).ConfigureAwait(false);
+            }
+
+            async Task<SourceCaptureResult> CaptureCoreAsync(BackupMode mode, SourceCaptureBaseline? baseline, bool retryAllowed = true)
+            {
+                for (var attempt = 0; ; attempt++)
+                {
+                    using var deadline = attempt != 0 || useNative
+                        ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, coreRun.Deadline) : null;
+                    var token = deadline?.Token ?? cancellationToken;
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (attempt != 0)
+                        {
+                            captureInput?.Dispose();
+                            captureInput = ReadCaptureInput(sourcePath, runtimeConfig, runtimeFolder, sourceId, effectiveBoundary, baseline, token);
+                            captureInput.MetadataPaths = v3Session.MetadataPaths;
+                        }
+                        return mode == BackupMode.Smart
+                            ? await DoSmartBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, folder.DisplayName,
+                                runtimeConfig, runtimeFolder.SourceScope, comment, task, captureInput, token, coreRun).ConfigureAwait(false)
+                            : await DoFullBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, folder.DisplayName,
+                                runtimeConfig, runtimeFolder.SourceScope, comment, task, physicalBinding?.ComparisonRoot,
+                                captureInput, token, coreRun).ConfigureAwait(false);
+                    }
+                    catch (CaptureRejectedException error) when (error.RetryPaths is { } paths && attempt == 0 && retryAllowed
+                        && !token.IsCancellationRequested && coreRun.CanRetry)
+                    {
+                        coreRun.MustRecheck.UnionWith(paths);
+                        HistoryOperationDiagnostics.Current?.Count("capture-source-retries");
+                        Log($"[History] Retrying Source {sourceId} after {error.Code}.", LogLevel.Info);
+                    }
+                    catch (CaptureInputException error) when (error.InnerException is CaptureSourceChangedException { Replan: true }
+                        && attempt == 0 && retryAllowed && !token.IsCancellationRequested && coreRun.CanRetry)
+                    {
+                        HistoryOperationDiagnostics.Current?.Count("capture-source-retries");
+                        Log($"[History] Replanning Source {sourceId} after its input changed.", LogLevel.Info);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && token.IsCancellationRequested)
+                    {
+                        throw new CaptureRejectedException("capture.source_changed", I18n.GetString("OperationDiagnostic_CoordinationWindowExpired"));
+                    }
+                }
+            }
+
             try
             {
                 await v3Session.AcquireConsistencyAsync(cancellationToken, stopped ?? preservation?.RevalidateStoppedSource).ConfigureAwait(false);
@@ -636,6 +701,8 @@ namespace FolderRewind.Services
                     throw new InvalidOperationException(I18n.GetString("SemanticBackup_CheckpointStableRequired"));
                 if (incremental)
                 {
+                    var mayFallback = !invocationOptions.RequestSemanticCheckpoint
+                        && runtimeConfig.ArtifactTransformPolicy?.FailureBehavior == PersistedArtifactTransformFailureBehavior.KeepPrimaryWithWarnings;
                     try
                     {
 #if NATIVE_ARTIFACT_ACCEPTANCE
@@ -668,8 +735,8 @@ namespace FolderRewind.Services
                             var view = await captureInput.PrepareForModeAsync(plan.Input.AddedFiles.Concat(plan.Input.ModifiedFiles),
                                 runtimeConfig.Archive.SourceReadMode, protect: true, CaptureTemporaryRoot, cancellationToken).ConfigureAwait(false);
                             LogCaptureInput(view, view.IsCopy ? "copy" : "protected_direct", runtimeConfig.Id);
-                            if (view.IsCopy && PluginV3BackupRunOwner.Current is { } copiedRun)
-                                await copiedRun.ReportSourceReadCompletedAsync(Guid.Parse(folder.Id), cancellationToken).ConfigureAwait(false);
+                            if (view.IsCopy && !mayFallback)
+                                await SealSourceReadAsync().ConfigureAwait(false);
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
                             Development.NativeArtifactAcceptance.Observe("native-direct-capture");
 #endif
@@ -677,21 +744,16 @@ namespace FolderRewind.Services
                                 v3Session.SourceResolution, plan, witness, effectiveBoundary, view.SourcePath, cancellationToken, v3Session.ArtifactOperation).ConfigureAwait(false);
                         }
                     }
-                    catch (Plugin.Runtime.Artifacts.ArtifactCaptureTransformException transformError) when (!invocationOptions.RequestSemanticCheckpoint
-                        && runtimeConfig.ArtifactTransformPolicy?.FailureBehavior == PersistedArtifactTransformFailureBehavior.KeepPrimaryWithWarnings)
+                    catch (Plugin.Runtime.Artifacts.ArtifactCaptureTransformException transformError) when (mayFallback && coreRun.CanRetry)
                     {
-                        // A sparse Native view is never a Full source. Start one independent capture.
-                        captureInput.Dispose(); captureInput = null;
-                        await v3Session.CompleteCaptureAsync().ConfigureAwait(false);
-                        await v3Session.AcquireConsistencyAsync(cancellationToken, stopped ?? preservation?.RevalidateStoppedSource).ConfigureAwait(false);
-                        await v3Session.PrepareMetadataRequirementsAsync(cancellationToken).ConfigureAwait(false);
-                        captureInput = ReadCaptureInput(sourcePath, runtimeConfig, runtimeFolder, sourceId, effectiveBoundary, null, cancellationToken);
+                        // A sparse copy cannot supply an independent Full. Keep the original live-read lease.
+                        using var fallback = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, coreRun.Deadline);
+                        captureInput.Dispose();
+                        captureInput = ReadCaptureInput(sourcePath, runtimeConfig, runtimeFolder, sourceId, effectiveBoundary, null, fallback.Token);
                         captureInput.MetadataPaths = v3Session.MetadataPaths;
                         HistoryOperationDiagnostics.Current?.Count("native-independent-full-fallbacks");
                         Log($"[CaptureInput] phase=independent-full-fallback; reason={transformError.Message}", LogLevel.Warning);
-                        captureResult = await DoFullBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, null,
-                            folder.DisplayName, runtimeConfig, runtimeFolder.SourceScope, comment, task,
-                            captureInput: captureInput, cancellationToken: cancellationToken).ConfigureAwait(false);
+                        captureResult = await CaptureCoreAsync(BackupMode.Full, null, retryAllowed: false).ConfigureAwait(false);
                         if (captureResult.BaselineCandidate is { } fallbackStats)
                             captureResult = captureResult.WithBaselineCandidate(fallbackStats with { ExpectedRevision = captureBaseline?.Revision ?? -1 });
                         captureResult = captureResult.WithVersionMetadata([], [new HistoryDiagnostic("plugin.artifact_primary_kept",
@@ -705,9 +767,7 @@ namespace FolderRewind.Services
                 {
                     var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
                     var cacheRevision = (await history.CaptureBaselines.LoadAsync(sourceId, cancellationToken).ConfigureAwait(false))?.Revision ?? -1;
-                    captureResult = await DoFullBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, null,
-                        folder.DisplayName, runtimeConfig, runtimeFolder.SourceScope, comment, task,
-                        originalSourcePath: physicalBinding?.ComparisonRoot, captureInput: captureInput, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    captureResult = await CaptureCoreAsync(BackupMode.Full, null).ConfigureAwait(false);
                     if (captureResult.BaselineCandidate is { } fullStats)
                         captureResult = captureResult.WithBaselineCandidate(fullStats with { ExpectedRevision = cacheRevision });
                     success = captureResult.Success;
@@ -715,32 +775,18 @@ namespace FolderRewind.Services
                     generatedFileName = captureResult.FileName;
                     HistoryOperationDiagnostics.Current?.Count("safety-full-captures");
                 }
-                else switch (config.Archive.Mode)
+                else
                 {
-                    case BackupMode.Smart:
-                        {
-                            var res = await DoSmartBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, captureBaseline, folder.DisplayName, runtimeConfig, runtimeFolder.SourceScope, comment, task, captureInput: captureInput, cancellationToken: cancellationToken);
-                            captureResult = res;
-                            success = res.Success;
-                            generatedFileName = res.FileName;
-                            sourceUnavailable = res.IsUnavailable;
-                            break;
-                        }
-                    case BackupMode.Full:
-                    default:
-                        {
-                            var res = await DoFullBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, captureBaseline, folder.DisplayName, runtimeConfig, runtimeFolder.SourceScope, comment, task, captureInput: captureInput, cancellationToken: cancellationToken);
-                            captureResult = res;
-                            success = res.Success;
-                            generatedFileName = res.FileName;
-                            sourceUnavailable = res.IsUnavailable;
-                            break;
-                        }
+                    captureResult = await CaptureCoreAsync(config.Archive.Mode, captureBaseline).ConfigureAwait(false);
+                    success = captureResult.Success;
+                    generatedFileName = captureResult.FileName;
+                    sourceUnavailable = captureResult.IsUnavailable;
                 }
                 captureResult = captureResult?.WithEffectiveSourceBoundary(effectiveBoundary);
                 if (captureResult?.Outcome == SourceCaptureOutcome.Captured)
                 {
-                    captureResult = await AddCaptureMetadataAsync(captureResult, captureInput, v3Session, operationRuntime, cancellationToken).ConfigureAwait(false);
+                    var archiveRun = captureResult.RepresentationCandidate?.Kind == RepresentationKind.PluginArtifact ? null : coreRun;
+                    captureResult = await AddCaptureMetadataAsync(captureResult, captureInput, v3Session, operationRuntime, cancellationToken, archiveRun).ConfigureAwait(false);
                     if (captureResult.BaselineCandidate is { } captureStats)
                     {
                         var cacheRevision = preservation is not null && useNative
@@ -752,7 +798,8 @@ namespace FolderRewind.Services
                             SourcePathFingerprint = NativeArtifactHostService.SourcePathFingerprint(folder.Path)
                         });
                     }
-                    if (directory is not null && directory.Matches(WorkspaceSourceDirectory.TryRead(directory.LogicalPath)))
+                    if (directory is not null && (PluginV3BackupRunOwner.Current?.IsSourceReadCompleted(sourceId.Value) == true
+                        || directory.Matches(WorkspaceSourceDirectory.TryRead(directory.LogicalPath))))
                         captureResult = captureResult with { CapturedDirectory = directory };
                 }
                 else if (incremental && captureResult?.Outcome == SourceCaptureOutcome.NoChanges && captureBaseline is not null)
@@ -777,6 +824,13 @@ namespace FolderRewind.Services
                 success = false; coordinationBlocked = true;
                 await RunOnUIAsync(() => task.ErrorMessage = error.Message);
             }
+            catch (CaptureRejectedException error)
+            {
+                captureResult = SourceCaptureResult.Failed(sourceId, captureScope)
+                    .WithVersionMetadata([], [new HistoryDiagnostic(error.Code, HistoryDiagnosticSeverity.Error, error.Message)]);
+                await RunOnUIAsync(() => task.ErrorMessage = error.Message);
+                success = false;
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 canceled = requestedCancellation.IsCancellationRequested;
@@ -796,11 +850,8 @@ namespace FolderRewind.Services
 
             var expiredLiveRead = v3Session.SourceCaptureCancellation.IsCancellationRequested
                 && PluginV3BackupRunOwner.Current?.IsSourceReadCompleted(sourceId.Value) != true;
-            if (PluginV3BackupRunOwner.Current is { } finalRun)
-            {
-                try { await finalRun.ReportSourceReadCompletedAsync(Guid.Parse(folder.Id), requestedCancellation).ConfigureAwait(false); }
-                catch (Exception error) { success = false; task.ErrorMessage = error.Message; }
-            }
+            try { await SealSourceReadAsync().ConfigureAwait(false); }
+            catch (Exception error) { success = false; task.ErrorMessage = error.Message; }
             if (!requestedCancellation.IsCancellationRequested && (coordinatedCancellation?.IsCancellationRequested == true
                 || expiredLiveRead))
             {
@@ -808,6 +859,12 @@ namespace FolderRewind.Services
                 task.ErrorMessage = I18n.GetString(PluginV3BackupRunOwner.Current!.CancellationMessageKey);
             }
             var operationDiagnostics = v3Session.Diagnostics.Concat(PluginV3BackupRunOwner.Current?.DiagnosticsForSource(Guid.Parse(folder.Id)) ?? []).ToList();
+            if (captureResult?.Outcome == SourceCaptureOutcome.Captured && operationDiagnostics.Any(d =>
+                d.Severity == DiagnosticSeverity.Warning && d.Code is "minerewind.freeze_unconfirmed"
+                    or "minerewind.coordination_window_expired" or "minerewind.consistency_save_timeout"
+                    or "minerewind.consistency_raw_source" or "minerewind.world_identity_unresolved"
+                    or "minerewind.consistency_multiple_active_worlds" or "minerewind.coordination_busy"))
+                captureResult = captureResult with { SourceEqualityUnconfirmed = true, CapturedDirectory = null };
             if (coordinationBlocked)
                 operationDiagnostics.Add(new("restore.coordination_changed", DiagnosticSeverity.Error, "RestoreCoordinator", "folderrewind.core",
                     new Dictionary<string, string> { ["message"] = task.ErrorMessage }));
@@ -864,7 +921,8 @@ namespace FolderRewind.Services
                     BackupSourceExecutionStatus.Failed,
                     errorMessage: task.ErrorMessage, userFacingError: coordinationBlocked,
                     captureResult: captureResult,
-                    operationOutcome: coordinationBlocked ? OperationOutcome.Blocked : canceled ? OperationOutcome.Canceled : OperationOutcome.Failed,
+                    operationOutcome: coordinationBlocked || captureResult?.Outcome == SourceCaptureOutcome.Blocked ? OperationOutcome.Blocked
+                        : canceled ? OperationOutcome.Canceled : OperationOutcome.Failed,
                     warningDiagnostics: operationDiagnostics,
                     task: task);
             }
@@ -994,7 +1052,8 @@ namespace FolderRewind.Services
             VersionId? expectedBaseVersionId = null,
             IEnumerable<string>? deletedFiles = null,
             string? captureVerificationLevel = null,
-            Func<CancellationToken, ValueTask>? cleanupArchive = null)
+            Func<CancellationToken, ValueTask>? cleanupArchive = null,
+            VersionMetadataCandidate? recapture = null)
             => VerifiedArchiveCaptureFactory.Create(
                 sourceId,
                 captureScope,
@@ -1012,7 +1071,8 @@ namespace FolderRewind.Services
                 expectedBaseVersionId,
                 deletedFiles,
                 captureVerificationLevel: captureVerificationLevel,
-                cleanupArchive: cleanupArchive);
+                cleanupArchive: cleanupArchive,
+                recapture: recapture);
 
         public enum RestoreMode
         {

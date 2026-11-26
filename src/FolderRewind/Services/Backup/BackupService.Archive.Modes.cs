@@ -1,4 +1,5 @@
 using FolderRewind.Models;
+using FolderRewind.Plugin.Abstractions;
 using FolderRewind.History.Capture;
 using FolderRewind.History.Domain;
 using FolderRewind.History.Storage;
@@ -23,9 +24,9 @@ namespace FolderRewind.Services
         /// </summary>
         /// <remarks>
         /// SkipIfUnchanged 短路需同时满足两个前提：确无变更，且缓存引用的上个归档文件仍然存在
-        /// （防止基于已被手动删除的 payload 判定"无变化"）。FileTypeRules 追加压缩失败只记警告。
+        /// （防止基于已被手动删除的 payload 判定"无变化"）。
         /// </remarks>
-        private static async Task<SourceCaptureResult> DoFullBackupAsync(SourceId sourceId, FolderRewind.History.Domain.CaptureScope captureScope, string source, string destDir, SourceCaptureBaseline? baseline, string baseName, BackupConfig config, BackupSourceScope selection, string comment = "", BackupTask? taskToUpdate = null, string? originalSourcePath = null, SourceCaptureInput? captureInput = null, CancellationToken cancellationToken = default)
+        private static async Task<SourceCaptureResult> DoFullBackupAsync(SourceId sourceId, FolderRewind.History.Domain.CaptureScope captureScope, string source, string destDir, SourceCaptureBaseline? baseline, string baseName, BackupConfig config, BackupSourceScope selection, string comment = "", BackupTask? taskToUpdate = null, string? originalSourcePath = null, SourceCaptureInput? captureInput = null, CancellationToken cancellationToken = default, CoreCaptureRun? run = null)
         {
             if (captureScope == FolderRewind.History.Domain.CaptureScope.PartialSource)
             {
@@ -40,10 +41,10 @@ namespace FolderRewind.Services
             {
                 return SourceCaptureResult.Unavailable(sourceId, captureScope);
             }
-            var changeSet = CompareFileStates(currentStates, baseline?.FileStates);
+            var changeSet = CompareFileStates(currentStates, baseline?.FileStates, run?.ForceReadPaths);
             if (captureInput is not null) captureInput.Changes = changeSet.ToCaptureDiff();
 
-            if (config.Archive.SkipIfUnchanged && baseline is not null)
+            if (config.Archive.SkipIfUnchanged && baseline is not null && run?.Recapture.FullSource != true)
             {
                 bool referencedBackupExists = File.Exists(baseline.PayloadPath);
 
@@ -65,25 +66,25 @@ namespace FolderRewind.Services
             // 1. 直接压缩（带黑名单过滤 + 自定义文件类型排除）
             await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName));
             var destFile = archiveOwner.WritePath;
-            if (captureInput is not null)
-                source = (await PrepareCoreInputAsync(captureInput, currentStates.Keys, config, cancellationToken, full: true)).SourcePath;
-            var inputBytes = currentStates.Values.Sum(file => file.Size);
+            var readView = captureInput is null ? null
+                : await PrepareCoreInputAsync(captureInput, currentStates.Keys, config, cancellationToken, run, full: true);
+            if (readView is not null) source = readView.SourcePath;
+            var expectedStates = readView?.IsCopy == true ? readView.CopiedStates : currentStates;
+            var inputBytes = expectedStates.Values.Sum(file => file.Size);
             using var outputSpace = Plugin.Runtime.Artifacts.ArtifactSpaceBudget.Shared.Reserve(new Plugin.Runtime.Artifacts.ArtifactSpaceRequest(destDir,
                 checked(inputBytes + currentStates.Count * 4096L + Math.Max(8L * 1024 * 1024, inputBytes / 20))));
             var fileTypeExclusions = config.Archive.FileTypeHandlingEnabled ? (IReadOnlyList<FileTypeRule>)config.Archive.FileTypeRules : null;
+            var emptyDirectories = new List<string>();
             bool result = await Run7zCommandAsync("a", source, destFile, config.Archive, password, null, null, fileTypeExclusions, taskToUpdate,
                 applyAdditionalArguments: true, selection: selection, originalSourcePath: originalSourcePath,
-                capturedPaths: currentStates.Keys.ToArray(), capturedDirectories: captureInput?.Directories, cancellationToken: cancellationToken);
+                capturedPaths: currentStates.Keys.ToArray(), capturedDirectories: captureInput?.Directories,
+                cancellationToken: cancellationToken, archivedDirectories: emptyDirectories);
 
             // 2. 自定义文件类型追加压缩（不同压缩等级）
             if (result && config.Archive.FileTypeHandlingEnabled)
             {
                 bool ruleResult = await RunFileTypeRulePassesAsync(source, destFile, config.Archive, currentStates.Keys.ToArray(), null, password, taskToUpdate, selection, originalSourcePath, cancellationToken);
-                if (!ruleResult)
-                {
-                    Log(I18n.Format("BackupService_Log_FileTypeRulePassFailed"), LogLevel.Warning);
-                    // 规则追加失败不影响主备份结果，仅记录警告
-                }
+                if (!ruleResult) result = false;
             }
 
             // 3. 如果成功，生成 Native Representation 与下一次 capture baseline candidate。
@@ -99,8 +100,10 @@ namespace FolderRewind.Services
                     config,
                     RepresentationKind.CoreFull,
                     config.Archive.Format,
-                    currentStates,
-                    currentStates,
+                    expectedStates,
+                    emptyDirectories,
+                    captureInput,
+                    run,
                     allowDeletionMarker: false,
                     baseline: baseline,
                     dependencies: [],
@@ -125,8 +128,16 @@ namespace FolderRewind.Services
         /// （截断链条）。变更文件会先按 FileTypeRules 拆分：不匹配规则的进主列表文件，
         /// 匹配的留给追加压缩阶段处理；若变更全部由删除构成，则跳过主压缩直接生成仅删除归档。
         /// </remarks>
-        private static async Task<SourceCaptureResult> DoSmartBackupAsync(SourceId sourceId, FolderRewind.History.Domain.CaptureScope captureScope, string source, string destDir, SourceCaptureBaseline? baseline, string baseName, BackupConfig config, BackupSourceScope selection, string comment = "", BackupTask? taskToUpdate = null, SourceCaptureInput? captureInput = null, CancellationToken cancellationToken = default)
+        private static async Task<SourceCaptureResult> DoSmartBackupAsync(SourceId sourceId, FolderRewind.History.Domain.CaptureScope captureScope, string source, string destDir, SourceCaptureBaseline? baseline, string baseName, BackupConfig config, BackupSourceScope selection, string comment = "", BackupTask? taskToUpdate = null, SourceCaptureInput? captureInput = null, CancellationToken cancellationToken = default, CoreCaptureRun? run = null)
         {
+            if (run?.Recapture.FullSource == true)
+            {
+                if (captureScope == CaptureScope.PartialSource)
+                    return SourceCaptureResult.Blocked(sourceId, captureScope,
+                        I18n.GetString("OperationDiagnostic_CaptureFullRequired"));
+                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName,
+                    config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
+            }
             if (baseline is null)
             {
                 if (captureScope == FolderRewind.History.Domain.CaptureScope.PartialSource)
@@ -137,7 +148,7 @@ namespace FolderRewind.Services
                         "Partial capture requires an Exact logical baseline.");
                 }
                 Log(I18n.Format("BackupService_Log_NoBaselineMetadataFallbackFull"), LogLevel.Info);
-                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline: null, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken);
+                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline: null, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
             }
             if (!File.Exists(baseline.PayloadPath))
             {
@@ -150,7 +161,7 @@ namespace FolderRewind.Services
                         expectedBaseVersionId: baseline.BaseVersionId);
                 }
                 Log(I18n.Format("BackupService_Log_NoBaselineMetadataFallbackFull"), LogLevel.Info);
-                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken);
+                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
             }
 
             // 2. 智能备份链长度检查（参考 MineBackup maxSmartBackupsPerFull 逻辑）
@@ -168,7 +179,7 @@ namespace FolderRewind.Services
                         expectedBaseVersionId: baseline.BaseVersionId);
                 }
                 Log(I18n.Format("BackupService_Log_SmartChainLimitReached", maxChain), LogLevel.Info);
-                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken);
+                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
             }
 
             // 2. 扫描并对比文件（带黑名单过滤）
@@ -186,7 +197,7 @@ namespace FolderRewind.Services
                 var scoped = ScopeAwareSourceCaptureDiff.Compute(
                     baseline.FileStates,
                     currentStates,
-                    path => IsWithinOperationSelection(path, selection));
+                    path => IsWithinOperationSelection(path, selection), run?.ForceReadPaths);
                 changeSet = new BackupChangeSet();
                 changeSet.AddedFiles.AddRange(scoped.AddedFiles);
                 changeSet.ModifiedFiles.AddRange(scoped.ModifiedFiles);
@@ -194,7 +205,7 @@ namespace FolderRewind.Services
             }
             else
             {
-                changeSet = CompareFileStates(currentStates, baseline.FileStates);
+                changeSet = CompareFileStates(currentStates, baseline.FileStates, run?.ForceReadPaths);
             }
 
             if (captureInput is not null) captureInput.Changes = changeSet.ToCaptureDiff();
@@ -210,8 +221,9 @@ namespace FolderRewind.Services
                 .ToList();
 
             Log(I18n.Format("BackupService_Log_ChangesDetected", contentChangedFiles.Count + changeSet.DeletedFiles.Count), LogLevel.Info);
-            if (captureInput is not null)
-                source = (await PrepareCoreInputAsync(captureInput, contentChangedFiles, config, cancellationToken)).SourcePath;
+            var readView = captureInput is null ? null
+                : await PrepareCoreInputAsync(captureInput, contentChangedFiles, config, cancellationToken, run);
+            if (readView is not null) source = readView.SourcePath;
 
             // 3. 生成文件列表文件
             if (!TryResolveRequiredPassword(config, out var password, taskToUpdate))
@@ -271,17 +283,7 @@ namespace FolderRewind.Services
                 if (result && hasFileTypeRules && contentChangedFiles.Count > 0)
                 {
                     bool ruleResult = await RunFileTypeRulePassesAsync(source, destFile, config.Archive, contentChangedFiles, config.Filters, password, taskToUpdate, selection, cancellationToken: cancellationToken);
-                    if (!ruleResult)
-                    {
-                        if (string.IsNullOrWhiteSpace(listFile))
-                        {
-                            result = false;
-                        }
-                        else
-                        {
-                            Log(I18n.Format("BackupService_Log_FileTypeRulePassFailed"), LogLevel.Warning);
-                        }
-                    }
+                    if (!ruleResult) result = false;
                 }
 
                 if (result)
@@ -293,7 +295,7 @@ namespace FolderRewind.Services
 
                     var expectedDeltaStates = contentChangedFiles.ToDictionary(
                         path => path,
-                        path => currentStates[path],
+                        path => readView?.IsCopy == true ? readView.CopiedStates[path] : currentStates[path],
                         StringComparer.OrdinalIgnoreCase);
                     var sevenZipExe = ResolveSevenZipExecutable();
                     return archiveOwner.Transfer(await VerifyAndCreateArchiveCaptureAsync(
@@ -305,8 +307,10 @@ namespace FolderRewind.Services
                         config,
                         RepresentationKind.CoreSmartDelta,
                         config.Archive.Format,
-                        currentStates,
                         expectedDeltaStates,
+                        [],
+                        captureInput,
+                        run,
                         allowDeletionMarker: deletionOnlyChange,
                         baseline: baseline,
                         dependencies: [baseline.BaseRepresentationId],
@@ -339,8 +343,10 @@ namespace FolderRewind.Services
             BackupConfig config,
             RepresentationKind kind,
             string format,
-            IReadOnlyDictionary<string, SourceCaptureFileState> currentStates,
             IReadOnlyDictionary<string, SourceCaptureFileState> expectedArchiveStates,
+            IReadOnlyList<string> emptyDirectories,
+            SourceCaptureInput? input,
+            CoreCaptureRun? run,
             bool allowDeletionMarker,
             SourceCaptureBaseline? baseline,
             IEnumerable<RepresentationId> dependencies,
@@ -353,24 +359,81 @@ namespace FolderRewind.Services
             IEnumerable<string>? deletedFiles = null, CancellationToken cancellationToken = default)
         {
             var archivePath = archiveOwner.WritePath;
-            var verified = !string.IsNullOrWhiteSpace(sevenZipExe)
-                && File.Exists(archivePath)
-                && await BackupArchiveVerificationPolicy.VerifyFinalAsync(verificationLevel,
-                    () => ValidateArchiveLogicalStateAsync(
-                    sevenZipExe,
-                    archivePath,
-                    password,
-                    expectedArchiveStates,
-                    allowDeletionMarker, cancellationToken),
-                    () => ValidateRestoreChainAsync([new FileInfo(archivePath)], sevenZipExe,
-                        password, taskToUpdate, cancellationToken)).ConfigureAwait(false);
-            if (!verified)
+            if (string.IsNullOrWhiteSpace(sevenZipExe) || !File.Exists(archivePath))
+                throw ArchiveMismatch();
+            var backend = new SevenZipArchiveProcessBackend(() => sevenZipExe, () => password,
+                !string.IsNullOrEmpty(password), InternalRestoreMarkerDirectoryName);
+            ArchiveSafeListing listing;
+            try { listing = await backend.ReadCaptureListingAsync(archivePath, cancellationToken).ConfigureAwait(false); }
+            catch (InvalidDataException error)
             {
-                return SourceCaptureResult.Failed(
-                    sourceId,
-                    captureScope,
-                    I18n.GetString("BackupService_HistoryCaptureVerificationFailed"));
+                Log($"[History] {error.Message}", LogLevel.Warning);
+                throw ArchiveMismatch();
             }
+            var marker = allowDeletionMarker ? $"{InternalRestoreMarkerDirectoryName}/{InternalRestoreMarkerFileName}" : null;
+            if (!ArchiveCaptureEvidence.TryMatch(listing, expectedArchiveStates, emptyDirectories, marker, out var evidence, out var errorDetail))
+            {
+                Log($"[History] {errorDetail}", LogLevel.Warning);
+                throw ArchiveMismatch();
+            }
+
+            var actual = evidence!;
+            var copied = input?.View;
+            if (actual.SizeDrift.Count > 0 && (run is null || run.RequireExact || copied?.IsCopy == true))
+            {
+                if (run is not null && copied?.IsCopy != true)
+                    throw new CaptureRejectedException("capture.source_changed",
+                        I18n.GetString("OperationDiagnostic_CaptureSourceChanged"), []);
+                throw ArchiveMismatch();
+            }
+
+            var deletes = deletedFiles ?? [];
+            var isFull = kind == RepresentationKind.CoreFull;
+            var logical = actual.Apply(isFull ? null : baseline, deletes);
+            var captureDiagnostics = new List<HistoryDiagnostic>();
+            VersionMetadataCandidate? recapture = null;
+            bool sourceEqualityUnconfirmed = false;
+            if (run is not null)
+            {
+                var risks = actual.SizeDrift.Concat(copied?.CopyRiskPaths ?? [])
+                    .Concat(run.MustRecheck.Where(actual.Files.ContainsKey)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                var findings = await run.CheckRisksAsync(backend, listing, archivePath, format, logical,
+                    risks, input, cancellationToken).ConfigureAwait(false);
+                var invalid = findings.Where(item => item.Status == CapturedFileStatus.Invalid).Select(item => item.RelativePath).ToArray();
+                if (invalid.Length != 0)
+                    throw new CaptureRejectedException("capture.region_invalid", I18n.GetString("OperationDiagnostic_CaptureRegionInvalid"), invalid);
+                var unknown = findings.Where(item => item.Status == CapturedFileStatus.Unknown).Select(item => item.RelativePath).ToArray();
+                if (unknown.Any(run.MustRecheck.Contains) || (run.RequireExact && unknown.Length != 0))
+                    throw new CaptureRejectedException("capture.region_unconfirmed", I18n.GetString("OperationDiagnostic_CaptureRegionUnconfirmed"));
+
+                run.Uncertain.UnionWith(actual.SizeDrift);
+                run.Uncertain.UnionWith(unknown);
+                if (actual.SizeDrift.Count != 0)
+                {
+                    captureDiagnostics.Add(new("capture.source_size_drift", HistoryDiagnosticSeverity.Warning,
+                        I18n.GetString("OperationDiagnostic_CaptureSizeDrift")));
+                    Log("[History] Source size drift: " + string.Join(", ", actual.SizeDrift.Take(5)
+                        .Select(path => $"{path} ({expectedArchiveStates[path].Size} → {actual.Files[path].Size})"))
+                        + $" (total {actual.SizeDrift.Count})", LogLevel.Warning);
+                }
+                if (unknown.Length != 0)
+                    captureDiagnostics.Add(new("capture.region_unconfirmed", HistoryDiagnosticSeverity.Warning,
+                        I18n.GetString("OperationDiagnostic_CaptureRegionUnconfirmed")));
+
+                var remaining = run.Recapture.AfterCapture(isFull, actual.Files.Keys, deletes, run.Uncertain);
+                sourceEqualityUnconfirmed = remaining.HasPending;
+                recapture = remaining.ToCandidate(input!.BoundaryFingerprint);
+                await run.CaptureDirectMetadataAsync(input, cancellationToken).ConfigureAwait(false);
+                await run.SealAsync().ConfigureAwait(false);
+            }
+
+            if (!await BackupArchiveVerificationPolicy.VerifyFinalAsync(verificationLevel, () => Task.FromResult(true),
+                    () => ValidateRestoreChainAsync([new FileInfo(archivePath)], sevenZipExe,
+                        password, taskToUpdate, cancellationToken)).ConfigureAwait(false))
+                throw ArchiveMismatch();
+
+            static CaptureRejectedException ArchiveMismatch()
+                => new("capture.archive_state_mismatch", I18n.GetString("BackupService_HistoryCaptureVerificationFailed"));
 
             await archiveOwner.InstallAsync(config, cancellationToken).ConfigureAwait(false);
             return CreateArchiveCapture(
@@ -380,14 +443,16 @@ namespace FolderRewind.Services
                 fileName,
                 kind,
                 format,
-                currentStates,
+                captureScope == CaptureScope.PartialSource ? actual.Files : logical,
                 baseline,
                 dependencies,
                 consecutiveSmartCaptures,
                 expectedBaseVersionId,
                 deletedFiles,
                 verificationLevel.ToString(),
-                cleanupArchive: archiveOwner.CleanupPublishedAsync);
+                cleanupArchive: archiveOwner.CleanupPublishedAsync,
+                recapture: recapture)
+                .WithVersionMetadata([], captureDiagnostics) with { SourceEqualityUnconfirmed = sourceEqualityUnconfirmed };
         }
 
         private sealed class PendingArchive : IAsyncDisposable

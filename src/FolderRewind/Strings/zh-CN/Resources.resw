@@ -4963,6 +4963,12 @@ Pull Request：{1}</value>
   <data name="History_Branch_CheckoutTitle" xml:space="preserve"><value>切换分支</value></data>
   <data name="History_Branch_CheckoutContent" xml:space="preserve"><value>将“{0}”还原为“{1}”分支的目标版本，受影响的目录列在下方。</value></data>
   <data name="History_Branch_CheckoutPrimary" xml:space="preserve"><value>切换分支</value></data>
+  <data name="OperationDiagnostic_CaptureSizeDrift" xml:space="preserve"><value>部分文件在捕获期间大小发生变化。本次备份保存了实际捕获的内容，下次备份将重新读取这些文件。</value></data>
+  <data name="OperationDiagnostic_CaptureSourceChanged" xml:space="preserve"><value>文件在捕获期间发生变化，未能取得所需的捕获证据。</value></data>
+  <data name="OperationDiagnostic_CaptureRegionInvalid" xml:space="preserve"><value>捕获的 Minecraft 区域文件存在截断、无效记录或无效的外部区块引用。</value></data>
+  <data name="OperationDiagnostic_CaptureRegionUnconfirmed" xml:space="preserve"><value>在现有证据和时限内，未能完成部分 Minecraft 区域文件的结构检查。</value></data>
+  <data name="OperationDiagnostic_CaptureRegionValidationUnavailable" xml:space="preserve"><value>Minecraft 区域文件在捕获期间大小发生变化，请更新 MineRewind 以检查捕获的数据。</value></data>
+  <data name="OperationDiagnostic_CaptureFullRequired" xml:space="preserve"><value>请先完成一次整个来源的完整备份，再继续局部备份。</value></data>
   <data name="BackupService_HistoryCaptureVerificationFailed" xml:space="preserve"><value>归档验证失败，未写入原生历史记录。</value></data>
   <data name="History_NativeInitializationFailedTitle" xml:space="preserve"><value>历史记录初始化失败</value></data>
   <data name="History_NativeInitializationFailed" xml:space="preserve"><value>无法为“{0}”初始化原生历史：{1}</value></data>

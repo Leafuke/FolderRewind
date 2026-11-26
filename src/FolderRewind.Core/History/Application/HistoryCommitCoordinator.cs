@@ -590,7 +590,7 @@ public sealed class HistoryCommitCoordinator
                         finalBoundary = capture.EffectiveSourceBoundary;
                         disposition = CheckpointSourceDisposition.Captured;
                         runOutcome = BackupRunSourceOutcome.Captured;
-                        nextRelation = capture.CaptureScope == CaptureScope.FullSource
+                        nextRelation = capture.CaptureScope == CaptureScope.FullSource && !capture.SourceEqualityUnconfirmed
                             ? WorkspaceBaselineRelation.Exact
                             : WorkspaceBaselineRelation.Derived;
                         break;

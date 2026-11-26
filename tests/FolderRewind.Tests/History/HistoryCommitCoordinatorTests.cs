@@ -321,6 +321,41 @@ public sealed class HistoryCommitCoordinatorTests
     }
 
     [TestMethod]
+    public async Task RecaptureObligationSurvivesRestartBeforeAnyBaselineWasSaved()
+    {
+        var source = SourceId.New();
+        var boundary = EffectiveSourceBoundarySnapshot.All.Fingerprint;
+        var state = new Dictionary<string, SourceCaptureFileState> { ["world.bin"] = new(11, DateTime.UnixEpoch) };
+        var recapture = CaptureRecaptureState.Empty.AfterCapture(true, state.Keys, [], ["world.bin"]);
+        VersionId version;
+        await using (var runtime = await CreateRuntimeAsync())
+        {
+            var archive = Path.Combine(_root, "actual.7z");
+            await File.WriteAllTextAsync(archive, "captured bytes");
+            var result = VerifiedArchiveCaptureFactory.Create(source, CaptureScope.FullSource, archive, RepresentationKind.CoreFull,
+                "7z", state, null, [], 0, MaterializationFidelity.Exact, recapture: recapture.ToCandidate(boundary))
+                .WithVersionMetadata([]) with { SourceEqualityUnconfirmed = true };
+            var batch = await runtime.Commit.CommitAsync(Request(Snapshot(Source(source, "source")), null, result));
+            version = batch.NewVersions.Single().VersionId;
+        }
+
+        await using var restarted = await CreateRuntimeAsync();
+        Assert.IsNull(await restarted.CaptureBaselines.LoadAsync(source));
+        var workspace = (await restarted.WorkspaceStore.LoadAsync()).Value!;
+        Assert.AreEqual(WorkspaceBaselineRelation.Derived, workspace.GetSourceState(source).Relation);
+        var selected = await CaptureRecaptureState.LoadAsync(restarted, version, boundary, default);
+        var pending = ScopeAwareSourceCaptureDiff.Compute(state, state, _ => true, selected.Paths);
+        CollectionAssert.AreEqual(new[] { "world.bin" }, pending.ModifiedFiles.ToArray());
+        Assert.IsFalse(selected.AfterCapture(false, state.Keys, [], []).HasPending);
+
+        var snapshots = await restarted.Query.GetVersionMetadataSnapshotsAsync(version);
+        var statistics = snapshots.Single(m => BackupSizeMetadata.IsCaptureStatistics(m.ProducerPluginId, m.SchemaId));
+        Assert.AreEqual(11L, BackupSizeMetadata.ReadCapture(statistics).LogicalContentBytes);
+        Assert.IsTrue(CaptureRecaptureState.Read([statistics], boundary).FullSource);
+        Assert.IsTrue(CaptureRecaptureState.Read(snapshots, "wrong-boundary").FullSource);
+    }
+
+    [TestMethod]
     public async Task NativeCaptureCommitsOneVersionAndSurvivesRepositoryRestart()
     {
         var source = SourceId.New(); var version = VersionId.New(); var artifactRoot = Guid.NewGuid();

@@ -45,7 +45,23 @@ internal sealed class PluginV3BackupSession : IAsyncDisposable
     public bool IsBlocked => _resolution.IsBlocked;
     public string SourcePath => _runSourceLease?.SourcePath ?? _captureLeaseOwner.SourcePath ?? EffectiveFolder.Path;
     internal CancellationToken SourceCaptureCancellation => _runSourceLease?.CaptureCancellation ?? CancellationToken.None;
+    internal CancellationToken LiveReadDeadline => _runSourceLease?.LiveReadDeadline ?? CancellationToken.None;
+    internal bool IsManagedJavaSource => _resolution.ConfigSnapshot?.Kind is { } kind
+        && kind.OwnerId.Value == PluginV3OfflineUpgradeService.MineRewindId && kind.KindId == "minecraft-saves";
     public IReadOnlyList<string> MetadataPaths => _metadataPaths;
+
+    internal async ValueTask<IReadOnlyList<CapturedFileFinding>?> ValidateCapturedSourceAsync(
+        IReadOnlyList<string> risks, ICapturedSourceView view, CancellationToken token)
+    {
+        if (_resolution.PluginId is null || _resolution.ConfigSnapshot is null || _resolution.FolderSnapshot is null)
+            return null;
+        using var lease = PluginV3RuntimeService.Runtime.TryAcquire<IBackupConsistencyCapability>(
+            _resolution.PluginId.Value, c => c.Kind == _resolution.ConfigSnapshot.Kind && c is ICapturedSourceValidator, token);
+        if (lease?.Capability is not ICapturedSourceValidator validator) return null;
+        using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
+        return await validator.ValidateCapturedSourceAsync(new(_resolution.ConfigSnapshot, _resolution.FolderSnapshot, risks, view),
+            lease.Context).ConfigureAwait(false);
+    }
 
     public async ValueTask PrepareMetadataRequirementsAsync(CancellationToken token)
     {
