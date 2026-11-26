@@ -34,6 +34,8 @@ C public FolderRewind.Plugin.Abstractions.BackupScopeRequest(FolderRewind.Plugin
 C public FolderRewind.Plugin.Abstractions.BackupScopeResult(FolderRewind.Plugin.Abstractions.OperationReadiness Readiness,System.Collections.Generic.IReadOnlyList<System.String> IncludePatterns,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
 C public FolderRewind.Plugin.Abstractions.BackupSourceCoordinationCompletion(System.Guid FolderId,FolderRewind.Plugin.Abstractions.OperationOutcome Outcome,System.Boolean CreatedNewArchive)
 C public FolderRewind.Plugin.Abstractions.BackupSourceViewLimits(System.Int64 MaximumBytes,System.Int32 MaximumEntries)
+C public FolderRewind.Plugin.Abstractions.CapturedFileFinding(System.String RelativePath,FolderRewind.Plugin.Abstractions.CapturedFileStatus Status)
+C public FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest(FolderRewind.Plugin.Abstractions.ConfigSnapshot Config,FolderRewind.Plugin.Abstractions.FolderSnapshot Folder,System.Collections.Generic.IReadOnlyList<System.String> RiskPaths,FolderRewind.Plugin.Abstractions.ICapturedSourceView Source)
 C public FolderRewind.Plugin.Abstractions.CapturedVersionMetadata(System.String SchemaId,System.Int32 SchemaVersion,System.Text.Json.JsonElement Payload)
 C public FolderRewind.Plugin.Abstractions.ConfigChangeProposal(System.String ProposalId,System.String ConfigId,FolderRewind.Plugin.Abstractions.ConfigRevision ExpectedRevision,System.String Reason,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ConfigChange> Changes,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
 C public FolderRewind.Plugin.Abstractions.ConfigDraft(FolderRewind.Plugin.Abstractions.ConfigKindRef Kind,System.String SuggestedName,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.FolderDraft> Folders,System.Collections.Generic.IReadOnlyDictionary<FolderRewind.Plugin.Abstractions.StateOwnerId,FolderRewind.Plugin.Abstractions.ProviderStateDraft> ProviderStates)
@@ -170,6 +172,12 @@ E FolderRewind.Plugin.Abstractions.BackupFallbackPolicy.RawWithWarnings=1
 E FolderRewind.Plugin.Abstractions.BackupTerminalDispatch.Failed=2
 E FolderRewind.Plugin.Abstractions.BackupTerminalDispatch.NotRequired=0
 E FolderRewind.Plugin.Abstractions.BackupTerminalDispatch.Submitted=1
+E FolderRewind.Plugin.Abstractions.CapturedFileStatus.Invalid=2
+E FolderRewind.Plugin.Abstractions.CapturedFileStatus.NoKnownDefect=0
+E FolderRewind.Plugin.Abstractions.CapturedFileStatus.Unknown=1
+E FolderRewind.Plugin.Abstractions.CapturedPathPresence.Missing=1
+E FolderRewind.Plugin.Abstractions.CapturedPathPresence.OutsideBoundary=0
+E FolderRewind.Plugin.Abstractions.CapturedPathPresence.Present=2
 E FolderRewind.Plugin.Abstractions.ConfigChangeImpact.Additive=0
 E FolderRewind.Plugin.Abstractions.ConfigChangeImpact.Destructive=2
 E FolderRewind.Plugin.Abstractions.ConfigChangeImpact.Mutating=1
@@ -304,6 +312,9 @@ M public abstract FolderRewind.Plugin.Abstractions.IBackupRunCoordinationSession
 M public abstract FolderRewind.Plugin.Abstractions.IBackupScopeCapability.ResolveAsync(FolderRewind.Plugin.Abstractions.BackupScopeRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.BackupScopeResult>
 M public abstract FolderRewind.Plugin.Abstractions.IBackupSourceBoundaryView.ContainsFile(System.String relativePath):System.Boolean
 M public abstract FolderRewind.Plugin.Abstractions.IBackupSourceBoundaryView.MayIntersectDirectory(System.String relativePath):System.Boolean
+M public abstract FolderRewind.Plugin.Abstractions.ICapturedSourceValidator.ValidateCapturedSourceAsync(FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.CapturedFileFinding>>
+M public abstract FolderRewind.Plugin.Abstractions.ICapturedSourceView.GetPathPresence(System.String relativePath):FolderRewind.Plugin.Abstractions.CapturedPathPresence
+M public abstract FolderRewind.Plugin.Abstractions.ICapturedSourceView.OpenRiskFilesAsync(System.Collections.Generic.IReadOnlyList<System.String> relativePaths,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<System.String,System.IO.Stream>>
 M public abstract FolderRewind.Plugin.Abstractions.IConfigReconciliationCapability.ProposeAsync(FolderRewind.Plugin.Abstractions.ConfigReconciliationRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.ConfigChangeProposal>
 M public abstract FolderRewind.Plugin.Abstractions.ICorrelatedOperationSteps.RequestAsync(System.Guid operationId,System.Guid folderId,System.String physicalRoot,System.String kind,System.Nullable<System.Guid> releasesStepId,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.CorrelatedStepResult>
 M public abstract FolderRewind.Plugin.Abstractions.ICorrelatedTargetMatcher.MatchAsync(System.String physicalRoot,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.CorrelatedTargetMatches>
@@ -520,6 +531,12 @@ P FolderRewind.Plugin.Abstractions.BackupSourceCoordinationCompletion.FolderId:S
 P FolderRewind.Plugin.Abstractions.BackupSourceCoordinationCompletion.Outcome:FolderRewind.Plugin.Abstractions.OperationOutcome { public get; public init; }
 P FolderRewind.Plugin.Abstractions.BackupSourceViewLimits.MaximumBytes:System.Int64 { public get; public init; }
 P FolderRewind.Plugin.Abstractions.BackupSourceViewLimits.MaximumEntries:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.CapturedFileFinding.RelativePath:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.CapturedFileFinding.Status:FolderRewind.Plugin.Abstractions.CapturedFileStatus { public get; public init; }
+P FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest.Config:FolderRewind.Plugin.Abstractions.ConfigSnapshot { public get; public init; }
+P FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest.Folder:FolderRewind.Plugin.Abstractions.FolderSnapshot { public get; public init; }
+P FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest.RiskPaths:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest.Source:FolderRewind.Plugin.Abstractions.ICapturedSourceView { public get; public init; }
 P FolderRewind.Plugin.Abstractions.CapturedVersionMetadata.Payload:System.Text.Json.JsonElement { public get; public init; }
 P FolderRewind.Plugin.Abstractions.CapturedVersionMetadata.SchemaId:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.CapturedVersionMetadata.SchemaVersion:System.Int32 { public get; public init; }
@@ -611,10 +628,12 @@ P FolderRewind.Plugin.Abstractions.IBackupRunCoordinationSession.Diagnostics:Sys
 P FolderRewind.Plugin.Abstractions.IBackupRunCoordinationSession.RequiresExclusiveKnotLinkSession:System.Boolean { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IBackupScopeCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IBackupScopeCapability.Scopes:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.BackupScopeDescriptor> { public abstract get; }
+P FolderRewind.Plugin.Abstractions.ICapturedSourceView.LogicalPaths:System.Collections.Generic.IEnumerable<System.String> { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IConfigReconciliationCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IConsistencyLease.CaptureCancellation:System.Threading.CancellationToken { public virtual get; }
 P FolderRewind.Plugin.Abstractions.IConsistencyLease.Diagnostics:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IConsistencyLease.IsStableSourceView:System.Boolean { public virtual get; }
+P FolderRewind.Plugin.Abstractions.IConsistencyLease.LiveReadDeadline:System.Threading.CancellationToken { public virtual get; }
 P FolderRewind.Plugin.Abstractions.IConsistencyLease.SourcePath:System.String { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IDiscoveryCapability.ProviderId:FolderRewind.Plugin.Abstractions.DiscoveryProviderId { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog.Definitions:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor> { public abstract get; }
@@ -1055,6 +1074,8 @@ T public enum FolderRewind.Plugin.Abstractions.ArtifactTransformFailureBehavior 
 T public enum FolderRewind.Plugin.Abstractions.BackupCoordinationState : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.BackupFallbackPolicy : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.BackupTerminalDispatch : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
+T public enum FolderRewind.Plugin.Abstractions.CapturedFileStatus : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
+T public enum FolderRewind.Plugin.Abstractions.CapturedPathPresence : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.ConfigChangeImpact : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.ConfigFieldOwnership : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.ConsistencyIntent : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
@@ -1093,6 +1114,8 @@ T public interface FolderRewind.Plugin.Abstractions.IBackupRunCoordinationCapabi
 T public interface FolderRewind.Plugin.Abstractions.IBackupRunCoordinationSession : System.IAsyncDisposable
 T public interface FolderRewind.Plugin.Abstractions.IBackupScopeCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IBackupSourceBoundaryView
+T public interface FolderRewind.Plugin.Abstractions.ICapturedSourceValidator
+T public interface FolderRewind.Plugin.Abstractions.ICapturedSourceView
 T public interface FolderRewind.Plugin.Abstractions.IConfigReconciliationCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IConsistencyLease : System.IAsyncDisposable
 T public interface FolderRewind.Plugin.Abstractions.ICorrelatedOperationSteps
@@ -1167,6 +1190,8 @@ T public sealed class FolderRewind.Plugin.Abstractions.BackupScopeRequest : Syst
 T public sealed class FolderRewind.Plugin.Abstractions.BackupScopeResult : System.IEquatable<FolderRewind.Plugin.Abstractions.BackupScopeResult>
 T public sealed class FolderRewind.Plugin.Abstractions.BackupSourceCoordinationCompletion : System.IEquatable<FolderRewind.Plugin.Abstractions.BackupSourceCoordinationCompletion>
 T public sealed class FolderRewind.Plugin.Abstractions.BackupSourceViewLimits : System.IEquatable<FolderRewind.Plugin.Abstractions.BackupSourceViewLimits>
+T public sealed class FolderRewind.Plugin.Abstractions.CapturedFileFinding : System.IEquatable<FolderRewind.Plugin.Abstractions.CapturedFileFinding>
+T public sealed class FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest>
 T public sealed class FolderRewind.Plugin.Abstractions.CapturedVersionMetadata : System.IEquatable<FolderRewind.Plugin.Abstractions.CapturedVersionMetadata>
 T public sealed class FolderRewind.Plugin.Abstractions.ConfigChangeProposal : System.IEquatable<FolderRewind.Plugin.Abstractions.ConfigChangeProposal>
 T public sealed class FolderRewind.Plugin.Abstractions.ConfigDraft : System.IEquatable<FolderRewind.Plugin.Abstractions.ConfigDraft>

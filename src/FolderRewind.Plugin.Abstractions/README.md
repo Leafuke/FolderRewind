@@ -4,6 +4,8 @@ Public, BCL-only contracts for FolderRewind Plugin API 3. Plugins reference this
 
 The target framework is `net10.0`. The package version is declared by its project; assembly identity remains `FolderRewind.Plugin.Abstractions, Version=3.0.0.0` throughout API 3.x. A Host accepts a matching API major and a requested minor no newer than its own. Source development versions do not imply that a package is already publicly available.
 
+API 3.21 adds an optional, bounded captured-source validation view and exposes the original live-read deadline separately from capture cancellation. Existing consistency providers and leases remain compatible.
+
 API 3.20 adds optional physical target matching on a KnotLink integration, Host-scoped correlated steps on an invocation, and asynchronous verification at the end of a Source's live read. The Host binds each action to an operation and peer, authorizes reopening independently, and awaits continuous-input evidence before accepting coordinated output. Existing invocation constructors and run sessions remain compatible.
 
 API 3.19 adds optional `stoppedSourceProtection` for a single physically bound Source with a fixed effective boundary. Strict operations require a live provider lease with state `Stopped`. The Host revalidates that lease before using the Source, borrows it for nested safety captures, and holds it through writes and immediate rollback. A restart must reacquire protection for the persisted Source identity before replay. Acquisition and revalidation are local and read-only. They never request a save, exit, or reopen. Older plugins retain their existing ordinary operations.

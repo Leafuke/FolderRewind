@@ -138,6 +138,8 @@ public interface IConsistencyLease : IAsyncDisposable
     bool IsStableSourceView => false;
     /// <summary>Cancellation for this Source's live capture only; never use it for History commit. Ordinary/offline inputs use None.</summary>
     CancellationToken CaptureCancellation => CancellationToken.None;
+    /// <summary>Expires at the original live-read cutoff, including for Prefer. Use it for bounded retries and checks, not for publication.</summary>
+    CancellationToken LiveReadDeadline => CaptureCancellation;
     IReadOnlyList<PluginDiagnostic> Diagnostics { get; }
 }
 
