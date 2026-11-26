@@ -933,12 +933,6 @@
   <data name="ConfigSettingsDialog_ModeSmart.Content" xml:space="preserve">
     <value>Smart（仅备份变更文件）</value>
   </data>
-  <data name="ConfigSettingsDialog_ModeRolling.Content" xml:space="preserve">
-    <value>Rolling（从当前基线创建新的不可变归档）</value>
-  </data>
-  <data name="ConfigSettingsDialog_RollingDescription" xml:space="preserve">
-    <value>Rolling 使用写时复制：保留上一份备份不变，新归档精确反映新增、修改和删除。无法验证基线时会自动回退为 Full。</value>
-  </data>
   <data name="ConfigSettingsDialog_Format.Header" xml:space="preserve">
     <value>压缩格式</value>
   </data>
@@ -2025,9 +2019,6 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
   </data>
   <data name="BackupService_Log_NoExistingBackupFallbackFull" xml:space="preserve">
     <value>未找到已有备份，将执行全量备份</value>
-  </data>
-  <data name="BackupService_Log_RollingUpdating" xml:space="preserve">
-    <value>Rolling：正在从不可变基线创建新归档：{0}</value>
   </data>
   <data name="BackupService_Log_RenamedTo" xml:space="preserve">
     <value>重命名: 更新为: {0}</value>
@@ -7126,7 +7117,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SemanticBackup_CheckpointHeader.Text" xml:space="preserve"><value>自包含检查点</value></data>
   <data name="SemanticBackup_CheckpointDescription.Text" xml:space="preserve"><value>为本配置的全部来源创建自包含检查点（checkpoint），即使文件没有变化。操作会先保存设置，需要额外时间和空间，且不保证回收旧数据。恢复检查点仍需要兼容插件。</value></data>
   <data name="SemanticBackup_CancelCheckpoint.Content" xml:space="preserve"><value>取消 checkpoint</value></data>
-  <data name="SemanticBackup_UnsupportedConfiguration" xml:space="preserve"><value>仅支持完整来源的智能或完整备份。请先添加来源，并关闭选区/子集备份；滚动备份不支持。</value></data>
+  <data name="SemanticBackup_UnsupportedConfiguration" xml:space="preserve"><value>仅支持完整来源的智能或完整备份。请先添加来源，并关闭选区/子集备份。</value></data>
   <data name="SemanticBackup_ProviderUnavailable" xml:space="preserve"><value>没有可用的兼容转换与恢复插件，或现有策略不匹配。请安装并启用支持此功能的插件后刷新。MineRewind 当前支持 Java 存档。</value></data>
   <data name="SemanticBackup_EnabledHint" xml:space="preserve"><value>已在当前设置中启用；保存后生效。智能模式只处理变化文件中的内容，首次备份建立完整基线。</value></data>
   <data name="SemanticBackup_DisabledHint" xml:space="preserve"><value>当前未启用。已有配置不会自动迁移。</value></data>

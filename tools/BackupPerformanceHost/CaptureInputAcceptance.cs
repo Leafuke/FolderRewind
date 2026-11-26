@@ -36,7 +36,7 @@ internal static partial class CaptureInputAcceptance
         await PluginV3PackageService.InitializeAsync();
         if (!PluginV3RuntimeService.IsActive(plugin)) Require((await PluginV3PackageService.SetEnabledAsync(plugin, true)).Success, "Plugin activation failed.");
         foreach (var copy in new[] { false, true })
-        foreach (var scenario in new[] { "full", "smart", "rolling", "native-full", "native-smart" })
+        foreach (var scenario in new[] { "full", "smart", "native-full", "native-smart" })
             await VerifyAsync(scenario, copy);
         await VerifyFaultsAsync();
         VerifyConfigPersistence();
@@ -48,8 +48,7 @@ internal static partial class CaptureInputAcceptance
     private static async Task VerifyAsync(string scenario, bool copy)
     {
         bool native = scenario.StartsWith("native-", StringComparison.Ordinal);
-        var mode = scenario.EndsWith("smart", StringComparison.Ordinal) ? BackupMode.Smart
-            : scenario == "rolling" ? BackupMode.Rolling : BackupMode.Full;
+        var mode = scenario.EndsWith("smart", StringComparison.Ordinal) ? BackupMode.Smart : BackupMode.Full;
         var root = Path.Combine(Root, scenario + "-" + copy);
         var source = Path.Combine(root, "world"); Directory.CreateDirectory(source);
         WriteLevelDat(Path.Combine(source, "level.dat"));

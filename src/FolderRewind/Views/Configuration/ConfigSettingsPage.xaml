@@ -137,12 +137,8 @@
                     <ComboBox x:Uid="ConfigSettingsDialog_BackupMode_CardInput" SelectedIndex="{x:Bind ModeSelectedIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ConfigSettingsDialog_BackupMode">
                         <ComboBoxItem x:Uid="ConfigSettingsDialog_ModeFull"/>
                         <ComboBoxItem x:Uid="ConfigSettingsDialog_ModeSmart"/>
-                        <ComboBoxItem x:Uid="ConfigSettingsDialog_ModeRolling"/>
                     </ComboBox>
                 </settings:SettingsCard>
-                <Border Style="{StaticResource CautionCardStyle}" Visibility="{x:Bind IsRollingModeSelected, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}">
-                    <TextBlock Text="{x:Bind RollingModeDescriptionText, Mode=OneTime}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                </Border>
                 <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" x:Uid="SettingsCard_ConfigSettingsDialog_BackupScope">
                     <StackPanel Spacing="8">
                         <ComboBox x:Uid="ConfigSettingsDialog_BackupScope_CardInput" ItemsSource="{x:Bind ViewModel.BackupScopeOptions, Mode=OneWay}" DisplayMemberPath="DisplayName" SelectedIndex="{x:Bind ViewModel.BackupScopeSelectedIndex, Mode=OneWay}" SelectionChanged="OnBackupScopeSelectionChanged" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ConfigSettingsDialog_BackupScope"/>

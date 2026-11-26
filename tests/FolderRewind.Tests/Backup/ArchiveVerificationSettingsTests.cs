@@ -73,5 +73,18 @@ public sealed class ArchiveVerificationSettingsTests
         Assert.IsTrue(copy.SchemaExtensions["FuturePreference"].GetProperty("enabled").GetBoolean());
         Assert.AreEqual(8, copy.CompressionLevel); Assert.AreEqual(3, copy.CpuThreads);
     }
+    [TestMethod]
+    [DataRow(0, BackupMode.Full)]
+    [DataRow(1, BackupMode.Smart)]
+    [DataRow(2, BackupMode.Full)]
+    public void PersistedArchiveModeReadsLegacyRollingAsFull(int persistedMode, BackupMode expected)
+    {
+        var settings = Read($$"""{"Mode":{{persistedMode}},"SkipIfUnchanged":false}""");
+        Assert.AreEqual(expected, settings.Mode);
+        Assert.IsFalse(settings.SkipIfUnchanged);
+        var saved = JsonSerializer.SerializeToElement(settings, ArchiveSettingsTestJsonContext.Default.ArchiveSettings);
+        Assert.AreEqual((int)expected, saved.GetProperty("Mode").GetInt32());
+    }
+
     private static ArchiveSettings Read(string json) => JsonSerializer.Deserialize(json, ArchiveSettingsTestJsonContext.Default.ArchiveSettings)!;
 }

@@ -9,6 +9,7 @@
 - [凭据存储隔离](adr/0010-credential-storage-isolation.md)：任务归属、旧快照兼容与显式新凭据恢复边界。
 - [凭据存储与修订证据](specifications/credential-storage.md)：受管路径边界、静态认证任务隔离与有界修订账本。
 - [历史完整性与恢复](specifications/history-integrity.md)：持久化权威、事务和恢复边界；Source 分支以 ADR 0007 为准。
+- [后台历史维护](adr/0011-background-history-maintenance.md)：备份完成、保守自动回收、资源调度与手动重写的职责边界。
 - [文件夹投递协议 v1](specifications/folder-transfer-v1.md) 规定独立文件夹的清单、发布及同卷接收提交。
 - [云端历史发布](specifications/cloud-history-publication.md) 规定设置快照、世界交接回执、内容验证和本机检出提交点。
 - [产品消息协议 v1](specifications/product-messages-v1.md)：公告身份、适用范围、阅读状态与更新渠道边界。

@@ -933,12 +933,6 @@ Duplicate folder names are blocked within the same backup project so different d
   <data name="ConfigSettingsDialog_ModeSmart.Content" xml:space="preserve">
     <value>Smart (changed files only)</value>
   </data>
-  <data name="ConfigSettingsDialog_ModeRolling.Content" xml:space="preserve">
-    <value>Rolling (create a new immutable archive from the current baseline)</value>
-  </data>
-  <data name="ConfigSettingsDialog_RollingDescription" xml:space="preserve">
-    <value>Rolling uses copy-on-write: the previous backup remains unchanged, while the new archive exactly reflects additions, modifications, and deletions. It falls back to Full when the baseline cannot be verified.</value>
-  </data>
   <data name="ConfigSettingsDialog_Format.Header" xml:space="preserve">
     <value>Archive format</value>
   </data>
@@ -2025,9 +2019,6 @@ If you have a listener subscribed to this signal, it should receive a message.</
   </data>
   <data name="BackupService_Log_NoExistingBackupFallbackFull" xml:space="preserve">
     <value>No existing backup found. Running full backup.</value>
-  </data>
-  <data name="BackupService_Log_RollingUpdating" xml:space="preserve">
-    <value>Rolling: creating a new archive from immutable baseline {0}</value>
   </data>
   <data name="BackupService_Log_RenamedTo" xml:space="preserve">
     <value>Renamed to: {0}</value>
@@ -7126,7 +7117,7 @@ Task log
   <data name="SemanticBackup_CheckpointHeader.Text" xml:space="preserve"><value>Self-contained checkpoint</value></data>
   <data name="SemanticBackup_CheckpointDescription.Text" xml:space="preserve"><value>Create a self-contained checkpoint for every source in this configuration, even with no file changes. Settings are saved first. This takes extra time and space and does not guarantee reclamation of old data. Restoring still requires a compatible plugin.</value></data>
   <data name="SemanticBackup_CancelCheckpoint.Content" xml:space="preserve"><value>Cancel checkpoint</value></data>
-  <data name="SemanticBackup_UnsupportedConfiguration" xml:space="preserve"><value>Requires complete sources in Smart or Full mode. Add a source and turn off region/subset selection. Rolling mode is not supported.</value></data>
+  <data name="SemanticBackup_UnsupportedConfiguration" xml:space="preserve"><value>Requires complete sources in Smart or Full mode. Add a source and turn off region/subset selection.</value></data>
   <data name="SemanticBackup_ProviderUnavailable" xml:space="preserve"><value>No compatible capture and restore plugin is available, or the existing policy does not match. Install and enable a supporting plugin, then refresh. MineRewind currently supports Java worlds.</value></data>
   <data name="SemanticBackup_EnabledHint" xml:space="preserve"><value>Enabled in these settings; save to apply. Smart mode processes content in changed files only. The first backup establishes a full baseline.</value></data>
   <data name="SemanticBackup_DisabledHint" xml:space="preserve"><value>Currently off. Existing configurations are not migrated automatically.</value></data>

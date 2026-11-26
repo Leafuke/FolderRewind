@@ -631,11 +631,10 @@ namespace FolderRewind.Services
                     folder.StatusText = I18n.Format("BackupService_Folder_BackupRunning");
                 });
 
-                var directSemantic = incremental && config.Archive.Mode != BackupMode.Rolling;
                 captureInput.Baseline = captureBaseline;
-                if (invocationOptions.RequestSemanticCheckpoint && !directSemantic)
+                if (invocationOptions.RequestSemanticCheckpoint && !incremental)
                     throw new InvalidOperationException(I18n.GetString("SemanticBackup_CheckpointStableRequired"));
-                if (directSemantic)
+                if (incremental)
                 {
                     try
                     {
@@ -702,10 +701,6 @@ namespace FolderRewind.Services
                     sourceUnavailable = captureResult.IsUnavailable;
                     generatedFileName = captureResult.FileName;
                 }
-                else if (incremental)
-                {
-                    throw new InvalidOperationException("Native capture does not support Rolling mode.");
-                }
                 else if (forceCoreFull)
                 {
                     var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
@@ -725,15 +720,6 @@ namespace FolderRewind.Services
                     case BackupMode.Smart:
                         {
                             var res = await DoSmartBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, captureBaseline, folder.DisplayName, runtimeConfig, runtimeFolder.SourceScope, comment, task, captureInput: captureInput, cancellationToken: cancellationToken);
-                            captureResult = res;
-                            success = res.Success;
-                            generatedFileName = res.FileName;
-                            sourceUnavailable = res.IsUnavailable;
-                            break;
-                        }
-                    case BackupMode.Rolling:
-                        {
-                            var res = await DoRollingBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, captureBaseline, folder.DisplayName, runtimeConfig, runtimeFolder.SourceScope, comment, task, captureInput: captureInput, cancellationToken: cancellationToken);
                             captureResult = res;
                             success = res.Success;
                             generatedFileName = res.FileName;

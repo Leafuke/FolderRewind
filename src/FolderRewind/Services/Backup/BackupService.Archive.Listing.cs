@@ -58,7 +58,7 @@ namespace FolderRewind.Services
                 string error = await standardError.ConfigureAwait(false);
                 if (process.ExitCode != 0)
                 {
-                    Log($"[Rolling] 7z listing failed: {error}", LogLevel.Warning);
+                    Log($"[History] 7z listing failed: {error}", LogLevel.Warning);
                     return false;
                 }
 
@@ -99,7 +99,7 @@ namespace FolderRewind.Services
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                Log($"[Rolling] Archive listing verification failed: {ex.Message}", LogLevel.Warning);
+                Log($"[History] Archive listing verification failed: {ex.Message}", LogLevel.Warning);
                 return false;
             }
         }

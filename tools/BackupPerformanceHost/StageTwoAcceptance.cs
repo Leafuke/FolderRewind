@@ -106,11 +106,11 @@ internal static class StageTwoAcceptance
 
     internal static async Task RunAsync()
     {
-        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart, BackupMode.Rolling })
+        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart })
         foreach (var grade in new[] { BackupArchiveVerificationLevel.Balanced, BackupArchiveVerificationLevel.Strict })
         foreach (var format in new[] { "7z", "zip" })
             await VerifyArchiveListingAttributesAsync(mode, grade, format);
-        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart, BackupMode.Rolling })
+        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart })
         foreach (var grade in new[] { BackupArchiveVerificationLevel.Balanced, BackupArchiveVerificationLevel.Strict })
         foreach (bool missingCache in new[] { false, true })
             await VerifyOrdinaryProtectionAsync(mode, grade, missingCache);
@@ -197,17 +197,12 @@ internal static class StageTwoAcceptance
         var selected = (await history.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).BaseVersionId!.Value;
         var current = representations.Single(representation => representation.VersionId == selected);
         Require((await history.Query.GetAllCheckpointsAsync()).Count == 2, "Both captures must have committed checkpoints.");
-        var expectedKind = mode switch
-        {
-            BackupMode.Smart => RepresentationKind.CoreSmartDelta,
-            BackupMode.Rolling => RepresentationKind.CoreRolling,
-            _ => RepresentationKind.CoreFull
-        };
+        var expectedKind = mode == BackupMode.Smart ? RepresentationKind.CoreSmartDelta : RepresentationKind.CoreFull;
         Require(current.Kind == expectedKind,
             "The changed capture used an unexpected representation or fell back to Full.");
-        Require(statistics.Counters.GetValueOrDefault("7z-u") == (mode == BackupMode.Rolling ? 1 : 0)
-            && statistics.Counters.GetValueOrDefault("7z-a") == (mode == BackupMode.Rolling ? 0 : 1),
-            "Rolling must update the staging archive; a Full fallback does not validate Rolling.");
+        Require(statistics.Counters.GetValueOrDefault("7z-u") == 0
+            && statistics.Counters.GetValueOrDefault("7z-a") == 1,
+            "Capture must create a new archive with one add command.");
 
         var backendType = typeof(BackupService).Assembly.GetType("FolderRewind.Services.SevenZipHistoryArchiveBackend")!;
         var backend = (IArchiveRepresentationBackend)Activator.CreateInstance(backendType, BindingFlags.Instance | BindingFlags.NonPublic,

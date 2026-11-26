@@ -18,12 +18,11 @@ internal static class BackupFailureAcceptance
     internal static bool RunArchiveChild(string[] args)
     {
         var fault = Environment.GetEnvironmentVariable("FOLDERREWIND_ARCHIVE_CHILD_FAULT");
-        if (fault is null || args.Length == 0 || args[0] is not ("a" or "u" or "d" or "t" or "l")) return false;
+        if (fault is null || args.Length == 0 || args[0] is not ("a" or "t" or "l")) return false;
         var root = Path.GetFullPath(Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_DATA_ROOT")!);
         var archive = args.First(arg => arg.EndsWith(".7z", StringComparison.OrdinalIgnoreCase));
         if (!Path.GetFullPath(archive).StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Archive probe escaped its isolated root.");
-        // Let Rolling's baseline test complete before injecting the mutating command failure.
         if (args[0] == "t") return true;
         File.WriteAllText(archive, "partial candidate");
         File.WriteAllText(Path.Combine(root, "archive-child-ready"), Environment.ProcessId.ToString());
@@ -38,7 +37,7 @@ internal static class BackupFailureAcceptance
         ConfigService.CurrentConfig.GlobalSettings.FileSizeWarningThresholdKB = 0;
         var real = ConfigService.CurrentConfig.GlobalSettings.SevenZipPath;
         var results = new List<object>();
-        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart, BackupMode.Rolling })
+        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart })
         foreach (var fault in new[] { "fail", "cancel" })
         {
             var root = Path.Combine(Root, mode + "-" + fault);

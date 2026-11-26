@@ -63,7 +63,12 @@ namespace FolderRewind.Models
         public int CompressionLevel { get => _compressionLevel; set => SetProperty(ref _compressionLevel, value); }
         public string Method { get => _method; set => SetProperty(ref _method, value); }
         public int KeepCount { get => _keepCount; set => SetProperty(ref _keepCount, value); }
-        public BackupMode Mode { get => _mode; set => SetProperty(ref _mode, value); }
+        public BackupMode Mode
+        {
+            get => _mode;
+            // 已发布配置和模板将 Overwrite / Rolling 存为 2；下次保存时统一写出 Full。
+            set => SetProperty(ref _mode, (int)value == 2 ? BackupMode.Full : value);
+        }
 
         /// <summary>
         /// 无变更时跳过备份，即使是全量模式也会先检测文件变化

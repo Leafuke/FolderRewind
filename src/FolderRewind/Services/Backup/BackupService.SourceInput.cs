@@ -71,7 +71,7 @@ public static partial class BackupService
         }
         if (input.Baseline is { } baseline && paths.All(path =>
             baseline.FileStates.TryGetValue(path, out var before) && before == input.Files[path])
-            && result.RepresentationCandidate?.Kind is RepresentationKind.CoreSmartDelta or RepresentationKind.PluginArtifact or RepresentationKind.CoreRolling)
+            && result.RepresentationCandidate?.Kind is RepresentationKind.CoreSmartDelta or RepresentationKind.PluginArtifact)
         {
             try
             {
