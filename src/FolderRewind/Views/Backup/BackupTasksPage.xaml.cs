@@ -6,6 +6,7 @@ using FolderRewind.Models;
 using FolderRewind.Services;
 using Windows.ApplicationModel.DataTransfer;
 using System.Threading.Tasks;
+using System.Linq;
 
 namespace FolderRewind.Views
 {
@@ -33,7 +34,14 @@ namespace FolderRewind.Views
             var dialog = new ContentDialog { Title = I18n.Format("BackupTasks_DetailsTitle", task.FolderName), Content = details,
                 PrimaryButtonText = I18n.GetString("BackupTasks_CopyDetails"), CloseButtonText = I18n.GetString("Common_Close") };
             dialog.PrimaryButtonClick += (_, args) => { args.Cancel = true; var package = new DataPackage(); package.SetText(text); Clipboard.SetContent(package); };
-            await AppDialogService.Default.ShowCustomAsync(dialog, XamlRoot);
+            if (task is { IsSourceBackup: true, SourceVersionNotCreated: true })
+                dialog.SecondaryButtonText = I18n.GetString("BackupReceipt_RetrySource");
+            if (await AppDialogService.Default.ShowCustomAsync(dialog, XamlRoot) != ContentDialogResult.Secondary) return;
+            var config = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == task.ConfigId);
+            if (config?.SourceFolders.FirstOrDefault(f => f.Id == task.FolderId) is not { } source)
+            { NotificationService.ShowError(I18n.GetString("BackupService_Folder_SourceNotFound")); return; }
+            try { await BackupService.BackupFolderAsync(config, source, BackupInvocationOptions.ForManual("")); }
+            catch (System.Exception error) { NotificationService.ShowError(error.Message); }
         }
 
         /// <summary>

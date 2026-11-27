@@ -18,6 +18,29 @@ public sealed partial class SpatialWorkspaceViewModel
 {
     private readonly List<SpatialScopeSelection> _scopeSelections = [];
     private SpatialScopeResult? _scopePreview;
+    private CancellationTokenSource? _filePreviewCancellation;
+    private string _drawnBoundary = "";
+    private bool _filesReady;
+    private static string DescribeBounds(SpatialPreviewBounds b) => $"({b.MinX}, {b.MinY}) – ({b.MaxX}, {b.MaxY})";
+    private void InvalidateFilePreview()
+    {
+        _filePreviewCancellation?.Cancel();
+        _filesReady = false;
+        Details = "";
+    }
+    private async Task UpdateFilePreviewAfterEditAsync()
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _filePreviewCancellation = request;
+        try
+        {
+            await Task.Delay(250, request.Token);
+            await PreviewFilesAsync(request.Token);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception error) { if (!request.IsCancellationRequested && _active) { Error = error.Message; Notify(); } }
+        finally { if (ReferenceEquals(_filePreviewCancellation, request)) _filePreviewCancellation = null; }
+    }
     private static string ParametersDigest(IEnumerable<KeyValuePair<string, string>> values)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(values.OrderBy(p => p.Key, StringComparer.Ordinal)))));
     private void LoadScopeSelection()
@@ -50,6 +73,9 @@ public sealed partial class SpatialWorkspaceViewModel
     private void UpdateScopeSummary()
     {
         Counts = I18n.Format("SpatialWorkspace_ScopeCount", _scopeSelections.Count);
+        if (_drawnBoundary.Length > 0) Counts = _drawnBoundary + Environment.NewLine + Counts;
+        if (_scopeSelections.Count > 0)
+            Counts += Environment.NewLine + I18n.GetString(_filesReady ? "SpatialScope_FilesReady" : "SpatialScope_FilesPending");
         Items.Clear();
         for (var i = 0; i < _scopeSelections.Count; i++)
         {
@@ -82,10 +108,13 @@ public sealed partial class SpatialWorkspaceViewModel
     }
     private Task EditScopeAreaAsync(SpatialScopeSelection area, bool additive, bool remove) => RunAsync(async token =>
     {
+        InvalidateFilePreview();
         var previous = _scopeSelections.ToArray();
         try
         {
             var normalized = await ResolveScopeAsync(token, [area]);
+            _drawnBoundary = I18n.Format("SpatialScope_Boundaries", DescribeBounds(area.Bounds),
+                string.Join(" · ", normalized.EffectiveSelections.Select(s => DescribeBounds(s.Bounds))));
             if (!additive && !remove) _scopeSelections.Clear();
             foreach (var selection in normalized.EffectiveSelections) EditScopeArea(selection, true, remove);
             if (_scopeSelections.Count > 0)
@@ -94,21 +123,31 @@ public sealed partial class SpatialWorkspaceViewModel
                 _scopeSelections.Clear(); _scopeSelections.AddRange(_scopePreview.EffectiveSelections);
             }
             UpdateScopeSummary();
+            if (_scopeSelections.Count > 0) TaskObserver.Observe(UpdateFilePreviewAfterEditAsync(), nameof(SpatialWorkspaceViewModel));
         }
         catch { _scopeSelections.Clear(); _scopeSelections.AddRange(previous); UpdateScopeSummary(); throw; }
     });
     public Task PreviewScopeAsync() => RunAsync(async token =>
     {
-        _scopePreview = await ResolveScopeAsync(token); _scopeSelections.Clear(); _scopeSelections.AddRange(_scopePreview.EffectiveSelections);
+        InvalidateFilePreview();
+        await PreviewFilesAsync(token);
+    });
+    private async Task PreviewFilesAsync(CancellationToken token)
+    {
+        var preview = _scopePreview ?? await ResolveScopeAsync(token);
         var previewConfig = ConfigSnapshotMapper.Copy(_scopeDraft!.Draft);
         var previewFolder = previewConfig.SourceFolders.Single(f => Guid.Parse(f.Id) == _navigation.FolderId);
-        previewFolder.BackupScopeOverride = new() { OwnerId = _scopePreview.ScopeId.OwnerId.Value, ScopeId = _scopePreview.ScopeId.ScopeId, Parameters = _scopePreview.Parameters.ToDictionary(p => p.Key, p => p.Value) };
+        previewFolder.BackupScopeOverride = new() { OwnerId = preview.ScopeId.OwnerId.Value, ScopeId = preview.ScopeId.ScopeId, Parameters = preview.Parameters.ToDictionary(p => p.Key, p => p.Value) };
         var boundary = await Task.Run(async () => await HistorySourceBoundaryResolver.ResolveAsync(previewConfig, previewFolder, token), token);
+        token.ThrowIfCancellationRequested();
+        if (!_active) return;
         if (boundary.IsBlocked) throw new InvalidOperationException(string.Join("\n", boundary.Diagnostics.Select(d => d.Arguments.TryGetValue("error", out var reason) ? reason : d.Code)));
+        _filesReady = true;
+        Status = I18n.GetString("SpatialScope_FilesReady");
         Details = I18n.GetString("SpatialWorkspace_ScopeIncludes") + "\n" + string.Join("\n", boundary.EffectiveFolder.SourceScope.IncludePatterns)
             + "\n\n" + I18n.GetString("SpatialWorkspace_ScopeFilters") + "\n" + string.Join("\n", boundary.Boundary.Rules.Select(rule => I18n.Format("Filter_RuleSummary", I18n.GetString("Filter_Target" + rule.Target + ".Content"), rule.Pattern)));
         UpdateScopeSummary();
-    });
+    }
     public Task SaveScopeAsync() => RunAsync(async token =>
     {
         var preview = await ResolveScopeAsync(token);
@@ -130,6 +169,9 @@ public sealed partial class SpatialWorkspaceViewModel
     public Task ResetScopeAsync(bool inherit) => RunAsync(async token =>
     {
         var folder = _scopeDraft!.Draft.SourceFolders.Single(f => Guid.Parse(f.Id) == _navigation.FolderId);
+        InvalidateFilePreview();
+        _scopePreview = null;
+        _drawnBoundary = "";
         folder.BackupScopeOverride = inherit ? null : new BackupScopeSettings();
         if (_scopeDraft.Draft.ArtifactTransformPolicy?.ExperimentalEnabled == true && !ExperimentalArtifactPolicyService.SupportsConfiguration(_scopeDraft.Draft))
             throw new InvalidOperationException(I18n.GetString("SpatialWorkspace_P3Conflict"));

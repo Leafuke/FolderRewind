@@ -8,13 +8,18 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace FolderRewind.Services;
 
-internal sealed class CloudRepositoryDiscoveryService(string configDirectory, TimeProvider? clock = null)
+internal sealed class CloudDiscoveryIndexException(string path, Exception inner) : IOException(path, inner);
+
+internal sealed class CloudRepositoryDiscoveryService(string configDirectory, TimeProvider? clock = null, string? shortIndexDirectory = null)
 {
     private const int ScanBatchSize = 24;
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -134,7 +139,7 @@ internal sealed class CloudRepositoryDiscoveryService(string configDirectory, Ti
     }
 
     internal async Task<CloudRepositoryAnalysis> OpenAsync(CloudRepositoryDiscoveryTarget target, DiscoveredCloudRepository repository,
-        ICloudRepositoryDiscoveryReader reader, CancellationToken token)
+        ICloudRepositoryDiscoveryReader reader, CancellationToken token, Action? rebuildingIndex = null)
     {
         if (!repository.HasValidIdentity) throw new InvalidDataException("Invalid discovery repository identity.");
         var cache = new CloudRepositoryDiscoveryCache(configDirectory, target);
@@ -144,11 +149,12 @@ internal sealed class CloudRepositoryDiscoveryService(string configDirectory, Ti
         try
         {
             using var configLease = DirectoryPathLease.BindExistingAncestor(configDirectory);
-            cache.EnsurePartition();
-            var runtime = new HistoryRuntime(new FileHistoryRepository(repository.ConfigId, paths));
+            try { cache.EnsurePartition(); }
+            catch (Exception error) when (error is UnauthorizedAccessException or IOException)
+            { throw new CloudDiscoveryIndexException(cache.Partition, error); }
+            var runtime = await OpenDiscoveryIndexAsync(repository.ConfigId, paths, rebuildingIndex, token).ConfigureAwait(false);
             try
             {
-                await runtime.InitializeReadableAsync(token).ConfigureAwait(false);
                 var prior = cache.LoadObservation(paths);
                 var (downloaded, failure) = await PullAsync(runtime, reader, token).ConfigureAwait(false);
                 var observation = new CloudDiscoveryHistoryObservation(
@@ -161,6 +167,34 @@ internal sealed class CloudRepositoryDiscoveryService(string configDirectory, Ti
             catch { await runtime.DisposeAsync().ConfigureAwait(false); throw; }
         }
         finally { gate.Release(); }
+    }
+
+    private async Task<HistoryRuntime> OpenDiscoveryIndexAsync(HistoryConfigId id, HistoryRepositoryPaths paths, Action? rebuildingIndex, CancellationToken token)
+    {
+        static async Task<HistoryRuntime> OpenAsync(HistoryConfigId id, HistoryRepositoryPaths paths, CancellationToken token)
+        {
+            var runtime = new HistoryRuntime(new FileHistoryRepository(id, paths));
+            try { await runtime.InitializeReadableAsync(token).ConfigureAwait(false); return runtime; }
+            catch { await runtime.DisposeAsync().ConfigureAwait(false); throw; }
+        }
+
+        try { return await OpenAsync(id, paths, token).ConfigureAwait(false); }
+        catch (Exception error) when (error is SqliteException { SqliteErrorCode: 14 or 8 } or PathTooLongException or UnauthorizedAccessException
+            || error is IOException && (Directory.Exists(Path.Combine(paths.IndexRoot, "history-index.db")) || File.Exists(paths.IndexRoot)))
+        {
+            token.ThrowIfCancellationRequested();
+            rebuildingIndex?.Invoke();
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(paths.RepositoryRoot)));
+            var shortRoot = Path.Combine(shortIndexDirectory ?? Path.Combine(Path.GetTempPath(), "FolderRewind-ci"), key);
+            try
+            {
+                RcloneExecutionContext.CreatePrivateDirectory(shortRoot);
+                using var lease = DirectoryPathLease.BindExistingAncestor(shortRoot);
+                return await OpenAsync(id, new HistoryRepositoryPaths(paths.RepositoryRoot, shortRoot), token).ConfigureAwait(false);
+            }
+            catch (Exception retry) when (retry is IOException or SqliteException or UnauthorizedAccessException)
+            { throw new CloudDiscoveryIndexException(paths.IndexRoot + Environment.NewLine + shortRoot, retry); }
+        }
     }
 
     private static async Task<(int Downloaded, CloudDiscoveryFailure Failure)> PullAsync(HistoryRuntime runtime,

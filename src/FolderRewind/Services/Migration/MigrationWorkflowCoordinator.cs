@@ -337,10 +337,10 @@ internal static class MigrationWorkflowCoordinator
         finally { Operations.Release(); }
     }
 
-    internal static async Task<MigrationWorkflowDocument> ConfirmAsync(string id, CancellationToken token)
+    internal static async Task<MigrationWorkflowDocument> ConfirmAsync(string id, CancellationToken token, string? projectId = null)
     {
         await Operations.WaitAsync(token).ConfigureAwait(false);
-        try { var result = await new MigrationWorkflowRunner(Store, new MigrationWorkflowBackend()).ConfirmAsync(id, token).ConfigureAwait(false); Changed?.Invoke(); return result; }
+        try { var result = await new MigrationWorkflowRunner(Store, new MigrationWorkflowBackend()).ConfirmAsync(id, token, projectId).ConfigureAwait(false); Changed?.Invoke(); return result; }
         finally { Operations.Release(); }
     }
 

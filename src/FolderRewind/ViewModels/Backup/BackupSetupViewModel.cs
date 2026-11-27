@@ -129,6 +129,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
     public void Initialize(BackupSetupNavigationParameter? input)
     {
         _draftGeneration = input?.DraftGeneration;
+        _sourceValidationRequested = false;
         _projects.Clear(); _results.Clear(); _errors.Clear(); _confirmedSignatures.Clear(); _created = false; _selectedProject = 0;
         _projects.AddRange(input?.Drafts is { Count: > 0 } drafts ? drafts : [input?.Draft ?? new BackupConfig { Name = string.Empty }]);
         Draft = _projects[0];
@@ -158,11 +159,20 @@ public sealed class BackupSetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(IconGlyph));
         Refresh();
     }
+    private bool _sourceValidationRequested;
+    private void UpdateSourceValidation()
+    {
+        if (!_sourceValidationRequested) return;
+        var missing = I18n.GetString("Setup_NoSources");
+        if (SourcePaths.Count == 0 && (Message.Length == 0 || Message == missing)) ShowError(missing);
+        else if (SourcePaths.Count != 0 && Message == missing) Message = string.Empty;
+    }
     public void AddSource(string path)
     {
         if (SourcePaths.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         Draft.SourceFolders.Add(new ManagedFolder { Path = path, DisplayName = Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) });
         SourcePaths.Add(path);
+        UpdateSourceValidation();
         if (string.IsNullOrWhiteSpace(Name)) Name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         if (string.IsNullOrWhiteSpace(Destination)) Destination = ConfigService.BuildDefaultDestinationPath(Name);
         Refresh();
@@ -172,12 +182,13 @@ public sealed class BackupSetupViewModel : ViewModelBase
         SourcePaths.Remove(path);
         var source = Draft.SourceFolders.FirstOrDefault(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase));
         if (source is not null) Draft.SourceFolders.Remove(source);
+        UpdateSourceValidation();
         Refresh();
     }
     public void Next()
     {
         if (IsBusy) return;
-        if (IsContent && SourcePaths.Count == 0) { ShowError(I18n.GetString("Setup_NoSources")); return; }
+        if (IsContent && SourcePaths.Count == 0) { _sourceValidationRequested = true; ShowError(I18n.GetString("Setup_NoSources")); return; }
         if (IsLocation)
         {
             var error = BackupSetupCoordinator.ValidateNewProjects(_projects);

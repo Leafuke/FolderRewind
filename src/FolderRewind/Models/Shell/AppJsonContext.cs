@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 namespace FolderRewind.Models
 {
     [JsonSerializable(typeof(AppConfig))]
+    [JsonSerializable(typeof(FolderRewind.Services.SourceBackupReceipt))]
     [JsonSerializable(typeof(BackupConfig))]
     [JsonSerializable(typeof(BackupSetupSession))]
     [JsonSerializable(typeof(HistoryRepositoryBinding))]

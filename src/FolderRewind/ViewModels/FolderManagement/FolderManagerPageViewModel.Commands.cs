@@ -28,6 +28,7 @@ public sealed partial class FolderManagerPageViewModel
     public IAsyncRelayCommand<ManagedFolder> OpenFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> OpenMiniWindowCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ShowDetailsCommand { get; }
+    public IAsyncRelayCommand<ManagedFolder> RelocateSourceCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> RenameFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> EditSourceScopeCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ChangeIconCommand { get; }
@@ -61,6 +62,18 @@ public sealed partial class FolderManagerPageViewModel
         OpenFolderCommand = ItemCommand(OpenFolderCoreAsync);
         OpenMiniWindowCommand = ItemCommand(OpenMiniWindowCoreAsync);
         ShowDetailsCommand = ItemCommand(ShowDetailsCoreAsync);
+        RelocateSourceCommand = ItemCommand(async (folder, token) =>
+        {
+            var current = CurrentConfig!;
+            var draft = new ConfigSettingsDraftService(current);
+            var destination = await PickFolderAsync("Relocate", token);
+            if (string.IsNullOrEmpty(destination) || !ReferenceEquals(current, CurrentConfig)) return;
+            if (!await _interaction.ConfirmAsync(I18n.GetString("BackupReceipt_Relocate.Content"),
+                folder.Path + Environment.NewLine + "→ " + destination, token)) return;
+            draft.Draft.SourceFolders.Single(f => f.Id == folder.Id).Path = destination;
+            var saved = await draft.CommitAsync(token);
+            if (!saved.Success) _interaction.Notify(saved.ErrorMessage, error: true);
+        });
         RenameFolderCommand = ItemCommand(RenameFolderCoreAsync);
         EditSourceScopeCommand = ItemCommand(EditSourceScopeCoreAsync);
         ChangeIconCommand = ItemCommand(ChangeIconCoreAsync);
@@ -243,10 +256,14 @@ public sealed partial class FolderManagerPageViewModel
             await MessageAsync("FolderManager_PluginDiscover_NoResultTitle", "FolderManager_PluginDiscover_NoResultContent", token);
             return;
         }
-        var candidates = BuildPluginDiscoverCandidates(discovered);
-        if (candidates.ToAdd.Count > 0 && !await _interaction.ConfirmAsync(
-            I18n.GetString("FolderManager_PluginDiscover_ConfirmTitle"),
-            I18n.Format("FolderManager_PluginDiscover_ConfirmContent", candidates.ToAdd.Count), token)) return;
+        var candidates = BuildPluginDiscoverCandidates(discovered, distinguishNames: true);
+        if (candidates.ToAdd.Count > 0)
+        {
+            var existing = discovered.Where(item => config.SourceFolders.Any(source => string.Equals(source.Path, item.Path, StringComparison.OrdinalIgnoreCase))).ToArray();
+            var selected = await _interaction.ChooseDiscoveredAsync(candidates.ToAdd, existing, token);
+            if (selected is null) return;
+            candidates.ToAdd.RemoveAll(item => !selected.Contains(item));
+        }
         token.ThrowIfCancellationRequested();
         if (candidates.ToAdd.Count == 0 && candidates.UnsafePaths.Count == 0 && candidates.DuplicateDisplayNames.Count == 0)
             await MessageAsync("FolderManager_PluginDiscover_NoNewTitle", "FolderManager_PluginDiscover_NoNewContent", token);

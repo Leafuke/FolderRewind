@@ -18,7 +18,8 @@
   <StackPanel x:Name="ResultPanel" Spacing="12" Visibility="Collapsed">
    <TextBlock x:Uid="CloudWizard_ConnectionSavedText" TextWrapping="Wrap"/>
    <TextBlock x:Name="ResultText" TextWrapping="Wrap"/>
-   <Button x:Uid="CloudWizard_OpenProject" Click="OnProject"/>
+   <Button x:Name="ChooseVersion" x:Uid="CloudPublication_SelectVersion" Click="OnProject"/>
+   <Button x:Name="OpenProject" x:Uid="CloudWizard_OpenProject" Click="OnProject"/>
    <Button x:Uid="CloudWizard_Finish" Click="OnFinish"/>
   </StackPanel>
   <Button x:Uid="CloudWizard_Cancel" Click="OnCancel"/>

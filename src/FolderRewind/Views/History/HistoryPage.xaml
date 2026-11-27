@@ -110,7 +110,7 @@
                     <TextBox x:Name="CommentFilterBox" Grid.Column="2"
                              x:Uid="HistoryPage_CommentFilter"
                              AutomationProperties.AutomationId="HistoryCommentFilter"
-                             TextChanged="CommentFilterBox_TextChanged"/>
+                             Text="{x:Bind ViewModel.CommentFilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
                     <StackPanel x:Name="GroupingPanel" Grid.Column="3" Spacing="6" VerticalAlignment="Top">
                         <TextBlock x:Uid="HistoryPage_ViewSelectorHeader"
@@ -498,7 +498,9 @@
         <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Visibility="{x:Bind ViewModel.ShowEmptyState, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
             <FontIcon Glyph="&#xE7BA;" FontSize="48" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-            <TextBlock x:Uid="HistoryPage_EmptyState" Margin="0,16,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Text="{x:Bind ViewModel.EmptyHistoryMessage, Mode=OneWay}" Margin="0,16,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <Button AutomationProperties.AutomationId="HistoryClearEmptySearch" x:Uid="HistoryEmpty_Clear" HorizontalAlignment="Center" Click="OnClearEmptySearch"
+                    Visibility="{x:Bind ViewModel.CanClearEmptySearch, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
         </StackPanel>
         <Button Grid.Row="4" x:Uid="History_LoadMore" HorizontalAlignment="Center" Margin="0,12,0,0"
                 AutomationProperties.AutomationId="HistoryLoadMore" Click="OnLoadMoreClick"

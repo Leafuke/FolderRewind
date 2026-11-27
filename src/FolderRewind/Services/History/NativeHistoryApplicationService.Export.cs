@@ -39,6 +39,23 @@ internal static partial class NativeHistoryApplicationService
                 ? MaterializationFidelity.Partial : MaterializationFidelity.Exact, token).ConfigureAwait(false);
     }
 
+    internal static async Task<SourceVersion[]> GetUploadableVersionsAsync(BackupConfig config, HistoryRuntime runtime, CancellationToken token)
+    {
+        var engine = CreateExportRuntime(config, runtime);
+        var representations = await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
+        var environment = await BuildEnvironmentAsync(runtime, token).ConfigureAwait(false);
+        var ready = new System.Collections.Generic.List<SourceVersion>();
+        foreach (var version in await runtime.Query.GetAllVersionsAsync(token).ConfigureAwait(false))
+        {
+            token.ThrowIfCancellationRequested();
+            var fidelity = version.CaptureScope == CaptureScope.PartialSource || version.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown
+                ? MaterializationFidelity.Partial : MaterializationFidelity.Exact;
+            var result = await engine.AssessVersionAsync(version.VersionId, representations, environment, AssessmentDepth.Fast, fidelity, token).ConfigureAwait(false);
+            if (result.Readiness == HistoryReadiness.Ready && result.Selected is not null) ready.Add(version);
+        }
+        return ready.ToArray();
+    }
+
     public static async Task ExportVersionAsync(BackupConfig config, ManagedFolder source, VersionId versionId,
         string destination, CancellationToken token = default, RepresentationId? selected = null)
     {

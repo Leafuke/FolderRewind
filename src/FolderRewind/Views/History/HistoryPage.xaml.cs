@@ -23,6 +23,8 @@ public sealed partial class HistoryPage : Page
 
     public HistoryPageViewModel ViewModel { get; }
 
+    private void OnClearEmptySearch(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => ViewModel.CommentFilterText = string.Empty;
+
     public HistoryPage()
     {
         ViewModel = new HistoryPageViewModel(new HistoryInteractionService(() => XamlRoot));
@@ -470,11 +472,4 @@ public sealed partial class HistoryPage : Page
         }
     }
 
-    private void CommentFilterBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (sender is TextBox textBox)
-        {
-            ViewModel.CommentFilterText = textBox.Text;
-        }
-    }
 }

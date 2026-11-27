@@ -3129,8 +3129,8 @@ Status: {3}</value>
   <data name="Plugins_SettingsSaveFailed" xml:space="preserve"><value>Could not apply the plugin settings: {0}</value></data>
   <data name="Plugins_SettingsSaved" xml:space="preserve"><value>Plugin settings were applied.</value></data>
   <data name="Plugins_InstallOutcomeNew" xml:space="preserve"><value>Installed {0} {1}; it remains disabled until explicitly enabled.</value></data>
-  <data name="Plugins_InstallOutcomeUpdatedEnabled" xml:space="preserve"><value>Updated {0} {1}; Enabled Intent remains enabled.</value></data>
-  <data name="Plugins_InstallOutcomeUpdatedDisabled" xml:space="preserve"><value>Updated {0} {1}; Enabled Intent remains disabled.</value></data>
+  <data name="Plugins_InstallOutcomeUpdatedEnabled" xml:space="preserve"><value>Installed {0} {1}. The plugin remains enabled.</value></data>
+  <data name="Plugins_InstallOutcomeUpdatedDisabled" xml:space="preserve"><value>Installed {0} {1}. The plugin remains disabled.</value></data>
   <data name="Plugins_InstallOutcomeRequiresRestart" xml:space="preserve"><value>Installed {0} {1}; restart FolderRewind to complete the runtime transition.</value></data>
   <data name="Plugins_InstallOutcomeRequiresRestartShort" xml:space="preserve"><value>Restart FolderRewind to complete this change.</value></data>
   <data name="Plugins_InstallOutcomeFailed" xml:space="preserve"><value>{0} installation failed.</value></data>
@@ -4427,7 +4427,7 @@ Pull request: {1}</value>
     <value>Cloud sync</value>
   </data>
   <data name="ConfigSettingsDialog_CloudSyncOpenText.Text" xml:space="preserve">
-    <value>Sync this backup project from cloud</value>
+    <value>Open project cloud sync</value>
   </data>
   <data name="ConfigSettingsDialog_CloudLegacyModeDesc.Text" xml:space="preserve">
     <value>This backup project still uses the legacy custom command mode. Auto upload remains available, but manual sync and history cloud actions only support rclone mode.</value>
@@ -6833,7 +6833,7 @@ Attempts: {3}</value></data>
   <data name="MigrationWizard_FinishReady" xml:space="preserve"><value>Finish ready projects</value></data>
   <data name="MigrationWizard_RecheckContinue" xml:space="preserve"><value>Recheck and continue</value></data>
   <data name="MigrationWizard_StartExport" xml:space="preserve"><value>Start export</value></data>
-  <data name="MigrationWizard_StartImport" xml:space="preserve"><value>Import and recover automatically</value></data>
+  <data name="MigrationWizard_StartImport" xml:space="preserve"><value>Import projects and history</value></data>
   <data name="MigrationWizard_ApplyOriginal" xml:space="preserve"><value>Apply selected original settings</value></data>
   <data name="MigrationWizard_SelectSnapshot" xml:space="preserve"><value>Select a cloud snapshot version.</value></data>
   <data name="MigrationWizard_SelectFileFirst" xml:space="preserve"><value>Choose a migration package or configuration first.</value></data>
@@ -7310,7 +7310,7 @@ Damaged files will be preserved first. Existing backups and branches remain avai
   <data name="SpatialWorkspace_PartialScan" xml:space="preserve"><value>Comparison stopped; results cover only the scanned portion.</value></data>
   <data name="SpatialWorkspace_Scanning" xml:space="preserve"><value>Scanned {0} files; found {1} changes</value></data>
   <data name="SpatialWorkspace_Counts" xml:space="preserve"><value>{0} items, {1} selected, {2} non-spatial · Page {3}</value></data>
-  <data name="SpatialWorkspace_ScopeCount" xml:space="preserve"><value>{0} selections; preview the effective file scope before saving.</value></data>
+  <data name="SpatialWorkspace_ScopeCount" xml:space="preserve"><value>{0} areas selected.</value></data>
   <data name="SpatialWorkspace_NoSession" xml:space="preserve"><value>No merge session is available.</value></data>
   <data name="SpatialWorkspace_EmptyInput" xml:space="preserve"><value>This input has no previewable files.</value></data>
   <data name="SpatialWorkspace_ResultExpired" xml:space="preserve"><value>Merge decisions or inputs changed. Generate the result again.</value></data>
@@ -7442,7 +7442,7 @@ Click to inspect; double-click to locate or expand a cluster. Dashed outlines in
   <data name="SpatialWorkspace_CompareLegend" xml:space="preserve"><value>+ Added · − Deleted · ~ Modified · ≋ Storage format · ! Unavailable
 Storage format changes have equal content but different compression, layout or equivalent encoding; this is not chest content.
 Highlights identify the inspected item. Cluster counts are distinct spatial locations.</value></data>
-  <data name="SpatialWorkspace_ScopeLegend" xml:space="preserve"><value>Selections expand to complete regions. Preview the effective scope and companion files before saving to the current source.</value></data>
+  <data name="SpatialWorkspace_ScopeLegend" xml:space="preserve"><value>Draw an area or enter coordinates. The provider determines the effective bounds. The file preview updates after editing.</value></data>
   <data name="SpatialWorkspace_MergeLegend" xml:space="preserve"><value>? Unresolved · A Automatic · ✓ Decided · ⊘ Locked · ! Blocked
 Inspection and batch checking are separate. Decisions affect complete merge items.</value></data>
   <data name="SpatialWorkspace_WholeDomainCount" xml:space="preserve"><value>{0} whole-domain items (see list)</value></data>
@@ -7464,7 +7464,7 @@ Inspection and batch checking are separate. Decisions affect complete merge item
   <data name="SpatialWorkspace_LockedSummary" xml:space="preserve"><value>{0} locked or blocked items</value></data>
   <data name="SpatialWorkspace_Ready_Compare" xml:space="preserve"><value>Read-only comparison · Drag to pan, wheel to zoom.</value></data>
   <data name="SpatialWorkspace_Ready_Merge" xml:space="preserve"><value>Inspect unresolved items or select an area for batch decisions.</value></data>
-  <data name="SpatialWorkspace_Ready_Scope" xml:space="preserve"><value>Add or remove areas, then preview the effective backup scope.</value></data>
+  <data name="SpatialWorkspace_Ready_Scope" xml:space="preserve"><value>Add or remove an area to adjust the backup scope.</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_SourceReadMode.Header" xml:space="preserve"><value>Source file reading</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_SourceReadMode.Description" xml:space="preserve"><value>Automatic prefers direct reading and copies required Native input on file sharing conflicts. Copies need temporary space. Direct only fails if Native cannot protect an input file.</value></data>
   <data name="ConfigSettingsDialog_SourceReadMode_CardInput.AutomationProperties.Name" xml:space="preserve"><value>Source file reading</value></data>
@@ -8354,4 +8354,73 @@ Remove this version's individual protection on this device? Any source policy st
   <data name="Interop_KindOperation" xml:space="preserve"><value>Operation</value></data>
   <data name="Interop_InvalidOperationId" xml:space="preserve"><value>Enter at least six characters of the operation number or the full number.</value></data>
   <data name="Interop_StatusUnavailable" xml:space="preserve"><value>The operation records could not be read. Try again in a moment.</value></data>
+  <data name="CloudPublication_SelectVersion.Content" xml:space="preserve"><value>Choose a version to upload</value></data>
+  <data name="CloudPublication_CreateUpload" xml:space="preserve"><value>Create cloud repository and upload</value></data>
+  <data name="CloudPublication_CreateNotice" xml:space="preserve"><value>Prepare the repository for this project here, then upload the selected versions and their dependencies.</value></data>
+  <data name="CloudPublication_MoveNotice" xml:space="preserve"><value>Previous location: {0}
+New location: {1}
+Existing jobs keep their original destination.</value></data>
+  <data name="CloudLocation_Root" xml:space="preserve"><value>Drive root</value></data>
+  <data name="CloudLocation_Relative.Header" xml:space="preserve"><value>Folder on this drive</value></data>
+  <data name="CloudLocation_Relative.PlaceholderText" xml:space="preserve"><value>Leave empty for the drive root or enter a relative path</value></data>
+  <data name="CloudRecovery_IndexFailure" xml:space="preserve"><value>Cannot open the local version index. Check write access and available space at these locations, then read versions again.
+{0}</value></data>
+  <data name="CloudRecovery_OpenResult.Content" xml:space="preserve"><value>Open folder</value></data>
+  <data name="HistoryEmpty_NoMatch" xml:space="preserve"><value>No versions in “{0}” match “{1}”.</value></data>
+  <data name="HistoryEmpty_NoVersions" xml:space="preserve"><value>There are no backup records in this view yet.</value></data>
+  <data name="HistoryEmpty_Clear.Content" xml:space="preserve"><value>Clear search</value></data>
+  <data name="MigrationWizard_ImportSettings" xml:space="preserve"><value>Import project settings</value></data>
+  <data name="MigrationWizard_GrantAndFinish" xml:space="preserve"><value>Allow local backups and finish</value></data>
+  <data name="MigrationWizard_CompleteSelected" xml:space="preserve"><value>Finish this project</value></data>
+  <data name="SemanticBackup_AdvancedHelp.Header" xml:space="preserve"><value>Advanced capabilities</value></data>
+  <data name="SemanticBackup_ManageProvider.Content" xml:space="preserve"><value>Manage plugins for this capability</value></data>
+  <data name="Discovery_AddSelected" xml:space="preserve"><value>Add {0} selected folders</value></data>
+  <data name="Discovery_AlreadyAdded" xml:space="preserve"><value>Already added</value></data>
+  <data name="PluginStore_Reinstall" xml:space="preserve"><value>Reinstall this version</value></data>
+  <data name="PluginStore_Update" xml:space="preserve"><value>Update</value></data>
+  <data name="PluginStore_Older" xml:space="preserve"><value>Newer version installed</value></data>
+  <data name="PluginStore_Versions" xml:space="preserve"><value>Installed {0} · Catalog {1} · {2}</value></data>
+  <data name="PluginStore_Version" xml:space="preserve"><value>Catalog version {0}</value></data>
+  <data name="PluginStore_On" xml:space="preserve"><value>Enabled</value></data>
+  <data name="PluginStore_Off" xml:space="preserve"><value>Disabled</value></data>
+  <data name="PluginStore_Current" xml:space="preserve"><value>Up to date</value></data>
+  <data name="BackupReceipt_Summary" xml:space="preserve"><value>Last backup: {0} · {1}</value></data>
+  <data name="BackupReceipt_Warning" xml:space="preserve"><value>Completed with warnings</value></data>
+  <data name="BackupReceipt_Completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="BackupReceipt_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="BackupReceipt_Missing" xml:space="preserve"><value>Source folder not found</value></data>
+  <data name="BackupReceipt_MissingPath" xml:space="preserve"><value>Source folder not found: {0}</value></data>
+  <data name="BackupReceipt_Empty" xml:space="preserve"><value>No matching files</value></data>
+  <data name="BackupReceipt_NoChanges" xml:space="preserve"><value>No changes</value></data>
+  <data name="BackupReceipt_Canceled" xml:space="preserve"><value>Canceled</value></data>
+  <data name="BackupReceipt_NoVersion" xml:space="preserve"><value>This attempt did not create a new backup version.</value></data>
+  <data name="BackupReceipt_RetrySource" xml:space="preserve"><value>Retry this source</value></data>
+  <data name="BackupReceipt_RetryPath.Content" xml:space="preserve"><value>Retry original path</value></data>
+  <data name="BackupReceipt_Relocate.Content" xml:space="preserve"><value>Locate source folder</value></data>
+  <data name="HistoryVersion_Identity" xml:space="preserve"><value>Version ID</value></data>
+  <data name="BackupReceipt_Locked" xml:space="preserve"><value>Another application is using the file. Close it and retry this source.</value></data>
+  <data name="BackupReceipt_Access" xml:space="preserve"><value>Access was denied. Check your read permissions and retry.</value></data>
+  <data name="BackupReceipt_ArchiveRead" xml:space="preserve"><value>The archiver could not complete the backup. Review the following details and retry this source.</value></data>
+  <data name="SpatialWorkspace_OtherPendingAction" xml:space="preserve"><value>Review {0} remaining items</value></data>
+  <data name="SpatialWorkspace_PendingSummary" xml:space="preserve"><value>Pending on map: {0} · Other pending items: {1}</value></data>
+  <data name="MergeReview_Counts" xml:space="preserve"><value>{0} map decisions and {6} other decisions. Working folder: {1} changes ({2} deleted, {3} added, {4} modified or structural). Changes relative to the current branch: {5}.</value></data>
+  <data name="MergeReview_DeletionGroup.Header" xml:space="preserve"><value>Deletions from working folder</value></data>
+  <data name="MergeReview_OtherGroup.Header" xml:space="preserve"><value>Other working folder changes</value></data>
+  <data name="SpatialScope_Boundaries" xml:space="preserve"><value>Drawn area {0}
+Effective bounds {1}</value></data>
+  <data name="SpatialScope_FilesReady" xml:space="preserve"><value>File rules are ready for the current selection</value></data>
+  <data name="CloudPublication_HistoryMismatch" xml:space="preserve"><value>Cloud history is missing or differs from the recorded repository. Check the location or restore the original repository and retry.</value></data>
+  <data name="CloudLocation_ConfirmChange" xml:space="preserve"><value>Confirm cloud connection change</value></data>
+  <data name="CloudRecovery_RebuildingIndex" xml:space="preserve"><value>Rebuilding the local version list…</value></data>
+  <data name="MigrationWizard_KeepSourceFiles.Text" xml:space="preserve"><value>Import preserves existing source files. Review the selected projects, backup folders and source paths.</value></data>
+  <data name="HistoryVersion_AtTip" xml:space="preserve"><value>Branch tip: {0}</value></data>
+  <data name="SpatialScope_FilesPending" xml:space="preserve"><value>File preview pending</value></data>
+  <data name="MergeReview_ChosenDeletion" xml:space="preserve"><value>Chosen for deletion</value></data>
+  <data name="MergeReview_UnconfirmedDeletion" xml:space="preserve"><value>Deletion reason unconfirmed</value></data>
+  <data name="CloudLocation_Save" xml:space="preserve"><value>Save connection</value></data>
+  <data name="CloudLocation_SaveReview" xml:space="preserve"><value>Save connection and review upload</value></data>
+  <data name="MigrationWizard_ImportMetadataAction" xml:space="preserve"><value>Import history metadata</value></data>
+  <data name="MigrationWizard_ImportHistoryAction" xml:space="preserve"><value>Import backup history</value></data>
+  <data name="MigrationWizard_GrantBoth" xml:space="preserve"><value>Allow local backups and selected cloud operations and finish</value></data>
+  <data name="MigrationWizard_GrantCloud" xml:space="preserve"><value>Allow selected cloud operations and finish</value></data>
 </root>

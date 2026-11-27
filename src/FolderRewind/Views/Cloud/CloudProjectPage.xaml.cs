@@ -45,6 +45,9 @@ public sealed partial class CloudProjectPage : Page
             if (_active && navigation == _navigation && result != CloudSetupInitializationState.Canceled)
             {
                 Refresh();
+                if (ViewModel.CanUpload && ViewModel.RequestedJobId is null)
+                    await Run(ViewModel.LoadVersionsAsync);
+                if (!_active || navigation != _navigation) return;
                 if (ViewModel.RequestedJobId is { } requested && !ViewModel.Jobs.Any(j => j.JobId == requested))
                 {
                     ViewModel.SelectedJobIndex = -1;
@@ -69,7 +72,7 @@ public sealed partial class CloudProjectPage : Page
         var connection = I18n.Format("CloudStatus_ConnectionLine", ViewModel.CurrentConnectionSummary);
         ProjectSummary.Text = string.IsNullOrWhiteSpace(ViewModel.RemoteRoot)
             ? string.Join(Environment.NewLine, connection, ViewModel.AutomaticSummary)
-            : string.Join(Environment.NewLine, connection, I18n.Format("CloudStatus_LocationLine", ViewModel.RemoteRoot), ViewModel.AutomaticSummary);
+            : string.Join(Environment.NewLine, connection, I18n.Format("CloudStatus_LocationLine", ViewModel.LocationSummary), ViewModel.AutomaticSummary);
         Automatic.SelectedIndex = ViewModel.AutomaticPublicationMode;
         Automatic.IsEnabled = ViewModel.CanEdit; Bindings.Update(); _refreshing = false;
     }
@@ -118,21 +121,10 @@ public sealed partial class CloudProjectPage : Page
     private async void OnCancelJob(object s, RoutedEventArgs e) => await Run(t => ViewModel.CancelSelectedJobAsync(false, t));
     private async void OnUpload(object s, RoutedEventArgs e) => await PreviewAndPublishAsync(allVersions: false);
     private async void OnBackfill(object s, RoutedEventArgs e) => await PreviewAndPublishAsync(allVersions: true);
-    private async Task PreviewAndPublishAsync(bool allVersions)
-    {
-        CloudPublicationPlan? plan = null;
-        await Run(async token => plan = await ViewModel.PreviewBackupPublicationAsync(allVersions, token));
-        if (!_active || plan is null) return;
-        var summary = CloudSetupViewModel.DescribeBackupPublication(plan);
-        if (plan.Versions.Count == 0)
-        {
-            await AppDialogService.Default.ShowMessageAsync(I18n.GetString("CloudSetup_DialogTitle"), summary, XamlRoot);
-            return;
-        }
-        if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), summary,
-            I18n.GetString("Common_Confirm"), XamlRoot) && _active)
-            await Run(token => ViewModel.QueueBackupPublicationAsync(plan, token));
-    }
+    private Task PreviewAndPublishAsync(bool allVersions)
+        => ViewModel.ReviewAndPublishAsync(allVersions, (summary, action) => _active
+            ? AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), summary, action, XamlRoot)
+            : Task.FromResult(false));
     private async void OnInitializeRepository(object s, RoutedEventArgs e)
         => await ConfirmTargetActionAsync("CloudPublication_InitializeConfirm", ViewModel.InitializePublicationAsync);
     private async void OnPublishCatalog(object s, RoutedEventArgs e)

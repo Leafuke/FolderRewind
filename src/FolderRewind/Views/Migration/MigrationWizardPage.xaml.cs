@@ -65,7 +65,7 @@ public sealed partial class MigrationWizardPage : Page
     private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e)
     {
         var narrow = e.NewSize.Width < 640;
-        Grid.SetRow(WizardPrimary, narrow ? 1 : 0);
+        Grid.SetRow(WizardPrimary, narrow ? 2 : 1);
         Grid.SetColumn(WizardPrimary, narrow ? 0 : 3);
         Grid.SetColumnSpan(WizardPrimary, narrow ? 4 : 1);
     }

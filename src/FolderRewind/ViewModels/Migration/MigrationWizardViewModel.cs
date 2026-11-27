@@ -78,7 +78,13 @@ public sealed class MigrationWizardViewModel : ObservableObject, IDisposable
     public bool SelectedBackup { get => SelectedProject?.BackupPermissionGranted == true || SelectedProject?.BackupSelected == true;
         set { if (SelectedProject is { BackupPermissionGranted: false } project) project.BackupSelected = value; } }
     public bool SelectedCloud { get => SelectedProject?.CloudPermissionGranted == true || SelectedProject?.CloudSelected == true;
-        set { if (SelectedProject is { CloudPermissionGranted: false } project) { project.CloudSelected = value; OnPropertyChanged(nameof(SelectedCanCloud)); } } }
+        set
+        {
+            if (SelectedProject is not { CloudPermissionGranted: false } project) return;
+            project.CloudSelected = value;
+            OnPropertyChanged(nameof(SelectedCanCloud));
+            OnPropertyChanged(nameof(PrimaryText));
+        } }
     public bool ShowResult => _step == WizardStep.Result;
     public bool HasIncompleteResult => ShowResult && _document?.Stage == MigrationWorkflowStage.PartiallyCompleted;
     public Task ContinueRemainingAsync() => PerformAsync(RunCoreAsync);
@@ -102,7 +108,7 @@ public sealed class MigrationWizardViewModel : ObservableObject, IDisposable
     public string NewRoot { get => _newRoot; set => SetProperty(ref _newRoot, value); }
     public int TransportIndex { get => _transportIndex; set { if (SetProperty(ref _transportIndex, value)) { _snapshots = []; _legacySnapshots = []; Snapshots.Clear(); SnapshotIndex = -1; Notify(); } } }
     public int ArchiveIndex { get => _archiveIndex; set { if (SetProperty(ref _archiveIndex, value)) Notify(); } }
-    public bool IncludeConfiguration { get => _includeConfiguration; set => SetProperty(ref _includeConfiguration, value); }
+    public bool IncludeConfiguration { get => _includeConfiguration; set { if (SetProperty(ref _includeConfiguration, value)) OnPropertyChanged(nameof(PrimaryText)); } }
     public int ConnectionIndex
     {
         get => _connectionIndex;
@@ -130,11 +136,27 @@ public sealed class MigrationWizardViewModel : ObservableObject, IDisposable
     public string ImportSummary => _preview is null ? "" : I18n.Format("MigrationWizard_PackageSummary", _preview.Projects.Length,
         _preview.Projects.Sum(p => p.VersionCount), I18n.GetString(_preview.Bundle?.IncludesPayloads == true ? "MigrationWizard_HasArchives" : "MigrationWizard_NoArchives"));
     public string TechnicalDetails => SelectedProject?.State is not { } state ? "" : state.ConfigId + "\n" + state.ConfigurationSignature + "\n" + string.Join("\n", state.Diagnostics.Select(CloudCommandSecurity.Redact));
+    public string AuthorizationSummary => SelectedProject is { ShowPermissions: true } project
+        ? string.Join("\n", project.Name, string.Join(" · ", project.Sources.Select(s => s.Path)), project.OriginalOperationsText,
+            project.PermissionSummary) : "";
+    private string ImportAction()
+    {
+        if (IsOriginalSettings) return "MigrationWizard_ApplyOriginal";
+        if (_preview?.Bundle is null) return "MigrationWizard_ImportSettings";
+        if (_request.Scope == DataMigrationScope.MetadataOnly) return "MigrationWizard_ImportMetadataAction";
+        return IncludeConfiguration && _preview.ConfigurationUtf8 is not null ? "MigrationWizard_StartImport" : "MigrationWizard_ImportHistoryAction";
+    }
+    private static string PermissionAction(MigrationWizardProjectItem project)
+    {
+        if (project.CloudSelected && !project.CloudPermissionGranted)
+            return project.CanSelectBackup ? "MigrationWizard_GrantBoth" : "MigrationWizard_GrantCloud";
+        return project.CanSelectBackup ? "MigrationWizard_GrantAndFinish" : "MigrationWizard_CompleteSelected";
+    }
     public string PrimaryText => ShowResult ? I18n.GetString("MigrationWizard_ReturnSettings") : ShowPendingRestart ? I18n.GetString("MigrationWizard_RestartContinue")
-        : ShowRecovery ? Projects.Any(p => p.ShowPermissions)
-            ? I18n.Format("MigrationWizard_FinishReadyCount", Projects.Count(p => p.ShowPermissions)) : I18n.GetString("MigrationWizard_ApplyAndRecheck")
+        : ShowRecovery ? SelectedProject is { ShowPermissions: true } p
+            ? I18n.GetString(PermissionAction(p)) : I18n.GetString("MigrationWizard_ApplyAndRecheck")
         : IsExport && _step == WizardStep.Destination ? I18n.GetString("MigrationWizard_StartExport")
-        : !IsExport && _step == WizardStep.Selection ? I18n.GetString(IsOriginalSettings ? "MigrationWizard_ApplyOriginal" : "MigrationWizard_StartImport") : I18n.GetString("Migration_Next");
+        : !IsExport && _step == WizardStep.Selection ? I18n.GetString(ImportAction()) : I18n.GetString("Migration_Next");
     internal event Func<IReadOnlyList<string>, Task<string?>>? PickPackage;
     internal event Func<string, Task<string?>>? PickExport;
     internal event Func<Task>? Restart;
@@ -291,12 +313,12 @@ public sealed class MigrationWizardViewModel : ObservableObject, IDisposable
             }
             else if (ShowRecovery && _document is not null)
             {
-                if (Projects.Any(p => p.ShowPermissions))
+                if (SelectedProject is { ShowPermissions: true, State: { } state } item)
                 {
-                    foreach (var item in Projects.Where(p => p.ShowPermissions))
-                        _document = await MigrationWorkflowCoordinator.UpdateProjectAsync(_document.WorkflowId,
-                            item.State! with { BackupSelected = item.BackupSelected, CloudSelected = item.CloudSelected }, false, token);
-                    _document = await MigrationWorkflowCoordinator.ConfirmAsync(_document.WorkflowId, token); await ApplyDocumentAsync(token);
+                    _document = await MigrationWorkflowCoordinator.UpdateProjectAsync(_document.WorkflowId,
+                        state with { BackupSelected = item.CanSelectBackup || item.BackupPermissionGranted, CloudSelected = item.CloudSelected }, false, token);
+                    _document = await MigrationWorkflowCoordinator.ConfirmAsync(_document.WorkflowId, token, item.Id);
+                    await ApplyDocumentAsync(token);
                 }
                 else { await SaveAllIssueChoicesAsync(token); await RunCoreAsync(token); }
             }
@@ -538,7 +560,7 @@ public sealed class MigrationWizardViewModel : ObservableObject, IDisposable
             nameof(SelectedProjectName), nameof(SelectedSources), nameof(SelectedBackupRoot), nameof(ShowProjectList), nameof(ShowProjectDetails),
             nameof(ShowDetailsBack), nameof(WideRecovery), nameof(RecoverySummary), nameof(SelectedProjectStatus), nameof(SelectedOperationsText), nameof(HasIncompleteResult),
             nameof(ShowSelectedPermissions), nameof(SelectedCanBackup), nameof(SelectedCanCloud), nameof(SelectedCloudEnabled), nameof(SelectedBackup), nameof(SelectedCloud),
-            nameof(SelectedPermissionSummary), nameof(SelectedNeedsCloudConnection), nameof(SelectedCloudConfigured) }) OnPropertyChanged(property);
+            nameof(SelectedPermissionSummary), nameof(AuthorizationSummary), nameof(SelectedNeedsCloudConnection), nameof(SelectedCloudConfigured) }) OnPropertyChanged(property);
     }
     public void Dispose() { _disposed = true; _operation?.Cancel(); }
 }

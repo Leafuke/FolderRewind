@@ -20,7 +20,7 @@
                     <TextBlock x:Uid="SettingsProject_Title" Style="{StaticResource TitleTextBlockStyle}"/>
                     <TextBlock Text="{x:Bind Config.Name, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Config.Name, Mode=OneWay}"/>
                 </StackPanel>
-                <TextBox x:Name="SettingsSearchBox" x:Uid="SettingsProject_SearchCompact" TextChanged="OnSearchChanged" AutomationProperties.AutomationId="ProjectSettingsSearch" Grid.Column="1" Width="280" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                <AutoSuggestBox x:Name="SettingsSearchBox" QuerySubmitted="OnSubmitSearch" x:Uid="SettingsProject_SearchCompact" TextChanged="OnSearchChanged" AutomationProperties.AutomationId="ProjectSettingsSearch" Grid.Column="1" Width="280" VerticalAlignment="Center" HorizontalAlignment="Left"/>
             </Grid>
             <InfoBar IsOpen="{x:Bind ViewModel.HasSettingsConflict, Mode=OneWay}" Severity="Warning" Message="{x:Bind ViewModel.ConflictText, Mode=OneWay}" IsClosable="False" AutomationProperties.AutomationId="ProjectSettingsConflict">
                 <StackPanel Orientation="Horizontal" Spacing="12">
@@ -149,7 +149,10 @@
                         <StackPanel x:Name="BackupScopeParametersPanel" Spacing="10" Visibility="{x:Bind ViewModel.IsPluginBackupScopeSelected, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                     </StackPanel>
                 </settings:SettingsCard>
-                <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" x:Uid="SettingsCard_SemanticBackup">
+                <Expander x:Uid="SemanticBackup_AdvancedHelp" HorizontalAlignment="Stretch" Visibility="{x:Bind ViewModel.ShowSemanticHelp, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                    <TextBlock x:Uid="SemanticBackup_Description" TextWrapping="Wrap"/>
+                </Expander>
+                <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" x:Uid="SettingsCard_SemanticBackup" Visibility="{x:Bind ViewModel.ShowSemanticSettings, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
                     <StackPanel Spacing="12">
                         <TextBlock x:Uid="SemanticBackup_Description" TextWrapping="Wrap"/>
                         <StackPanel Spacing="4">
@@ -160,6 +163,7 @@
                         </StackPanel>
                         <TextBlock Text="{x:Bind ViewModel.SemanticBackupAvailability, Mode=OneWay}" TextWrapping="Wrap"
                                    Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.AutomationId="SemanticBackupAvailability"/>
+                        <Button x:Uid="SemanticBackup_ManageProvider" Click="OnManageProvider" Visibility="{x:Bind ViewModel.ShowSemanticProviderAction, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                         <Button x:Uid="SemanticBackup_Refresh" Command="{x:Bind ViewModel.RefreshSemanticAvailabilityCommand}" HorizontalAlignment="Left"
                                 AutomationProperties.AutomationId="SemanticBackupRefresh"/>
                         <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.ExperimentalSemanticBackupEnabled, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
@@ -512,10 +516,10 @@
                                 <HyperlinkButton x:Uid="ConfigSettingsDialog_CloudGuideOpen" HorizontalAlignment="Left" Padding="0" Click="OnOpenCloudGuideClick"/>
                             </StackPanel>
                         </Grid>
-                        <Button Click="OnOpenCloudSyncClick" HorizontalAlignment="Left" IsEnabled="{x:Bind ViewModel.CanUseManualCloudActions, Mode=OneWay}" AutomationProperties.AutomationId="ProjectSettingsControl282">
+                        <Button AutomationProperties.LabeledBy="{Binding ElementName=CloudSyncActionText}" Click="OnOpenCloudSyncClick" HorizontalAlignment="Left" IsEnabled="{x:Bind ViewModel.CanUseManualCloudActions, Mode=OneWay}" AutomationProperties.AutomationId="ProjectSettingsControl282">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon Glyph=""/>
-                                <TextBlock x:Uid="ConfigSettingsDialog_CloudSyncOpenText"/>
+                                <TextBlock x:Name="CloudSyncActionText" x:Uid="ConfigSettingsDialog_CloudSyncOpenText"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>

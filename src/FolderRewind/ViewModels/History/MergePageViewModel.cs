@@ -142,7 +142,9 @@ public sealed partial class MergePageViewModel : ViewModelBase
             _search = ViewState.Search; _filter = ViewState.Filter;
             _restoreSelection = true;
         }
+        if (parameter.FocusRemaining) { _search = ""; _filter = "Unresolved"; _restoreSelection = false; }
         await ReloadChangesAsync(); RefreshSessions(); Notify();
+        if (parameter.FocusRemaining) await NextAsync();
     }
     public void Detach()
     {

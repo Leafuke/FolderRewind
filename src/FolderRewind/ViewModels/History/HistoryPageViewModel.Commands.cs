@@ -353,13 +353,19 @@ public sealed partial class HistoryPageViewModel
                         new(I18n.GetString("History_Checkout_CurrentBranch"), Branches.FirstOrDefault(b => b.IsActive)?.Name ?? I18n.GetString("History_Branch_CurrentNotEstablished")),
                         new(I18n.GetString("History_Checkout_TargetBranch"), targetName)
                     };
+                    var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(_currentConfig!, cancellationToken);
+                    var versions = await runtime.Query.GetAllVersionsAsync(cancellationToken);
+                    var labels = await HistoryVersionLabels.ReadAsync(runtime, versions, cancellationToken);
                     foreach (var source in plan.Sources)
                     {
                         if (source.Binding is not { } binding) continue;
                         review.Add(new(I18n.GetString(source.Action == HistoryCheckoutSourceAction.Restore
                             ? "History_Checkout_RestoreDirectory" : "History_Checkout_PreserveDirectory"), binding.TargetDirectory));
                         if (source.Action == HistoryCheckoutSourceAction.Restore && source.VersionId is { } version)
-                            review.Add(new(I18n.GetString("History_Checkout_TargetVersion"), version.ToString()));
+                            {
+                            review.Add(new(I18n.GetString("History_Checkout_TargetVersion"), labels.GetValueOrDefault(version, version.ToString())));
+                            review.Add(new(I18n.GetString("HistoryVersion_Identity"), version.ToString(), InDetails: true));
+                        }
                     }
                     var decision = await _interactions.ChooseAsync(new HistoryChoiceRequest(
                         I18n.GetString("History_Branch_CheckoutTitle"),

@@ -16,7 +16,7 @@ using System.Threading.Tasks;
 namespace FolderRewind.Services;
 
 internal sealed record CloudPublicationPlanItem(VersionId VersionId, RepresentationId RepresentationId, PackId PackId);
-internal sealed record CloudPublicationPlan(CloudJobTarget Target, string ProjectRevision,
+internal sealed record CloudPublicationPlan(CloudJobTarget Target, string ProjectRevision, DateTimeOffset ReviewedFromUtc,
     IReadOnlyList<CloudPublicationPlanItem> Versions, int UnavailableVersions, int Representations, long? EstimatedBytes);
 
 public static partial class CloudSyncService
@@ -40,7 +40,15 @@ public static partial class CloudSyncService
         return current;
     }
 
-    internal static async Task InitializePublicationTargetAsync(CloudJobTarget expected, CancellationToken token)
+    private enum TargetAction { Inspect, PrepareExisting, Initialize }
+
+    internal static Task<bool> NeedsPublicationInitializationAsync(CloudJobTarget expected, CancellationToken token)
+        => CheckPublicationTargetAsync(expected, TargetAction.Inspect, token);
+
+    internal static Task PreparePublicationTargetAsync(CloudJobTarget expected, bool allowCreate, CancellationToken token)
+        => CheckPublicationTargetAsync(expected, allowCreate ? TargetAction.Initialize : TargetAction.PrepareExisting, token);
+
+    private static async Task<bool> CheckPublicationTargetAsync(CloudJobTarget expected, TargetAction action, CancellationToken token)
     {
         await CommandSemaphore.WaitAsync(token).ConfigureAwait(false);
         try
@@ -52,14 +60,30 @@ public static partial class CloudSyncService
             context.TargetGuard = () => RecheckPublicationTarget(expected);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(current, token).ConfigureAwait(false);
             var transport = new RcloneNativeHistoryTransport(context, config.Cloud.TimeoutSeconds);
-            await new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav).InitializeAsync(expected, async ct =>
+            var publication = new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav);
+            async Task<IReadOnlyList<PackId>> ListPacks(CancellationToken ct)
             {
                 try { return await transport.ListPacksAsync(runtime.ConfigId, ct).ConfigureAwait(false); }
                 catch (RcloneProcessException ex) when (ex.ExitCode is 3 or 4) { return []; }
-            }, token).ConfigureAwait(false);
+            }
+            if (action == TargetAction.Inspect) return await publication.NeedsInitializationAsync(expected, ListPacks, token).ConfigureAwait(false);
+            await publication.PrepareConfirmedAsync(expected, ListPacks, action == TargetAction.Initialize, token).ConfigureAwait(false);
+            await using (var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false))
+            {
+                RecheckPublicationTarget(expected);
+                foreach (var job in runtime.CloudJobs.Read().Jobs.Where(job => job.Target == expected && CanResumeAfterInitialization(job)))
+                    CloudJobAttempt.RequestRetry(runtime.CloudJobs, job, NotificationOrigins, DateTimeOffset.UtcNow);
+            }
+            ResumeCloudJobs(current);
+            return false;
         }
         finally { CommandSemaphore.Release(); }
     }
+
+    private static bool CanResumeAfterInitialization(HistoryCloudJob job)
+        => !job.IsHandoff && job.Protection == CloudProtectionDisposition.Held && job.Phase == CloudJobPhase.NeedsAttention
+            && (job.Diagnostic.Contains("[cloud.publication-descriptor-missing]", StringComparison.Ordinal)
+                || job.Diagnostic.Contains("[cloud.publication-initialization-required]", StringComparison.Ordinal));
 
     internal static async Task<string> QueueCatalogPublicationAsync(CloudJobTarget expected, CancellationToken token)
     {
@@ -81,6 +105,7 @@ public static partial class CloudSyncService
     internal static async Task<CloudPublicationPlan> PreviewBackupPublicationAsync(BackupConfig config,
         VersionId? selected, CancellationToken token)
     {
+        var reviewedFrom = DateTimeOffset.UtcNow;
         var target = RequirePublicationTarget(config);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
         var versions = await runtime.Query.GetAllVersionsAsync(token).ConfigureAwait(false);
@@ -118,7 +143,7 @@ public static partial class CloudSyncService
             }
             bytes += new FileInfo(path).Length;
         }
-        return new(target, config.ConfigRevision, ready, unavailable, closure.Count, bytes);
+        return new(target, config.ConfigRevision, reviewedFrom, ready, unavailable, closure.Count, bytes);
     }
 
     internal static async Task<IReadOnlyList<string>> QueueBackupPublicationAsync(CloudPublicationPlan plan, CancellationToken token)
@@ -132,13 +157,21 @@ public static partial class CloudSyncService
             if (RecheckPublicationTarget(plan.Target).ConfigRevision != plan.ProjectRevision)
                 throw RcloneConnectionDiagnostics.InvalidFailure("cloud.target-changed", "CloudJob_TargetChanged");
             var packs = (await runtime.Repository.ReadAllPacksAsync(token).ConfigureAwait(false)).ToDictionary(p => p.Pack.PackId);
+            var completedDuringReview = runtime.CloudJobs.Read().Jobs
+                .Where(j => !j.Automatic && !j.IsHandoff && !j.MetadataOnly && j.Target == plan.Target
+                    && j.Phase == CloudJobPhase.Succeeded && j.CompletedUtc >= plan.ReviewedFromUtc && j.Representations.Length == 1)
+                .ToLookup(j => (j.PackId, j.Representations[0]));
             foreach (var item in plan.Versions)
             {
                 token.ThrowIfCancellationRequested();
                 var representation = await runtime.Query.GetRepresentationAsync(item.RepresentationId, token).ConfigureAwait(false);
                 if (representation?.VersionId != item.VersionId || !packs.TryGetValue(item.PackId, out var pack))
                     throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
-                queued.Add(runtime.CloudJobs.RegisterManual(pack.Pack, plan.Target, [item.RepresentationId]).JobId);
+                var job = completedDuringReview[(item.PackId, item.RepresentationId)].FirstOrDefault()
+                    ?? runtime.CloudJobs.RegisterManual(pack.Pack, plan.Target, [item.RepresentationId]);
+                if (CanResumeAfterInitialization(job))
+                    CloudJobAttempt.RequestRetry(runtime.CloudJobs, job, NotificationOrigins, DateTimeOffset.UtcNow);
+                queued.Add(job.JobId);
             }
             return queued;
         }

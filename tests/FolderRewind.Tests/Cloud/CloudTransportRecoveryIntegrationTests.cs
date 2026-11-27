@@ -40,11 +40,16 @@ public sealed class CloudTransportRecoveryIntegrationTests
             StringAssert.Contains(missing.Message, "[cloud.publication-descriptor-missing]");
             Assert.AreEqual(HistoryMetadataSyncStatus.RemoteRepositoryIncomplete, (await metadata.SyncExistingAsync()).Status);
             Assert.IsFalse(Directory.Exists(Path.Combine(cloud, "repository")));
-            await publication.InitializeAsync(target, async token =>
+            async Task<IReadOnlyList<PackId>> ListPacks(CancellationToken token)
             {
                 try { return await transport.ListPacksAsync(fixture.Config, token); }
                 catch (RcloneProcessException ex) when (ex.ExitCode is 3 or 4) { return []; }
-            });
+            }
+            Assert.IsTrue(await publication.NeedsInitializationAsync(target, ListPacks, default));
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => publication.PrepareConfirmedAsync(target, ListPacks, allowCreate: false, default));
+            Assert.IsFalse(Directory.Exists(Path.Combine(cloud, "repository")));
+            await publication.InitializeAsync(target, ListPacks);
+            Assert.IsFalse(await publication.NeedsInitializationAsync(target, ListPacks, default));
             var root = Path.Combine(cloud, "repository", "_folderrewind");
             Assert.HasCount(1, Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).ToArray());
             var catalogResult = await metadata.SyncExistingAsync();
@@ -61,6 +66,7 @@ public sealed class CloudTransportRecoveryIntegrationTests
             var rebound = target with { BindingRevision = "rebound", ProfileRevision = "reauthenticated" };
             var conflict = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => publication.RequireExistingAsync(rebound));
             StringAssert.Contains(conflict.Message, "[cloud.publication-anchor-missing]");
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => publication.NeedsInitializationAsync(rebound, ListPacks, default));
             transport.BeforeLocalUpload = async token => await publication.RequireExistingAsync(target, token);
             var late = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => transport.UploadAsync(ReplicaId.New(),
                 full.Entry.Locator.AbsolutePath, default));

@@ -43,12 +43,15 @@ public sealed class SemanticMergePlanDataTests
         var session = fixture.Store.Update(fixture.LastSession!, MergeSessionState.Ready);
         var initial = fixture.Store.QuerySemanticChanges(session, "", "Automatic", 0, 100);
         Assert.HasCount(2, initial.Rows);
+        Assert.AreEqual(0, fixture.Store.ReviewDecisions(session).MapDecisions);
         var editable = initial.Rows.Single(r => r.Conflict.SemanticSubject!.CanOverrideAutomatic).Conflict;
         var locked = initial.Rows.Single(r => !r.Conflict.SemanticSubject!.CanOverrideAutomatic).Conflict;
         session = fixture.Store.ResolveBatch(session, [new(session.Plan.Revision, editable.Id, editable.InputSignature, MergeResolutionChoice.Theirs)]);
         var reopened = fixture.Store.Load(session.Id);
         Assert.AreEqual(MergeResolutionChoice.Theirs, fixture.Store.GetConflict(reopened, editable.Id).Resolution!.Choice);
         Assert.HasCount(1, fixture.Store.QuerySemanticChanges(reopened, "", "Resolved", 0, 100).Rows);
+        Assert.AreEqual(1, fixture.Store.ReviewDecisions(reopened).MapDecisions);
+        Assert.AreEqual(0, fixture.Store.ReviewDecisions(reopened).OtherDecisions);
         Assert.HasCount(1, fixture.Store.SpatialChanges(reopened, ".", "layer", new(-16, -16, 0, 0), 0, 100));
         Assert.ThrowsExactly<InvalidOperationException>(() => fixture.Store.ResolveBatch(reopened, [
             new(reopened.Plan.Revision, editable.Id, editable.InputSignature, MergeResolutionChoice.Ours),

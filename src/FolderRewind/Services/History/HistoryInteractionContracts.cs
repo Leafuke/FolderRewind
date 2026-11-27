@@ -24,7 +24,7 @@ internal sealed record HistoryChoiceOption(string Value, string DisplayName);
 
 internal sealed record HistorySelectionOption(string Value, string DisplayName, bool IsEnabled);
 
-internal sealed record HistoryReviewField(string Label, string Value);
+internal sealed record HistoryReviewField(string Label, string Value, bool InDetails = false);
 
 internal sealed record HistoryChoiceRequest(
     string Title,

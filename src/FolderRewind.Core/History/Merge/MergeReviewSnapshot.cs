@@ -13,11 +13,16 @@ using System.Threading.Tasks;
 namespace FolderRewind.History.Merge;
 
 public enum MergeChangeKind { Added, Modified, Deleted, Structure }
-public sealed record MergeReviewChange(string Path, MergeChangeKind Kind, bool IsDirectory = false);
+public sealed record MergeReviewChange(string Path, MergeChangeKind Kind, bool IsDirectory = false)
+{
+    public bool ExplicitlyDeleted { get; init; }
+}
 public sealed record MergeReviewTarget(SourceId SourceId, string Directory, bool Existed, string Digest);
 public sealed record MergeReviewSnapshot(PreparedMerge Prepared, ImmutableArray<MergeReviewTarget> Targets,
     ImmutableArray<MergeReviewChange> BranchChanges, ImmutableArray<MergeReviewChange> WorkingChanges, bool NeedsProtection)
 {
+    public int MapDecisions { get; init; }
+    public int OtherDecisions { get; init; }
     public Guid SessionId => Prepared.Session.Id;
     public long ResolutionRevision => Prepared.Session.Revision;
     public Guid PlanRevision => Prepared.Session.Plan.Revision;

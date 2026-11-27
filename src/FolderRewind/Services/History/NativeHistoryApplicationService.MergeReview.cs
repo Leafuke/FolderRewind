@@ -45,6 +45,7 @@ internal static partial class NativeHistoryApplicationService
         var branchChanges = ImmutableArray.CreateBuilder<MergeReviewChange>();
         var workingChanges = ImmutableArray.CreateBuilder<MergeReviewChange>();
         var targets = ImmutableArray.CreateBuilder<MergeReviewTarget>();
+        var decisions = runtime.MergeSessions.ReviewDecisions(session);
         foreach (var source in prepared.Sources)
         {
             var binding = session.Plan.Bindings.Single(b => b.SourceId == source.Version.SourceId);
@@ -57,11 +58,14 @@ internal static partial class NativeHistoryApplicationService
                 FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(binding, isDirectory: true),
                 new HistoryRestoreTreeScope(binding).MayDescend).ConfigureAwait(false) : MergeTreeManifest.Empty;
             branchChanges.AddRange(MergeReviewSnapshot.Compare(oursTree, result));
-            workingChanges.AddRange(MergeReviewSnapshot.Compare(live, result));
+            workingChanges.AddRange(MergeReviewSnapshot.Compare(live, result).Select(change =>
+                change.Kind == MergeChangeKind.Deleted && decisions.ExplicitDeletions.Contains((binding.SourceId, change.Path))
+                    ? change with { ExplicitlyDeleted = true } : change));
             targets.Add(new(binding.SourceId, binding.TargetDirectory, exists, live.Digest));
         }
         var scope = await new HistoryMergeApplyService(runtime, restore, builder).PlanCoordinationAsync(prepared, workspace, session.Plan.Bindings, token).ConfigureAwait(false);
-        var review = new MergeReviewSnapshot(prepared, targets.ToImmutable(), branchChanges.ToImmutable(), workingChanges.ToImmutable(), scope.NeedsProtection);
+        var review = new MergeReviewSnapshot(prepared, targets.ToImmutable(), branchChanges.ToImmutable(), workingChanges.ToImmutable(), scope.NeedsProtection)
+        { MapDecisions = decisions.MapDecisions, OtherDecisions = decisions.OtherDecisions };
         review.RequireIdentity(runtime.MergeSessions.Load(session.Id), prepared);
         await review.RequireLiveAsync(session.Plan.Bindings, token).ConfigureAwait(false);
         return review;

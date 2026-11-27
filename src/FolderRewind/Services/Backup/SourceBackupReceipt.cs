@@ -1,0 +1,55 @@
+using FolderRewind.History.Domain;
+using FolderRewind.History.Storage;
+using FolderRewind.Models;
+using FolderRewind.Plugin.Runtime.IO;
+using System;
+using System.IO;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+namespace FolderRewind.Services;
+
+internal sealed record SourceBackupReceipt(string Outcome, string? OperationId, DateTimeOffset Finished, string? SourcePath = null)
+{
+    private static string FilePath(string project, string source)
+        => Path.Combine(ConfigService.ConfigDirectory, "local-state", "source-results",
+            HistoryRepositoryPaths.EncodeConfigPathSegment(new HistoryConfigId(project)), Guid.Parse(source).ToString("N") + ".json");
+
+    private static void RequireLocalPath(string path)
+    {
+        if (DirectoryPathBoundary.FindRedirectedEntry(path, ConfigService.ConfigDirectory) is not null)
+            throw new IOException("The source result path is redirected.");
+    }
+
+    internal static async Task RecordAsync(string project, ManagedFolder source, BackupTask? task, string outcome)
+    {
+        var receipt = new SourceBackupReceipt(outcome, task?.OperationId ?? task?.TaskId, DateTimeOffset.UtcNow, outcome == "Missing" ? source.Path : null);
+        await UiDispatcherService.RunOnUiAsync(() => source.LastResult = receipt);
+        try
+        {
+            var path = FilePath(project, source.Id);
+            RequireLocalPath(path);
+            await AtomicFileService.WriteAsync(path, (stream, token) =>
+                JsonSerializer.SerializeAsync(stream, receipt, AppJsonContext.Default.SourceBackupReceipt, token)).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { LogService.LogWarning("Could not persist the last backup result: " + error.Message, "Backup"); }
+    }
+
+    internal static async Task LoadAsync(string project, ManagedFolder source)
+    {
+        if (source.LastResult is not null || !Guid.TryParse(source.Id, out _)) return;
+        var path = FilePath(project, source.Id);
+        try
+        {
+            var result = await Task.Run(async () =>
+            {
+                RequireLocalPath(path);
+                using var file = File.OpenRead(path);
+                return file.Length <= 4096 ? await JsonSerializer.DeserializeAsync(file, AppJsonContext.Default.SourceBackupReceipt) : null;
+            });
+            if (source.LastResult is null && result is not null) source.LastResult = result;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
+    }
+}

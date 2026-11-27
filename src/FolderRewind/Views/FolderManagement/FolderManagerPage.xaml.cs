@@ -328,6 +328,11 @@ namespace FolderRewind.Views
             if (GetActionFolder(sender) is { } folder && ViewModel.CurrentConfig is { } config && Guid.TryParse(folder.Id, out var id))
                 NavigationService.NavigateTo("SpatialWorkspace", new SpatialWorkspaceNavigationParameter(config.Id, id, SpatialWorkspaceMode.Scope));
         }
+        private void OnRetrySource(object sender, RoutedEventArgs e)
+        {
+            if (GetActionFolder(sender) is not null) ExecuteCommand(ViewModel.BackupSelectedCommand);
+        }
+        private void OnRelocateSource(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.RelocateSourceCommand, GetActionFolder(sender));
         private void OnRenameFolderClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.RenameFolderCommand, GetActionFolder(sender));
         private void OnEditSourceScopeClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.EditSourceScopeCommand, GetActionFolder(sender));
         private void OnChangeIconClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.ChangeIconCommand, GetActionFolder(sender));

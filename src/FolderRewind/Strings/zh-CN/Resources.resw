@@ -3129,8 +3129,8 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
   <data name="Plugins_SettingsSaveFailed" xml:space="preserve"><value>无法应用插件设置：{0}</value></data>
   <data name="Plugins_SettingsSaved" xml:space="preserve"><value>插件设置已应用。</value></data>
   <data name="Plugins_InstallOutcomeNew" xml:space="preserve"><value>已安装 {0} {1}；在用户明确启用前将保持禁用。</value></data>
-  <data name="Plugins_InstallOutcomeUpdatedEnabled" xml:space="preserve"><value>已更新 {0} {1}；Enabled Intent 保持启用。</value></data>
-  <data name="Plugins_InstallOutcomeUpdatedDisabled" xml:space="preserve"><value>已更新 {0} {1}；Enabled Intent 保持禁用。</value></data>
+  <data name="Plugins_InstallOutcomeUpdatedEnabled" xml:space="preserve"><value>已安装 {0} {1}，继续保持启用。</value></data>
+  <data name="Plugins_InstallOutcomeUpdatedDisabled" xml:space="preserve"><value>已安装 {0} {1}，继续保持禁用。</value></data>
   <data name="Plugins_InstallOutcomeRequiresRestart" xml:space="preserve"><value>已安装 {0} {1}；运行时需要重启 FolderRewind 后才能完成切换。</value></data>
   <data name="Plugins_InstallOutcomeRequiresRestartShort" xml:space="preserve"><value>需要重启 FolderRewind 后才能完成。</value></data>
   <data name="Plugins_InstallOutcomeFailed" xml:space="preserve"><value>{0} 安装失败。</value></data>
@@ -4427,7 +4427,7 @@ Pull Request：{1}</value>
     <value>云同步</value>
   </data>
   <data name="ConfigSettingsDialog_CloudSyncOpenText.Text" xml:space="preserve">
-    <value>从云同步此备份项目</value>
+    <value>打开项目云同步</value>
   </data>
   <data name="ConfigSettingsDialog_CloudLegacyModeDesc.Text" xml:space="preserve">
     <value>此备份项目保留了旧版“自定义命令”模式。自动上传仍可用，但手动同步与历史页云操作仅支持 rclone 模式。</value>
@@ -6833,7 +6833,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="MigrationWizard_FinishReady" xml:space="preserve"><value>完成已就绪项目</value></data>
   <data name="MigrationWizard_RecheckContinue" xml:space="preserve"><value>重新检查并继续</value></data>
   <data name="MigrationWizard_StartExport" xml:space="preserve"><value>开始导出</value></data>
-  <data name="MigrationWizard_StartImport" xml:space="preserve"><value>开始导入并自动恢复</value></data>
+  <data name="MigrationWizard_StartImport" xml:space="preserve"><value>导入项目与历史</value></data>
   <data name="MigrationWizard_ApplyOriginal" xml:space="preserve"><value>恢复所选原开关</value></data>
   <data name="MigrationWizard_SelectSnapshot" xml:space="preserve"><value>请选择一个云端快照版本。</value></data>
   <data name="MigrationWizard_SelectFileFirst" xml:space="preserve"><value>请先选择迁移包或配置文件。</value></data>
@@ -7310,7 +7310,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SpatialWorkspace_PartialScan" xml:space="preserve"><value>比较已停止；当前结果仅覆盖已扫描部分。</value></data>
   <data name="SpatialWorkspace_Scanning" xml:space="preserve"><value>已扫描 {0} 个文件，发现 {1} 个变化项</value></data>
   <data name="SpatialWorkspace_Counts" xml:space="preserve"><value>共 {0} 项，已选 {1} 项，非空间项 {2} 项 · 第 {3} 页</value></data>
-  <data name="SpatialWorkspace_ScopeCount" xml:space="preserve"><value>当前有 {0} 个选区；保存前请预览实际文件范围。</value></data>
+  <data name="SpatialWorkspace_ScopeCount" xml:space="preserve"><value>当前有 {0} 个选区。</value></data>
   <data name="SpatialWorkspace_NoSession" xml:space="preserve"><value>当前没有可打开的合并会话。</value></data>
   <data name="SpatialWorkspace_EmptyInput" xml:space="preserve"><value>此输入没有可预览的文件。</value></data>
   <data name="SpatialWorkspace_ResultExpired" xml:space="preserve"><value>合并决定或输入已变化，请重新生成结果。</value></data>
@@ -7442,7 +7442,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SpatialWorkspace_CompareLegend" xml:space="preserve"><value>+ 新增 · − 删除 · ~ 修改 · ≋ 存储格式 · ! 不可比较
 存储格式变化表示内容相同，仅压缩、布局或等价编码不同；不是箱子内容变化。
 描边高亮表示正在查看的对象；聚合数字表示不同空间位置数。</value></data>
-  <data name="SpatialWorkspace_ScopeLegend" xml:space="preserve"><value>选区扩大到完整 region。添加或移除后，预览实际范围及附带文件，再保存到当前来源。</value></data>
+  <data name="SpatialWorkspace_ScopeLegend" xml:space="preserve"><value>拖动或输入坐标选择范围。实际边界由提供者确定，停止编辑后会自动更新文件预览。</value></data>
   <data name="SpatialWorkspace_MergeLegend" xml:space="preserve"><value>? 未解决 · A 自动 · ✓ 已决定 · ⊘ 锁定 · ! 受阻
 查看高亮与批量勾选分别操作；决定按完整合并项生效。</value></data>
   <data name="SpatialWorkspace_WholeDomainCount" xml:space="preserve"><value>整域项目 {0} 项（见列表）</value></data>
@@ -7464,7 +7464,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SpatialWorkspace_LockedSummary" xml:space="preserve"><value>锁定或受阻 {0} 项</value></data>
   <data name="SpatialWorkspace_Ready_Compare" xml:space="preserve"><value>只读比较 · 拖动平移，滚轮缩放。</value></data>
   <data name="SpatialWorkspace_Ready_Merge" xml:space="preserve"><value>查看待处理项，或框选区域批量决定。</value></data>
-  <data name="SpatialWorkspace_Ready_Scope" xml:space="preserve"><value>添加或移除区域，然后预览实际备份范围。</value></data>
+  <data name="SpatialWorkspace_Ready_Scope" xml:space="preserve"><value>添加或移除区域可调整备份范围。</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_SourceReadMode.Header" xml:space="preserve"><value>源文件读取方式</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_SourceReadMode.Description" xml:space="preserve"><value>自动优先直接读取；Native 遇到文件共享冲突时复制本次必要内容。副本占用临时空间；仅直读时，Native 无法保护文件会失败。</value></data>
   <data name="ConfigSettingsDialog_SourceReadMode_CardInput.AutomationProperties.Name" xml:space="preserve"><value>源文件读取方式</value></data>
@@ -8354,4 +8354,73 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Interop_KindOperation" xml:space="preserve"><value>操作</value></data>
   <data name="Interop_InvalidOperationId" xml:space="preserve"><value>请输入至少六位的操作号前缀或完整操作号。</value></data>
   <data name="Interop_StatusUnavailable" xml:space="preserve"><value>暂时无法读取操作记录。请稍后重新查看。</value></data>
+  <data name="CloudPublication_SelectVersion.Content" xml:space="preserve"><value>选择版本并上传</value></data>
+  <data name="CloudPublication_CreateUpload" xml:space="preserve"><value>创建云端备份库并上传</value></data>
+  <data name="CloudPublication_CreateNotice" xml:space="preserve"><value>将在此位置准备此项目的云备份库，然后上传所选版本及其依赖。</value></data>
+  <data name="CloudPublication_MoveNotice" xml:space="preserve"><value>原位置：{0}
+新位置：{1}
+现有任务仍指向原位置。</value></data>
+  <data name="CloudLocation_Root" xml:space="preserve"><value>网盘根目录</value></data>
+  <data name="CloudLocation_Relative.Header" xml:space="preserve"><value>网盘内的目录</value></data>
+  <data name="CloudLocation_Relative.PlaceholderText" xml:space="preserve"><value>留空使用根目录，或输入相对路径</value></data>
+  <data name="CloudRecovery_IndexFailure" xml:space="preserve"><value>无法打开本机版本索引。请检查以下位置的可写权限和可用空间，然后重新读取版本列表。
+{0}</value></data>
+  <data name="CloudRecovery_OpenResult.Content" xml:space="preserve"><value>打开文件夹</value></data>
+  <data name="HistoryEmpty_NoMatch" xml:space="preserve"><value>在“{0}”中没有匹配“{1}”的版本。</value></data>
+  <data name="HistoryEmpty_NoVersions" xml:space="preserve"><value>当前范围还没有备份记录。</value></data>
+  <data name="HistoryEmpty_Clear.Content" xml:space="preserve"><value>清除搜索</value></data>
+  <data name="MigrationWizard_ImportSettings" xml:space="preserve"><value>导入项目设置</value></data>
+  <data name="MigrationWizard_GrantAndFinish" xml:space="preserve"><value>允许本机备份并完成</value></data>
+  <data name="MigrationWizard_CompleteSelected" xml:space="preserve"><value>完成此项目</value></data>
+  <data name="SemanticBackup_AdvancedHelp.Header" xml:space="preserve"><value>高级能力说明</value></data>
+  <data name="SemanticBackup_ManageProvider.Content" xml:space="preserve"><value>管理提供此能力的插件</value></data>
+  <data name="Discovery_AddSelected" xml:space="preserve"><value>添加所选的 {0} 个文件夹</value></data>
+  <data name="Discovery_AlreadyAdded" xml:space="preserve"><value>已添加</value></data>
+  <data name="PluginStore_Reinstall" xml:space="preserve"><value>重新安装此版本</value></data>
+  <data name="PluginStore_Update" xml:space="preserve"><value>更新</value></data>
+  <data name="PluginStore_Older" xml:space="preserve"><value>本机版本更新</value></data>
+  <data name="PluginStore_Versions" xml:space="preserve"><value>本机 {0} · 商店 {1} · {2}</value></data>
+  <data name="PluginStore_Version" xml:space="preserve"><value>商店版本 {0}</value></data>
+  <data name="PluginStore_On" xml:space="preserve"><value>已启用</value></data>
+  <data name="PluginStore_Off" xml:space="preserve"><value>未启用</value></data>
+  <data name="PluginStore_Current" xml:space="preserve"><value>已是最新</value></data>
+  <data name="BackupReceipt_Summary" xml:space="preserve"><value>上次备份：{0} · {1}</value></data>
+  <data name="BackupReceipt_Warning" xml:space="preserve"><value>已完成，有警告</value></data>
+  <data name="BackupReceipt_Completed" xml:space="preserve"><value>已完成</value></data>
+  <data name="BackupReceipt_Failed" xml:space="preserve"><value>失败</value></data>
+  <data name="BackupReceipt_Missing" xml:space="preserve"><value>找不到来源目录</value></data>
+  <data name="BackupReceipt_MissingPath" xml:space="preserve"><value>找不到来源目录：{0}</value></data>
+  <data name="BackupReceipt_Empty" xml:space="preserve"><value>没有匹配的文件</value></data>
+  <data name="BackupReceipt_NoChanges" xml:space="preserve"><value>文件没有变化</value></data>
+  <data name="BackupReceipt_Canceled" xml:space="preserve"><value>已取消</value></data>
+  <data name="BackupReceipt_NoVersion" xml:space="preserve"><value>本次尝试没有生成新的备份版本。</value></data>
+  <data name="BackupReceipt_RetrySource" xml:space="preserve"><value>重试此来源</value></data>
+  <data name="BackupReceipt_RetryPath.Content" xml:space="preserve"><value>重试原路径</value></data>
+  <data name="BackupReceipt_Relocate.Content" xml:space="preserve"><value>重新定位来源</value></data>
+  <data name="HistoryVersion_Identity" xml:space="preserve"><value>版本 ID</value></data>
+  <data name="BackupReceipt_Locked" xml:space="preserve"><value>文件正在被其他程序使用。关闭占用它的程序后重试此来源。</value></data>
+  <data name="BackupReceipt_Access" xml:space="preserve"><value>读取文件的权限不足。检查当前用户的读取权限后重试。</value></data>
+  <data name="BackupReceipt_ArchiveRead" xml:space="preserve"><value>归档程序未能完成备份。请核对以下诊断后重试此来源。</value></data>
+  <data name="SpatialWorkspace_OtherPendingAction" xml:space="preserve"><value>查看剩余 {0} 项</value></data>
+  <data name="SpatialWorkspace_PendingSummary" xml:space="preserve"><value>地图内待处理 {0} · 其他待处理 {1}</value></data>
+  <data name="MergeReview_Counts" xml:space="preserve"><value>已做 {0} 项地图对象决定、{6} 项其他决定。工作目录将变更 {1} 项：删除 {2}、新增 {3}、修改或结构变化 {4}。相对当前分支共 {5} 项变化。</value></data>
+  <data name="MergeReview_DeletionGroup.Header" xml:space="preserve"><value>将从工作目录删除</value></data>
+  <data name="MergeReview_OtherGroup.Header" xml:space="preserve"><value>工作目录中的其他变化</value></data>
+  <data name="SpatialScope_Boundaries" xml:space="preserve"><value>所画范围 {0}
+实际边界 {1}</value></data>
+  <data name="SpatialScope_FilesReady" xml:space="preserve"><value>已预览当前选区的文件规则</value></data>
+  <data name="CloudPublication_HistoryMismatch" xml:space="preserve"><value>云端原有历史缺失或与此项目的记录不一致。请核对云目录或恢复原备份库后重试。</value></data>
+  <data name="CloudLocation_ConfirmChange" xml:space="preserve"><value>确认更改云连接</value></data>
+  <data name="CloudRecovery_RebuildingIndex" xml:space="preserve"><value>正在本机重新准备版本列表…</value></data>
+  <data name="MigrationWizard_KeepSourceFiles.Text" xml:space="preserve"><value>本次导入保留现有源文件。请核对所选项目、备份目录与来源路径。</value></data>
+  <data name="HistoryVersion_AtTip" xml:space="preserve"><value>分支顶端：{0}</value></data>
+  <data name="SpatialScope_FilesPending" xml:space="preserve"><value>文件预览待更新</value></data>
+  <data name="MergeReview_ChosenDeletion" xml:space="preserve"><value>已选择删除</value></data>
+  <data name="MergeReview_UnconfirmedDeletion" xml:space="preserve"><value>删除原因未确定</value></data>
+  <data name="CloudLocation_Save" xml:space="preserve"><value>保存连接</value></data>
+  <data name="CloudLocation_SaveReview" xml:space="preserve"><value>保存连接并核对上传</value></data>
+  <data name="MigrationWizard_ImportMetadataAction" xml:space="preserve"><value>导入历史元数据</value></data>
+  <data name="MigrationWizard_ImportHistoryAction" xml:space="preserve"><value>导入备份历史</value></data>
+  <data name="MigrationWizard_GrantBoth" xml:space="preserve"><value>允许本机备份及所选云操作并完成</value></data>
+  <data name="MigrationWizard_GrantCloud" xml:space="preserve"><value>允许所选云操作并完成</value></data>
 </root>

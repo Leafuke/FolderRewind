@@ -33,9 +33,33 @@ public sealed class HistoryCloudPublicationService(HistoryRuntime history, IHist
         return observed;
     }
 
+    // Inspection may verify an existing repository, but must never create a remote descriptor.
+    internal async Task<bool> NeedsInitializationAsync(CloudJobTarget target,
+        Func<CancellationToken, Task<IReadOnlyList<PackId>>> listPacksAllowMissing, CancellationToken token)
+    {
+        var canonical = RequireTargetIdentity(target);
+        var descriptor = await transport.ReadDescriptorAsync(history.ConfigId, token).ConfigureAwait(false);
+        var (recorded, anchor) = await ReadKnownTargetAsync(target, token).ConfigureAwait(false);
+        if (descriptor is not null) RequireDescriptor(descriptor, canonical);
+        if (descriptor is null && (recorded is not null || anchor is not null))
+            throw new InvalidDataException("[cloud.publication-descriptor-missing] Previously known repository is missing.");
+        if (descriptor is null || recorded is null && anchor is null)
+        {
+            var packs = await listPacksAllowMissing(token).ConfigureAwait(false);
+            if (packs.Count == 0) return descriptor is null;
+            if (descriptor is null) throw new InvalidDataException("[cloud.publication-descriptor-missing] Nonempty history has lost its descriptor.");
+        }
+        await RequireExistingAsync(target, token).ConfigureAwait(false);
+        return false;
+    }
+
     // 仅显式初始化入口可创建描述符。曾见过的仓丢失时要求恢复原仓。
-    public async Task InitializeAsync(CloudJobTarget target,
+    public Task InitializeAsync(CloudJobTarget target,
         Func<CancellationToken, Task<IReadOnlyList<PackId>>> listPacksAllowMissing, CancellationToken token = default)
+        => PrepareConfirmedAsync(target, listPacksAllowMissing, allowCreate: true, token);
+
+    internal async Task PrepareConfirmedAsync(CloudJobTarget target,
+        Func<CancellationToken, Task<IReadOnlyList<PackId>>> listPacksAllowMissing, bool allowCreate, CancellationToken token)
     {
         var canonical = RequireTargetIdentity(target);
         var (recorded, anchor) = await ReadKnownTargetAsync(target, token).ConfigureAwait(false);
@@ -52,7 +76,7 @@ public sealed class HistoryCloudPublicationService(HistoryRuntime history, IHist
             await RecordAsync(target, await ObserveAnchorAsync(token).ConfigureAwait(false), token).ConfigureAwait(false);
             return;
         }
-        if (recorded is not null || anchor is not null || (await listPacksAllowMissing(token).ConfigureAwait(false)).Count != 0)
+        if (!allowCreate || recorded is not null || anchor is not null || (await listPacksAllowMissing(token).ConfigureAwait(false)).Count != 0)
             throw new InvalidDataException("[cloud.publication-descriptor-missing] Previously known or nonempty cloud history has lost its descriptor.");
         await transport.CreateDescriptorOnceAsync(history.ConfigId, canonical, token).ConfigureAwait(false);
         RequireDescriptor(await transport.ReadDescriptorAsync(history.ConfigId, token).ConfigureAwait(false), canonical);

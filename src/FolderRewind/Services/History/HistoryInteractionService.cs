@@ -114,6 +114,7 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
         }
 
         var content = new StackPanel { Spacing = 12, MaxWidth = 480 };
+        var detailRows = new StackPanel { Spacing = 8 };
         foreach (var field in request.Fields ?? [])
         {
             var row = new StackPanel { Spacing = 4 };
@@ -123,8 +124,10 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"]
             });
             row.Children.Add(new TextBlock { Text = field.Value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
-            content.Children.Add(row);
+            (field.InDetails ? detailRows : content).Children.Add(row);
         }
+        if (detailRows.Children.Count > 0)
+            content.Children.Add(new Expander { Header = I18n.GetString("Diagnostics_Details.Header"), Content = detailRows });
         if (!string.IsNullOrWhiteSpace(request.Message))
         {
             content.Children.Add(new TextBlock

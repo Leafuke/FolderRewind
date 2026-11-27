@@ -103,14 +103,26 @@ public sealed partial class CloudRecoveryPage : Page
     private void OnPreviousRecoveryPage(object s, RoutedEventArgs e) => ViewModel.TurnRecoveryPage(-1);
     private void OnNextRecoveryPage(object s, RoutedEventArgs e) => ViewModel.TurnRecoveryPage(1);
     private void OnCancelOperation(object s, RoutedEventArgs e) => ViewModel.CancelCheck();
-    private async void OnAnalyze(object s, RoutedEventArgs e) => await Run(ViewModel.AnalyzeRepositoryAsync);
+    private async void OnAnalyze(object s, RoutedEventArgs e)
+    {
+        AnalysisStatus.Visibility = Visibility.Visible;
+        RestoreResult.Visibility = Visibility.Collapsed;
+        await Run(ViewModel.AnalyzeRepositoryAsync);
+    }
+    private void OnOpenResult(object s, RoutedEventArgs e)
+    {
+        if (ViewModel.HasRestoredDirectory && !ShellPathService.TryOpenPath(ViewModel.RestoredDirectory, out var error))
+            ViewModel.Message = error ?? I18n.GetString("Common_Failed");
+    }
+    private bool _choosingRestore;
     private async void OnReconnect(object s, RoutedEventArgs e)
     {
         if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), I18n.Format("CloudRecovery_ReconnectConfirm", ViewModel.RemoteRoot), I18n.GetString("Common_Confirm"), XamlRoot)) await Run(ViewModel.ReconnectProjectHistoryAsync);
     }
     private async void OnRestore(object s, RoutedEventArgs e)
     {
-        if (!ViewModel.CanEdit) return;
+        if (!ViewModel.CanEdit || _choosingRestore) return;
+        _choosingRestore = true;
         try
         {
             CloudSetupViewModel.RecoveryConfirmation? confirmation = null;
@@ -122,10 +134,17 @@ public sealed partial class CloudRecoveryPage : Page
             if (!_active || string.IsNullOrEmpty(parent)) return;
             var target = Path.Combine(parent, "FolderRewind-restored-" + Guid.NewGuid().ToString("N"));
             if (!await AppDialogService.Default.ConfirmAsync(I18n.GetString("Export_Title"), preview + "\n\n" + I18n.Format("CloudRecovery_DestinationConfirm", target), I18n.GetString("Common_Confirm"), XamlRoot)) return;
+            if (!_active) return;
+            AnalysisStatus.Visibility = Visibility.Collapsed;
+            RestoreResult.Visibility = Visibility.Visible;
             var password = RecoveryPassword.Password; RecoveryPassword.Password = "";
+            var initialOffset = PageScroll.VerticalOffset;
             await ViewModel.RestoreAnalyzedAsync(target, string.IsNullOrEmpty(password) ? null : password, confirmation);
+            if (_active && ViewModel.RestoredDirectory == target && Math.Abs(PageScroll.VerticalOffset - initialOffset) < 2)
+                DispatcherQueue.TryEnqueue(() => { if (_active && ViewModel.RestoredDirectory == target) OpenResultFolder.StartBringIntoView(); });
         }
-        catch (Exception ex) { if (_active) ViewModel.Message = CloudCommandSecurity.Redact(ex.Message); }
+        catch (Exception ex) { if (_active) ViewModel.RestoreStatus = ViewModel.Message = CloudCommandSecurity.Redact(ex.Message); }
+        finally { _choosingRestore = false; }
     }
     private void OnFinish(object s, RoutedEventArgs e)
     {

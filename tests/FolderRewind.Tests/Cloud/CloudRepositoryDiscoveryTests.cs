@@ -75,6 +75,28 @@ public sealed class CloudRepositoryDiscoveryTests
     }
 
     [TestMethod]
+    public async Task UnusableLocalIndexRetriesOnceInPrivateShortDirectory()
+    {
+        using var context = Context();
+        var target = CloudRepositoryDiscoveryTarget.FromConnection(context);
+        var reader = new ReadOnlyReader();
+        var entry = reader.Add(new(Guid.NewGuid().ToString("N")));
+        var pack = CloudDiscoveryFixturePack.Create(entry.Id, "recoverable source");
+        entry.Packs.Add(pack.Id, pack.Bytes);
+        var repo = new DiscoveredCloudRepository(entry.Folder, entry.Id, null, null);
+        var paths = new CloudRepositoryDiscoveryCache(CacheRoot, target).HistoryPaths(entry.Id);
+        Directory.CreateDirectory(Path.Combine(paths.IndexRoot, "history-index.db"));
+        var shortRoot = Path.Combine(_root, "short");
+        var service = new CloudRepositoryDiscoveryService(CacheRoot, shortIndexDirectory: shortRoot);
+        var attempts = 0;
+        await using var history = await service.OpenAsync(target, repo, reader, default, () => attempts++);
+        Assert.AreEqual(1, attempts);
+        Assert.AreEqual(pack.Version, history.Versions.Single().VersionId);
+        Assert.IsTrue(Path.GetFullPath(history.Runtime.Index.IndexPath).StartsWith(shortRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        CollectionAssert.AreEqual(new[] { pack.Id }, reader.Downloads);
+    }
+
+    [TestMethod]
     public async Task CompleteDiscoveryPaginatesWithoutPullingLegacyPacksAndSelectedPullImportsOnlyMissingPacks()
     {
         using var context = Context();

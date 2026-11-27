@@ -169,7 +169,9 @@ namespace FolderRewind.Services.Plugins
                 result.Add(new PluginStoreAssetItem
                 {
                     PluginId = pluginId,
-                    Name = pluginId,
+                    Name = entry.TryGetProperty("displayName", out var name) && name.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(name.GetString()) ? name.GetString()!
+                        : pluginId == "com.folderrewind.minerewind" ? "MineRewind" : pluginId,
                     Version = version,
                     ReleaseTag = version,
                     DownloadUrl = url,

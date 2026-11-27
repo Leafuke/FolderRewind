@@ -21,17 +21,32 @@ public sealed partial class CloudSetupViewModel
     public string WebDavUser { get => _webDavUser; set { if (SetProperty(ref _webDavUser, value)) Invalidate(); } }
     public void CredentialDraftChanged() => Invalidate();
     public bool RequestAutomaticUpload { get; set; }
-    public bool RequestFirstUpload { get; set; }
+    private bool _requestFirstUpload;
+    public bool RequestFirstUpload { get => _requestFirstUpload; set => SetProperty(ref _requestFirstUpload, value); }
     public string? ManualJobId { get; private set; }
     public string ManualJobStatus => Jobs.FirstOrDefault(j => j.JobId == ManualJobId)?.Summary ?? "";
-    private readonly Dictionary<string, string> _manualJobs = [];
     private OpenListRuntimeSettings? _initializedOpenList;
     private OpenListRuntimeSettings? _initializationBaseline;
     public bool IsConnectionManagement => _manageConnection;
     public string ProjectId => _config?.Id ?? "";
     public string ProjectName => ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == _config?.Id)?.Name ?? _config?.Name ?? "";
     public bool CanEditProfile => _saveSession.Intent != CloudConnectionEditIntent.Reuse && !IsReauthenticating;
-    public string LocationSummary => RemoteRoot;
+    public string RelativeDirectory
+    {
+        get
+        {
+            var index = RemoteRoot.IndexOf(':');
+            return index < 0 ? "" : RemoteRoot[(index + 1)..];
+        }
+        set
+        {
+            var index = RemoteRoot.IndexOf(':');
+            if (index >= 0 && RelativeDirectory != value) RemoteRoot = RemoteRoot[..(index + 1)] + value;
+        }
+    }
+    public string LocationSummary => ConnectionMethod == 2 ? RemoteRoot
+        : (string.IsNullOrWhiteSpace(ConnectionName) ? WebDavUrl : ConnectionName) + " · "
+            + (RelativeDirectory.Length == 0 ? I18n.GetString("CloudLocation_Root") : RelativeDirectory);
     public string CurrentConnectionSummary => _config is null ? ConnectionName :
         ConfigService.CurrentConfig.CloudConnections.FirstOrDefault(p => p.Id == _config.Cloud.ConnectionProfileId)?.DisplayName ?? I18n.GetString("CloudWizard_NoConnection");
     public string AutomaticSummary => I18n.GetString(AutomaticPublicationMode switch

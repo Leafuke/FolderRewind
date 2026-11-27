@@ -81,6 +81,9 @@ namespace FolderRewind.ViewModels
 
                 _currentConfig = value;
                 _context.SwitchProject(value);
+                if (value is not null)
+                    foreach (var source in value.SourceFolders)
+                        TaskObserver.Observe(SourceBackupReceipt.LoadAsync(value.Id, source), nameof(FolderManagerPageViewModel));
                 BackupComment = string.Empty;
 
                 OnPropertyChanged(nameof(CurrentConfig));
@@ -268,7 +271,7 @@ namespace FolderRewind.ViewModels
 
 
 
-        public PluginDiscoverCandidatesResult BuildPluginDiscoverCandidates(IEnumerable<ManagedFolder> discovered)
+        public PluginDiscoverCandidatesResult BuildPluginDiscoverCandidates(IEnumerable<ManagedFolder> discovered, bool distinguishNames = false)
         {
             var result = new PluginDiscoverCandidatesResult();
             if (CurrentConfig == null)
@@ -295,8 +298,14 @@ namespace FolderRewind.ViewModels
 
                 if (knownDisplayNames.Contains(candidateName))
                 {
-                    result.DuplicateDisplayNames.Add(candidateName);
-                    continue;
+                    if (!distinguishNames)
+                    {
+                        result.DuplicateDisplayNames.Add(candidateName);
+                        continue;
+                    }
+                    var originalName = candidateName;
+                    var suffix = 2;
+                    do { candidateName = $"{originalName} ({suffix++})"; } while (knownDisplayNames.Contains(candidateName));
                 }
 
                 if (!IsSourceStorageSafe(candidatePath, candidateName))

@@ -90,7 +90,7 @@ public sealed partial class CloudSetupPage : Page
     {
         if (_session is null || !_session.ViewModel.CanEdit) return;
         var vm = _session.ViewModel;
-        if (vm.SaveImpactMessage.Length != 0 && !await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), vm.SaveImpactMessage, I18n.GetString("Common_Confirm"), XamlRoot)) return;
+        if (vm.SaveImpactMessage.Length != 0 && !await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), vm.SaveImpactMessage, I18n.GetString("CloudLocation_ConfirmChange"), XamlRoot)) return;
         await SaveSelectionAsync(vm);
     }
     private async Task SaveSelectionAsync(CloudSetupViewModel vm, bool resumeAfterLocalRepair = false)
@@ -106,7 +106,9 @@ public sealed partial class CloudSetupPage : Page
             if (vm.IsProject && vm.RequestAutomaticUpload) await vm.SetAutomaticUploadAsync(true, token);
             actionsReady = true;
         });
-        if (actionsReady && vm.IsProject && vm.RequestFirstUpload) await vm.UploadAsync();
+        if (actionsReady && vm.IsProject && vm.RequestFirstUpload) await vm.ReviewAndPublishAsync(false, (summary, action) => _active
+            ? AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"), summary, action, XamlRoot)
+            : Task.FromResult(false));
         if (_active) { Editor.Refresh(); RefreshResult(); }
     }
     private void RefreshResult()
@@ -116,7 +118,9 @@ public sealed partial class CloudSetupPage : Page
         ResultPanel.Visibility = vm.WizardStep == 5 ? Visibility.Visible : Visibility.Collapsed;
         FixLocalBackupFolder.Visibility = vm.CanOpenLocalBindingRepair ? Visibility.Visible : Visibility.Collapsed;
         FixLocalBackupFolder.IsEnabled = vm.CanEdit;
-        ResultText.Text = vm.CurrentConnectionSummary + "\n" + vm.RemoteRoot + "\n"
+        ChooseVersion.Visibility = vm.IsProject ? Visibility.Visible : Visibility.Collapsed;
+        OpenProject.Visibility = vm.IsProject ? Visibility.Collapsed : Visibility.Visible;
+        ResultText.Text = vm.CurrentConnectionSummary + "\n" + vm.LocationSummary + "\n"
             + (vm.IsProject ? vm.AutomaticSummary + "\n" + vm.CopySummary + "\n" + vm.ManualJobStatus + "\n" : "") + vm.Message;
     }
     private void OnFixLocalBackupFolder(object sender, RoutedEventArgs e)
@@ -134,9 +138,9 @@ public sealed partial class CloudSetupPage : Page
     private void OnFinish(object sender, RoutedEventArgs e)
     {
         var session = _session;
-        if (Frame.CanGoBack && Frame.BackStack[^1].SourcePageType == typeof(MigrationWizardPage))
-            Frame.GoBack();
-        else OnProject(sender, e);
+        if (Frame.CanGoBack) Frame.GoBack();
+        else if (session?.ViewModel.IsProject == true) NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(session.ViewModel.ProjectId));
+        else NavigationService.NavigateTo("CloudConnections");
         if (session is not null) CloudWizardSessions.End(session);
     }
     private void OnCancel(object sender, RoutedEventArgs e)

@@ -251,6 +251,23 @@ namespace FolderRewind.Models
         public string LastBackupTimeDisplay =>
             UserDisplayFormatter.PersistedLocalDateTime(LastBackupTime, "yyyy/MM/dd HH:mm");
 
+        private SourceBackupReceipt? _lastResult;
+        [JsonIgnore] internal SourceBackupReceipt? LastResult
+        {
+            get => _lastResult;
+            set
+            {
+                if (!SetProperty(ref _lastResult, value)) return;
+                OnPropertyChanged(nameof(PreviousResultText));
+                OnPropertyChanged(nameof(SourceMissing));
+            }
+        }
+        [JsonIgnore] public bool SourceMissing => LastResult is { Outcome: "Missing" } receipt
+            && (receipt.SourcePath is null || string.Equals(receipt.SourcePath, Path, StringComparison.OrdinalIgnoreCase));
+        [JsonIgnore] public string PreviousResultText => LastResult is { } result
+            ? I18n.Format("BackupReceipt_Summary", I18n.GetString("BackupReceipt_" + result.Outcome),
+                UserDisplayFormatter.LongDateTime(result.Finished.LocalDateTime)) : string.Empty;
+
         private SemanticStatus _executionStatus = SemanticStatus.Neutral;
         [JsonIgnore] public SemanticStatus ExecutionStatus { get => _executionStatus; set => SetProperty(ref _executionStatus, value); }
 

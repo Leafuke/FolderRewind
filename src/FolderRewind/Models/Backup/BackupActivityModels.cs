@@ -32,6 +32,8 @@ namespace FolderRewind.Models
         [JsonIgnore] public bool NeedsManualCleanup => IsMaintenance && MaintenanceState == HistoryMaintenanceState.NeedsCompaction;
         [JsonIgnore] public string MaintenancePauseLabel => I18n.GetString(MaintenanceState == HistoryMaintenanceState.Paused ? "Maintenance_Resume" : "Maintenance_Pause");
         [JsonIgnore] public string TaskId { get; } = System.Guid.NewGuid().ToString("N");
+        [JsonIgnore] public bool IsSourceBackup { get; init; }
+        [JsonIgnore] public bool SourceVersionNotCreated { get; set; }
         [JsonIgnore] public string? OperationId { get; init; }
         [JsonIgnore] public string? ConfigId { get; init; }
         [JsonIgnore] public string? FolderId { get; init; }

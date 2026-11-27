@@ -296,6 +296,12 @@
                                      LostFocus="OnDescriptionEditorLostFocus"
                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
+                            <TextBlock Text="{x:Bind PreviousResultText, Mode=OneWay}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"/>
+                            <StackPanel Spacing="4" Visibility="{x:Bind SourceMissing, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                                <TextBlock Text="{x:Bind Path, Mode=OneWay}" IsTextSelectionEnabled="True" TextWrapping="Wrap"/>
+                                <Button AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRetryPath}" x:Uid="BackupReceipt_RetryPath" Click="OnRetrySource"/>
+                                <Button AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRelocateSource}" x:Uid="BackupReceipt_Relocate" Click="OnRelocateSource"/>
+                            </StackPanel>
                             <!-- 状态与时间 -->
                             <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,2,0,0">
                                 <StackPanel Orientation="Horizontal" Spacing="4">

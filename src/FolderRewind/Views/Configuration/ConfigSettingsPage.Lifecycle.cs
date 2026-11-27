@@ -5,6 +5,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using CommunityToolkit.WinUI.Controls;
 using System.Threading.Tasks;
 
 namespace FolderRewind.Views;
@@ -18,17 +20,54 @@ public sealed partial class ConfigSettingsPage
         => NavigationService.NavigateTo("Migration", new MigrationWizardRequest(MigrationWizardMode.Continue, ConfigId: Config.Id));
     private void OnApplyPerformance(object sender, RoutedEventArgs e) => ViewModel.ApplyPendingPerformance();
     private void OnUndoPerformance(object sender, RoutedEventArgs e) => ViewModel.UndoPerformance();
-    private void OnSearchChanged(object sender, TextChangedEventArgs e)
+    private void OnManageProvider(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("Settings", NavigationService.SettingsPluginsTarget);
+    private sealed record SearchHit(SelectorBarItem Tab, string Label, FrameworkElement? Field, Expander[] Parents, int Rank)
     {
-        var query = (sender as TextBox)?.Text?.Trim();
-        if (!_isDialogReady) return;
-        SearchFeedback.Visibility = string.IsNullOrEmpty(query) ? Visibility.Collapsed : Visibility.Visible;
-        if (string.IsNullOrEmpty(query)) { SearchFeedback.Text = ""; return; }
-        var group = new[] { "General", "Resource", "Backup", "Restore", "Automation", "Cloud", "Filter" }
-            .FirstOrDefault(g => I18n.GetString("SettingsProject_Search" + g).Split('|').Any(word => word.Contains(query, StringComparison.CurrentCultureIgnoreCase)));
-        if (group is null) { SearchFeedback.Text = I18n.GetString("SettingsProject_SearchNoResults"); return; }
-        ConfigSelectorBar.SelectedItem = ConfigSelectorBar.Items.FirstOrDefault(i => i.Tag as string == group);
-        SearchFeedback.Text = I18n.Format("SettingsProject_SearchResult", I18n.GetString("SettingsProject_Group" + group));
+        public override string ToString() => Field is null ? Label : Label + " · " + Tab.Text;
+    }
+    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (!_isDialogReady || args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        var query = sender.Text.Trim();
+        var hits = new List<SearchHit>();
+        if (query.Length > 0)
+            foreach (var tab in ConfigSelectorBar.Items)
+            {
+                if (tab.Tag is not string group) continue;
+                var label = tab.Text;
+                if (label.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                    hits.Add(new(tab, label, null, [], label.Equals(query, StringComparison.CurrentCultureIgnoreCase) ? 0 : 2));
+                else if (I18n.GetString("SettingsProject_Search" + group).Split('|').Any(word => word.Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+                    hits.Add(new(tab, label, null, [], 4));
+                if (GetTabNameFromTag(group) is not { } name || FindName(name) is not ScrollViewer page) continue;
+                if (ConfigSelectorBar.SelectedItem != tab) page.Visibility = Visibility.Collapsed;
+                if (page.Content is FrameworkElement body) Collect(body, tab, []);
+            }
+        sender.ItemsSource = hits.OrderBy(h => h.Rank).ThenBy(h => h.Label).ToArray();
+        SearchFeedback.Visibility = query.Length > 0 && hits.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchFeedback.Text = I18n.GetString("SettingsProject_SearchNoResults");
+
+        void Collect(FrameworkElement element, SelectorBarItem tab, Expander[] parents)
+        {
+            if (element.Visibility != Visibility.Visible) return;
+            var header = element switch { SettingsCard card => card.Header as string, Expander exp => exp.Header as string, _ => null };
+            if (header?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true)
+                hits.Add(new(tab, header, element, parents, header.Equals(query, StringComparison.CurrentCultureIgnoreCase) ? 1 : 3));
+            if (element is Panel panel)
+                foreach (var child in panel.Children.OfType<FrameworkElement>()) Collect(child, tab, parents);
+            else if (element is Expander expander && expander.Content is FrameworkElement content)
+                Collect(content, tab, [.. parents, expander]);
+            else if (element is ContentControl control && control.Content is FrameworkElement nested)
+                Collect(nested, tab, parents);
+        }
+    }
+    private void OnSubmitSearch(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        var hit = args.ChosenSuggestion as SearchHit ?? (sender.ItemsSource as SearchHit[])?.FirstOrDefault();
+        if (hit is null || string.IsNullOrWhiteSpace(sender.Text)) return;
+        if (ConfigSelectorBar.SelectedItem != hit.Tab) ConfigSelectorBar.SelectedItem = hit.Tab;
+        foreach (var parent in hit.Parents) parent.IsExpanded = true;
+        if (hit.Field is not null) DispatcherQueue.TryEnqueue(() => hit.Field.StartBringIntoView());
     }
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {

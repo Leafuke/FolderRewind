@@ -165,8 +165,9 @@ public sealed partial class SpatialWorkspaceViewModel : ViewModelBase, IAsyncDis
             else
             {
                 var versions = await runtime.Query.GetAllVersionsAsync(token);
-                foreach (var version in versions.Where(v => v.SourceId.Value == navigation.FolderId).OrderByDescending(v => v.CreatedAtUtc))
-                    Inputs.Add(new(version.VersionId.ToString(), version.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") + " · " + version.VersionId.ToString()[..8]));
+                var sourceVersions = versions.Where(v => v.SourceId.Value == navigation.FolderId).OrderByDescending(v => v.CreatedAtUtc).ToArray();
+                var labels = await HistoryVersionLabels.ReadAsync(runtime, sourceVersions, token);
+                foreach (var version in sourceVersions) Inputs.Add(new(version.VersionId.ToString(), labels[version.VersionId]));
             }
             Left = Inputs.FirstOrDefault(i => i.Id == navigation.VersionId?.ToString()) ?? Inputs.FirstOrDefault(i => i.Id == _viewState.Left) ?? Inputs.FirstOrDefault();
             Right = Inputs.FirstOrDefault(i => i.Id == _viewState.Right && i != Left) ?? Inputs.FirstOrDefault(i => i != Left) ?? Left;

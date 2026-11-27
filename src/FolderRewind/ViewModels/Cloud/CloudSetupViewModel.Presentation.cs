@@ -18,6 +18,7 @@ public sealed partial class CloudSetupViewModel
     public string PendingJobSummary { get; private set; } = "";
     public string FailureKind { get; private set; } = "Unknown";
     public bool HasRepair => MessageState == OnboardingCheckState.NeedsInput;
+    public bool ShowConnectionRepair => HasRepair && FailureKind != "LocalIndex" && FailureKind != "Repository";
     public string? RequestedJobId { get; set; }
     public int MessageSeverity => MessageState == OnboardingCheckState.NeedsInput ? 2 : MessageState == OnboardingCheckState.Ready ? 1 : 0;
     private static string ObservationKey(RcloneExecutionContext context) => CloudConnectionObservationStore.Key(context.ExecutablePath,

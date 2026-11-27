@@ -723,7 +723,7 @@ public static partial class BackupService
             {
                 if (outcome.Status == BackupSourceExecutionStatus.Unavailable)
                 {
-                    string unavailableMessage = I18n.GetString("BackupService_Folder_NoMatchingFiles");
+                    string unavailableMessage = outcome.MissingSource ? I18n.Format("BackupReceipt_MissingPath", outcome.FolderPath) : I18n.GetString("BackupService_Folder_NoMatchingFiles");
                     if (task is not null)
                     {
                         await RunOnUIAsync(() =>
@@ -738,10 +738,10 @@ public static partial class BackupService
                             folder.StatusText = unavailableMessage;
                         });
                     }
-                    Log(I18n.Format("BackupService_Log_NoMatchingFiles", folder.DisplayName), LogLevel.Warning);
+                    Log(unavailableMessage, LogLevel.Warning);
                     BroadcastBackupEvent(configIndex, config, folder, "backup_unavailable", new Dictionary<string, string?>
                     {
-                        ["reason"] = "no_matching_files"
+                        ["reason"] = outcome.MissingSource ? "source_missing" : "no_matching_files"
                     });
                 }
                 else if (outcome.CreatedNewArchive)
@@ -885,6 +885,19 @@ public static partial class BackupService
                     BroadcastBackupEvent(configIndex, config, folder, "backup_failed", failureFields);
                     BackupNotificationBatch.Current?.Failed(folder, outcome.ErrorMessage);
                 }
+                if (task is { IsSourceBackup: true })
+                {
+                    task.SourceVersionNotCreated = outcome.Status is BackupSourceExecutionStatus.Unavailable or BackupSourceExecutionStatus.Failed;
+                    var result = outcome.Status switch
+                    {
+                        BackupSourceExecutionStatus.Unavailable => outcome.MissingSource ? "Missing" : "Empty",
+                        BackupSourceExecutionStatus.Failed => "Failed",
+                        _ when sourceHasWarnings => "Warning",
+                        BackupSourceExecutionStatus.Reused => "NoChanges",
+                        _ => "Completed"
+                    };
+                    await SourceBackupReceipt.RecordAsync(config.Id, folder, task, result).ConfigureAwait(false);
+                }
                 await PublishSourceWarningsAsync(config, folder, outcome).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -936,6 +949,7 @@ public static partial class BackupService
                     folder.ExecutionStatus = SemanticStatus.Neutral;
                     folder.StatusText = canceledMessage;
                 });
+                if (task.IsSourceBackup) await SourceBackupReceipt.RecordAsync(config.Id, folder, task, "Canceled").ConfigureAwait(false);
                 await PublishSourceWarningsAsync(config, folder, sourceOutcomes[i]).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -959,6 +973,11 @@ public static partial class BackupService
             try
             {
                 await FinalizeFailedSourceAsync(configIndex, config, folder, outcome?.Task, errorMessage).ConfigureAwait(false);
+                if (outcome?.Task is { IsSourceBackup: true } failed)
+                {
+                    failed.SourceVersionNotCreated = true;
+                    await SourceBackupReceipt.RecordAsync(config.Id, folder, failed, outcome.MissingSource ? "Missing" : "Failed").ConfigureAwait(false);
+                }
                 if (outcome is not null)
                     await PublishSourceWarningsAsync(config, folder, outcome).ConfigureAwait(false);
             }

@@ -90,6 +90,7 @@ namespace FolderRewind.Services
             internal bool WarningNotificationSent { get; set; }
             public string? GeneratedFileName { get; init; }
             public BackupTask? Task { get; init; }
+            public bool MissingSource { get; init; }
             public bool CreatedNewArchive => Status == BackupSourceExecutionStatus.NewArchive;
 
             public PluginBackupRequestResult ToPluginResult()
@@ -322,6 +323,7 @@ namespace FolderRewind.Services
             {
                 OperationId = NotificationOperationScope.Current?.OperationId,
                 ConfigId = config.Id, FolderId = folder.Id,
+                IsSourceBackup = preservation is null && NativeRestoreSafetyCaptureContext.Current is null,
                 FolderName = folder.DisplayName,
                 Status = I18n.Format("BackupService_Task_Preparing"),
                 Progress = 0
@@ -487,7 +489,16 @@ namespace FolderRewind.Services
                     return overridePathFailure;
                 }
             }
-            if (!Directory.Exists(sourcePath))
+            bool sourceExists;
+            try { sourceExists = (File.GetAttributes(sourcePath) & FileAttributes.Directory) != 0; }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { sourceExists = false; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                var message = I18n.Format("BackupSourceView_InputFailed", sourcePath,
+                    error is UnauthorizedAccessException ? I18n.GetString("BackupReceipt_Access") : error.Message);
+                return CreateSourceOutcome(folder, BackupSourceExecutionStatus.Failed, errorMessage: message, task: task);
+            }
+            if (!sourceExists)
             {
                 Log(I18n.Format("BackupService_Log_SourceFolderMissing", sourcePath), LogLevel.Error);
                 await RunOnUIAsync(() =>
@@ -504,8 +515,8 @@ namespace FolderRewind.Services
                 return CreateSourceOutcome(
                     folder,
                     BackupSourceExecutionStatus.Unavailable,
-                    errorMessage: I18n.Format("BackupService_Folder_SourceNotFound"),
-                    task: task);
+                    errorMessage: I18n.Format("BackupReceipt_MissingPath", sourcePath),
+                    task: task, missingSource: true);
             }
 
             var storagePaths = NativeArtifactHostService.IsIncrementalPolicy(runtimeConfig)
@@ -839,9 +850,18 @@ namespace FolderRewind.Services
             }
             catch (Exception ex)
             {
-                var message = ex is CaptureInputException inputError
-                    ? I18n.Format("BackupSourceView_InputFailed", inputError.SourcePath, inputError.InnerException?.GetBaseException().Message ?? inputError.Message)
-                    : ex.Message;
+                var message = ex.Message;
+                if (ex is CaptureInputException input)
+                {
+                    var cause = input.GetBaseException();
+                    var reason = (cause.HResult & 0xFFFF) switch
+                    {
+                        32 or 33 => I18n.GetString("BackupReceipt_Locked"),
+                        5 => I18n.GetString("BackupReceipt_Access"),
+                        _ => cause.Message
+                    };
+                    message = I18n.Format("BackupSourceView_InputFailed", input.SourcePath, reason);
+                }
                 HistoryOperationDiagnostics.Current?.Observe("failure-stage", ex is CaptureInputException failedInput ? failedInput.Phase : "capture");
                 LogService.LogError("event=backup.source-failed; source=" + folder.Id, "Backup", ex);
                 success = false;
@@ -956,9 +976,10 @@ namespace FolderRewind.Services
             string? generatedFileName = null,
             BackupTask? task = null,
             IEnumerable<PluginDiagnostic>? warningDiagnostics = null,
-            IEnumerable<PluginDiagnostic>? errorDiagnostics = null, bool userFacingError = true) => new()
+            IEnumerable<PluginDiagnostic>? errorDiagnostics = null, bool userFacingError = true, bool missingSource = false) => new()
         {
             Status = status,
+            MissingSource = missingSource,
             FolderId = Guid.TryParse(folder.Id, out var folderId) ? folderId : null,
             FolderPath = folder.Path ?? string.Empty,
             FolderName = folder.DisplayName ?? string.Empty,

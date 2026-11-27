@@ -32,7 +32,7 @@ public sealed class PluginStorePageViewModel : ViewModelBase
             item => item is not null && CanLoad && item.CanInstall);
         EnableCommand = new AsyncRelayCommand<PluginStoreAssetItem>(
             item => item is null || !item.CanEnableNow ? Task.CompletedTask : RunAsync((ct, current) => EnableInstalledAsync(item, ct, current), item),
-            item => item is not null && CanLoad && item.CanEnableNow && item.CanInstall);
+            item => item is not null && CanLoad && item.CanEnableNow && item.CanOperate);
         InstallManualCommand = PageCommand(InstallManualAsync);
         EnableManualCommand = new AsyncRelayCommand(
             () => CanEnableManualNow ? RunAsync(EnableManualAsync) : Task.CompletedTask,
@@ -147,15 +147,17 @@ public sealed class PluginStorePageViewModel : ViewModelBase
             return;
         }
         ReleaseSummary = result.Summary ?? string.Empty;
-        var installedIds = PluginService.InstalledPlugins.Select(p => p.Id).ToList();
         foreach (var item in result.Items)
         {
-            item.IsInstalled = installedIds.Any(id => string.Equals(id, item.PluginId, StringComparison.OrdinalIgnoreCase));
+            RefreshInstallation(item);
             item.IsOperationAllowed = CanLoad;
             Assets.Add(item);
         }
         if (Assets.Count == 0) StatusMessage = I18n.GetString("PluginStorePage_NoAssets.Text");
     }
+
+    private static void RefreshInstallation(PluginStoreAssetItem item)
+        => item.RefreshInstallation(PluginService.InstalledPlugins.FirstOrDefault(p => string.Equals(p.Id, item.PluginId, StringComparison.OrdinalIgnoreCase)));
 
     private async Task InstallAsync(PluginStoreAssetItem item, CancellationToken ct, Func<bool> isCurrent)
     {
@@ -165,7 +167,7 @@ public sealed class PluginStorePageViewModel : ViewModelBase
         if (!isCurrent()) return;
         if (result.Success)
         {
-            item.IsInstalled = true;
+            RefreshInstallation(item);
             item.CanEnableNow = result.CanEnableNow;
             item.RequiresRestart = result.RequiresRestart;
         }
@@ -180,6 +182,7 @@ public sealed class PluginStorePageViewModel : ViewModelBase
         if (ct.IsCancellationRequested && !result.Success) { item.Status = I18n.GetString("Common_Canceled"); return; }
         if (result.Success)
         {
+            RefreshInstallation(item);
             item.CanEnableNow = false;
             item.RequiresRestart = result.RequiresRestart;
         }

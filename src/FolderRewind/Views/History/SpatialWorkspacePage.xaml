@@ -60,10 +60,15 @@
                     </ListView>
                     <StackPanel Grid.Row="2" Spacing="6">
                         <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Uid="SpatialWorkspace_PreviousPage" Click="OnPreviousPage" AutomationProperties.AutomationId="SpatialWorkspace_PreviousPage"/><Button x:Uid="SpatialWorkspace_NextPage" Click="OnNextPage" IsEnabled="{x:Bind ViewModel.CanNextPage, Mode=OneWay}" AutomationProperties.AutomationId="SpatialWorkspace_NextPage"/></StackPanel>
-                        <TextBlock Text="{x:Bind ViewModel.Counts, Mode=OneWay}" FontSize="12"/>
+                        <TextBlock Text="{x:Bind ViewModel.Counts, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                        <ScrollViewer MaxHeight="108" Visibility="{x:Bind ViewModel.IsScope, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                            <TextBlock Text="{x:Bind ViewModel.Details, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        </ScrollViewer>
                         <Expander x:Name="DetailsExpander" x:Uid="SpatialWorkspace2_Details" HorizontalAlignment="Stretch" Visibility="{x:Bind ViewModel.HasDetails, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
                             <ScrollViewer x:Name="DetailsScroll" MaxHeight="240"><StackPanel Spacing="8">
                                 <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Uid="SpatialWorkspace2_Locate" Click="OnLocateSelected" IsEnabled="{x:Bind ViewModel.CanLocate, Mode=OneWay}" AutomationProperties.AutomationId="SpatialWorkspace2_Locate"/><Button x:Uid="SpatialWorkspace2_ZoomHere" Click="OnZoomSelected" IsEnabled="{x:Bind ViewModel.CanLocate, Mode=OneWay}" AutomationProperties.AutomationId="SpatialWorkspace2_ZoomHere"/></StackPanel>
+                                <TextBlock Text="{x:Bind ViewModel.Left.Id, Mode=OneWay, FallbackValue=''}" Visibility="{x:Bind ViewModel.IsCompare, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}" IsTextSelectionEnabled="True"/>
+                                <TextBlock Text="{x:Bind ViewModel.Right.Id, Mode=OneWay, FallbackValue=''}" Visibility="{x:Bind ViewModel.IsCompare, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}" IsTextSelectionEnabled="True"/>
                                 <TextBlock Text="{x:Bind ViewModel.Details, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                             </StackPanel></ScrollViewer>
                         </Expander>
@@ -96,7 +101,7 @@
                     <AppBarButton x:Uid="SpatialWorkspace_Undo" AutomationProperties.AutomationId="SpatialWorkspace_Undo" Click="OnUndo" IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"/>
                     <AppBarButton x:Uid="SpatialWorkspace_NextConflict" AutomationProperties.AutomationId="SpatialWorkspace_NextConflict" Click="OnNextConflict"/>
                     <AppBarButton x:Uid="SpatialWorkspace_Generate" AutomationProperties.AutomationId="SpatialWorkspace_Generate" Click="OnGenerate" IsEnabled="{x:Bind ViewModel.CanGenerate, Mode=OneWay}"/>
-                    <AppBarButton x:Uid="SpatialWorkspace_ReturnReview" AutomationProperties.AutomationId="SpatialWorkspace_ReturnReview" Click="OnBack"/>
+                    <AppBarButton Label="{x:Bind ViewModel.ReviewAction, Mode=OneWay}" AutomationProperties.AutomationId="SpatialWorkspace_ReturnReview" Click="OnReturnReview"/>
                 </CommandBar.SecondaryCommands>
             </CommandBar>
             <CommandBar DefaultLabelPosition="Right" Visibility="{x:Bind ViewModel.IsScope, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">

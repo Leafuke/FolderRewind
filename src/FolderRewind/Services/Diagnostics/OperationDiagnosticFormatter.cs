@@ -140,7 +140,9 @@ internal static class OperationDiagnosticFormatter
     {
         var sections = new List<string>();
         void Add(string key, string text) { if (!string.IsNullOrWhiteSpace(text)) sections.Add(I18n.GetString(key) + Environment.NewLine + DiagnosticPrivacy.Text(text)); }
-        Add("BackupTasks_DetailsErrors", task.ErrorDiagnostics.Count > 0 ? Details(task.ErrorDiagnostics) : task.ErrorMessage);
+        if (task.SourceVersionNotCreated) sections.Add(I18n.GetString("BackupReceipt_NoVersion"));
+        Add("BackupTasks_DetailsErrors", task.ErrorMessage);
+        if (task.ErrorDiagnostics.Count > 0) Add("Diagnostics_Details.Header", Details(task.ErrorDiagnostics));
         Add("BackupTasks_DetailsWarnings", Details(task.WarningDiagnostics));
         Add("BackupTasks_DetailsLog", task.Log);
         return string.Join(Environment.NewLine + Environment.NewLine, sections);

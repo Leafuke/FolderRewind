@@ -290,6 +290,16 @@ public sealed partial class SpatialWorkspacePage : Page
     }
     private void OnLocateSelected(object sender, RoutedEventArgs e) => ViewModel.LocateSelected();
     private void OnZoomSelected(object sender, RoutedEventArgs e) { _zoomNext = true; ViewModel.LocateSelected(); }
+    private void OnReturnReview(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.OtherPending > 0 && Frame.BackStack.LastOrDefault()?.Parameter is MergeNavigationParameter previous)
+        {
+            var entry = Frame.BackStack[^1];
+            Frame.BackStack[^1] = new Microsoft.UI.Xaml.Navigation.PageStackEntry(entry.SourcePageType,
+                previous with { FocusRemaining = true }, entry.NavigationTransitionInfo);
+        }
+        OnBack(sender, e);
+    }
     private void OnBack(object sender, RoutedEventArgs e) { if (Frame.CanGoBack) Frame.GoBack(); }
     private void OnToggleList(object sender, RoutedEventArgs e) => Workspace.IsPaneOpen = !Workspace.IsPaneOpen;
     private async void OnBatchScope(object sender, RoutedEventArgs e)

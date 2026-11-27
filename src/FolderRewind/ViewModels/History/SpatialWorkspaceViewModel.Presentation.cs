@@ -22,12 +22,12 @@ public sealed partial class SpatialWorkspaceViewModel
     public bool HasSelectionFeedback => !string.IsNullOrEmpty(SelectionFeedback);
     public bool IsCompare => !IsScope && !IsMerge;
     public bool HasSpatialIndex => !IsScope;
-    public bool HasDetails => !string.IsNullOrEmpty(Details);
+    public bool HasDetails => IsCompare || !string.IsNullOrEmpty(Details);
     public bool CanLocate => SelectedItem?.Row.Locations.Count > 0;
     public string FocusLabel => SelectedItem?.Title ?? "";
     public string LeftLabel => I18n.GetString(IsScope ? "SpatialWorkspace_CurrentSource" : IsMerge ? "SpatialWorkspace_LeftInput" : "SpatialWorkspace_From");
     public string RightLabel => I18n.GetString(IsMerge ? "SpatialWorkspace_RightInput" : "SpatialWorkspace_To");
-    public string ModeLegend => I18n.GetString(IsScope ? "SpatialWorkspace_ScopeLegend" : IsMerge ? "SpatialWorkspace_MergeLegend" : "SpatialWorkspace_CompareLegend");
+    public string ModeLegend => I18n.GetString(IsScope ? (_filesReady ? "SpatialScope_FilesReady" : "SpatialWorkspace_ScopeLegend") : IsMerge ? "SpatialWorkspace_MergeLegend" : "SpatialWorkspace_CompareLegend");
     private string CategoryName(string id) => _categories.FirstOrDefault(c => c.Id == id) is { } c ? PluginV3SpatialPreview.Localize(c.Name) : id;
     private SpatialWorkspaceItem Item(SpatialWorkspaceRow row) => new(row) { Categories = string.Join(" · ", row.Components.Select(CategoryName)) };
     private void SetCategories(SpatialComparisonDescription description)

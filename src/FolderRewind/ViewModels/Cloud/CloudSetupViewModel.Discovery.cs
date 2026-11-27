@@ -233,7 +233,12 @@ public sealed partial class CloudSetupViewModel
         if (_discoveryTarget != target) throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
         var discovery = new CloudRepositoryDiscoveryService(ConfigService.ConfigDirectory);
         var reader = GetDiscoveryReader(context);
-        var result = await Task.Run(() => discovery.OpenAsync(target, repository, reader, token), token);
+        var result = await Task.Run(() => discovery.OpenAsync(target, repository, reader, token,
+            () => EnqueueOnUiThread(() =>
+            {
+                if (!_disposed && revision == _revision && !token.IsCancellationRequested)
+                    Message = I18n.GetString("CloudRecovery_RebuildingIndex");
+            })), token);
         try
         {
             if (_disposed || token.IsCancellationRequested || revision != _revision || _discoveryTarget != target

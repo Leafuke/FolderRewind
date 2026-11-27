@@ -22,8 +22,12 @@
                         <InfoBar Severity="{x:Bind Severity(ViewModel.MessageSeverity), Mode=OneWay}" IsOpen="{x:Bind ViewModel.HasMessage, Mode=OneWay}" Message="{x:Bind ViewModel.Message, Mode=OneWay}" IsClosable="False"/>
                         <Button x:Uid="CloudRecovery_Cancel" AutomationProperties.AutomationId="CloudPublicationCancelPreview" Click="OnCancelOperation"
                             Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                        <TextBlock x:Uid="CloudWizard_ManualHelp" TextWrapping="Wrap"/>
+                        <Button AutomationProperties.AutomationId="CloudLoadVersions" x:Uid="CloudSetup_LoadVersions" Click="OnLoadVersions"/>
+                        <ComboBox x:Uid="CloudSetup_Version_Input" ItemsSource="{x:Bind ViewModel.Versions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedVersionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                        <Button AutomationProperties.AutomationId="CloudUploadVersion" x:Uid="CloudSetup_Upload" Click="OnUpload" IsEnabled="{x:Bind ViewModel.CanUploadSelected, Mode=OneWay}"/>
                         <Button x:Uid="CloudWizard_ChangeConnection" Click="OnConnect"/>
-                        <Button x:Uid="CloudRepair_Action" Click="OnConnect" Visibility="{x:Bind ViewModel.HasRepair, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                        <Button x:Uid="CloudRepair_Action" Click="OnConnect" Visibility="{x:Bind ViewModel.ShowConnectionRepair, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                         <Button x:Uid="CloudWizard_EditConnection" Click="OnEdit" IsEnabled="{x:Bind ViewModel.CanManageCurrentConnection, Mode=OneWay}" AutomationProperties.AutomationId="CloudProjectEditConnection"/>
                         <Button x:Uid="CloudReauth_Action" Click="OnReauthenticate" IsEnabled="{x:Bind ViewModel.CanManageCurrentConnection, Mode=OneWay}" AutomationProperties.AutomationId="CloudProjectReauthenticate"/>
                     </StackPanel>
@@ -77,10 +81,6 @@
                         </StackPanel>
                         <Button x:Uid="CloudPublication_Initialize" Click="OnInitializeRepository" AutomationProperties.AutomationId="CloudInitializeRepository" IsEnabled="{x:Bind ViewModel.CanUpload, Mode=OneWay}"/>
                         <Button x:Uid="CloudPublication_PublishCatalog" Click="OnPublishCatalog" AutomationProperties.AutomationId="CloudPublishCatalog" IsEnabled="{x:Bind ViewModel.CanUpload, Mode=OneWay}"/>
-                        <TextBlock x:Uid="CloudWizard_ManualHelp" TextWrapping="Wrap"/>
-                        <Button AutomationProperties.AutomationId="CloudLoadVersions" x:Uid="CloudSetup_LoadVersions" Click="OnLoadVersions"/>
-                        <ComboBox x:Uid="CloudSetup_Version_Input" ItemsSource="{x:Bind ViewModel.Versions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedVersionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
-                        <Button AutomationProperties.AutomationId="CloudUploadVersion" x:Uid="CloudSetup_Upload" Click="OnUpload" IsEnabled="{x:Bind ViewModel.CanUpload, Mode=OneWay}"/>
                         <Button x:Uid="CloudPublication_Backfill" Click="OnBackfill" AutomationProperties.AutomationId="CloudBackfillVersions" IsEnabled="{x:Bind ViewModel.CanUpload, Mode=OneWay}"/>
                         <TextBlock x:Uid="CloudWizard_JobsTitle" Style="{StaticResource SubtitleTextBlockStyle}"/>
                         <ListView AutomationProperties.AutomationId="CloudProjectJobs" ItemsSource="{x:Bind ViewModel.Jobs, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedJobIndex, Mode=TwoWay}" MaxHeight="360">

@@ -10,12 +10,14 @@ namespace FolderRewind.History.Storage;
 
 public sealed class HistoryRepositoryPaths
 {
-    public HistoryRepositoryPaths(string repositoryRoot)
+    public HistoryRepositoryPaths(string repositoryRoot) : this(repositoryRoot, null) { }
+
+    internal HistoryRepositoryPaths(string repositoryRoot, string? discoveryIndexRoot)
     {
         RepositoryRoot = Path.GetFullPath(repositoryRoot ?? throw new ArgumentNullException(nameof(repositoryRoot)));
         DescriptorPath = Path.Combine(RepositoryRoot, "repository.json");
         PacksRoot = Path.Combine(RepositoryRoot, "packs");
-        IndexRoot = Path.Combine(RepositoryRoot, "index");
+        IndexRoot = discoveryIndexRoot ?? Path.Combine(RepositoryRoot, "index");
         LocalStateRoot = Path.Combine(RepositoryRoot, "local-state");
         TransactionsRoot = Path.Combine(RepositoryRoot, "transactions");
         QuarantineRoot = Path.Combine(RepositoryRoot, "quarantine");

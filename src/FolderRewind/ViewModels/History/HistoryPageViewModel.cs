@@ -160,6 +160,17 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
     }
     public string HistoryLoadMessageTitle => I18n.GetString(IsAwaitingHistoryImport ? "Migration_AwaitingHistoryTitle" : "HistoryPage_LoadError.Title");
     public bool ShowEmptyState => IsEmpty && !IsLoading && !HasError && !HasPendingMigration;
+    private bool _hasHistoryInScope;
+    public bool CanClearEmptySearch => _hasHistoryInScope && !string.IsNullOrWhiteSpace(CommentFilterText) && (IsGroupedRunView || _currentFolder is not null);
+    public string EmptyHistoryMessage => !IsGroupedRunView && _currentFolder is null ? I18n.GetString("HistoryPage_EmptyState.Text")
+        : CanClearEmptySearch ? I18n.Format("HistoryEmpty_NoMatch", (IsGroupedRunView ? _currentConfig?.Name : _currentFolder?.DisplayName) ?? "", CommentFilterText)
+        : I18n.GetString("HistoryEmpty_NoVersions");
+    private void NotifyEmptyHistory()
+    {
+        OnPropertyChanged(nameof(EmptyHistoryMessage));
+        OnPropertyChanged(nameof(CanClearEmptySearch));
+        OnPropertyChanged(nameof(ShowEmptyState));
+    }
     public bool HasMissing => _missingCount > 0;
     public bool IsGroupedRunView => _viewMode == HistoryViewMode.ByRun;
     public bool ShowGroupedRunHistory => IsGroupedRunView;
@@ -435,6 +446,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             if (!request.IsCurrent || !_isActive) return;
             _nextCursor = page.Next;
             _missingCount = page.MissingCount;
+            _hasHistoryInScope = page.HasHistoryInScope;
             OnPropertyChanged(nameof(HasMoreHistory));
             OnPropertyChanged(nameof(CanLoadMore));
             OnPropertyChanged(nameof(HasMissing));
@@ -1004,6 +1016,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             FilteredRuns.ReplaceAll(_allRuns);
         }
         IsEmpty = IsGroupedRunView ? FilteredRuns.Count == 0 : FilteredHistory.Count == 0;
+        NotifyEmptyHistory();
         UpdateSemanticStatusPreferences(presentation.Versions);
         NotifyContextChanged();
         _ = AssessSelectedBranchAsync();
@@ -1065,7 +1078,9 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             _refreshingBranches = false;
         }
         _missingCount = 0;
+        _hasHistoryInScope = false;
         IsEmpty = true;
+        NotifyEmptyHistory();
         OnPropertyChanged(nameof(HasMissing));
         OnPropertyChanged(nameof(CurrentBranchDisplay));
         OnPropertyChanged(nameof(HasBranchDivergence));
