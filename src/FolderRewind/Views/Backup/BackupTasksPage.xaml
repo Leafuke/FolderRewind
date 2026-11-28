@@ -71,7 +71,8 @@
                             </Grid>
 
                             <!-- Row 1: 进度条 - 支持不确定模式（脉冲动画）和确定模式（实际百分比） -->
-                            <ProgressBar Grid.Row="1" 
+                            <ProgressBar Grid.Row="1"
+                                         Visibility="{x:Bind IsBackupRun, Mode=OneTime, Converter={StaticResource BoolToVisInvertConverter}}"
                                          IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}"
                                          Value="{x:Bind Progress, Mode=OneWay}" 
                                          Maximum="100" 
@@ -84,6 +85,15 @@
                                 <TextBlock x:Uid="BackupTasks_WarningSummary" AutomationProperties.AutomationId="BackupTaskWarningSummary" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                            Visibility="{x:Bind HasWarnings, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                                 <Button x:Uid="BackupTasks_ViewDetails" Click="OnViewDetails" HorizontalAlignment="Left" AutomationProperties.AutomationId="BackupTaskDetails"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="3" Spacing="8" Margin="0,8,0,0"
+                                        Visibility="{x:Bind IsBackupRun, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}">
+                                <TextBlock Text="{x:Bind BackupRunScope, Mode=OneTime}" TextWrapping="Wrap"
+                                           Visibility="{x:Bind IsCompleted, Mode=OneWay, Converter={StaticResource BoolToVisInvertConverter}}"/>
+                                <Button x:Uid="BackupTasks_CancelRun" Click="OnCancelBackupRun" HorizontalAlignment="Left"
+                                        AutomationProperties.AutomationId="CancelBackupRun"
+                                        Visibility="{x:Bind IsCompleted, Mode=OneWay, Converter={StaticResource BoolToVisInvertConverter}}"
+                                        IsEnabled="{x:Bind CanCancelBackupRun, Mode=OneWay}"/>
                             </StackPanel>
                             <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0"
                                 Visibility="{x:Bind IsMaintenance, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">

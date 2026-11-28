@@ -78,7 +78,7 @@
          <TextBlock Text="{x:Bind Warning, Mode=OneTime}" TextWrapping="Wrap"/>
          <Button x:Uid="Setup_ViewDetails" Click="OnResultDetails" Tag="{x:Bind Details, Mode=OneTime}" Visibility="{x:Bind local:BackupSetupPage.ShowResultDetails(HasDetails), Mode=OneTime}" AutomationProperties.AutomationId="SetupResultDetails"/>
         </StackPanel>
-        <TextBlock Grid.Column="1" Text="{x:Bind Status, Mode=OneTime}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="180"/>
+        <TextBlock Grid.Column="1" Text="{x:Bind Status, Mode=OneTime}" Visibility="{x:Bind Status, Mode=OneTime, Converter={StaticResource StringNullOrEmptyToVisConverter}}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="180"/>
        </Grid>
       </DataTemplate></ItemsControl.ItemTemplate>
      </ItemsControl>

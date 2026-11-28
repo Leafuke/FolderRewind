@@ -64,7 +64,7 @@ namespace FolderRewind.Services
             }
 
             // 1. 直接压缩（带黑名单过滤 + 自定义文件类型排除）
-            await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName));
+            await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName), taskToUpdate);
             var destFile = archiveOwner.WritePath;
             var readView = captureInput is null ? null
                 : await PrepareCoreInputAsync(captureInput, currentStates.Keys, config, cancellationToken, run, full: true);
@@ -256,7 +256,7 @@ namespace FolderRewind.Services
                 }
 
                 string fileName = CreateUniqueArchiveFileName(destDir, baseName, config.Archive.Format, "Smart", comment);
-                await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName));
+                await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName), taskToUpdate);
                 var destFile = archiveOwner.WritePath;
 
                 // 4. 执行压缩 (使用 @listfile)
@@ -460,14 +460,16 @@ namespace FolderRewind.Services
             private string? _path;
             private readonly HistoryConfigId _owner;
             private readonly string _target;
+            private readonly BackupTask? _task;
             private readonly string _stage;
             private readonly RestoreObjectIdentity _stageIdentity;
             private RestoreObjectIdentity? _publishedIdentity;
-            internal PendingArchive(HistoryConfigId owner, string path)
+            internal PendingArchive(HistoryConfigId owner, string path, BackupTask? task)
             {
                 if (Path.Exists(path)) throw new IOException("Candidate archive already exists.");
                 _owner = owner;
                 _target = path;
+                _task = task;
                 var parent = Path.GetDirectoryName(path)!;
                 using var directory = new WindowsPhysicalDirectoryLease(parent);
                 _stage = Path.Combine(parent, ".archive-capture-" + Guid.NewGuid().ToString("N"));
@@ -509,7 +511,10 @@ namespace FolderRewind.Services
                     await ProjectArchiveStorage.Ownership.DeleteOwnedArchiveAsync(_owner, _stage, _stageIdentity, CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                { Log($"[History] Failed to remove archive staging: {error.Message}", LogLevel.Warning); }
+                {
+                    if (_task is not null) _task.CaptureCleanupFailed = true;
+                    Log($"[History] Failed to remove archive staging: {error.Message}", LogLevel.Warning);
+                }
             }
         }
 

@@ -17,7 +17,10 @@ namespace FolderRewind.Views;
 
 public sealed partial class HomePage : Page
 {
+    private const int FavoriteColumnWidth = 340;
+    private const int FavoriteRowHeight = 130;
     private bool _applyingSortSelection;
+    private bool _showAllFavorites;
     public HomePageViewModel ViewModel { get; }
 
     public GlobalSettings? Settings => ViewModel.Settings;
@@ -37,14 +40,41 @@ public sealed partial class HomePage : Page
 
     private void UpdateLayoutBounds()
     {
-        if (HomeLayout is null) return;
-        var height = Math.Max(0, HomeLayout.ActualHeight - 60);
-        var columns = Math.Max(1, (int)(Math.Max(0, HomeLayout.ActualWidth - 72) / 340));
-        var desired = 44 + Math.Ceiling((double)ViewModel.FavoriteFolders.Count / columns) * 130;
-        FavoritesRow.Height = ViewModel.HasProjects
-            ? new GridLength(ViewModel.HasFavorites ? Math.Min(desired, height * .4) : 72)
-            : new GridLength(ViewModel.HasFavorites ? 1 : 0, ViewModel.HasFavorites ? GridUnitType.Star : GridUnitType.Pixel);
-        ProjectsRow.Height = new GridLength(ViewModel.HasProjects ? 1 : 0, ViewModel.HasProjects ? GridUnitType.Star : GridUnitType.Pixel);
+        if (HomeLayout is null || FavoritesGrid is null || ProjectsSection is null || ToggleFavoritesButton is null) return;
+        var count = ViewModel.FavoriteFolders.Count;
+        var width = HomeLayout.ActualWidth - HomeLayout.Padding.Left - HomeLayout.Padding.Right;
+        var height = HomeLayout.ActualHeight - HomeLayout.Padding.Top - HomeLayout.Padding.Bottom;
+        var columns = Math.Max(1, (int)(width / FavoriteColumnWidth));
+        const int headerSpace = 48;
+        const int projectSpace = 180;
+        var availableForFavorites = Math.Max(0, height - projectSpace - headerSpace);
+        var previewBudget = Math.Min(availableForFavorites, Math.Max(FavoriteRowHeight, height * .4 - headerSpace));
+        var previewRows = Math.Min((int)(previewBudget / FavoriteRowHeight), (count + columns - 1) / columns);
+        var expanded = _showAllFavorites && count > 0;
+
+        ViewModel.SetFavoritePreviewLimit(expanded ? int.MaxValue : previewRows * columns);
+        FavoritesRow.Height = expanded ? new GridLength(1, GridUnitType.Star)
+            : ViewModel.HasProjects ? new GridLength(headerSpace + (count == 0 ? 32 : previewRows * FavoriteRowHeight))
+            : new GridLength(0);
+        ProjectsRow.Height = expanded || !ViewModel.HasProjects ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        ProjectsSection.Visibility = expanded || !ViewModel.HasProjects ? Visibility.Collapsed : Visibility.Visible;
+        FavoritesSection.Visibility = ViewModel.HasProjects ? Visibility.Visible : Visibility.Collapsed;
+        ScrollViewer.SetVerticalScrollMode(FavoritesGrid, expanded ? ScrollMode.Auto : ScrollMode.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(FavoritesGrid, expanded ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+        FavoritesGrid.Height = expanded ? double.NaN : previewRows * FavoriteRowHeight;
+        ToggleFavoritesButton.Visibility = expanded || count > previewRows * columns ? Visibility.Visible : Visibility.Collapsed;
+        ToggleFavoritesButton.Content = expanded ? I18n.GetString("Home_CollapseFavorites")
+            : I18n.Format("Home_ShowAllFavorites", count);
+    }
+
+    private void OnToggleFavorites(object sender, RoutedEventArgs e)
+    {
+        _showAllFavorites = !_showAllFavorites;
+        UpdateLayoutBounds();
+        if (ToggleFavoritesButton.Visibility == Visibility.Visible)
+            ToggleFavoritesButton.Focus(FocusState.Programmatic);
+        else
+            FavoritesGrid.Focus(FocusState.Programmatic);
     }
 
     private void OnFavoriteContainerContentChanging(
@@ -96,6 +126,7 @@ public sealed partial class HomePage : Page
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        _showAllFavorites = false;
         ViewModel.Deactivate();
         base.OnNavigatedFrom(e);
     }

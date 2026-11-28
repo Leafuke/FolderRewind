@@ -891,6 +891,7 @@ namespace FolderRewind.Services
             try { captureInput?.Dispose(); }
             catch (Exception cleanupError)
             {
+                task.CaptureCleanupFailed = true;
                 Log($"[CaptureInput] phase=cleanup; {cleanupError}", LogLevel.Warning);
                 operationDiagnostics.Add(new("backup.source_input_cleanup_failed", DiagnosticSeverity.Warning, "Capture", "folderrewind.core",
                     new Dictionary<string, string> { ["message"] = cleanupError.Message, ["phase"] = "cleanup" }));
@@ -927,7 +928,8 @@ namespace FolderRewind.Services
             }
             if (!success)
             {
-                if (captureResult?.Outcome == SourceCaptureOutcome.Captured)
+                // Keep the canceled capture's cleanup ownership with the transaction.
+                if (!canceled && captureResult?.Outcome == SourceCaptureOutcome.Captured)
                 {
                     if (captureResult.CommitParticipant is { } participant)
                         try { await participant.AbortCommitAsync(CancellationToken.None).ConfigureAwait(false); }
@@ -1041,23 +1043,11 @@ namespace FolderRewind.Services
                 effectiveSourceBoundary: authoritativeBoundary);
         }
 
-        private static async Task CleanupUncommittedOutcomesAsync(
+        private static Task<bool> CleanupUncommittedOutcomesAsync(
             IEnumerable<BackupSourceExecutionOutcome> outcomes)
-        {
-            foreach (var participant in outcomes.Select(o => o.CaptureResult?.CommitParticipant).OfType<ICaptureCommitParticipant>())
-            {
-                try { await participant.AbortCommitAsync(CancellationToken.None).ConfigureAwait(false); }
-                catch { }
-                finally { participant.EndOperation(); }
-            }
-            foreach (var cleanup in outcomes
-                         .Select(item => item.CaptureResult?.CleanupHandle)
-                         .Where(item => item is not null))
-            {
-                try { await cleanup!.CleanupAsync(CancellationToken.None).ConfigureAwait(false); }
-                catch { }
-            }
-        }
+            => BackupCaptureRollback.RunAsync(outcomes.Select(o => o.CaptureResult?.CommitParticipant),
+                outcomes.Select(o => o.CaptureResult?.CleanupHandle),
+                error => LogService.LogError("Could not roll back an uncommitted backup.", nameof(BackupService), error));
 
         private static SourceCaptureResult CreateArchiveCapture(
             SourceId sourceId,

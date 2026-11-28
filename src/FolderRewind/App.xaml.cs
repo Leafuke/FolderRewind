@@ -10,7 +10,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Graphics;
 
 namespace FolderRewind
 {
@@ -522,7 +521,8 @@ namespace FolderRewind
             I18n.SetLanguageOverride(Services.ConfigService.CurrentConfig.GlobalSettings.Language);
             LogService.MarkSessionStart();
 
-            _window = new Views.RecoveryCenterWindow();
+            var recoveryWindow = new Views.RecoveryCenterWindow();
+            _window = recoveryWindow;
             MainWindowService.Initialize(_window);
             UiDispatcherService.Initialize(_window.DispatcherQueue);
             AccessibilityThemeService.Initialize();
@@ -530,7 +530,7 @@ namespace FolderRewind
             Services.ThemeService.ApplyThemeToWindow(_window);
             _window.Title = I18n.GetString("RecoveryCenter_WindowTitle");
             _window.AppWindow.Title = _window.Title;
-            _window.AppWindow.Resize(new SizeInt32(900, 680));
+            recoveryWindow.ApplyInitialBounds();
             WindowIconHelper.ApplyBeforeShow(_window);
             _window.Activate();
             Program.Instance?.SetReady(() => _window.DispatcherQueue.TryEnqueue(RestoreWindowFromTray));
@@ -582,6 +582,9 @@ namespace FolderRewind
         {
             if (Current is not App app) return;
             var root = _window?.Content as Control;
+            var shell = root as Views.ShellPage;
+            var waitingForBackup = BackupService.HasActiveBackupOperations;
+            if (waitingForBackup) shell?.ShowExitStatus(failed: false);
             if (root != null) root.IsEnabled = false;
             Program.Instance?.SetClosing(true);
             var automationWasRunning = Services.AutomationService.IsRunning;
@@ -591,14 +594,14 @@ namespace FolderRewind
                 await Services.HistoryMaintenanceService.StopAsync();
                 Services.MergeOperationService.BeginShutdown();
                 var deadline = DateTime.UtcNow.AddSeconds(30);
-                while (BackupService.ActiveTasks.Any(task => task.IsExecuting) || Services.MergeOperationService.ActiveTasks.Length != 0
+                while (BackupService.HasActiveBackupOperations || BackupService.ActiveTasks.Any(task => task.IsExecuting) || Services.MergeOperationService.ActiveTasks.Length != 0
                     || Services.NativeHistoryConfigurationOperationGate.ForegroundOperations != 0
                     || Services.Plugins.V3.PluginV3BackupRunOwner.HasActiveRuns
                     || Services.KnotLink.KnotLinkCoordinationChannel.HasActiveInteractions
                     || Services.KnotLink.KnotLinkCoordinationChannel.Gate.IsBusy)
                 {
                     if (DateTime.UtcNow >= deadline)
-                        throw new InvalidOperationException("请等待当前任务完成后退出或重启。 / Wait for active tasks before exiting or restarting.");
+                        throw new InvalidOperationException(I18n.GetString("CloseDialog_ExitStillRunning"));
                     await Task.Delay(100);
                 }
                 await Services.CloudSyncService.DrainForExitAsync();
@@ -611,6 +614,7 @@ namespace FolderRewind
             catch (Exception error)
             {
                 if (root != null) root.IsEnabled = true;
+                if (waitingForBackup) shell?.ShowExitStatus(failed: true);
                 Program.Instance?.SetClosing(false);
                 Services.MergeOperationService.CancelShutdown();
                 Services.CloudSyncService.ResumeAfterExitFailure();
@@ -621,7 +625,8 @@ namespace FolderRewind
                     try { await Services.AutomationService.StartAsync(TimeProvider.System, runStartupBackups: false); }
                     catch (Exception resumeError) { LogService.LogError("Automation could not resume after exit failure.", nameof(App), resumeError); }
                 }
-                NotificationService.ShowError(error.Message);
+                if (!waitingForBackup || shell is null) NotificationService.ShowError(error.Message);
+                LogService.LogError("Graceful exit failed.", nameof(App), error);
                 throw;
             }
             Program.RestartSafeModeOnExit = restartSafeMode;

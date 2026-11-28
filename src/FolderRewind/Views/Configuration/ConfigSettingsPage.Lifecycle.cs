@@ -135,17 +135,6 @@ public sealed partial class ConfigSettingsPage
         try { ViewModel.BeginDraft(Config.Id); Rebind(ViewModel.Config); ViewModel.AcceptDraftNormalization(); Bindings.Update(); }
         catch (Exception error) { NotificationService.ShowError(error.Message); }
     }
-    private async void OnSaveClick(object sender, RoutedEventArgs e)
-    {
-        if (!ViewModel.SaveCommand.CanExecute(null)) return;
-        await ViewModel.SaveCommand.ExecuteAsync(null);
-    }
     private void OnCancelClick(object sender, RoutedEventArgs e)
         => NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(Config.Id));
-    private async void OnDeleteClick(object sender, RoutedEventArgs e)
-    {
-        if (!ViewModel.DeleteCommand.CanExecute(null)) return;
-        await ViewModel.DeleteCommand.ExecuteAsync(null);
-        if (ViewModel.LastDeleteSucceeded) { _allowNavigation = true; NavigationService.NavigateTo("Home"); }
-    }
 }

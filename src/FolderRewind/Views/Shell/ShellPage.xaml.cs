@@ -124,6 +124,17 @@ namespace FolderRewind.Views
             else if (args.SelectedItemContainer?.Tag is string tag) NavigateTo(tag);
         }
 
+        private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+        {
+            if (args.InvokedItemContainer is NavigationViewItem { Tag: "Manager" }
+                && ContentFrame.Content is ConfigSettingsPage settings)
+            {
+                NavigateTo("Manager", FolderRewind.Models.ManagerNavigationParameter.ForConfig(settings.Config.Id));
+                return;
+            }
+            OnNotificationItemInvoked(sender, args);
+        }
+
         // 公开方法：允许外部强制跳转，并同步选中项
         public bool NavigateTo(string pageTag, object? parameter = null)
         {
@@ -190,8 +201,17 @@ namespace FolderRewind.Views
             return false;
         }
 
+        internal void ShowExitStatus(bool failed)
+        {
+            ExitStatusBar.Message = I18n.GetString(failed ? "CloseDialog_ExitStillRunning" : "CloseDialog_Waiting");
+            ExitStatusBar.Severity = failed ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            ExitStatusBar.IsClosable = failed;
+            ExitStatusBar.IsOpen = true;
+        }
+
         private void UpdateNavSelection(string pageTag)
         {
+            if (pageTag == "ConfigSettings") pageTag = "Manager";
             if (pageTag == "Migration") pageTag = "Settings";
             if (pageTag == "Merge") pageTag = "History";
             object? targetItem = pageTag == "Settings"

@@ -672,8 +672,7 @@
             <TextBlock Text="{x:Bind ViewModel.DraftStatusText, Mode=OneWay}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             <StackPanel x:Name="DraftButtons" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button x:Uid="Setup_Cancel" Click="OnCancelClick" AutomationProperties.AutomationId="ProjectSettingsCancel"/>
-                <Button x:Uid="SettingsProject_Save" Click="OnSaveClick" Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="ProjectSettingsSave"/>
-                <Button x:Uid="SettingsProject_Delete" Click="OnDeleteClick" AutomationProperties.AutomationId="ProjectSettingsDelete" Margin="8,0,0,0"/>
+                <Button x:Uid="SettingsProject_Save" Command="{x:Bind ViewModel.SaveCommand}" Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="ProjectSettingsSave"/>
             </StackPanel>
         </Grid>
         </Border>

@@ -39,6 +39,7 @@ public sealed partial class FolderManagerPageViewModel
     public IAsyncRelayCommand BackupSelectedCommand { get; }
     public IAsyncRelayCommand HotkeyBackupCommand { get; }
     public IAsyncRelayCommand ConfigSettingsCommand { get; }
+    public IAsyncRelayCommand DeleteProjectCommand { get; }
     internal IAsyncRelayCommand<DescriptionEdit> SaveDescriptionCommand { get; }
 
     public FolderManagerPageViewModel() : this(new FolderManagerInteractionService(MainWindowService.GetXamlRoot)) { }
@@ -49,7 +50,7 @@ public sealed partial class FolderManagerPageViewModel
         _commands = new(ex =>
         {
             LogService.LogError("Folder operation failed.", nameof(FolderManagerPageViewModel), ex);
-            _interaction.Notify(ex.Message, error: true);
+            if (!NotificationService.WasExceptionReported(ex)) _interaction.Notify(ex.Message, error: true);
         });
         _commands.StateChanged += () =>
         {
@@ -87,6 +88,7 @@ public sealed partial class FolderManagerPageViewModel
         _allCommands.Add(BackupSelectedCommand);
         HotkeyBackupCommand = PageCommand(HotkeyBackupCoreAsync);
         ConfigSettingsCommand = PageCommand(ConfigSettingsCoreAsync);
+        DeleteProjectCommand = PageCommand(DeleteProjectCoreAsync);
         SaveDescriptionCommand = new AsyncRelayCommand<DescriptionEdit>((edit, token) =>
             _commands.RunAsync(async _ =>
             {
@@ -159,6 +161,15 @@ public sealed partial class FolderManagerPageViewModel
 
     private Task ShowDetailsCoreAsync(ManagedFolder folder, CancellationToken token)
         => _interaction.ShowDetailsAsync(CurrentConfig!, folder, token);
+
+    private async Task DeleteProjectCoreAsync(CancellationToken token)
+    {
+        var project = CurrentConfig!;
+        if (!await _interaction.ConfirmAsync(I18n.GetString("ConfigSettingsDialog_DeleteConfirmTitle"),
+                I18n.Format("ProjectMenu_DeleteConfirmation", project.Name), token, destructive: true)) return;
+        if (!ReferenceEquals(CurrentConfig, project)) return;
+        await BackupProjectDeletionService.DeleteAsync(project, token);
+    }
 
     private Task ConfigSettingsCoreAsync(CancellationToken token)
         => _interaction.ShowConfigSettingsAsync(CurrentConfig!, token);

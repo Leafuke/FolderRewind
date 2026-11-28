@@ -17,6 +17,7 @@ namespace FolderRewind.ViewModels
         private bool _refreshScheduled;
         private int _sortGeneration;
         private bool _isFavoritesEmpty = true;
+        private int _favoritePreviewLimit = int.MaxValue;
         private ObservableCollection<BackupConfig>? _subscribedConfigs;
 
         // 业务层仍保留强类型集合，方便后续查找所属配置等逻辑。
@@ -39,7 +40,7 @@ namespace FolderRewind.ViewModels
 
         public string CurrentSortMode => Settings?.HomeSortMode ?? "NameAsc";
         public bool HasProjects => ConfigsView.Count != 0;
-        public bool HasFavorites => FavoriteFoldersView.Count != 0;
+        public bool HasFavorites => FavoriteFolders.Count != 0;
 
         public HomePageViewModel()
             : this(new HomeInteractionService(MainWindowService.GetXamlRoot))
@@ -95,11 +96,21 @@ namespace FolderRewind.ViewModels
             Deactivate();
         }
 
+        internal void SetFavoritePreviewLimit(int limit)
+        {
+            if (_favoritePreviewLimit == limit) return;
+            _favoritePreviewLimit = limit;
+            RefreshFavoritePreview();
+        }
+
+        private void RefreshFavoritePreview()
+            => FavoriteFoldersView.Synchronize(FavoriteFolders.Take(_favoritePreviewLimit).Cast<object>());
+
         public void RefreshFavorites()
         {
             var folders = Configs?.SelectMany(config => config.SourceFolders).Where(folder => folder.IsFavorite).ToArray() ?? [];
             FavoriteFolders.Synchronize(folders);
-            FavoriteFoldersView.Synchronize(folders.Cast<object>());
+            RefreshFavoritePreview();
             IsFavoritesEmpty = folders.Length == 0;
             OnPropertyChanged(nameof(HasFavorites));
         }

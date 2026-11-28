@@ -18,6 +18,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
     private readonly List<BackupConfig> _projects = [];
     private readonly Dictionary<string, SetupBackupResult> _results = [];
     private readonly Dictionary<string, string> _errors = [];
+    private readonly Dictionary<string, HashSet<string>> _pendingSources = [];
     private readonly Dictionary<string, string> _confirmedSignatures = [];
     private bool _created;
     private bool _backupAttempted;
@@ -240,15 +241,21 @@ public sealed class BackupSetupViewModel : ViewModelBase
     }
     private async Task RunBackupsAsync(bool retry)
     {
+        var runs = _projects.Select(project => (
+            Project: project, Previous: _results.GetValueOrDefault(project.Id),
+            SourceIds: retry ? _results.GetValueOrDefault(project.Id)?.Sources
+                .Where(s => s.Outcome is SetupSourceOutcome.Failed or SetupSourceOutcome.Canceled or SetupSourceOutcome.NotExecuted)
+                .Select(s => s.SourceId).ToArray() : null))
+            .Where(run => run.SourceIds is not { Length: 0 }).ToArray();
+        foreach (var run in runs)
+            _pendingSources[run.Project.Id] = (run.SourceIds ?? run.Project.SourceFolders.Select(s => s.Id))
+                .ToHashSet(StringComparer.Ordinal);
         _backupAttempted = true;
         MessageSeverity = SetupMessageSeverity.Informational;
         Message = I18n.GetString("Setup_BackupRunning");
         Refresh();
-        foreach (var project in _projects)
+        foreach (var (project, previous, sourceIds) in runs)
         {
-            var previous = _results.GetValueOrDefault(project.Id);
-            var sourceIds = retry ? previous?.Sources.Where(s => s.Outcome is SetupSourceOutcome.Failed or SetupSourceOutcome.Canceled or SetupSourceOutcome.NotExecuted).Select(s => s.SourceId).ToArray() : null;
-            if (sourceIds is { Length: 0 }) continue;
             try
             {
                 RequireCreatedContextCurrent(project);
@@ -258,6 +265,11 @@ public sealed class BackupSetupViewModel : ViewModelBase
                 _results[project.Id] = result; _errors.Remove(project.Id);
             }
             catch (Exception ex) { _errors[project.Id] = ex.Message; }
+            finally
+            {
+                _pendingSources.Remove(project.Id);
+                Refresh();
+            }
         }
         MessageSeverity = ResultState switch
         {
@@ -351,6 +363,14 @@ public sealed class BackupSetupViewModel : ViewModelBase
             foreach (var source in project.SourceFolders)
             {
                 var result = _results.GetValueOrDefault(project.Id)?.Sources.FirstOrDefault(s => s.SourceId == source.Id);
+                var pending = _pendingSources.TryGetValue(project.Id, out var sourceIds) && sourceIds.Contains(source.Id);
+                var name = IsBatch ? project.Name + " · " + source.DisplayName : source.DisplayName;
+                if (pending)
+                {
+                    ResultRows.Add(new(name, source.Path, string.Empty, string.Empty, string.Empty, string.Empty));
+                    continue;
+                }
+
                 var outcome = result?.Outcome;
                 var status = !_backupAttempted ? "Setup_ResultWaiting" : outcome is null ? "Setup_OutcomeFailed" : "Setup_Outcome" + outcome;
                 var warnings = result is null ? string.Empty : OperationDiagnosticFormatter.Summary(result.WarningDiagnostics);
@@ -361,7 +381,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
                         string.Join(Environment.NewLine, result.Diagnostics),
                         OperationDiagnosticFormatter.Details(result.WarningDiagnostics)
                     }.Where(s => !string.IsNullOrWhiteSpace(s)));
-                ResultRows.Add(new(IsBatch ? project.Name + " · " + source.DisplayName : source.DisplayName, source.Path,
+                ResultRows.Add(new(name, source.Path,
                     I18n.GetString(status), warnings, result?.IsPartial == true ? I18n.GetString("Setup_PartialResult") : string.Empty, details));
             }
         foreach (var property in new[] { nameof(IsContent), nameof(IsLocation), nameof(IsReview), nameof(IsResult), nameof(HasMultipleSources), nameof(StageTitle), nameof(IsChoosingScenario), nameof(IsFolderContent), nameof(IsManualContent), nameof(IsMinecraftContent), nameof(IsOtherGameContent), nameof(ShowDraftActions), nameof(ShowBack), nameof(CanSaveDraft), nameof(ShowResultSourcePicker), nameof(HasSources), nameof(HasSavedDraft), nameof(CanStartBackup), nameof(CanRetry), nameof(HasVersions), nameof(KindDisplay), nameof(EncryptionDisplay), nameof(StepDisplay), nameof(ResultTitle) }) OnPropertyChanged(property);

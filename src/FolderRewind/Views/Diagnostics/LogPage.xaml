@@ -46,7 +46,7 @@
                         <ToggleSwitch x:Name="AutoScrollToggle" AutomationProperties.AutomationId="LogAutoScroll" AutomationProperties.LabeledBy="{x:Bind AutoScrollLabel, Mode=OneTime}" IsOn="True" OnContent="" OffContent=""/>
                     </StackPanel></Flyout></AppBarButton.Flyout>
                 </AppBarButton>
-                <AppBarButton x:Uid="LogCommands_Copy" Icon="Copy" Click="OnCopyClick" AutomationProperties.AutomationId="LogCopySelected"/>
+                <AppBarButton x:Name="CopyButton" x:Uid="LogCommands_Copy" IsEnabled="False" Icon="Copy" Click="OnCopyClick" AutomationProperties.AutomationId="LogCopySelected"/>
                 <CommandBar.SecondaryCommands>
                     <AppBarButton x:Uid="LogCommands_OpenFolder" Icon="OpenFile" Click="OnOpenFolderClick" AutomationProperties.AutomationId="LogOpenFolder"/>
                     <AppBarButton x:Uid="LogCommands_OpenFile" Icon="Document" Click="OnOpenFileClick" AutomationProperties.AutomationId="LogOpenCurrentFile"/>
@@ -94,8 +94,15 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
+            <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Spacing="12" Visibility="Collapsed" AutomationProperties.AutomationId="LogEmptyState">
+                <TextBlock x:Name="EmptyStateText" TextWrapping="Wrap" HorizontalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <Button x:Name="ClearLocalFilters" x:Uid="LogPage_ClearLocalFilters" Click="OnClearLocalFilters"
+                        HorizontalAlignment="Center" AutomationProperties.AutomationId="LogClearLocalFilters"/>
+            </StackPanel>
         </Grid>
 
-        <TextBlock Grid.Row="3" x:Uid="LogPage_BottomHint" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+        <TextBlock x:Name="CopyHint" Grid.Row="3" x:Uid="LogPage_BottomHint" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
     </Grid>
 </Page>

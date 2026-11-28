@@ -46,6 +46,7 @@ namespace FolderRewind.ViewModels
 
             _isActive = true;
             BackupService.ActiveTasks.CollectionChanged += OnTasksChanged;
+            BackupService.UserBackupRuns.CollectionChanged += OnTasksChanged;
             RefreshTasksView();
         }
 
@@ -58,6 +59,7 @@ namespace FolderRewind.ViewModels
 
             _isActive = false;
             BackupService.ActiveTasks.CollectionChanged -= OnTasksChanged;
+            BackupService.UserBackupRuns.CollectionChanged -= OnTasksChanged;
         }
 
         private void OnTasksChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -67,11 +69,18 @@ namespace FolderRewind.ViewModels
 
         private void RefreshTasksView()
         {
-            var tasks = BackupService.ActiveTasks.Where(t => _taskId is not null ? t.TaskId == _taskId
-                : _operationId is null || t.OperationId == _operationId).ToArray();
-            TasksView.Synchronize(tasks.Cast<object>());
+            var tasks = BackupService.ActiveTasks.Concat(BackupService.UserBackupRuns)
+                .Where(t => _taskId is not null ? t.TaskId == _taskId : _operationId is null || t.OperationId == _operationId)
+                .ToArray();
+            var runIds = tasks.Where(t => t.IsBackupRun).Select(t => t.OperationId).ToHashSet();
+            var groups = tasks.GroupBy(t => t.OperationId is { } id && runIds.Contains(id) ? id : t.TaskId)
+                .OrderByDescending(group => group.Any(t => t.IsBackupRun && !t.IsCompleted))
+                .ThenByDescending(group => group.Max(t => t.StartedAt))
+                .ToArray();
+            TasksView.Synchronize(groups.SelectMany(group => group.OrderByDescending(t => t.IsBackupRun)
+                .ThenByDescending(t => t.StartedAt)).Cast<object>());
 
-            TaskCount = tasks.Length;
+            TaskCount = groups.Length;
             IsEmpty = TaskCount == 0;
         }
     }

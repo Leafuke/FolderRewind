@@ -53,6 +53,8 @@
     <Compile Include="../../src/FolderRewind/Services/Common/NativeRestoreCoordinationPolicy.cs" Link="Host/Services/Common/NativeRestoreCoordinationPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Diagnostics/OperationDiagnosticFormatter.cs" Link="Host/Services/Diagnostics/OperationDiagnosticFormatter.cs" />
     <Compile Include="../../src/FolderRewind/Models/Backup/BackupActivityModels.cs" Link="Host/Models/Backup/BackupActivityModels.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Backup/BackupRunCancellation.cs" Link="Host/Services/Backup/BackupRunCancellation.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Backup/BackupCaptureRollback.cs" Link="Host/Services/Backup/BackupCaptureRollback.cs" />
     <Compile Include="../../src/FolderRewind/Services/History/HistoryRestoreOutcomePolicy.cs" Link="Host/Services/History/HistoryRestoreOutcomePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationWorkflowModels.cs" Link="Host/Services/Migration/MigrationWorkflowModels.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationHistoryStatusPolicy.cs" Link="Host/Services/Migration/MigrationHistoryStatusPolicy.cs" />

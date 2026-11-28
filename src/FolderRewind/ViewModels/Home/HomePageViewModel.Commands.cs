@@ -151,29 +151,7 @@ public sealed partial class HomePageViewModel
                         return;
                     }
 
-                    var configs = ConfigService.CurrentConfig?.BackupConfigs;
-                    if (configs is null)
-                    {
-                        return;
-                    }
-
-                    var index = configs.IndexOf(config);
-                    if (index < 0)
-                    {
-                        return;
-                    }
-
-                    await ConfigEditTransaction.ApplyAsync(
-                        () => configs.RemoveAt(index),
-                        () =>
-                        {
-                            if (!configs.Contains(config)) configs.Insert(Math.Min(index, configs.Count), config);
-                        },
-                        () => ConfigService.SaveAsync(),
-                        I18n.GetString("Common_Failed"),
-                        token);
-
-                    await NativeHistoryCoreGateway.DetachActiveConfigAsync(config.Id);
+                    await BackupProjectDeletionService.DeleteAsync(config, token);
                 },
                 cancellationToken);
 

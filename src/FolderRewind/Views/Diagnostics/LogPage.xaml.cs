@@ -32,6 +32,8 @@ namespace FolderRewind.Views
 
         private string _keyword = string.Empty;
         private LogLevel? _filterLevel;
+        private string? _operationId;
+        private bool _resettingFilters;
         private string? _healthNoticeKey;
 
         public LogPage()
@@ -43,15 +45,10 @@ namespace FolderRewind.Views
         {
             base.OnNavigatedTo(e);
             _isActive = true;
-            var operationId = (e.Parameter as LogNavigationParameter)?.OperationId;
-            _presentation.SetOperationFilter(operationId);
-            OperationFilterNotice.IsOpen = operationId is not null;
-            if (operationId is not null)
-            {
-                _keyword = string.Empty; _filterLevel = null;
-                SearchBox.Text = string.Empty; LevelFilter.SelectedIndex = 0;
-                _presentation.SetFilter(null, string.Empty);
-            }
+            _operationId = (e.Parameter as LogNavigationParameter)?.OperationId;
+            _presentation.SetOperationFilter(_operationId);
+            OperationFilterNotice.IsOpen = _operationId is not null;
+            if (_operationId is not null) ResetLocalFilters();
 
             EnsureSubscribed();
 
@@ -96,6 +93,7 @@ namespace FolderRewind.Views
         private void ReloadSnapshot()
         {
             _presentation.LoadSnapshot(LogService.GetEntriesSnapshot());
+            RefreshEmptyState();
             ScrollToEnd();
         }
 
@@ -107,7 +105,9 @@ namespace FolderRewind.Views
             var changed = false;
             for (var count = 0; count < 200 && _pending.TryDequeue(out var item); count++)
                 changed |= _presentation.Append(item.Entry, item.Generation);
-            if (changed) ScrollToEnd();
+            if (!changed) return;
+            RefreshEmptyState();
+            ScrollToEnd();
         }
 
         private void RefreshHealth()
@@ -128,7 +128,9 @@ namespace FolderRewind.Views
 
         private void RefreshFiltered()
         {
+            if (_resettingFilters) return;
             _presentation.SetFilter(_filterLevel, _keyword);
+            RefreshEmptyState();
             if (_presentation.IsLive)
             {
                 ScrollToEnd();
@@ -166,13 +168,49 @@ namespace FolderRewind.Views
 
         private void OnClearOperationFilter(object sender, RoutedEventArgs e)
         {
+            _operationId = null;
             _presentation.SetOperationFilter(null);
             OperationFilterNotice.IsOpen = false;
+            RefreshEmptyState();
+            ScrollToEnd();
+        }
+
+        private void OnClearLocalFilters(object sender, RoutedEventArgs e)
+        {
+            ResetLocalFilters();
+            SearchBox.Focus(FocusState.Programmatic);
+        }
+
+        private void ResetLocalFilters()
+        {
+            _resettingFilters = true;
+            try
+            {
+                SearchBox.Text = _keyword = string.Empty;
+                LevelFilter.SelectedIndex = 0;
+                _filterLevel = null;
+            }
+            finally { _resettingFilters = false; }
+            RefreshFiltered();
+        }
+
+        private void RefreshEmptyState()
+        {
+            if (EmptyState is null || CopyHint is null || CopyButton is null) return;
+            var empty = FilteredEntries.Count == 0;
+            var hasLocalFilters = _filterLevel is not null || !string.IsNullOrWhiteSpace(_keyword);
+            EmptyStateText.Text = I18n.GetString(hasLocalFilters || _operationId is not null
+                ? "LogPage_NoMatches" : "LogPage_NoEntries");
+            EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            ClearLocalFilters.Visibility = hasLocalFilters ? Visibility.Visible : Visibility.Collapsed;
+            CopyHint.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            CopyButton.IsEnabled = !empty;
         }
 
         private void OnLiveToggled(object sender, RoutedEventArgs e)
         {
             _presentation.SetLive(LiveToggle.IsOn);
+            RefreshEmptyState();
             if (_presentation.IsLive) ScrollToEnd();
         }
 
@@ -213,7 +251,7 @@ namespace FolderRewind.Views
 
         private void OnCopyClick(object sender, RoutedEventArgs e)
         {
-            var entries = LogList.SelectedItems.Cast<LogEntry>().ToList();
+            var entries = LogList.SelectedItems.Cast<LogEntry>().Intersect(FilteredEntries).ToList();
             if (entries.Count == 0)
             {
                 entries = FilteredEntries.ToList();

@@ -88,7 +88,7 @@ internal sealed class MiniWindowViewModel : ViewModelBase, IDisposable
     private static void ReportError(Exception ex)
     {
         LogService.LogError(I18n.Format("MiniWindow_Log_BackupFailed", ex.Message), nameof(MiniWindowViewModel), ex);
-        NotificationService.ShowError(ex.Message);
+        if (!NotificationService.WasExceptionReported(ex)) NotificationService.ShowError(ex.Message);
     }
     public void Dispose() { _backup.Changed -= OnBackupChanged; _backup.Dispose(); }
 }

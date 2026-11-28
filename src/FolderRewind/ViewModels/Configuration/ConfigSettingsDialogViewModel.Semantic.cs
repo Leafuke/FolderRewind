@@ -106,7 +106,6 @@ public sealed partial class ConfigSettingsDialogViewModel
         SemanticCheckpointCommand?.NotifyCanExecuteChanged();
         CancelSemanticCheckpointCommand?.NotifyCanExecuteChanged();
         SaveCommand?.NotifyCanExecuteChanged();
-        DeleteCommand?.NotifyCanExecuteChanged();
         ActionCommand?.NotifyCanExecuteChanged();
     }
     private async Task CreateSemanticCheckpointCoreAsync(CancellationToken token)

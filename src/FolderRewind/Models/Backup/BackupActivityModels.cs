@@ -33,6 +33,31 @@ namespace FolderRewind.Models
         [JsonIgnore] public string MaintenancePauseLabel => I18n.GetString(MaintenanceState == HistoryMaintenanceState.Paused ? "Maintenance_Resume" : "Maintenance_Pause");
         [JsonIgnore] public string TaskId { get; } = System.Guid.NewGuid().ToString("N");
         [JsonIgnore] public bool IsSourceBackup { get; init; }
+        [JsonIgnore] public bool IsBackupRun { get; init; }
+        [JsonIgnore] public string BackupRunScope { get; init; } = string.Empty;
+        [JsonIgnore] internal System.DateTimeOffset StartedAt { get; } = System.DateTimeOffset.UtcNow;
+        [JsonIgnore] internal bool CaptureCleanupFailed { get; set; }
+        private BackupRunStage _backupRunStage;
+        [JsonIgnore] internal BackupRunStage BackupRunStage
+        {
+            get => _backupRunStage;
+            set
+            {
+                if (SetProperty(ref _backupRunStage, value)) OnPropertyChanged(nameof(CanCancelBackupRun));
+            }
+        }
+        [JsonIgnore] public bool CanCancelBackupRun => IsBackupRun && BackupRunStage == BackupRunStage.Capturing;
+        private bool _isCanceled;
+        [JsonIgnore] public bool IsCanceled
+        {
+            get => _isCanceled;
+            set
+            {
+                if (!SetProperty(ref _isCanceled, value)) return;
+                OnPropertyChanged(nameof(StatusSemantic));
+                OnPropertyChanged(nameof(StatusGlyph));
+            }
+        }
         [JsonIgnore] public bool SourceVersionNotCreated { get; set; }
         [JsonIgnore] public string? OperationId { get; init; }
         [JsonIgnore] public string? ConfigId { get; init; }
@@ -134,6 +159,8 @@ namespace FolderRewind.Models
         [JsonIgnore]
         public SemanticStatus StatusSemantic => IsCompleted switch
         {
+            true when IsCanceled && !string.IsNullOrEmpty(ErrorMessage) => SemanticStatus.Warning,
+            true when IsCanceled => SemanticStatus.Neutral,
             true when !IsSuccess => SemanticStatus.Error,
             true when HasWarnings => SemanticStatus.Warning,
             true when IsSuccess => SemanticStatus.Success,

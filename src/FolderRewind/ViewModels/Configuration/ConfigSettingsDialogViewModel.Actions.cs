@@ -19,10 +19,8 @@ public sealed partial class ConfigSettingsDialogViewModel
     internal IAsyncRelayCommand<ConfigSettingsAction> ActionCommand { get; private set; } = null!;
     internal IRelayCommand<ConfigSettingsEditRequest> EditCommand { get; private set; } = null!;
     public IAsyncRelayCommand SaveCommand { get; private set; } = null!;
-    public IAsyncRelayCommand DeleteCommand { get; private set; } = null!;
     public bool LastSaveSucceeded { get; private set; }
     internal Func<Task<ConfigSaveResult>>? SaveDraft { get; set; }
-    public bool LastDeleteSucceeded { get; private set; }
     private bool CanStartSettingsOperation => _actionLifetime.CanExecute && !_savingDraft && !_saveController.IsSaving && !_semanticCheckpointRunning;
     private void InitializeActions(IConfigSettingsActions actions)
     {
@@ -44,12 +42,7 @@ public sealed partial class ConfigSettingsDialogViewModel
                 RefreshCleanupActions();
             }
             finally { _savingDraft = false; RefreshDraftState(); RefreshCleanupActions(); }
-        }, () => CanStartSettingsOperation);
-        DeleteCommand = new AsyncRelayCommand(token => _actionLifetime.RunAsync(async ct =>
-        {
-            LastDeleteSucceeded = false;
-            LastDeleteSucceeded = await DeleteAsync(ct);
-        }, token), () => CanStartSettingsOperation);
+        }, () => CanStartSettingsOperation && (_editingDraft is null || HasUnsavedChanges));
     }
 
     private static void ReportSettingsError(string message)
@@ -115,41 +108,6 @@ public sealed partial class ConfigSettingsDialogViewModel
     }
     internal System.Collections.Generic.IReadOnlyList<PluginConfigKindOption> GetConfigKindOptions() => PluginService.GetAllSupportedConfigKinds();
     internal PluginConfigKindOption ResolveConfigKind() => PluginService.ResolveConfigKindOption(Config);
-
-    private async Task<bool> DeleteAsync(CancellationToken token)
-    {
-        try
-        {
-            if (!await _actions!.ConfirmDeleteAsync(token)) return false;
-            token.ThrowIfCancellationRequested();
-            var current = ConfigService.CurrentConfig;
-            var config = current.BackupConfigs.FirstOrDefault(item => item.Id == Config.Id);
-            if (config is null) return true;
-            var index = current.BackupConfigs.IndexOf(config);
-            var settings = current.GlobalSettings;
-            var managerId = settings.LastManagerConfigId;
-            var managerPath = settings.LastManagerFolderPath;
-            var historyId = settings.LastHistoryConfigId;
-            var historyPath = settings.LastHistoryFolderPath;
-            var fallback = current.BackupConfigs.FirstOrDefault(item => item.Id != config.Id)?.Id ?? string.Empty;
-            await ConfigEditTransaction.ApplyAsync(() =>
-            {
-                current.BackupConfigs.Remove(config);
-                if (settings.LastManagerConfigId == config.Id) { settings.LastManagerConfigId = fallback; settings.LastManagerFolderPath = string.Empty; }
-                if (settings.LastHistoryConfigId == config.Id) { settings.LastHistoryConfigId = fallback; settings.LastHistoryFolderPath = string.Empty; }
-            }, () =>
-            {
-                if (!current.BackupConfigs.Contains(config)) current.BackupConfigs.Insert(Math.Min(index, current.BackupConfigs.Count), config);
-                settings.LastManagerConfigId = managerId; settings.LastManagerFolderPath = managerPath;
-                settings.LastHistoryConfigId = historyId; settings.LastHistoryFolderPath = historyPath;
-            }, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"));
-            try { await NativeHistoryCoreGateway.DetachActiveConfigAsync(config.Id); }
-            catch (Exception ex) { ReportSettingsError(ex.Message); }
-            return true;
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
-        catch (Exception ex) { ReportSettingsError(ex.Message); return false; }
-    }
 
     internal void ActivateActions() => _actionLifetime.Activate();
     internal void CancelActions() => _actionLifetime.Deactivate();

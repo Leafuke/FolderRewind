@@ -31,6 +31,7 @@ public static partial class BackupService
         public bool HistoryRecoveryRequired { get; init; }
         public string? RecoveryMessage { get; init; }
         public string? Diagnostic { get; init; }
+        public bool CancellationCleanupFailed { get; init; }
         public IReadOnlyList<PluginDiagnostic> CompletionDiagnostics { get; set; } = [];
 
         public PluginBackupRequestResult ToPluginResult() => new(
@@ -45,11 +46,13 @@ public static partial class BackupService
             SourceOutcomes = Array.Empty<BackupSourceExecutionOutcome>(), Diagnostic = message
         };
 
-        public static BackupTransactionExecutionResult Canceled(IReadOnlyList<BackupSourceExecutionOutcome> outcomes) => new()
+        public static BackupTransactionExecutionResult Canceled(IReadOnlyList<BackupSourceExecutionOutcome> outcomes,
+            bool cleanupFailed = false) => new()
         {
             Outcome = OperationOutcome.Canceled,
             CreatedNewArchive = false,
-            SourceOutcomes = outcomes
+            SourceOutcomes = outcomes,
+            CancellationCleanupFailed = cleanupFailed
         };
 
         public static BackupTransactionExecutionResult Failed(IReadOnlyList<BackupSourceExecutionOutcome> outcomes, string message) => new()
@@ -110,7 +113,8 @@ public static partial class BackupService
         CancellationToken cancellationToken = default,
         NativeHistoryConfigurationOperationGate.Lease? existingOperation = null,
         NativeHistoryApplicationService.WorkingStatePreservationCapture? preservation = null,
-        NativeHistoryApplicationService.WorldHandoffCapture? strictHandoff = null)
+        NativeHistoryApplicationService.WorldHandoffCapture? strictHandoff = null,
+        UserBackupRun? userRun = null)
     {
         using var timing = BackupTimingService.Begin(config?.Id ?? "");
         using var diagnostics = HistoryOperationDiagnostics.Begin(intent == HistoryCommitIntent.IndependentRecoveryPoint || invocationOptions.Protect ? "safety-snapshot" : "backup");
@@ -320,8 +324,18 @@ public static partial class BackupService
         var sourceOutcomes = new List<BackupSourceExecutionOutcome>(requestedFolders.Count);
         timing.MarkPhase("capture-coordination-scan-archive");
         HistoryCommitBatch committedBatch;
+        var callerCancellation = cancellationToken;
+        using var captureCancellation = userRun is null
+            ? null : CancellationTokenSource.CreateLinkedTokenSource(callerCancellation, userRun.Cancellation.Token);
         try
         {
+            if (userRun is not null)
+            {
+                cancellationToken = captureCancellation!.Token;
+                userRun.Cancellation.BeginCapture();
+                await userRun.UpdateStageAsync().ConfigureAwait(false);
+            }
+
             foreach (var folder in requestedFolders)
             {
                 using var sourceDiagnostics = NotificationOperationScope.EnterChild(c => c with { SourceId = folder.Id });
@@ -349,8 +363,6 @@ public static partial class BackupService
                     }
                 }
                 sourceOutcomes.Add(outcome);
-                if (outcome.OperationOutcome is OperationOutcome.Failed or OperationOutcome.Blocked or OperationOutcome.RecoveryRequired)
-                    BackupNotificationBatch.Current?.Failed(folder, outcome.ErrorMessage);
                 if (NativeRestoreSafetyCaptureContext.Current is not null && outcome.OperationOutcome == OperationOutcome.Blocked)
                 {
                     terminalLifecycle.Set(CreateFailedTerminal("restore_coordination_changed", outcome.ErrorMessage));
@@ -367,9 +379,7 @@ public static partial class BackupService
             if (sourceOutcomes.Any(item => item.OperationOutcome == OperationOutcome.Canceled))
             {
                 terminalLifecycle.Set(CreateCanceledTerminal());
-                await CleanupUncommittedOutcomesAsync(sourceOutcomes).ConfigureAwait(false);
-                await FinalizeCanceledBackupAsync(config, requestedFolders, sourceOutcomes).ConfigureAwait(false);
-                return BackupTransactionExecutionResult.Canceled(sourceOutcomes);
+                return await CompleteCanceledBackupAsync(config, requestedFolders, sourceOutcomes).ConfigureAwait(false);
             }
 
             // 提交到 Native History
@@ -384,6 +394,13 @@ public static partial class BackupService
                 var signature = strictHandoff?.ConfigSignature ?? preservation?.ConfigSignature;
                 await using var configGuard = signature is null ? null : await NativeHistoryConfigLease.EnterInsideOperationAsync(
                     config, signature, operationLease, cancellationToken).ConfigureAwait(false);
+                if (userRun is not null)
+                {
+                    if (!userRun.Cancellation.TryBeginCommit())
+                        throw new OperationCanceledException(cancellationToken);
+                    cancellationToken = callerCancellation;
+                    await userRun.UpdateStageAsync().ConfigureAwait(false);
+                }
                 timing.MarkPhase("history-commit");
                 committedBatch = await NativeHistoryCoreGateway.CommitBackupInsideOperationAsync(
                     operationRuntime,
@@ -456,7 +473,7 @@ public static partial class BackupService
                     RecoveryMessage = ex.Message
                 };
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || userRun?.Cancellation.Stage == BackupRunStage.Canceling)
             {
                 throw;
             }
@@ -476,12 +493,10 @@ public static partial class BackupService
             await CleanupUncommittedOutcomesAsync(sourceOutcomes).ConfigureAwait(false);
             throw;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || userRun?.Cancellation.Stage == BackupRunStage.Canceling)
         {
             terminalLifecycle.Set(CreateCanceledTerminal());
-            await CleanupUncommittedOutcomesAsync(sourceOutcomes).ConfigureAwait(false);
-            await FinalizeCanceledBackupAsync(config, requestedFolders, sourceOutcomes).ConfigureAwait(false);
-            return BackupTransactionExecutionResult.Canceled(sourceOutcomes);
+            return await CompleteCanceledBackupAsync(config, requestedFolders, sourceOutcomes).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -883,7 +898,6 @@ public static partial class BackupService
                         failureFields["pack_id"] = recoveryRequired.CommittedPackId.ToString();
                     }
                     BroadcastBackupEvent(configIndex, config, folder, "backup_failed", failureFields);
-                    BackupNotificationBatch.Current?.Failed(folder, outcome.ErrorMessage);
                 }
                 if (task is { IsSourceBackup: true })
                 {
@@ -922,6 +936,15 @@ public static partial class BackupService
         return hasPostCommitWarnings;
     }
 
+    private static async Task<BackupTransactionExecutionResult> CompleteCanceledBackupAsync(
+        BackupConfig config, IReadOnlyList<ManagedFolder> folders, IReadOnlyList<BackupSourceExecutionOutcome> outcomes)
+    {
+        var cleanupSucceeded = await CleanupUncommittedOutcomesAsync(outcomes).ConfigureAwait(false);
+        await FinalizeCanceledBackupAsync(config, folders, outcomes).ConfigureAwait(false);
+        return BackupTransactionExecutionResult.Canceled(outcomes,
+            cleanupFailed: !cleanupSucceeded || outcomes.Any(outcome => outcome.Task?.CaptureCleanupFailed == true));
+    }
+
     private static async Task FinalizeCanceledBackupAsync(
         BackupConfig config,
         IReadOnlyList<ManagedFolder> requestedFolders,
@@ -945,7 +968,8 @@ public static partial class BackupService
                     task.IsCompleted = true;
                     task.IsIndeterminate = false;
                     task.IsSuccess = false;
-                    task.ErrorMessage = canceledMessage;
+                    task.IsCanceled = true;
+                    task.ErrorMessage = string.Empty;
                     folder.ExecutionStatus = SemanticStatus.Neutral;
                     folder.StatusText = canceledMessage;
                 });
@@ -1021,6 +1045,5 @@ public static partial class BackupService
             ["error"] = "transaction_failed",
             ["message"] = errorMessage
         });
-        BackupNotificationBatch.Current?.Failed(folder, errorMessage);
     }
 }

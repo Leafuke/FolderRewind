@@ -21,6 +21,12 @@ namespace FolderRewind.Views
 
         private void OnOpenFolderTransfer(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("FolderTransfer");
 
+        private void OnCancelBackupRun(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: BackupTask task })
+                BackupService.RequestUserBackupCancellation(task);
+        }
+
         private async void OnViewDetails(object sender, RoutedEventArgs e)
         {
             if (sender is not FrameworkElement { DataContext: BackupTask task }) return;
@@ -41,6 +47,7 @@ namespace FolderRewind.Views
             if (config?.SourceFolders.FirstOrDefault(f => f.Id == task.FolderId) is not { } source)
             { NotificationService.ShowError(I18n.GetString("BackupService_Folder_SourceNotFound")); return; }
             try { await BackupService.BackupFolderAsync(config, source, BackupInvocationOptions.ForManual("")); }
+            catch (System.Exception error) when (NotificationService.WasExceptionReported(error)) { }
             catch (System.Exception error) { NotificationService.ShowError(error.Message); }
         }
 

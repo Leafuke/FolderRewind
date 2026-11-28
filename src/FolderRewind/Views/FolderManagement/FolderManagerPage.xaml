@@ -61,6 +61,9 @@
                         <MenuFlyoutItem x:Uid="CloudSetup_Menu" Click="OnCloudSetup" AutomationProperties.AutomationId="ProjectCloudSetup"/>
                         <MenuFlyoutItem x:Uid="MinecraftCheck_Open" Click="OnMinecraftIntegration" AutomationProperties.AutomationId="ProjectMinecraftIntegration"/>
                         <MenuFlyoutItem x:Uid="Timing_Open" Click="OnViewTimings" AutomationProperties.AutomationId="ProjectViewTimings"/>
+                        <MenuFlyoutSeparator/>
+                        <MenuFlyoutItem x:Uid="SettingsProject_DeleteMenu" Command="{x:Bind ViewModel.DeleteProjectCommand}"
+                                        AutomationProperties.AutomationId="ProjectMenuDelete"/>
                     </MenuFlyout></Button.Flyout>
                 </Button>
                 <Button Grid.Column="3" Command="{x:Bind ViewModel.ConfigSettingsCommand}"

@@ -1456,7 +1456,7 @@ Duplicate folder names are blocked within the same backup project so different d
     <value>Open log folder</value>
   </data>
   <data name="LogPage_BottomHint.Text" xml:space="preserve">
-    <value>Tip: selecting nothing copies all entries. Check for private paths and other sensitive information before sharing.</value>
+    <value>Copy the selected entries, or the current results when nothing is selected.</value>
   </data>
   <data name="LogPage_OpenCurrentLogFile.Content" xml:space="preserve">
     <value>Open current log file</value>
@@ -4906,7 +4906,7 @@ Pull request: {1}</value>
   <data name="RecoveryCenter_RecoveryCopiesDescription" xml:space="preserve"><value>Select a recovery copy created before a migration or an explicit recovery action. The selected copy is validated before replacing the active file.</value></data>
   <data name="RecoveryCenter_RestoreCopy" xml:space="preserve"><value>Restore selected copy</value></data>
   <data name="RecoveryCenter_RefreshCopies" xml:space="preserve"><value>Refresh list</value></data>
-  <data name="RecoveryCenter_Retry" xml:space="preserve"><value>Retry migration</value></data>
+  <data name="RecoveryCenter_Retry" xml:space="preserve"><value>Retry loading configuration</value></data>
   <data name="RecoveryCenter_ExportOriginal" xml:space="preserve"><value>Export original file</value></data>
   <data name="RecoveryCenter_Reset" xml:space="preserve"><value>Reset configuration…</value></data>
   <data name="RecoveryCenter_ExportPickerTitle" xml:space="preserve"><value>Export the original configuration</value></data>
@@ -5327,7 +5327,7 @@ A cloud copy will be available when the task completes.</value></data>
   <data name="CloudSetup_UploadComplete" xml:space="preserve"><value>Cloud copy complete. Local backups are retained.</value></data>
   <data name="CloudSetup_UploadIncomplete" xml:space="preserve"><value>Cloud copy incomplete. Review diagnostics and retry.</value></data>
   <data name="Export_DownloadNeeded" xml:space="preserve"><value>This version is missing local data. Read its required dependencies from the cloud and verify integrity. History will not be uploaded, no write probe will run, and the original directory will remain unchanged.</value></data>
-  <data name="Onboarding_ProjectActions.AutomationProperties.Name" xml:space="preserve"><value>Further project setup</value></data>
+  <data name="Onboarding_ProjectActions.AutomationProperties.Name" xml:space="preserve"><value>Project actions</value></data>
   <data name="MinecraftCheck_Open.Text" xml:space="preserve"><value>Check Minecraft integration</value></data>
   <data name="MinecraftCheck_Title.Text" xml:space="preserve"><value>Minecraft integration</value></data>
   <data name="MinecraftCheck_WorldPicker.Header" xml:space="preserve"><value>World</value></data>
@@ -7287,7 +7287,7 @@ Damaged files will be preserved first. Existing backups and branches remain avai
   <data name="Merge_FileMethod" xml:space="preserve"><value>File merge (default)</value></data>
   <data name="Merge_FileMethodDescription" xml:space="preserve"><value>Merge three versions by file. You can explicitly select a compatible plugin policy for this session.</value></data>
   <data name="Merge_SemanticUnavailable" xml:space="preserve"><value>The semantic plugin package or policy bound to this session is unavailable or changed. The session and decisions are retained. Restore a compatible plugin and reanalyze before generating and reviewing the result.</value></data>
-  <data name="Merge_AdoptBase.Content" xml:space="preserve"><value>Use Base</value></data>
+  <data name="Merge_AdoptBase.Content" xml:space="preserve"><value>Use common base version</value></data>
   <data name="Merge_DeleteChoice.Content" xml:space="preserve"><value>Delete</value></data>
   <data name="Merge_Delete" xml:space="preserve"><value>Delete</value></data>
   <data name="Merge_Automatic" xml:space="preserve"><value>Automatic</value></data>
@@ -7825,7 +7825,7 @@ New backups {2} · Unchanged {3} · With warnings {4} · Failed {5}</value></dat
   <data name="FolderManager_BackupConfigButton.ToolTipService.ToolTip" xml:space="preserve"><value>Back up all folders in the current project</value></data>
   <data name="FolderManager_BackupSelectedButton.ToolTipService.ToolTip" xml:space="preserve"><value>Back up the selected folder</value></data>
   <data name="FolderManager_HistoryButton.ToolTipService.ToolTip" xml:space="preserve"><value>View the selected folder's history</value></data>
-  <data name="Onboarding_ProjectActions.ToolTipService.ToolTip" xml:space="preserve"><value>Further project setup</value></data>
+  <data name="Onboarding_ProjectActions.ToolTipService.ToolTip" xml:space="preserve"><value>Project actions</value></data>
   <data name="OpenList_EditConflict" xml:space="preserve"><value>Another operation changed this OpenList environment. Your draft is preserved. Reload the saved environment before editing conflicting fields.</value></data>
   <data name="OpenList_Reload.Content" xml:space="preserve"><value>Reload saved environment</value></data>
   <data name="OpenList_ReloadConfirm" xml:space="preserve"><value>Discard the unsaved environment edits and load the current saved configuration?</value></data>
@@ -8423,4 +8423,39 @@ Effective bounds {1}</value></data>
   <data name="MigrationWizard_ImportHistoryAction" xml:space="preserve"><value>Import backup history</value></data>
   <data name="MigrationWizard_GrantBoth" xml:space="preserve"><value>Allow local backups and selected cloud operations and finish</value></data>
   <data name="MigrationWizard_GrantCloud" xml:space="preserve"><value>Allow selected cloud operations and finish</value></data>
+  <data name="MergeDiff_Placeholder" xml:space="preserve"><value>Alignment spacer, no corresponding line</value></data>
+  <data name="MergeDiff_Added" xml:space="preserve"><value>Added</value></data>
+  <data name="MergeDiff_Deleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="MergeDiff_Modified" xml:space="preserve"><value>Modified</value></data>
+  <data name="MergeDiff_Unchanged" xml:space="preserve"><value>Unchanged</value></data>
+  <data name="MergeDiff_Text" xml:space="preserve"><value>Text</value></data>
+  <data name="MergeDiff_Blank" xml:space="preserve"><value>Blank line</value></data>
+  <data name="MergeDiff_Line" xml:space="preserve"><value>Line {0}, {1}, {2}</value></data>
+  <data name="MergeDiff_CurrentBranch" xml:space="preserve"><value>File differences in current branch {0}</value></data>
+  <data name="MergeDiff_SourceBranch" xml:space="preserve"><value>File differences in source branch {0}</value></data>
+  <data name="LogPage_NoMatches" xml:space="preserve"><value>No matching logs</value></data>
+  <data name="LogPage_NoEntries" xml:space="preserve"><value>No logs yet</value></data>
+  <data name="LogPage_ClearLocalFilters.Content" xml:space="preserve"><value>Clear search and level</value></data>
+  <data name="CloseDialog_ActiveContent" xml:space="preserve"><value>A backup is running. You can hide the window and keep backing up in the background, or wait for running tasks to finish safely before exiting.</value></data>
+  <data name="CloseDialog_ContinueBackup" xml:space="preserve"><value>Keep backing up in the tray</value></data>
+  <data name="CloseDialog_ExitAfterBackup" xml:space="preserve"><value>Exit when tasks finish</value></data>
+  <data name="CloseDialog_Waiting" xml:space="preserve"><value>Waiting for tasks to finish safely before exiting.</value></data>
+  <data name="CloseDialog_ExitStillRunning" xml:space="preserve"><value>FolderRewind is still running. Wait for the current tasks to finish and try exiting again.</value></data>
+  <data name="BackupTasks_CancelRun.Content" xml:space="preserve"><value>Cancel backup</value></data>
+  <data name="BackupTasks_RunPreparing" xml:space="preserve"><value>Preparing backup</value></data>
+  <data name="BackupTasks_RunCanceling" xml:space="preserve"><value>Canceling backup</value></data>
+  <data name="BackupTasks_RunCommitting" xml:space="preserve"><value>Saving the backup version</value></data>
+  <data name="BackupTasks_RunCancelCleanupFailed" xml:space="preserve"><value>Backup canceled. Some temporary files could not be cleaned up. See the logs.</value></data>
+  <data name="BackupTasks_RunSource" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="BackupTasks_RunOneSource" xml:space="preserve"><value>Canceling stops this source backup.</value></data>
+  <data name="BackupTasks_RunAllSources" xml:space="preserve"><value>Canceling stops all sources in this backup.</value></data>
+  <data name="RecoveryCenter_NoCopies" xml:space="preserve"><value>No configuration copies were found. Retry loading or export the original configuration.</value></data>
+  <data name="RecoveryCenter_Restart" xml:space="preserve"><value>Restart FolderRewind</value></data>
+  <data name="RecoveryCenter_RestartTitle" xml:space="preserve"><value>Configuration recovered. Restart required.</value></data>
+  <data name="RecoveryCenter_ResetRestartTitle" xml:space="preserve"><value>Default configuration created. Restart required.</value></data>
+  <data name="RecoveryCenter_RestartRestricted" xml:space="preserve"><value>Restart to leave restricted mode.</value></data>
+  <data name="RecoveryCenter_RestartFailed" xml:space="preserve"><value>Could not restart. The configuration has been saved. You can try again.</value></data>
+  <data name="ProjectMenu_DeleteConfirmation" xml:space="preserve"><value>Delete project “{0}”? This removes the project configuration and keeps the source files and existing backups.</value></data>
+  <data name="Home_ShowAllFavorites" xml:space="preserve"><value>View all favorites ({0})</value></data>
+  <data name="Home_CollapseFavorites" xml:space="preserve"><value>Return to home overview</value></data>
 </root>

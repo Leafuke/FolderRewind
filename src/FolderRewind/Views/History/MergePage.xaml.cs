@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml.Automation;
 using FolderRewind.History.Merge;
 using FolderRewind.History.LocalState;
 using FolderRewind.Models;
@@ -239,6 +240,14 @@ public sealed partial class MergePage : Page
     private async void OnViewProtection(object sender, RoutedEventArgs e) => await ViewModel.ExecuteAsync(() => ViewModel.ShowResultAsync(true));
     private async void OnOurs(object sender, RoutedEventArgs e) => await ViewModel.AdoptAsync(MergeResolutionChoice.Ours);
     private async void OnTheirs(object sender, RoutedEventArgs e) => await ViewModel.AdoptAsync(MergeResolutionChoice.Theirs);
+    private void OnDiffContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue)
+            args.ItemContainer.ClearValue(AutomationProperties.NameProperty);
+        else if (args.Item is MergeDiffLine line)
+            AutomationProperties.SetName(args.ItemContainer, line.AccessibleName);
+    }
+
     private async void OnAdoptBase(object sender, RoutedEventArgs e) => await ViewModel.AdoptAsync(MergeResolutionChoice.Base);
     private async void OnDeleteChoice(object sender, RoutedEventArgs e) => await ViewModel.AdoptAsync(MergeResolutionChoice.Delete);
     private void OnStop(object sender, RoutedEventArgs e) => ViewModel.Operations?.Tracker.Stop();

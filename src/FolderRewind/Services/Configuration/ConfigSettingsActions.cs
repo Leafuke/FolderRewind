@@ -22,7 +22,6 @@ internal enum ConfigSettingsAction { Browse, OpenDestination, OpenConfigFolder, 
 internal interface IConfigSettingsActions
 {
     Task ExecuteAsync(ConfigSettingsAction action, CancellationToken token);
-    Task<bool> ConfirmDeleteAsync(CancellationToken token);
 }
 
 internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewModel, Func<XamlRoot?> root) : IConfigSettingsActions
@@ -37,10 +36,6 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
         _token = token;
         await ExecuteCoreAsync(action);
     }
-    public Task<bool> ConfirmDeleteAsync(CancellationToken token)
-        => AppDialogService.Default.ConfirmAsync(I18n.GetString("ConfigSettingsDialog_DeleteConfirmTitle"),
-            I18n.GetString("ConfigSettingsDialog_DeleteConfirmContent"), I18n.GetString("Common_Delete"), XamlRoot,
-            isDestructive: true, cancellationToken: token);
     private Task ExecuteCoreAsync(ConfigSettingsAction action) => action switch
     {
         ConfigSettingsAction.Browse => BrowseAsync(),
