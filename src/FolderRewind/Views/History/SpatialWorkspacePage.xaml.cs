@@ -38,13 +38,14 @@ public sealed partial class SpatialWorkspacePage : Page
     private (string? World, string? Layer, double X, double Y, double Scale)? _beforeLocation;
     private readonly DispatcherTimer _overlayTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private SpatialPreviewCanvas LeftMap => MapWorkspace.LeftMap;
+    private SpatialPreviewCanvas RightMap => MapWorkspace.RightMap;
+    private TextBlock LeftEmpty => MapWorkspace.LeftEmpty;
+    private TextBlock RightEmpty => MapWorkspace.RightEmpty;
     private SpatialPreviewCanvas VisibleMap => _rightOnly && !ViewModel.IsScope ? RightMap : LeftMap;
     public SpatialWorkspacePage()
     {
         InitializeComponent();
-        LeftMap.UseRoundedClip = RightMap.UseRoundedClip = true;
-        LeftMap.MaximumCachedTiles = RightMap.MaximumCachedTiles = 128;
-        LeftMap.MaximumConcurrentRequests = RightMap.MaximumConcurrentRequests = 2;
         AutomationProperties.SetAutomationId(LeftMap, "SpatialWorkspace_LeftMap");
         AutomationProperties.SetAutomationId(RightMap, "SpatialWorkspace_RightMap");
         ViewModel.MapsChanged += UpdateMaps; ViewModel.ChoicesChanged += UpdateChoices;
@@ -253,8 +254,7 @@ public sealed partial class SpatialWorkspacePage : Page
         var display = ActualWidth < 1200 ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         if (Workspace.DisplayMode != display) { Workspace.DisplayMode = display; Workspace.IsPaneOpen = display == SplitViewDisplayMode.Inline; }
         var leftVisible = ViewModel.IsScope || !narrow || !_rightOnly; var rightVisible = !ViewModel.IsScope && (!narrow || _rightOnly);
-        LeftPane.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed; RightPane.Visibility = rightVisible ? Visibility.Visible : Visibility.Collapsed;
-        LeftColumn.Width = leftVisible ? new(1, GridUnitType.Star) : new(0); RightColumn.Width = rightVisible ? new(1, GridUnitType.Star) : new(0);
+        MapWorkspace.ShowSides(leftVisible, rightVisible);
         SingleSide.Visibility = narrow && !ViewModel.IsScope ? Visibility.Visible : Visibility.Collapsed;
         Worlds.Visibility = ActualWidth < 900 || ViewModel.Worlds.Count < 2 ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -312,8 +312,6 @@ public sealed partial class SpatialWorkspacePage : Page
     { var add = ReferenceEquals(sender, ScopeAdd); ScopeAdd.IsChecked = add; ScopeRemove.IsChecked = !add; LeftMap.SelectionTool = true; }
     private void OnPan(object sender, RoutedEventArgs e) { ScopeAdd.IsChecked = ScopeRemove.IsChecked = SelectionTool.IsChecked = false; LeftMap.SelectionTool = RightMap.SelectionTool = false; }
     private void OnFit(object sender, RoutedEventArgs e) => Fit();
-    private void OnZoomIn(object sender, RoutedEventArgs e) => VisibleMap.Zoom(2);
-    private void OnZoomOut(object sender, RoutedEventArgs e) => VisibleMap.Zoom(.5);
     private void OnSwitchSide(object sender, RoutedEventArgs e) { _rightOnly = !_rightOnly; SingleSide.Content = I18n.GetString(_rightOnly ? "SpatialWorkspace_ShowA" : "SpatialWorkspace_ShowB"); Resize(); }
     private async void OnSwap(object sender, RoutedEventArgs e)
     { if (ViewModel.IsBusy) return; (ViewModel.Left, ViewModel.Right) = (ViewModel.Right, ViewModel.Left); await ViewModel.ChangeInputsAsync(); UpdateChoices(); }

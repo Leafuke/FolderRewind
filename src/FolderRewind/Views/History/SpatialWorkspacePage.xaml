@@ -34,7 +34,7 @@
             </Button>
             <Button Grid.Column="5" x:Uid="SpatialWorkspace2_List" Click="OnToggleList" AutomationProperties.AutomationId="SpatialWorkspace_List"/>
         </Grid>
-        <SplitView Grid.Row="1" x:Name="Workspace" IsPaneOpen="True" DisplayMode="Inline" OpenPaneLength="320" PaneBackground="Transparent">
+        <SplitView Grid.Row="1" x:Name="Workspace" IsPaneOpen="True" DisplayMode="Inline" OpenPaneLength="320" PaneBackground="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <SplitView.Pane>
                 <!-- Opaque backing keeps the themed card fill from showing the map through an overlay pane. -->
                 <Border Style="{StaticResource StandardCardStyle}" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
@@ -118,45 +118,32 @@
                 </Border>
             </SplitView.Pane>
             <Grid>
-                <Grid x:Name="Maps" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="*"/><ColumnDefinition x:Name="RightColumn" Width="*"/></Grid.ColumnDefinitions>
-                    <Grid x:Name="LeftPane" Grid.Column="0" RowSpacing="4">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <controls:SpatialWorkspaceMaps x:Name="MapWorkspace" FitRequested="OnFit">
+                    <controls:SpatialWorkspaceMaps.LeftHeader>
                         <Grid ColumnSpacing="6" Margin="0,0,0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Bind ViewModel.LeftLabel, Mode=OneWay}" VerticalAlignment="Center"/>
                             <ComboBox Grid.Column="1" x:Name="LeftInput" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ViewModel.Inputs, Mode=OneTime}" ItemTemplate="{StaticResource ChoiceTemplate}" SelectionChanged="OnInputChanged" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" AutomationProperties.AutomationId="SpatialWorkspace_Left"/>
                         </Grid>
-                        <Border Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
-                            <Grid><controls:SpatialPreviewCanvas x:Name="LeftMap" Background="{ThemeResource LayerFillColorAltBrush}" FlowDirection="LeftToRight"/>
-                                <TextBlock x:Name="LeftEmpty" x:Uid="SpatialWorkspace_NoLayer" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
-                        </Border>
-                    </Grid>
-                    <Grid x:Name="RightPane" Grid.Column="1" RowSpacing="4">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    </controls:SpatialWorkspaceMaps.LeftHeader>
+                    <controls:SpatialWorkspaceMaps.RightHeader>
                         <Grid ColumnSpacing="6" Margin="0,0,0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Bind ViewModel.RightLabel, Mode=OneWay}" VerticalAlignment="Center"/>
                             <ComboBox Grid.Column="1" x:Name="RightInput" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ViewModel.Inputs, Mode=OneTime}" ItemTemplate="{StaticResource ChoiceTemplate}" SelectionChanged="OnInputChanged" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" AutomationProperties.AutomationId="SpatialWorkspace_Right"/>
                         </Grid>
-                        <Border Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
-                            <Grid><controls:SpatialPreviewCanvas x:Name="RightMap" Background="{ThemeResource LayerFillColorAltBrush}" FlowDirection="LeftToRight"/>
-                                <TextBlock x:Name="RightEmpty" x:Uid="SpatialWorkspace_NoLayer" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/></Grid>
-                        </Border>
-                    </Grid>
-                </Grid>
+                    </controls:SpatialWorkspaceMaps.RightHeader>
+                    <controls:SpatialWorkspaceMaps.NavigationTools>
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Name="SwapInputs" x:Uid="SpatialWorkspace2_Swap" Click="OnSwap" AutomationProperties.AutomationId="SwapInputs"/>
+                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Name="SingleSide" x:Uid="SpatialWorkspace2_SwitchSide" Click="OnSwitchSide" AutomationProperties.AutomationId="SingleSide"/>
+                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Name="BackCamera" x:Uid="SpatialWorkspace2_BackCamera" Click="OnBackCamera" IsEnabled="False" AutomationProperties.AutomationId="BackCamera"/>
+                        </StackPanel>
+                    </controls:SpatialWorkspaceMaps.NavigationTools>
+                </controls:SpatialWorkspaceMaps>
                 <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,48,10,0" MaxWidth="300" Padding="6,3" CornerRadius="{ThemeResource ControlCornerRadius}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" IsHitTestVisible="False" Visibility="{x:Bind ViewModel.CanLocate, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
                     <TextBlock Text="{x:Bind ViewModel.FocusLabel, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                 </Border>
                 <ProgressBar Height="2" VerticalAlignment="Top" IsIndeterminate="True" IsHitTestVisible="False" Visibility="{x:Bind ViewModel.HasActivity, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
-                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Padding="4" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                    <StackPanel Orientation="Horizontal" Spacing="2">
-                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Name="SwapInputs" x:Uid="SpatialWorkspace2_Swap" Click="OnSwap" AutomationProperties.AutomationId="SwapInputs"/>
-                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Name="SingleSide" x:Uid="SpatialWorkspace2_SwitchSide" Click="OnSwitchSide" AutomationProperties.AutomationId="SingleSide"/>
-                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Name="BackCamera" x:Uid="SpatialWorkspace2_BackCamera" Click="OnBackCamera" IsEnabled="False" AutomationProperties.AutomationId="BackCamera"/>
-                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Uid="SpatialWorkspace2_ZoomOut" Click="OnZoomOut" AutomationProperties.AutomationId="SpatialWorkspace2_ZoomOut"/>
-                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Uid="SpatialWorkspace2_ZoomIn" Click="OnZoomIn" AutomationProperties.AutomationId="SpatialWorkspace2_ZoomIn"/>
-                    <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Uid="SpatialWorkspace2_Fit" Click="OnFit" AutomationProperties.AutomationId="SpatialWorkspace_Fit"/>
-                    </StackPanel>
-                </Border>
+
             </Grid>
         </SplitView>
         <Grid Grid.Row="2" ColumnSpacing="10" VerticalAlignment="Center">

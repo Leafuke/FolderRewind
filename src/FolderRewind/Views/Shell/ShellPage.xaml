@@ -109,6 +109,7 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
+                <NavigationViewItem x:Uid="ShellPage_NavTools" Tag="Tools" AutomationProperties.AutomationId="NavTools" Icon="AllApps"/>
                 <NavigationViewItem x:Uid="ShellPage_NavLogs" Tag="Logs"
                                     AutomationProperties.AutomationId="NavLogs">
                     <NavigationViewItem.Icon>

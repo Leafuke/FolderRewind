@@ -14,12 +14,15 @@ public static class PluginV3RuntimeService
     private static readonly ConcurrentDictionary<PluginId, PluginManifestContract> Manifests = new();
     private static PluginRuntimeManager _runtime = new(PluginRuntimeModeService.IsSafeMode);
 
+    internal static event Action? CapabilitiesChanged;
+
     public static PluginRuntimeManager Runtime => Volatile.Read(ref _runtime);
 
     public static void Reset(bool safeMode)
     {
         Manifests.Clear();
         Volatile.Write(ref _runtime, new PluginRuntimeManager(safeMode));
+        CapabilitiesChanged?.Invoke();
     }
 
     public static async ValueTask<PluginRuntimeTransitionResult> ActivateAsync(
@@ -34,6 +37,7 @@ public static class PluginV3RuntimeService
             Manifests[candidate.PluginId] = manifest;
             TryRegisterHotkeys(candidate.PluginId, Resolve(manifest.Name));
         }
+        if (result.Success) CapabilitiesChanged?.Invoke();
         return result;
     }
 
@@ -49,6 +53,7 @@ public static class PluginV3RuntimeService
             TryUnregisterHotkeys(candidate.PluginId);
             TryRegisterHotkeys(candidate.PluginId, Resolve(candidate.Manifest.Name));
         }
+        if (result.Success) CapabilitiesChanged?.Invoke();
         return result;
     }
 
@@ -63,6 +68,7 @@ public static class PluginV3RuntimeService
             Manifests.TryRemove(pluginId, out _);
             TryUnregisterHotkeys(pluginId);
         }
+        if (result.Success) CapabilitiesChanged?.Invoke();
         return result;
     }
 
@@ -93,7 +99,7 @@ public static class PluginV3RuntimeService
     public static IReadOnlyList<PluginId> GetActivePlugins()
         => Manifests.Keys.Where(IsActive).OrderBy(value => value.Value, StringComparer.Ordinal).ToArray();
 
-    private static string Resolve(LocalizedText text)
+    internal static string Resolve(LocalizedText text)
         => I18n.PickBest(text.Translations, text.Default) ?? text.Default;
 
     private static void TryRegisterHotkeys(PluginId pluginId, string pluginName)

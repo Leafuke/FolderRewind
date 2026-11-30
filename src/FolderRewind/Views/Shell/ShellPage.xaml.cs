@@ -126,6 +126,12 @@ namespace FolderRewind.Views
 
         private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
         {
+            if (args.InvokedItemContainer is NavigationViewItem { Tag: "Tools" }
+                && ContentFrame.Content is TerrainTransferPage or PluginCommandToolPage)
+            {
+                NavigateTo("Tools");
+                return;
+            }
             if (args.InvokedItemContainer is NavigationViewItem { Tag: "Manager" }
                 && ContentFrame.Content is ConfigSettingsPage settings)
             {
@@ -141,6 +147,9 @@ namespace FolderRewind.Views
             Type? pageType = pageTag switch
             {
                 "Home" => typeof(HomePage),
+                "Tools" => typeof(PluginToolsPage),
+                "TerrainTransfer" => typeof(TerrainTransferPage),
+                "PluginCommandTool" => typeof(PluginCommandToolPage),
                 "Manager" => typeof(FolderManagerPage),
                 "Tasks" => typeof(BackupTasksPage),
                 "FolderTransfer" => typeof(FolderTransferPage),
@@ -164,6 +173,12 @@ namespace FolderRewind.Views
 
             if (pageType != null)
             {
+                if (pageType == typeof(PluginToolsPage) && ContentFrame.BackStack.LastOrDefault()?.SourcePageType == pageType
+                    && ContentFrame.Content is TerrainTransferPage or PluginCommandToolPage)
+                {
+                    ContentFrame.GoBack(NavigationAnimationService.CreateTransition(isBack: true));
+                    return true;
+                }
                 if (ContentFrame.SourcePageType == pageType && ContentFrame.Content is SettingsPage settingsPage
                     && parameter is FolderRewind.Models.ProductSettingsNavigationParameter productTarget)
                 {
@@ -211,6 +226,7 @@ namespace FolderRewind.Views
 
         private void UpdateNavSelection(string pageTag)
         {
+            if (pageTag is "TerrainTransfer" or "PluginCommandTool") pageTag = "Tools";
             if (pageTag == "ConfigSettings") pageTag = "Manager";
             if (pageTag == "Migration") pageTag = "Settings";
             if (pageTag == "Merge") pageTag = "History";
@@ -346,6 +362,9 @@ namespace FolderRewind.Views
         {
             if (sourcePageType == typeof(MigrationWizardPage)) return "Migration";
             if (sourcePageType == typeof(HomePage)) return "Home";
+            if (sourcePageType == typeof(PluginToolsPage)) return "Tools";
+            if (sourcePageType == typeof(TerrainTransferPage)) return "TerrainTransfer";
+            if (sourcePageType == typeof(PluginCommandToolPage)) return "PluginCommandTool";
             if (sourcePageType == typeof(FolderManagerPage)) return "Manager";
             if (sourcePageType == typeof(BackupTasksPage)) return "Tasks";
             if (sourcePageType == typeof(FolderTransferPage)) return "FolderTransfer";

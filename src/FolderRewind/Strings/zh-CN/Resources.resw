@@ -8619,4 +8619,45 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="History_Run_RestoreButton.AutomationProperties.Name" xml:space="preserve"><value>选择要还原的文件夹</value></data>
   <data name="History_Run_RestoreButton.ToolTipService.ToolTip" xml:space="preserve"><value>选择要还原的文件夹…</value></data>
   <data name="LogPersistence_OpenFailed" xml:space="preserve"><value>无法打开当前日志文件。可以打开日志文件夹查看。</value></data>
+  <data name="ShellPage_NavTools.Content" xml:space="preserve"><value>工具</value></data>
+  <data name="Tools_Breadcrumb.Content" xml:space="preserve"><value>工具</value></data>
+  <data name="Tools_Manage.Content" xml:space="preserve"><value>管理插件</value></data>
+  <data name="Tools_Empty" xml:space="preserve"><value>当前启用的插件尚未提供独立工具。可在“管理插件”中安装或启用插件。</value></data>
+  <data name="Tools_TerrainDescription" xml:space="preserve"><value>在双图中选择区块，将源世界的地形合并到目标底本的副本中。</value></data>
+  <data name="Tools_LoadFailed" xml:space="preserve"><value>读取插件工具失败。请在日志中查看详情。</value></data>
+  <data name="Tools_Unavailable" xml:space="preserve"><value>此工具已不可用。请返回工具目录查看当前入口。</value></data>
+  <data name="Tools_Run.Content" xml:space="preserve"><value>运行工具</value></data>
+  <data name="Tools_RunFailed" xml:space="preserve"><value>运行失败。{0}</value></data>
+  <data name="Tools_OutcomeSuccess" xml:space="preserve"><value>已完成。</value></data>
+  <data name="Tools_OutcomeSuccessWithWarnings" xml:space="preserve"><value>已完成，有警告。</value></data>
+  <data name="Tools_OutcomeNoChanges" xml:space="preserve"><value>没有变化。</value></data>
+  <data name="Tools_OutcomeCanceled" xml:space="preserve"><value>已取消。</value></data>
+  <data name="Tools_OutcomeFailed" xml:space="preserve"><value>运行失败。</value></data>
+  <data name="Tools_OutcomeBlocked" xml:space="preserve"><value>工具暂时无法运行。</value></data>
+  <data name="Tools_OutcomeRecoveryRequired" xml:space="preserve"><value>需要恢复。</value></data>
+  <data name="Tools_OutcomeCommittedRecoveryRequired" xml:space="preserve"><value>更改已提交，仍需要恢复。</value></data>
+  <data name="ShellTools_Title.Text" xml:space="preserve"><value>工具</value></data>
+  <data name="Terrain_Player.Content" xml:space="preserve"><value>定位玩家</value></data>
+  <data name="Terrain_Coordinates.Content" xml:space="preserve"><value>输入坐标…</value></data>
+  <data name="Terrain_Inputs.Content" xml:space="preserve"><value>选择世界</value></data>
+  <data name="Terrain_Search.PlaceholderText" xml:space="preserve"><value>搜索区块坐标或状态</value></data>
+  <data name="Terrain_SelectBrush.Content" xml:space="preserve"><value>框选区块</value></data>
+  <data name="Terrain_AllCells" xml:space="preserve"><value>全部区块</value></data>
+  <data name="Terrain_CellSourceAbsent" xml:space="preserve"><value>源未生成</value></data>
+  <data name="Terrain_CellLocked" xml:space="preserve"><value>锁定</value></data>
+  <data name="Terrain_CellFill" xml:space="preserve"><value>补入</value></data>
+  <data name="Terrain_CellEqual" xml:space="preserve"><value>相同</value></data>
+  <data name="Terrain_CellDifferent" xml:space="preserve"><value>内容不同</value></data>
+  <data name="Terrain_CellStorageOnly" xml:space="preserve"><value>仅存储或运行差异</value></data>
+  <data name="Terrain_DistinctInputs" xml:space="preserve"><value>请选择两个独立的世界目录。</value></data>
+  <data name="Terrain_ReturnInputs" xml:space="preserve"><value>返回原始双图</value></data>
+  <data name="Terrain_ResetChoices.Content" xml:space="preserve"><value>清除全部选区和决定</value></data>
+  <data name="Terrain_Scale" xml:space="preserve"><value>{0} 方块</value></data>
+  <data name="Terrain_UnsupportedWorld" xml:space="preserve"><value>以下世界可预览，但其版本、主世界目录或生成配置超出可写入范围：{0}。</value></data>
+  <data name="Terrain_Previous.Content" xml:space="preserve"><value>上一页</value></data>
+  <data name="Terrain_Next.Content" xml:space="preserve"><value>下一页</value></data>
+  <data name="Terrain_BackToInputs.Content" xml:space="preserve"><value>返回双图</value></data>
+  <data name="Terrain_NewWorldName" xml:space="preserve"><value>生成结果 · {0}</value></data>
+  <data name="Terrain_ChooseOutputParent" xml:space="preserve"><value>选择存放位置…</value></data>
+  <data name="Terrain_ChoicesChanged" xml:space="preserve"><value>取舍已更新。请再次核对覆盖范围后生成。</value></data>
 </root>

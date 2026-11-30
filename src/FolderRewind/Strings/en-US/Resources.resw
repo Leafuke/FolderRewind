@@ -8619,4 +8619,45 @@ Effective bounds {1}</value></data>
   <data name="History_Run_RestoreButton.AutomationProperties.Name" xml:space="preserve"><value>Choose folders to restore</value></data>
   <data name="History_Run_RestoreButton.ToolTipService.ToolTip" xml:space="preserve"><value>Choose folders to restore…</value></data>
   <data name="LogPersistence_OpenFailed" xml:space="preserve"><value>Couldn’t open the current log file. You can open the log folder to view it.</value></data>
+  <data name="ShellPage_NavTools.Content" xml:space="preserve"><value>Tools</value></data>
+  <data name="Tools_Breadcrumb.Content" xml:space="preserve"><value>Tools</value></data>
+  <data name="Tools_Manage.Content" xml:space="preserve"><value>Manage plugins</value></data>
+  <data name="Tools_Empty" xml:space="preserve"><value>Your enabled plugins have no standalone tools. Open Manage plugins to install or enable a plugin.</value></data>
+  <data name="Tools_TerrainDescription" xml:space="preserve"><value>Select chunks on two maps and merge terrain into a copy of the target world.</value></data>
+  <data name="Tools_LoadFailed" xml:space="preserve"><value>Could not load plugin tools. See the log for details.</value></data>
+  <data name="Tools_Unavailable" xml:space="preserve"><value>This tool is no longer available. Return to Tools to see the current entries.</value></data>
+  <data name="Tools_Run.Content" xml:space="preserve"><value>Run tool</value></data>
+  <data name="Tools_RunFailed" xml:space="preserve"><value>Run failed. {0}</value></data>
+  <data name="Tools_OutcomeSuccess" xml:space="preserve"><value>Completed.</value></data>
+  <data name="Tools_OutcomeSuccessWithWarnings" xml:space="preserve"><value>Completed with warnings.</value></data>
+  <data name="Tools_OutcomeNoChanges" xml:space="preserve"><value>No changes.</value></data>
+  <data name="Tools_OutcomeCanceled" xml:space="preserve"><value>Canceled.</value></data>
+  <data name="Tools_OutcomeFailed" xml:space="preserve"><value>Run failed.</value></data>
+  <data name="Tools_OutcomeBlocked" xml:space="preserve"><value>The tool is blocked.</value></data>
+  <data name="Tools_OutcomeRecoveryRequired" xml:space="preserve"><value>Recovery required.</value></data>
+  <data name="Tools_OutcomeCommittedRecoveryRequired" xml:space="preserve"><value>Changes committed. Recovery required.</value></data>
+  <data name="ShellTools_Title.Text" xml:space="preserve"><value>Tools</value></data>
+  <data name="Terrain_Player.Content" xml:space="preserve"><value>Locate player</value></data>
+  <data name="Terrain_Coordinates.Content" xml:space="preserve"><value>Coordinates…</value></data>
+  <data name="Terrain_Inputs.Content" xml:space="preserve"><value>Choose worlds</value></data>
+  <data name="Terrain_Search.PlaceholderText" xml:space="preserve"><value>Search chunk coordinates or status</value></data>
+  <data name="Terrain_SelectBrush.Content" xml:space="preserve"><value>Select chunks</value></data>
+  <data name="Terrain_AllCells" xml:space="preserve"><value>All chunks</value></data>
+  <data name="Terrain_CellSourceAbsent" xml:space="preserve"><value>Absent in source</value></data>
+  <data name="Terrain_CellLocked" xml:space="preserve"><value>Locked</value></data>
+  <data name="Terrain_CellFill" xml:space="preserve"><value>Fill</value></data>
+  <data name="Terrain_CellEqual" xml:space="preserve"><value>Identical</value></data>
+  <data name="Terrain_CellDifferent" xml:space="preserve"><value>Content differs</value></data>
+  <data name="Terrain_CellStorageOnly" xml:space="preserve"><value>Storage or runtime differences only</value></data>
+  <data name="Terrain_DistinctInputs" xml:space="preserve"><value>Choose two separate world directories.</value></data>
+  <data name="Terrain_ReturnInputs" xml:space="preserve"><value>Return to original maps</value></data>
+  <data name="Terrain_ResetChoices.Content" xml:space="preserve"><value>Clear all selections and decisions</value></data>
+  <data name="Terrain_Scale" xml:space="preserve"><value>{0} blocks</value></data>
+  <data name="Terrain_UnsupportedWorld" xml:space="preserve"><value>These worlds can be previewed but have an unsupported version, layout or world generation configuration: {0}.</value></data>
+  <data name="Terrain_Previous.Content" xml:space="preserve"><value>Previous</value></data>
+  <data name="Terrain_Next.Content" xml:space="preserve"><value>Next</value></data>
+  <data name="Terrain_BackToInputs.Content" xml:space="preserve"><value>Return to inputs</value></data>
+  <data name="Terrain_NewWorldName" xml:space="preserve"><value>Result · {0}</value></data>
+  <data name="Terrain_ChooseOutputParent" xml:space="preserve"><value>Choose containing folder…</value></data>
+  <data name="Terrain_ChoicesChanged" xml:space="preserve"><value>Decisions have changed. Review coverage again before creating the world.</value></data>
 </root>
