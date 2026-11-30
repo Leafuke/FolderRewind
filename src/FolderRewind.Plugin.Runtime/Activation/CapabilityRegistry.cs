@@ -40,6 +40,13 @@ internal sealed class CapabilityRegistrationSet
         foreach (var capability in capabilities)
         {
             var recognized = false;
+            if (capability is IStandaloneSpatialTransferCapability transfer)
+            {
+                if (transfer.Kind.OwnerId.Value != pluginId.Value || string.IsNullOrWhiteSpace(transfer.PolicyVersion))
+                    throw new InvalidOperationException("Spatial transfer requires an owned Kind and policy version.");
+                Add("standalone-spatial-transfer", transfer.Kind.ToString(), capability);
+                recognized = true;
+            }
             if (capability is ISpatialComparisonCapability comparison)
             {
                 if (comparison.Kind.OwnerId.Value != pluginId.Value) throw new InvalidOperationException("Spatial comparison owner mismatch.");

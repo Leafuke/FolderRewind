@@ -68,7 +68,7 @@ public sealed class SpatialPreviewDispatcher(PluginRuntimeManager runtime)
     {
         runtime.PreviewDemands.Close(source);
         // A stopped plugin has already cleared its caches in Deactivate. Do not pin it or reactivate it for cleanup.
-        using var lease = runtime.TryAcquire<ISpatialPreviewCapability>(new(source.Config.Kind.OwnerId.Value), c => c.Kind == source.Config.Kind);
+        using var lease = runtime.TryAcquire<ISpatialPreviewCapability>(new(source.Kind.OwnerId.Value), c => c.Kind == source.Kind);
         if (lease is not null) await lease.Capability.CloseAsync(source, lease.Context).ConfigureAwait(false);
     }
 
@@ -133,11 +133,13 @@ public sealed class SpatialPreviewDispatcher(PluginRuntimeManager runtime)
     private PluginCapabilityLease<ISpatialPreviewCapability> Acquire(SpatialPreviewSource source, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (source.Generation == Guid.Empty || !source.Config.Folders.Any(f => f.FolderId == source.Folder.FolderId && f.Path == source.Folder.Path))
+        if (source.Generation == Guid.Empty || (source.Config is { } config
+            ? !config.Folders.Any(f => f.FolderId == source.Folder.FolderId && f.Path == source.Folder.Path)
+            : source.StandaloneKind is null || source.Folder.FolderId == Guid.Empty || !Path.IsPathFullyQualified(source.Folder.Path)))
             throw new ArgumentException("Preview source does not belong to the configuration snapshot.");
         if (source.WorldId?.Length > 4096 || source.CacheBudgetBytes is < 1048576 or > 134217728)
             throw new ArgumentException("Invalid spatial input bounds or cache budget.");
-        var lease = runtime.TryAcquire<ISpatialPreviewCapability>(new(source.Config.Kind.OwnerId.Value), c => c.Kind == source.Config.Kind, token)
+        var lease = runtime.TryAcquire<ISpatialPreviewCapability>(new(source.Kind.OwnerId.Value), c => c.Kind == source.Kind, token)
             ?? throw new InvalidOperationException("SpatialPreviewUnavailable");
         if (lease.Capability is not ISpatialPreviewDemandCapability)
         { lease.Dispose(); throw new InvalidOperationException("Spatial preview demand capability is required. Upgrade the plugin."); }

@@ -103,6 +103,7 @@ C public FolderRewind.Plugin.Abstractions.PluginInvocationContext(FolderRewind.P
 C public FolderRewind.Plugin.Abstractions.PluginManifestContract(FolderRewind.Plugin.Abstractions.PluginId PluginId,System.String Version,FolderRewind.Plugin.Abstractions.PluginApiVersion RequiredApi,System.String EntryAssembly,System.String EntryType,FolderRewind.Plugin.Abstractions.LocalizedText Name,FolderRewind.Plugin.Abstractions.LocalizedText Description,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ConfigKindDeclaration> ConfigKinds,System.String SettingsSchema,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.HostServiceKind> RequestedHostServices,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginCapabilityKind> Capabilities,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ArtifactFormatDeclaration> ArtifactFormats,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ArtifactTransformerDeclaration> ArtifactTransformers,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.RestoreStrategyDeclaration> RestoreStrategies,System.Boolean HasBackupCompletionObserver)
 C public FolderRewind.Plugin.Abstractions.PluginProgress(System.Double Fraction,System.String Stage,System.String Message)
 C public FolderRewind.Plugin.Abstractions.PluginSettingsSnapshot(FolderRewind.Plugin.Abstractions.PluginId PluginId,System.Collections.Generic.IReadOnlyDictionary<System.String,System.Text.Json.JsonElement> Values)
+C public FolderRewind.Plugin.Abstractions.PluginToolPresentation(FolderRewind.Plugin.Abstractions.LocalizedText Name,FolderRewind.Plugin.Abstractions.LocalizedText Description)
 C public FolderRewind.Plugin.Abstractions.ProviderStateDraft(FolderRewind.Plugin.Abstractions.StateOwnerId StateOwnerId,System.Int32 SchemaVersion,System.Text.Json.JsonElement Data)
 C public FolderRewind.Plugin.Abstractions.ProviderStateLocation(System.String ConfigId,System.Nullable<System.Guid> FolderId)
 C public FolderRewind.Plugin.Abstractions.ProviderStatePatch(FolderRewind.Plugin.Abstractions.ProviderStateLocation Location,FolderRewind.Plugin.Abstractions.StateOwnerId StateOwnerId,System.Int32 ExpectedSchemaVersion,System.Int32 SchemaVersion,System.Text.Json.JsonElement Data)
@@ -148,6 +149,13 @@ C public FolderRewind.Plugin.Abstractions.SpatialScopeRequest(FolderRewind.Plugi
 C public FolderRewind.Plugin.Abstractions.SpatialScopeResult(FolderRewind.Plugin.Abstractions.BackupScopeId ScopeId,System.Collections.Generic.IReadOnlyDictionary<System.String,System.String> Parameters,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialScopeSelection> EffectiveSelections,System.Collections.Generic.IReadOnlyList<System.String> IncludePatterns,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
 C public FolderRewind.Plugin.Abstractions.SpatialScopeSelection(System.String WorldId,System.String LayerId,FolderRewind.Plugin.Abstractions.SpatialPreviewBounds Bounds)
 C public FolderRewind.Plugin.Abstractions.SpatialSubjectLocation(System.String WorldId,System.String LayerId,FolderRewind.Plugin.Abstractions.SpatialPreviewBounds Bounds)
+C public FolderRewind.Plugin.Abstractions.SpatialTransferCell(System.Int32 X,System.Int32 Y,FolderRewind.Plugin.Abstractions.SpatialTransferCellKind Kind,System.Boolean UseSource)
+C public FolderRewind.Plugin.Abstractions.SpatialTransferGroup(System.String Id,System.String Evidence,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferCell> Cells,System.Collections.Generic.IReadOnlyList<System.String> SourcePaths,System.Collections.Generic.IReadOnlyList<System.String> TargetPaths,System.Collections.Generic.IReadOnlyList<System.String> OutputPaths)
+C public FolderRewind.Plugin.Abstractions.SpatialTransferInput(System.String Identity,FolderRewind.Plugin.Abstractions.SpatialTransferWorld World,FolderRewind.Plugin.Abstractions.IMergeSourceView Files)
+C public FolderRewind.Plugin.Abstractions.SpatialTransferPlan(System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferGroup> Groups)
+C public FolderRewind.Plugin.Abstractions.SpatialTransferRequest(System.Guid OperationId,System.String PolicyVersion,FolderRewind.Plugin.Abstractions.SpatialTransferInput Source,FolderRewind.Plugin.Abstractions.SpatialTransferInput Target,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferSelection> Selections,System.Int32 MaximumGroups=64,System.Int32 MaximumCells=65536)
+C public FolderRewind.Plugin.Abstractions.SpatialTransferSelection(FolderRewind.Plugin.Abstractions.SpatialPreviewBounds Bounds,System.Boolean UseSourceForOverlap)
+C public FolderRewind.Plugin.Abstractions.SpatialTransferWorld(System.String RelativeRoot,System.String DisplayName,System.String Version,System.String Compatibility,System.String LayerId,FolderRewind.Plugin.Abstractions.SpatialPreviewBounds Bounds,System.String Seed,System.Collections.Generic.IReadOnlyList<System.String> RuntimeFiles)
 C public FolderRewind.Plugin.Abstractions.SpatialWorld(System.String Id,FolderRewind.Plugin.Abstractions.LocalizedText Name)
 C public FolderRewind.Plugin.Abstractions.StagedArtifactNode(FolderRewind.Plugin.Abstractions.ArtifactId ArtifactId,FolderRewind.Plugin.Abstractions.ArtifactStagingHandle Staging,FolderRewind.Plugin.Abstractions.ArtifactFormatRef Format,System.Int32 FormatVersion,FolderRewind.Plugin.Abstractions.RestoreStrategyId RestoreStrategyId,FolderRewind.Plugin.Abstractions.ArtifactCompleteness Completeness,FolderRewind.Plugin.Abstractions.CoreCaptureMode CoreCaptureMode,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ArtifactId> Dependencies)
 C public FolderRewind.Plugin.Abstractions.StateOwnerId(System.String value)
@@ -256,6 +264,7 @@ E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.RestoreStagingPreparatio
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.SpatialComparison=17
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.SpatialPreview=15
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.SpatialScopeSelection=18
+E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.StandaloneSpatialTransfer=21
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.StoppedSourceProtection=20
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.VersionMetadataProvider=13
 E FolderRewind.Plugin.Abstractions.PluginRuntimeState.Activating=1
@@ -281,6 +290,12 @@ E FolderRewind.Plugin.Abstractions.SpatialPreviewContentState.HasData=3
 E FolderRewind.Plugin.Abstractions.SpatialPreviewContentState.NoData=1
 E FolderRewind.Plugin.Abstractions.SpatialPreviewContentState.NoVisibleSurface=2
 E FolderRewind.Plugin.Abstractions.SpatialPreviewContentState.Unknown=0
+E FolderRewind.Plugin.Abstractions.SpatialTransferCellKind.Different=3
+E FolderRewind.Plugin.Abstractions.SpatialTransferCellKind.Equal=2
+E FolderRewind.Plugin.Abstractions.SpatialTransferCellKind.Fill=1
+E FolderRewind.Plugin.Abstractions.SpatialTransferCellKind.Locked=4
+E FolderRewind.Plugin.Abstractions.SpatialTransferCellKind.SourceAbsent=0
+E FolderRewind.Plugin.Abstractions.SpatialTransferCellKind.StorageOnly=5
 E FolderRewind.Plugin.Abstractions.StoppedSourceOperation.Apply=2
 E FolderRewind.Plugin.Abstractions.StoppedSourceOperation.Capture=0
 E FolderRewind.Plugin.Abstractions.StoppedSourceOperation.ProtectCurrentWork=1
@@ -321,6 +336,7 @@ M public abstract FolderRewind.Plugin.Abstractions.ICorrelatedTargetMatcher.Matc
 M public abstract FolderRewind.Plugin.Abstractions.IDiscoveryCapability.DiscoverAsync(FolderRewind.Plugin.Abstractions.DiscoveryRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.DiscoveryResult>
 M public abstract FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog.ResolveDefinitionId(FolderRewind.Plugin.Abstractions.DiscoveryCandidate candidate):System.String
 M public abstract FolderRewind.Plugin.Abstractions.IFilePolicyCapability.ResolveAsync(FolderRewind.Plugin.Abstractions.FilePolicyRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.FilePolicyResult>
+M public abstract FolderRewind.Plugin.Abstractions.IFolderCopyRunCoordinationCapability.CreateFolderCopySessionAsync(FolderRewind.Plugin.Abstractions.BackupRunCoordinationRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.IBackupRunCoordinationSession>
 M public abstract FolderRewind.Plugin.Abstractions.IFolderMetadataCapability.ReadAsync(FolderRewind.Plugin.Abstractions.FolderMetadataRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.FolderMetadataResult>
 M public abstract FolderRewind.Plugin.Abstractions.IFolderRewindPlugin.ActivateAsync(FolderRewind.Plugin.Abstractions.IPluginActivationContext context,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.PluginActivationResult>
 M public abstract FolderRewind.Plugin.Abstractions.IFolderRewindPlugin.DeactivateAsync(System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask
@@ -368,6 +384,13 @@ M public abstract FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability.Ins
 M public abstract FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability.RenderAsync(FolderRewind.Plugin.Abstractions.SpatialPreviewTileRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.SpatialPreviewTile>
 M public abstract FolderRewind.Plugin.Abstractions.ISpatialPreviewDemandCapability.UpdateDemandAsync(FolderRewind.Plugin.Abstractions.SpatialPreviewDemand demand,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask
 M public abstract FolderRewind.Plugin.Abstractions.ISpatialScopeSelectionCapability.ResolveSelectionAsync(FolderRewind.Plugin.Abstractions.SpatialScopeRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.SpatialScopeResult>
+M public abstract FolderRewind.Plugin.Abstractions.ISpatialTransferOutput.DeleteAsync(System.String relativePath,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask
+M public abstract FolderRewind.Plugin.Abstractions.ISpatialTransferOutput.OpenWriteAsync(System.String relativePath,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<System.IO.Stream>
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.AcquireInputAsync(System.String pinnedWorldRoot,FolderRewind.Plugin.Abstractions.SpatialTransferWorld expected,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult>
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.BuildGroupAsync(FolderRewind.Plugin.Abstractions.SpatialTransferRequest request,FolderRewind.Plugin.Abstractions.SpatialTransferGroup group,FolderRewind.Plugin.Abstractions.ISpatialTransferOutput output,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.InspectInputAsync(System.String selectedRoot,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferWorld>>
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.PlanAsync(FolderRewind.Plugin.Abstractions.SpatialTransferRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.SpatialTransferPlan>
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.VerifyGroupAsync(FolderRewind.Plugin.Abstractions.SpatialTransferRequest request,FolderRewind.Plugin.Abstractions.SpatialTransferGroup group,FolderRewind.Plugin.Abstractions.IMergeSourceView output,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask
 M public abstract FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionCapability.AcquireAsync(FolderRewind.Plugin.Abstractions.StoppedSourceProtectionRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult>
 M public abstract FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionLease.RevalidateAsync(System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionCheck>
 M public abstract FolderRewind.Plugin.Abstractions.IVersionMetadataProviderCapability.CaptureAsync(FolderRewind.Plugin.Abstractions.VersionMetadataCaptureRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.VersionMetadataCaptureResult>
@@ -667,6 +690,8 @@ P FolderRewind.Plugin.Abstractions.IRestoreStagingPreparationCapability.Supports
 P FolderRewind.Plugin.Abstractions.ISpatialComparisonCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.ISpatialScopeSelectionCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
+P FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
+P FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.PolicyVersion:System.String { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IVersionMetadataProviderCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.KnotLinkArgumentDescriptor.DefaultValue:System.String { public get; public init; }
@@ -798,6 +823,7 @@ P FolderRewind.Plugin.Abstractions.PluginCommandDescriptor.DefaultHotkey:System.
 P FolderRewind.Plugin.Abstractions.PluginCommandDescriptor.DisplayName:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginCommandDescriptor.Id:FolderRewind.Plugin.Abstractions.PluginCommandId { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginCommandDescriptor.IsGlobalHotkey:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.PluginCommandDescriptor.Tool:FolderRewind.Plugin.Abstractions.PluginToolPresentation { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginCommandId.CommandId:System.String { public get; }
 P FolderRewind.Plugin.Abstractions.PluginCommandId.PluginId:FolderRewind.Plugin.Abstractions.PluginId { public get; }
 P FolderRewind.Plugin.Abstractions.PluginCommandRequest.Arguments:System.Collections.Generic.IReadOnlyDictionary<System.String,System.Text.Json.JsonElement> { public get; public init; }
@@ -837,6 +863,8 @@ P FolderRewind.Plugin.Abstractions.PluginProgress.Message:System.String { public
 P FolderRewind.Plugin.Abstractions.PluginProgress.Stage:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginSettingsSnapshot.PluginId:FolderRewind.Plugin.Abstractions.PluginId { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginSettingsSnapshot.Values:System.Collections.Generic.IReadOnlyDictionary<System.String,System.Text.Json.JsonElement> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.PluginToolPresentation.Description:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
+P FolderRewind.Plugin.Abstractions.PluginToolPresentation.Name:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
 P FolderRewind.Plugin.Abstractions.ProviderStateDraft.Data:System.Text.Json.JsonElement { public get; public init; }
 P FolderRewind.Plugin.Abstractions.ProviderStateDraft.SchemaVersion:System.Int32 { public get; public init; }
 P FolderRewind.Plugin.Abstractions.ProviderStateDraft.StateOwnerId:FolderRewind.Plugin.Abstractions.StateOwnerId { public get; public init; }
@@ -985,6 +1013,8 @@ P FolderRewind.Plugin.Abstractions.SpatialPreviewSource.FixedInput:FolderRewind.
 P FolderRewind.Plugin.Abstractions.SpatialPreviewSource.Folder:FolderRewind.Plugin.Abstractions.FolderSnapshot { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialPreviewSource.Generation:System.Guid { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialPreviewSource.IsPartial:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialPreviewSource.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public get; }
+P FolderRewind.Plugin.Abstractions.SpatialPreviewSource.StandaloneKind:System.Nullable<FolderRewind.Plugin.Abstractions.ConfigKindRef> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialPreviewSource.WorldId:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialPreviewStatistics.Failed:System.Int32 { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialPreviewStatistics.MissingColor:System.Int32 { public get; public init; }
@@ -1030,6 +1060,37 @@ P FolderRewind.Plugin.Abstractions.SpatialScopeSelection.WorldId:System.String {
 P FolderRewind.Plugin.Abstractions.SpatialSubjectLocation.Bounds:FolderRewind.Plugin.Abstractions.SpatialPreviewBounds { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialSubjectLocation.LayerId:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialSubjectLocation.WorldId:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferCell.Kind:FolderRewind.Plugin.Abstractions.SpatialTransferCellKind { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferCell.UseSource:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferCell.X:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferCell.Y:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferGroup.Cells:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferCell> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferGroup.Evidence:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferGroup.Id:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferGroup.OutputPaths:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferGroup.SourcePaths:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferGroup.TargetPaths:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferInput.Files:FolderRewind.Plugin.Abstractions.IMergeSourceView { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferInput.Identity:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferInput.World:FolderRewind.Plugin.Abstractions.SpatialTransferWorld { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferPlan.Groups:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferGroup> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferRequest.MaximumCells:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferRequest.MaximumGroups:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferRequest.OperationId:System.Guid { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferRequest.PolicyVersion:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferRequest.Selections:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferSelection> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferRequest.Source:FolderRewind.Plugin.Abstractions.SpatialTransferInput { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferRequest.Target:FolderRewind.Plugin.Abstractions.SpatialTransferInput { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferSelection.Bounds:FolderRewind.Plugin.Abstractions.SpatialPreviewBounds { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferSelection.UseSourceForOverlap:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.Bounds:FolderRewind.Plugin.Abstractions.SpatialPreviewBounds { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.Compatibility:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.DisplayName:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.LayerId:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.RelativeRoot:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.RuntimeFiles:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.Seed:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.SpatialTransferWorld.Version:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialWorld.Id:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.SpatialWorld.Name:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
 P FolderRewind.Plugin.Abstractions.StagedArtifactNode.ArtifactId:FolderRewind.Plugin.Abstractions.ArtifactId { public get; public init; }
@@ -1098,6 +1159,7 @@ T public enum FolderRewind.Plugin.Abstractions.RestoreMode : System.Int32,System
 T public enum FolderRewind.Plugin.Abstractions.SpatialChangeKind : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.SpatialPathPresence : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.SpatialPreviewContentState : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
+T public enum FolderRewind.Plugin.Abstractions.SpatialTransferCellKind : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.StoppedSourceOperation : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.StoppedSourceState : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.WorkspaceOperationKind : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
@@ -1124,6 +1186,7 @@ T public interface FolderRewind.Plugin.Abstractions.IDiscoveryCapability : Folde
 T public interface FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog
 T public interface FolderRewind.Plugin.Abstractions.IFilePolicyCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IFixedSpatialPreviewCapability : FolderRewind.Plugin.Abstractions.IPluginCapability,FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability
+T public interface FolderRewind.Plugin.Abstractions.IFolderCopyRunCoordinationCapability : FolderRewind.Plugin.Abstractions.IBackupRunCoordinationCapability,FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IFolderMetadataCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IFolderRewindPlugin
 T public interface FolderRewind.Plugin.Abstractions.IHistoryQueryService
@@ -1157,6 +1220,8 @@ T public interface FolderRewind.Plugin.Abstractions.ISpatialInputCoverage
 T public interface FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.ISpatialPreviewDemandCapability : FolderRewind.Plugin.Abstractions.IPluginCapability,FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability
 T public interface FolderRewind.Plugin.Abstractions.ISpatialScopeSelectionCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
+T public interface FolderRewind.Plugin.Abstractions.ISpatialTransferOutput
+T public interface FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionLease : System.IAsyncDisposable
 T public interface FolderRewind.Plugin.Abstractions.IVersionMetadataProviderCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
@@ -1251,6 +1316,7 @@ T public sealed class FolderRewind.Plugin.Abstractions.PluginInvocationContext :
 T public sealed class FolderRewind.Plugin.Abstractions.PluginManifestContract : System.IEquatable<FolderRewind.Plugin.Abstractions.PluginManifestContract>
 T public sealed class FolderRewind.Plugin.Abstractions.PluginProgress : System.IEquatable<FolderRewind.Plugin.Abstractions.PluginProgress>
 T public sealed class FolderRewind.Plugin.Abstractions.PluginSettingsSnapshot : System.IEquatable<FolderRewind.Plugin.Abstractions.PluginSettingsSnapshot>
+T public sealed class FolderRewind.Plugin.Abstractions.PluginToolPresentation : System.IEquatable<FolderRewind.Plugin.Abstractions.PluginToolPresentation>
 T public sealed class FolderRewind.Plugin.Abstractions.ProviderStateDraft : System.IEquatable<FolderRewind.Plugin.Abstractions.ProviderStateDraft>
 T public sealed class FolderRewind.Plugin.Abstractions.ProviderStateLocation : System.IEquatable<FolderRewind.Plugin.Abstractions.ProviderStateLocation>
 T public sealed class FolderRewind.Plugin.Abstractions.ProviderStatePatch : System.IEquatable<FolderRewind.Plugin.Abstractions.ProviderStatePatch>
@@ -1295,6 +1361,13 @@ T public sealed class FolderRewind.Plugin.Abstractions.SpatialScopeRequest : Sys
 T public sealed class FolderRewind.Plugin.Abstractions.SpatialScopeResult : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialScopeResult>
 T public sealed class FolderRewind.Plugin.Abstractions.SpatialScopeSelection : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialScopeSelection>
 T public sealed class FolderRewind.Plugin.Abstractions.SpatialSubjectLocation : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialSubjectLocation>
+T public sealed class FolderRewind.Plugin.Abstractions.SpatialTransferCell : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialTransferCell>
+T public sealed class FolderRewind.Plugin.Abstractions.SpatialTransferGroup : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialTransferGroup>
+T public sealed class FolderRewind.Plugin.Abstractions.SpatialTransferInput : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialTransferInput>
+T public sealed class FolderRewind.Plugin.Abstractions.SpatialTransferPlan : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialTransferPlan>
+T public sealed class FolderRewind.Plugin.Abstractions.SpatialTransferRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialTransferRequest>
+T public sealed class FolderRewind.Plugin.Abstractions.SpatialTransferSelection : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialTransferSelection>
+T public sealed class FolderRewind.Plugin.Abstractions.SpatialTransferWorld : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialTransferWorld>
 T public sealed class FolderRewind.Plugin.Abstractions.SpatialWorld : System.IEquatable<FolderRewind.Plugin.Abstractions.SpatialWorld>
 T public sealed class FolderRewind.Plugin.Abstractions.StagedArtifactNode : System.IEquatable<FolderRewind.Plugin.Abstractions.StagedArtifactNode>
 T public sealed class FolderRewind.Plugin.Abstractions.StoppedSourceBoundary : System.IEquatable<FolderRewind.Plugin.Abstractions.StoppedSourceBoundary>

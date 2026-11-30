@@ -40,7 +40,8 @@ public enum PluginCapabilityKind
     SpatialComparison = 17,
     SpatialScopeSelection = 18,
     BackupRunCoordination = 19,
-    StoppedSourceProtection = 20
+    StoppedSourceProtection = 20,
+    StandaloneSpatialTransfer = 21
 }
 
 public sealed record LocalizedText(

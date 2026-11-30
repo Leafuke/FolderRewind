@@ -16,7 +16,7 @@ internal sealed class SpatialPreviewDemands
     }
     private readonly ConcurrentDictionary<(string Owner, Guid Generation), Generation> _generations = new();
     internal static string SourceIdentity(SpatialPreviewSource source) => System.Text.Json.JsonSerializer.Serialize(new object?[]
-    { source.Config.Kind, source.Config.ConfigId, source.Config.Revision, source.Folder.FolderId, Path.GetFullPath(source.Folder.Path),
+    { source.Kind, source.Config?.ConfigId, source.Config?.Revision, source.Folder.FolderId, Path.GetFullPath(source.Folder.Path),
       source.FixedInput?.Identity, source.FixedInput?.RootPath, source.FixedInput?.ContentDigest, source.IsPartial, source.CacheBudgetBytes });
     internal static bool SameTile(SpatialPreviewTileRequest a, SpatialPreviewTileRequest b)
         => a.Source.WorldId == b.Source.WorldId && a.LayerId == b.LayerId && a.OriginX == b.OriginX && a.OriginY == b.OriginY
@@ -24,7 +24,7 @@ internal sealed class SpatialPreviewDemands
         && a.ViewModeId == b.ViewModeId && a.ShowStatusOverlay == b.ShowStatusOverlay;
     internal void Open(SpatialPreviewSource source)
     {
-        var state = _generations.GetOrAdd((source.Config.Kind.OwnerId.Value, source.Generation), _ => new(source));
+        var state = _generations.GetOrAdd((source.Kind.OwnerId.Value, source.Generation), _ => new(source));
         lock (state.Gate)
         {
             ObjectDisposedException.ThrowIf(state.Closed, this);
@@ -33,12 +33,12 @@ internal sealed class SpatialPreviewDemands
     }
     internal void EnsureNotClosed(SpatialPreviewSource source)
     {
-        if (_generations.TryGetValue((source.Config.Kind.OwnerId.Value, source.Generation), out var state))
+        if (_generations.TryGetValue((source.Kind.OwnerId.Value, source.Generation), out var state))
             lock (state.Gate) ObjectDisposedException.ThrowIf(state.Closed, this);
     }
     private Generation Get(SpatialPreviewSource source)
     {
-        if (!_generations.TryGetValue((source.Config.Kind.OwnerId.Value, source.Generation), out var state)
+        if (!_generations.TryGetValue((source.Kind.OwnerId.Value, source.Generation), out var state)
             || state.Identity != SourceIdentity(source)) throw new ObjectDisposedException("Spatial preview generation");
         return state;
     }
@@ -91,7 +91,7 @@ internal sealed class SpatialPreviewDemands
     internal void Close(SpatialPreviewSource source)
     {
         // Keep a tombstone until deactivation: a delayed Describe must not reopen this identity.
-        var state = _generations.GetOrAdd((source.Config.Kind.OwnerId.Value, source.Generation), _ => new(source));
+        var state = _generations.GetOrAdd((source.Kind.OwnerId.Value, source.Generation), _ => new(source));
         lock (state.Gate) { state.Closed = true; state.Views.Clear(); }
     }
     internal void Clear(PluginId owner)

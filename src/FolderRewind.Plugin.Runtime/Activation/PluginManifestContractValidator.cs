@@ -26,6 +26,8 @@ public static class PluginManifestContractValidator
         RequireUnique(manifest.MergeProviders.Select(value => value.ProviderId), "Merge Provider");
         if (manifest.Capabilities.Contains(PluginCapabilityKind.BackupRunCoordination) && manifest.RequiredApi.Minor < 18)
             throw new InvalidDataException("Backup run coordination requires API 3.18.");
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.StandaloneSpatialTransfer) && manifest.RequiredApi.Minor < 23)
+            throw new InvalidDataException("Standalone spatial transfer requires API 3.23.");
         if (manifest.Capabilities.Contains(PluginCapabilityKind.StoppedSourceProtection) && manifest.RequiredApi.Minor < 19)
             throw new InvalidDataException("Stopped source protection requires API 3.19.");
         if (manifest.Capabilities.Any(c => c is PluginCapabilityKind.SpatialComparison or PluginCapabilityKind.SpatialScopeSelection)
@@ -165,6 +167,7 @@ public static class PluginManifestContractValidator
             .Any(preview => !manifest.ConfigKinds.Any(kind => kind.Kind == preview.Kind)))
             throw new InvalidDataException("Spatial preview Kind is not declared by the Manifest.");
         if (registrations.Capabilities.OfType<ISpatialComparisonCapability>().Select(c => c.Kind)
+            .Concat(registrations.Capabilities.OfType<IStandaloneSpatialTransferCapability>().Select(c => c.Kind))
             .Concat(registrations.Capabilities.OfType<ISpatialScopeSelectionCapability>().Select(c => c.Kind))
             .Any(kind => !manifest.ConfigKinds.Any(k => k.Kind == kind)))
             throw new InvalidDataException("Spatial workspace Kind is not declared by the Manifest.");
@@ -199,6 +202,7 @@ public static class PluginManifestContractValidator
     {
         if (capability is IBackupRunCoordinationCapability) yield return PluginCapabilityKind.BackupRunCoordination;
         if (capability is IStoppedSourceProtectionCapability) yield return PluginCapabilityKind.StoppedSourceProtection;
+        if (capability is IStandaloneSpatialTransferCapability) yield return PluginCapabilityKind.StandaloneSpatialTransfer;
         if (capability is ISpatialComparisonCapability) yield return PluginCapabilityKind.SpatialComparison;
         if (capability is ISpatialScopeSelectionCapability) yield return PluginCapabilityKind.SpatialScopeSelection;
         if (capability is IMergeProviderCapability) yield return PluginCapabilityKind.MergeProvider;

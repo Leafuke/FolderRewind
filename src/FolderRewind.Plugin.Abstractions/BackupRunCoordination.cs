@@ -34,6 +34,14 @@ public interface IBackupRunCoordinationCapability : IPluginCapability
     ValueTask<PluginCommandResult> ResetAsync(PluginInvocationContext context);
 }
 
+/// <summary>Optional copy coordination. Protect every included domain source through sealing, including
+/// stopped sources that could reopen. A running source requires a correlated, continuous freeze and thaw.</summary>
+public interface IFolderCopyRunCoordinationCapability : IBackupRunCoordinationCapability
+{
+    ValueTask<IBackupRunCoordinationSession> CreateFolderCopySessionAsync(BackupRunCoordinationRequest request,
+        PluginInvocationContext context);
+}
+
 /// <summary>
 /// The Host owns this session until terminal dispatch. Source leases only own source-local resources.
 /// Completion and disposal are idempotent; disposal without completion must not claim remote release.

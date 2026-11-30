@@ -259,7 +259,12 @@ public sealed record PluginCommandDescriptor(PluginCommandId Id, string DisplayN
 {
     public string? DefaultHotkey { get; init; }
     public bool IsGlobalHotkey { get; init; }
+
+    /// <summary>Opt in to the Tools directory. The command must accept an empty argument object without a project or folder.</summary>
+    public PluginToolPresentation? Tool { get; init; }
 }
+
+public sealed record PluginToolPresentation(LocalizedText Name, LocalizedText Description);
 public sealed record PluginCommandRequest(PluginCommandId Id, IReadOnlyDictionary<string, JsonElement> Arguments);
 public sealed record PluginCommandResult(OperationOutcome Outcome, IReadOnlyDictionary<string, JsonElement> Values, IReadOnlyList<PluginDiagnostic> Diagnostics);
 

@@ -24,8 +24,10 @@ public sealed record SpatialPreviewDemand(SpatialPreviewSource Source, Guid View
     IReadOnlyList<SpatialPreviewTileRequest> Tiles);
 
 /// <summary>Generation identifies a browsing snapshot, not an atomic filesystem snapshot. Refresh starts a new generation.</summary>
-public sealed record SpatialPreviewSource(ConfigSnapshot Config, FolderSnapshot Folder, Guid Generation)
+public sealed record SpatialPreviewSource(ConfigSnapshot? Config, FolderSnapshot Folder, Guid Generation)
 {
+    public ConfigKindRef? StandaloneKind { get; init; }
+    public ConfigKindRef Kind => Config?.Kind ?? StandaloneKind ?? throw new InvalidOperationException("Missing spatial preview provider.");
     public bool IsPartial { get; init; }
     public SpatialFixedInput? FixedInput { get; init; }
     public string? WorldId { get; init; }
