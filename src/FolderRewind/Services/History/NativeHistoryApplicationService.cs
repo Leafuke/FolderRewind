@@ -38,6 +38,22 @@ internal static partial class NativeHistoryApplicationService
         BackupService.RestoreMode requestedMode,
         CancellationToken cancellationToken = default)
     {
+        var selections = await GetSafetySnapshotSelectionsAsync(config, snapshotId, cancellationToken).ConfigureAwait(false);
+        return await RestoreSelectionsAsync(config, selections, requestedMode, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<IReadOnlyList<string>> GetSafetySnapshotRestoreTargetsAsync(
+        BackupConfig config, SafetySnapshotId snapshotId, CancellationToken cancellationToken)
+    {
+        var selections = await GetSafetySnapshotSelectionsAsync(config, snapshotId, cancellationToken).ConfigureAwait(false);
+        var targets = config.SourceFolders.Where(folder => selections.ContainsKey(Source(folder)))
+            .Select(folder => folder.Path).ToArray();
+        return targets.Length == selections.Count ? targets : [];
+    }
+
+    private static async Task<Dictionary<SourceId, VersionId>> GetSafetySnapshotSelectionsAsync(
+        BackupConfig config, SafetySnapshotId snapshotId, CancellationToken cancellationToken)
+    {
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
         await runtime.EnsureIndexCurrentAsync(cancellationToken).ConfigureAwait(false);
         var snapshot = (await runtime.Query.GetSafetySnapshotsAsync(cancellationToken).ConfigureAwait(false))
@@ -50,7 +66,7 @@ internal static partial class NativeHistoryApplicationService
                 ?? throw new InvalidOperationException("SafetySnapshot Source checkpoint is missing.");
             selections.Add(checkpoint.SourceId, checkpoint.VersionId);
         }
-        return await RestoreSelectionsAsync(config, selections, requestedMode, cancellationToken).ConfigureAwait(false);
+        return selections;
     }
 
     public static async Task<bool> ReleaseSafetySnapshotAsync(

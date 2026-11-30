@@ -294,7 +294,7 @@ namespace FolderRewind.Views
             }
             catch
             {
-                ShowOperationFailure("LogPersistence_OpenUnconfirmed");
+                ShowOperationFailure("LogPersistence_OpenFailed");
             }
         }
     }

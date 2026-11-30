@@ -67,6 +67,7 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneCredentialStore.cs" Link="Host/Services/Cloud/RcloneCredentialStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/OwnedCloudDependencyProcess.cs" Link="Host/Services/Cloud/OwnedCloudDependencyProcess.cs" />
     <Compile Include="../../src/FolderRewind/Services/Updates/AppUpdatePolicy.cs" Link="Host/Services/Updates/AppUpdatePolicy.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Updates/ReleaseNotesLocalization.cs" Link="Host/Services/Updates/ReleaseNotesLocalization.cs" />
     <Compile Include="../../src/FolderRewind/Services/Updates/AppUpdatePresentation.cs" Link="Host/Services/Updates/AppUpdatePresentation.cs" />
     <Compile Include="../../src/FolderRewind/Services/Plugins/GitHubReleaseMetadata.cs" Link="Host/Services/Plugins/GitHubReleaseMetadata.cs" />
     <Compile Include="../../src/FolderRewind/Services/Localization/LocalizedTextSelector.cs" Link="Host/Services/Localization/LocalizedTextSelector.cs" />

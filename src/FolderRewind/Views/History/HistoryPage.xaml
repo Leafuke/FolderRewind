@@ -451,14 +451,14 @@
                                                 Background="Transparent" BorderThickness="0">
                                             <FontIcon Glyph="{x:Bind IsImportant, Converter={StaticResource BoolToStarIconConverter}, Mode=OneTime}" FontSize="14" Foreground="{ThemeResource SystemControlForegroundAccentBrush}"/>
                                         </Button>
-                                        <Button x:Uid="HistoryPage_RestoreButton" Click="OnRestoreRunClick" AutomationProperties.AutomationId="{x:Bind RunId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryRunRestore}" IsEnabled="{x:Bind CanRestore, Mode=OneTime}"><FontIcon Glyph="&#xE777;" FontSize="14"/></Button>
+                                        <Button x:Uid="History_Run_RestoreButton" Click="OnRestoreRunClick" AutomationProperties.AutomationId="{x:Bind RunId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryRunRestore}" IsEnabled="{x:Bind CanRestore, Mode=OneTime}"><FontIcon Glyph="&#xE777;" FontSize="14"/></Button>
                                         <Button x:Uid="History_More" AutomationProperties.AutomationId="{x:Bind RunId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryRunMore}">
                                             <FontIcon Glyph="&#xE712;" FontSize="14"/>
                                             <Button.Flyout><MenuFlyout>
                                                 <MenuFlyoutItem x:Name="CompactRunImportant" Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuToggleImportant" Click="OnToggleRunImportantClick" Visibility="Collapsed"
                                                     AutomationProperties.AutomationId="{x:Bind RunId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryCompactRunToggleImportant}"/>
                                                 <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuComment" Click="OnEditRunCommentClick" AutomationProperties.AutomationId="{x:Bind RunId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryRunEditComment}"/>
-                                                <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_MenuDelete" Click="OnDeleteRunClick" AutomationProperties.AutomationId="{x:Bind RunId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryRunDelete}"/>
+                                                <MenuFlyoutItem Tag="{x:Bind Mode=OneTime}" x:Uid="History_Run_Hide" Click="OnDeleteRunClick" AutomationProperties.AutomationId="{x:Bind RunId, Converter={StaticResource AutomationIdConverter}, ConverterParameter=HistoryRunDelete}"/>
                                             </MenuFlyout></Button.Flyout>
                                         </Button>
                                     </StackPanel>

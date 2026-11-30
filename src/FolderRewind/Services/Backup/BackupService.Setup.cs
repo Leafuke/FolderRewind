@@ -38,6 +38,8 @@ public static partial class BackupService
             var warnings = OperationDiagnosticFormatter.CaptureWarnings(executed?.WarningDiagnostics ?? [], fact?.Diagnostics ?? []);
             var diagnostics = (fact?.Diagnostics.Where(d => d.Severity == HistoryDiagnosticSeverity.Error).Select(d => d.Code) ?? [])
                 .Concat(string.IsNullOrWhiteSpace(executed?.ErrorMessage) ? [] : new[] { executed.ErrorMessage })
+                .Concat(outcome == SetupSourceOutcome.NeedsRecovery && result.Outcome == OperationOutcome.RecoveryRequired
+                    && result.RecoveryMessage is { Length: > 0 } recoveryMessage ? [recoveryMessage] : [])
                 .ToArray();
             return new SetupSourceResult(folder.Id, folder.DisplayName, outcome, fact?.VersionId?.ToString(),
                 version?.CaptureScope == CaptureScope.PartialSource, diagnostics) { WarningDiagnostics = warnings };

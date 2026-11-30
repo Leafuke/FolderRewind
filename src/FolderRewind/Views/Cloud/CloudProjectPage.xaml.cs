@@ -143,7 +143,7 @@ public sealed partial class CloudProjectPage : Page
     }
     private async void OnInitializeMissing(object s, RoutedEventArgs e)
     {
-        if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudJob_AbandonTitle"), I18n.GetString("CloudJob_InitializeMissingDescription"), I18n.GetString("Common_Confirm"), XamlRoot)) await Run(ViewModel.InitializeMissingAdmissionAsync);
+        if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudJob_InitializeMissingTitle"), I18n.GetString("CloudJob_InitializeMissingDescription"), I18n.GetString("Common_Confirm"), XamlRoot)) await Run(ViewModel.InitializeMissingAdmissionAsync);
     }
     private void OnRecovery(object s, RoutedEventArgs e) => NavigationService.NavigateTo("CloudRecovery", new CloudSetupNavigationParameter(ViewModel.ProjectId, Intent: CloudSetupIntent.Recover));
 }

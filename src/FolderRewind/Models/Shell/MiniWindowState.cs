@@ -15,6 +15,8 @@ namespace FolderRewind.Models
         BackupDone = 3,
         /// <summary>备份失败，丝带红色</summary>
         BackupFailed = 4,
+        BackupDoneWithWarnings = 5,
+        BackupNeedsConfirmation = 6,
     }
 
     /// <summary>

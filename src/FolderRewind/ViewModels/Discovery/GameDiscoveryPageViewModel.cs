@@ -1229,6 +1229,7 @@ public sealed class GameDiscoveryResourceItem : FolderRewind.Models.ObservableOb
             {
                 "save" => I18n.GetString("GameDiscovery_ResourceTag_Save"),
                 "config" => I18n.GetString("GameDiscovery_ResourceTag_Config"),
+                "data" => I18n.GetString("GameDiscovery_ResourceTag_Data"),
                 "other" => I18n.GetString("GameDiscovery_ResourceTag_Other"),
                 _ => tag
             }));

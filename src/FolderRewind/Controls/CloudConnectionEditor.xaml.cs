@@ -64,6 +64,8 @@ public sealed partial class CloudConnectionEditor : UserControl
         CredentialImportHelp.Text = I18n.GetString(ViewModel.IsReauthenticating ? "CloudReauth_ImportHelp.Text" : "CloudWizard_ImportHelp.Text");
         CredentialImportButton.Content = I18n.GetString(ViewModel.IsReauthenticating ? "CloudReauth_Import.Content" : "CloudWizard_ImportNew.Content");
         OpenListAccountHelp.Visibility = ManagementButton.Visibility = Show(method == 0);
+        OpenListAccountHelp.Text = I18n.GetString(ViewModel.RecoveryMode
+            ? "CloudWizard_OpenListReadOnlyAccountHelp" : "CloudWizard_OpenListAccountHelp.Text");
         LocationPanel.Visibility = Show(step == 3); SuggestFolder.Visibility = Show(!ViewModel.RecoveryMode && !ViewModel.IsReauthenticating && method == 0);
         AdvancedPath.Visibility = AdvancedPathHelp.Visibility = Show(method == 2);
         RelativePath.Visibility = Show(method != 2);

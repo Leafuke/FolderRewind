@@ -374,7 +374,16 @@ public sealed class BackupSetupViewModel : ViewModelBase
                 var outcome = result?.Outcome;
                 var status = !_backupAttempted ? "Setup_ResultWaiting" : outcome is null ? "Setup_OutcomeFailed" : "Setup_Outcome" + outcome;
                 var warnings = result is null ? string.Empty : OperationDiagnosticFormatter.Summary(result.WarningDiagnostics);
-                if (result?.Outcome == SetupSourceOutcome.Captured && result.WarningDiagnostics.Count > 0) status = "Setup_OutcomeCapturedWithWarnings";
+                if (result is { Outcome: SetupSourceOutcome.NeedsRecovery }
+                    && result.WarningDiagnostics.Any(warning => warning is
+                        { Owner: "folderrewind.core", Capability: "Backup", Code: "backup.history_recovery_required" }))
+                {
+                    status = "Setup_OutcomeCommittedNeedsRecovery";
+                }
+                else if (result is { Outcome: SetupSourceOutcome.Captured } && result.WarningDiagnostics.Count > 0)
+                {
+                    status = "Setup_OutcomeCapturedWithWarnings";
+                }
                 var details = result is null ? _errors.GetValueOrDefault(project.Id, string.Empty)
                     : string.Join(Environment.NewLine + Environment.NewLine, new[]
                     {

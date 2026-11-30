@@ -216,7 +216,9 @@ public static partial class BackupService
                 if (result.CancellationCleanupFailed)
                     reasons.Add(I18n.GetString("BackupTasks_RunCancelCleanupFailed"));
                 var impact = I18n.GetString(committed ? "Product_HistoryCreated" : result.HistoryRecoveryRequired ? "Product_HistoryUncertain" : "Product_HistoryNotCreated");
-                if (result.HistoryRecoveryRequired) impact += Environment.NewLine + I18n.GetString("OperationDiagnostic_BackupHistoryRecovery");
+                if (result.HistoryRecoveryRequired)
+                    impact += Environment.NewLine + I18n.GetString(result.Outcome == OperationOutcome.RecoveryRequired
+                        ? "Setup_RecoveryHelp" : "OperationDiagnostic_BackupHistoryRecovery");
                 var summary = reasons.FirstOrDefault() ?? I18n.GetString("NotificationCenter_Result_" + statusKey);
                 // For a standalone source the first reason is already displayed as the summary.
                 var additionalReasons = _total == 1 && !canceled && result.Outcome != OperationOutcome.NoChanges

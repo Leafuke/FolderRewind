@@ -23,7 +23,7 @@ namespace FolderRewind.Services
         }
         internal static GitHubReleaseService.GitHubLatestReleaseResult? Metadata { get; private set; }
         internal static DateTimeOffset? CheckedUtc { get; private set; }
-        internal static string ReleaseNotes => Metadata is { } release ? ExtractLocalizedReleaseNotes(release.Body, IsChineseUi()) : "";
+        internal static string ReleaseNotes => Metadata is { } release ? ReleaseNotesLocalization.Select(release.Body, IsChineseUi()) : "";
         internal static event Action? Changed;
 
         internal static Task CheckAsync(bool manual, CancellationToken ct = default)
@@ -69,7 +69,7 @@ namespace FolderRewind.Services
             var decision = AppUpdatePolicy.Resolve(release, AppRuntimeInfo.GetApplicationVersion(),
                 AppDistributionService.GetCurrentChannel(), RuntimeInformation.OSArchitecture, out reason);
             return decision is null ? null : new UpdateCheckResult(decision, release.ReleaseName,
-                ExtractLocalizedReleaseNotes(release.Body, IsChineseUi()), release.OfficialMetadata);
+                ReleaseNotesLocalization.Select(release.Body, IsChineseUi()), release.OfficialMetadata);
         }
 
         internal static void Restore(GitHubReleaseService.GitHubLatestReleaseResult release, DateTimeOffset fetched)
@@ -111,28 +111,6 @@ namespace FolderRewind.Services
             {
                 return true;
             }
-        }
-
-        private static string ExtractLocalizedReleaseNotes(string? body, bool isChinese)
-        {
-            if (string.IsNullOrWhiteSpace(body)) return string.Empty;
-
-            var separator = body.IndexOf("\n---\n", StringComparison.Ordinal);
-            if (separator < 0)
-            {
-                separator = body.IndexOf("\r\n---\r\n", StringComparison.Ordinal);
-            }
-
-            if (separator < 0)
-            {
-                return body.Trim();
-            }
-
-            var upper = body[..separator].Trim();
-            var lowerStart = body.IndexOf('\n', separator + 1);
-            var lower = lowerStart >= 0 ? body[(lowerStart + 1)..].Trim() : string.Empty;
-
-            return isChinese ? upper : lower;
         }
 
         internal sealed class UpdateCheckResult

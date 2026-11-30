@@ -90,15 +90,8 @@ namespace FolderRewind.Services
                 return state;
             }
 
-            try
-            {
-                var startupTask = await StartupTask.GetAsync(StartupTaskId);
-                return startupTask.State;
-            }
-            catch
-            {
-                return StartupTaskState.Disabled;
-            }
+            var startupTask = await StartupTask.GetAsync(StartupTaskId);
+            return startupTask.State;
         }
 
         private static bool SetClassicStartup(bool enable)

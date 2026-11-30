@@ -54,6 +54,8 @@ internal sealed class MiniWindowViewModel : ViewModelBase, IDisposable
             MiniWindowVisualState.Changed => "MiniWindow_Tip_Changed",
             MiniWindowVisualState.BackingUp => "MiniWindow_Tip_BackingUp",
             MiniWindowVisualState.BackupDone => "MiniWindow_Tip_Done",
+            MiniWindowVisualState.BackupDoneWithWarnings => "MiniWindow_Tip_DoneWithWarnings",
+            MiniWindowVisualState.BackupNeedsConfirmation => "MiniWindow_Tip_NeedsConfirmation",
             MiniWindowVisualState.BackupFailed => "MiniWindow_Tip_Failed",
             _ => "MiniWindow_Tip_Normal"
         }));

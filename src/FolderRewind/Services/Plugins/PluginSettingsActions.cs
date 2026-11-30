@@ -266,10 +266,17 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
                 "Plugins_DeleteDataPreview",
                 preview.SettingsCount,
                 preview.ProviderStateLocationCount,
-                preview.DataPath,
-                preview.AffectedArtifactIds.Count),
+                preview.DataPath),
             TextWrapping = TextWrapping.Wrap
         });
+        if (preview.AffectedArtifactIds.Count > 0)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = I18n.Format("Plugins_UninstallHistoryWarning", preview.AffectedArtifactIds.Count),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
         content.Children.Add(confirmation);
         var dialog = new ContentDialog
         {
@@ -311,14 +318,24 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
 
         try
         {
-            await PluginService.CheckAllPluginUpdatesAsync(respectAutoCheckSetting: false);
+            var result = await PluginService.RefreshPluginUpdateStatusAsync(_token);
+            if (result is null)
+            {
+                await ShowMessageAsync(rl.GetString("PluginService_CheckUpdatesTitle"),
+                    rl.GetString("PluginService_UpdateCheckUnavailable"));
+                return;
+            }
 
-            var hasUpdates = ViewModel.InstalledPlugins.Any(p => p.HasUpdate && !string.IsNullOrWhiteSpace(p.UpdateDownloadUrl));
-            await ShowMessageAsync(
-                rl.GetString("Common_Done"),
-                hasUpdates
-                    ? rl.GetString("PluginService_UpdatesAvailable")
-                    : rl.GetString("PluginService_NoUpdatesAvailable"));
+            var message = rl.GetString(result switch
+            {
+                { Compared: 0 } => "PluginService_NoComparablePlugins",
+                { Updates: > 0 } => "PluginService_UpdatesAvailable",
+                _ => "PluginService_NoUpdatesAvailable"
+            });
+            if (result.FromCache)
+                message = I18n.Format("PluginService_UpdateCheckFromCache", message);
+
+            await ShowMessageAsync(rl.GetString("PluginService_CheckUpdatesTitle"), message);
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { throw; }
         catch (Exception ex)

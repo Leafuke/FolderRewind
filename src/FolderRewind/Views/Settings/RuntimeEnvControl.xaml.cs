@@ -125,15 +125,6 @@ namespace FolderRewind.Views.Settings
             }
         }
 
-        private void OnAutoDownloadMissingCloudBackupsBeforeRestoreToggled(object sender, RoutedEventArgs e)
-        {
-            if (!_presentation.CanEdit) return;
-            if (sender is ToggleSwitch ts)
-            {
-                ViewModel.HandleAutoDownloadMissingCloudBackupsBeforeRestoreToggled(ts.IsOn);
-            }
-        }
-
         private void OnAppUpdateSourceSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_presentation.CanEdit) return;

@@ -726,9 +726,26 @@ public sealed partial class HistoryPageViewModel
     {
         var config = _currentConfig;
         if (config is null || !item.CanRestore || !await VerifyPasswordIfRequiredAsync(config, token)) return;
+        var folder = config.SourceFolders.FirstOrDefault(source => Guid.TryParse(source.Id, out var id) && id == item.SourceId.Value);
+        if (folder is null || item.VersionId is not { } versionId)
+        {
+            ShowInteractionWarning(I18n.GetString("Restore_NotReady"));
+            return;
+        }
+
+        var scope = await NativeHistoryApplicationService.GetRestoreCaptureScopeAsync(config, item.SourceId, versionId, token);
+        if (scope is null)
+        {
+            ShowInteractionWarning(I18n.GetString("Restore_NotReady"));
+            return;
+        }
+
+        var partial = scope == CaptureScope.PartialSource;
+        var impact = I18n.GetString(partial ? "History_Restore_OverwriteImpact" : "History_Restore_CleanImpact");
+        var safety = I18n.GetString(config.Archive.BackupBeforeRestore ? "Restore_SafetyEnabled" : "Restore_SafetyDisabled");
         if (!await _interactions.ConfirmAsync(I18n.GetString("History_Run_RestoreSource"),
-            I18n.Format("History_Run_RestoreSourceConfirm", item.Name, item.VersionDisplay, item.BranchName),
-            I18n.GetString("Common_Ok"), true, token)) return;
+            I18n.Format("History_Run_RestoreSourceConfirm", item.Name, item.VersionDisplay, item.BranchName, folder.Path, impact, safety),
+            I18n.GetString(partial ? "Restore_Overwrite" : "History_RestoreConfirm_Primary"), true, token)) return;
         if (NotificationOperationScope.Current is { } notification)
             notification.Target = notification.Target with { ConfigId = config.Id, FolderId = item.SourceId.ToString(), RunId = item.RunId.ToString() };
         var result = await NativeHistoryApplicationService.RestoreRunAsync(config, item.RunId,
@@ -825,7 +842,7 @@ public sealed partial class HistoryPageViewModel
                     _ = await _interactionController.ConfirmAndExecuteAsync(
                         I18n.GetString("History_Run_DeleteTitle"),
                         I18n.GetString("History_Run_DeleteContent"),
-                        I18n.GetString("Common_Delete"),
+                        I18n.GetString("History_Run_HideConfirmButton"),
                         _ => DeleteRunAsync(item),
                         I18n.GetString("History_Run_DeleteFailed"),
                         true,
@@ -870,7 +887,7 @@ public sealed partial class HistoryPageViewModel
                 I18n.GetString("History_DeleteConfirm_Title"),
                 string.IsNullOrWhiteSpace(localDeletionBlocker)
                     ? I18n.Format("History_DeleteConfirm_Content", item.FileName)
-                    : $"{I18n.Format("History_DeleteConfirm_Content", item.FileName)}\n{localDeletionBlocker}",
+                    : $"{I18n.Format("History_DeleteConfirm_Content", item.FileName)}\n\n{localDeletionBlocker}",
                 options,
                 I18n.GetString("History_Rewrite_Continue"),
                 InitialValue: item.HasLocalFile && string.IsNullOrWhiteSpace(localDeletionBlocker)
@@ -964,7 +981,7 @@ public sealed partial class HistoryPageViewModel
 
                 var cleared = await _interactionController.ConfirmAndExecuteAsync(
                     I18n.GetString("History_ClearMissingConfirm_Title"),
-                    I18n.Format("History_ClearMissingConfirm_Content", count),
+                    I18n.GetString("History_ClearMissingConfirm_Content"),
                     I18n.GetString("History_ClearMissingConfirm_Primary"),
                     async _ => await ClearMissingEntriesAsync() >= 0,
                     I18n.GetString("Common_Failed"),
@@ -1026,7 +1043,7 @@ public sealed partial class HistoryPageViewModel
                 if (ActiveSafetySnapshots.Count == 0)
                 {
                     _interactions.Notify(
-                        HistoryNotificationKind.Warning,
+                        HistoryNotificationKind.Info,
                         I18n.GetString("History_SafetySnapshot_None"));
                     return;
                 }
@@ -1039,7 +1056,8 @@ public sealed partial class HistoryPageViewModel
                             .Select(item => new HistoryChoiceOption(item.SnapshotId.ToString(), item.DisplayName))
                             .ToArray(),
                         I18n.GetString("History_SafetySnapshot_RestorePrimary"),
-                        I18n.GetString("History_SafetySnapshot_ReleaseSecondary")),
+                        I18n.GetString("History_SafetySnapshot_ReleaseSecondary"),
+                        IsDestructive: true),
                     token);
                 var snapshot = ActiveSafetySnapshots.FirstOrDefault(
                     item => string.Equals(item.SnapshotId.ToString(), result.Value, StringComparison.Ordinal));
@@ -1054,6 +1072,20 @@ public sealed partial class HistoryPageViewModel
                     {
                         return;
                     }
+                    var targets = await NativeHistoryApplicationService.GetSafetySnapshotRestoreTargetsAsync(config, snapshot.SnapshotId, token);
+                    if (targets.Count == 0)
+                    {
+                        ShowInteractionWarning(I18n.GetString("Restore_NotReady"));
+                        return;
+                    }
+
+                    if (!await _interactions.ConfirmAsync(I18n.GetString("History_SafetySnapshot_RestoreTitle"),
+                        I18n.Format("History_SafetySnapshot_RestoreConfirm", snapshot.DisplayName, string.Join("\n", targets)),
+                        I18n.GetString("History_RestoreConfirm_Primary"), true, token))
+                    {
+                        return;
+                    }
+
                     var restore = await RestoreSafetySnapshotAsync(snapshot);
                     if (restore?.Succeeded != true)
                     {
@@ -1063,6 +1095,13 @@ public sealed partial class HistoryPageViewModel
                 }
                 else if (result.Outcome == HistoryInteractionOutcome.Secondary)
                 {
+                    if (!await _interactions.ConfirmAsync(I18n.GetString("History_SafetySnapshot_ReleaseTitle"),
+                        I18n.Format("History_SafetySnapshot_ReleaseConfirm", snapshot.DisplayName),
+                        I18n.GetString("History_SafetySnapshot_ReleaseConfirmButton"), true, token))
+                    {
+                        return;
+                    }
+
                     if (!await ReleaseSafetySnapshotAsync(snapshot))
                     {
                         ShowInteractionWarning(I18n.GetString("History_SafetySnapshot_AlreadyReleased"));

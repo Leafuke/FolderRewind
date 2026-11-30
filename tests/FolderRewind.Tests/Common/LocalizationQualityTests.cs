@@ -22,6 +22,25 @@ public sealed class LocalizationQualityTests
     }
 
     [TestMethod]
+    [DataRow("GameDiscovery_BroadRootConfirm_Content")]
+    [DataRow("FolderManager_SourceDestinationOverlap_Content")]
+    public void PathListsStartOnANewLineInBothLanguages(string key)
+    {
+        var strings = Path.Combine(FindRepositoryRoot(), "src", "FolderRewind", "Strings");
+        foreach (var language in new[] { "zh-CN", "en-US" })
+        {
+            var resource = XDocument.Load(Path.Combine(strings, language, "Resources.resw"))
+                .Root!.Elements("data").Single(element => (string?)element.Attribute("name") == key);
+            var template = resource.Element("value")!.Value;
+            var paths = "first-path\nsecond-path";
+            var text = string.Format(CultureInfo.InvariantCulture, template, paths);
+
+            Assert.IsTrue(text.EndsWith("\n" + paths, StringComparison.Ordinal), $"{language}: {key}");
+            Assert.IsFalse(text.Contains(@"\n", StringComparison.Ordinal), $"{language}: {key}");
+        }
+    }
+
+    [TestMethod]
     public void ResourceValueCannotAlsoBeAPropertyScope()
     {
         var strings = Path.Combine(FindRepositoryRoot(), "src", "FolderRewind", "Strings");

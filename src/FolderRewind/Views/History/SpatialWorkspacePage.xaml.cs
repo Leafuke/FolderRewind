@@ -300,7 +300,10 @@ public sealed partial class SpatialWorkspacePage : Page
         }
         OnBack(sender, e);
     }
-    private void OnBack(object sender, RoutedEventArgs e) { if (Frame.CanGoBack) Frame.GoBack(); }
+    private Visibility DownloadReturnVisibility(bool needsDownload)
+        => needsDownload && Frame?.CanGoBack == true ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnBack(object sender, RoutedEventArgs e) { if (Frame?.CanGoBack == true) Frame.GoBack(); }
     private void OnToggleList(object sender, RoutedEventArgs e) => Workspace.IsPaneOpen = !Workspace.IsPaneOpen;
     private async void OnBatchScope(object sender, RoutedEventArgs e)
     { if (sender is CheckBox box) await GuardAsync(() => ViewModel.ChangeBatchModeAsync(box.IsChecked != false)); }

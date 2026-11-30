@@ -14,7 +14,7 @@ namespace FolderRewind.Services;
 internal interface IFolderManagerInteractionService
 {
     Task MessageAsync(string title, string message, CancellationToken token);
-    Task<bool> ConfirmAsync(string title, string message, CancellationToken token, bool destructive = false);
+    Task<bool> ConfirmAsync(string title, string message, CancellationToken token, bool destructive = false, string? primaryButtonText = null);
     Task<IReadOnlyList<ManagedFolder>?> ChooseDiscoveredAsync(IReadOnlyList<ManagedFolder> candidates, IReadOnlyList<ManagedFolder> existing, CancellationToken token);
     Task<string?> PickFolderAsync(string identifier, CancellationToken token);
     Task<string?> PickIconAsync(CancellationToken token);
@@ -29,8 +29,8 @@ internal sealed class FolderManagerInteractionService(Func<XamlRoot?> root) : IF
 {
     public Task MessageAsync(string title, string message, CancellationToken token)
         => AppDialogService.Default.ShowMessageAsync(title, message, root(), cancellationToken: token);
-    public Task<bool> ConfirmAsync(string title, string message, CancellationToken token, bool destructive = false)
-        => AppDialogService.Default.ConfirmAsync(title, message, I18n.GetString("Common_Confirm"), root(), destructive, token);
+    public Task<bool> ConfirmAsync(string title, string message, CancellationToken token, bool destructive = false, string? primaryButtonText = null)
+        => AppDialogService.Default.ConfirmAsync(title, message, primaryButtonText ?? I18n.GetString("Common_Confirm"), root(), destructive, token);
     public async Task<IReadOnlyList<ManagedFolder>?> ChooseDiscoveredAsync(IReadOnlyList<ManagedFolder> candidates, IReadOnlyList<ManagedFolder> existing, CancellationToken token)
     {
         var list = new StackPanel { Spacing = 8 };

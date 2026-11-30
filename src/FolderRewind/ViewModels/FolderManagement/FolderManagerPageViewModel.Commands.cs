@@ -211,6 +211,14 @@ public sealed partial class FolderManagerPageViewModel
         var destination = Path.Combine(folder.Path, "icon.png");
         var bytes = await File.ReadAllBytesAsync(source, token);
         var original = File.Exists(destination) ? await File.ReadAllBytesAsync(destination, token) : null;
+        if (original is not null && !await _interaction.ConfirmAsync(
+            I18n.GetString("FolderManager_ReplaceCover_Title"),
+            I18n.Format("FolderManager_ReplaceCover_Content", destination), token, destructive: true,
+            primaryButtonText: I18n.GetString("FolderManager_ReplaceCover_Button")))
+        {
+            return;
+        }
+
         var previousPath = folder.CoverImagePath;
         token.ThrowIfCancellationRequested();
         try

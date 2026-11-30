@@ -138,9 +138,13 @@ public sealed class MigrationWizardArchiveItem : ObservableObject
         var existing = _candidates.FindIndex(c => c.Path == candidate.Path && c.Sha256 == candidate.Sha256);
         if (existing >= 0) { SelectedIndex = existing; return; }
         _candidates.Add(candidate);
-        Options.Add(candidate.Path + " · " + (candidate.Size / 1024d / 1024d).ToString("0.##") + " MB · "
-            + I18n.GetString(candidate.IdentityVerified ? "Migration_HashMatched" : candidate.ArchiveVerified ? "MigrationWizard_ArchiveVerified" : "MigrationWizard_ArchiveUnverified")
-            + (candidate.ModifiedAtUtc is { } modified ? " · " + modified.LocalDateTime.ToString("g") : ""));
+        var status = I18n.GetString(candidate.IdentityVerified ? "Migration_HashMatched"
+            : candidate.ArchiveVerified ? "MigrationWizard_ArchiveVerified" : "MigrationWizard_ArchiveUnverified");
+        var summary = I18n.Format("MigrationWizard_ArchiveOption", candidate.Path,
+            UserDisplayFormatter.Number(candidate.Size / 1024d / 1024d, 2), status);
+        Options.Add(candidate.ModifiedAtUtc is { } modified
+            ? I18n.Format("MigrationWizard_ArchiveOptionWithTime", summary, UserDisplayFormatter.ShortDateTime(modified.LocalDateTime))
+            : summary);
         SelectedIndex = _candidates.Count - 1;
     }
     internal MigrationArchiveSelection? Capture() => SelectedIndex >= 0 && SelectedIndex < _candidates.Count
