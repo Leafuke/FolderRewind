@@ -14,13 +14,19 @@ public sealed record DirectoryObjectIdentity(ulong Volume, ulong Low, ulong High
 public sealed class DirectoryPathLease : IDisposable
 {
     private readonly bool _allowNetwork;
+    private readonly bool _copyPath;
     private readonly List<SafeFileHandle> _handles = [];
     private readonly HashSet<DirectoryObjectIdentity> _resolving = [];
     public string PhysicalPath { get; }
     public DirectoryObjectIdentity Identity { get; }
     public DirectoryPathLease(string directory, bool protectFinal = true, bool allowNetwork = true)
+        : this(directory, protectFinal, allowNetwork, copyPath: false) { }
+
+    /// <summary>Copy paths allow Cloud Files placeholders but reject redirections at every component.</summary>
+    public DirectoryPathLease(string directory, bool protectFinal, bool allowNetwork, bool copyPath)
     {
         _allowNetwork = allowNetwork;
+        _copyPath = copyPath;
         if (!OperatingSystem.IsWindows())
         {
             directory = Path.GetFullPath(directory);
@@ -53,8 +59,9 @@ public sealed class DirectoryPathLease : IDisposable
                 var attributes = Attributes(handle);
                 var identity = Identify(handle);
                 if (!identity.Directory) throw new IOException("Directory binding is not a directory: " + current);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                if ((attributes & FileAttributes.ReparsePoint) != 0 && !(_copyPath && IsCloudPlaceholder(handle)))
                 {
+                    if (_copyPath) throw new IOException("Copy directory is redirected: " + current);
                     // 禁止链接入口写入/改名，连同目标路径一起保护，不能只固定最终目录。
                     var pinned = Open(current, 0x81, 1);
                     _handles.Add(pinned);
@@ -81,6 +88,16 @@ public sealed class DirectoryPathLease : IDisposable
         }
         throw new IOException("Directory binding is empty.");
     }
+    public static bool IsCloudPlaceholder(SafeFileHandle handle)
+    {
+        if (!GetFileInformationByHandleEx(handle, 9, out AttributeTagInfo info, 8))
+            throw new IOException("Cannot inspect reparse tag.", new Win32Exception(Marshal.GetLastWin32Error()));
+        // IO_REPARSE_TAG_CLOUD and its 15 documented variants are not name surrogates.
+        return (info.ReparseTag & 0xFFFF0FFFu) == 0x9000001Au;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct AttributeTagInfo { internal uint Attributes, ReparseTag; }
+    [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int kind, out AttributeTagInfo info, uint size);
     private static string ReadTarget(SafeFileHandle handle, string entry)
     {
         var buffer = new byte[16 * 1024];
@@ -150,7 +167,7 @@ public sealed class DirectoryPathLease : IDisposable
     }
     private static DirectoryObjectIdentity Identify(SafeFileHandle handle)
     {
-        if (!GetFileInformationByHandleEx(handle, 18, out var id, (uint)Marshal.SizeOf<FileIdInfo>())
+        if (!GetFileInformationByHandleEx(handle, 18, out FileIdInfo id, (uint)Marshal.SizeOf<FileIdInfo>())
             || !GetFileInformationByHandle(handle, out var info))
             throw new IOException("Cannot identify storage directory.", new Win32Exception(Marshal.GetLastWin32Error()));
         return new(id.Volume, id.Low, id.High, (info.Attributes & (uint)FileAttributes.Directory) != 0);

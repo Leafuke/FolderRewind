@@ -10,6 +10,13 @@ namespace FolderRewind.Services
         Internal = 5
     }
 
+    public sealed record FolderCopyConflict(string RelativePath, string ObservedTargetDigest, string DestinationPath)
+    {
+        public required string ConfigId { get; init; }
+        public required string FolderId { get; init; }
+        public required string SourceRoot { get; init; }
+    }
+
     public sealed class BackupInvocationOptions
     {
         public BackupInvocationSource Source { get; init; } = BackupInvocationSource.Unknown;
@@ -19,6 +26,8 @@ namespace FolderRewind.Services
         public bool Protect { get; init; }
         public bool RequestSemanticCheckpoint { get; init; }
         internal BackupConfigurationHandoff? ConfigurationHandoff { get; init; }
+        internal bool VerifyFolderCopy { get; init; }
+        internal FolderCopyConflict? ResolveFolderCopyConflict { get; init; }
         internal bool ForceFullCapture { get; init; }
         internal System.Collections.Generic.IReadOnlyDictionary<History.Domain.SourceId, History.Application.HistoryRestoreSourceBinding>? PhysicalSourceBindings { get; init; }
 

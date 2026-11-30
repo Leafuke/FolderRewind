@@ -17,7 +17,10 @@ namespace FolderRewind.History.Storage;
 internal sealed record HistoryStorageSource(SourceId Id, string DisplayName, string Path);
 internal sealed record HistoryStorageProject(HistoryConfigId Id, string Name, string BackupRoot,
     HistoryRepositoryPaths Repository, IReadOnlyList<HistoryStorageSource> Sources, string? StoredConfigId = null,
-    string? ConfigDirectory = null);
+    string? ConfigDirectory = null)
+{
+    internal IReadOnlyList<string>? FolderCopySlots { get; init; }
+}
 internal sealed record HistoryStorageConflict(string Path, HistoryStorageProject Project, bool OwnershipUnknown);
 internal sealed class HistoryStorageConflictException(HistoryStorageConflict conflict)
     : IOException(conflict.OwnershipUnknown ? "Local backup ownership could not be verified." : "Another project or source owns the local backup storage.")
@@ -124,7 +127,7 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
             if (!own || source is not null)
                 foreach (var slot in StorageSlots(project, own ? source : null, includeProjectSlots: !own))
                     Compare(project, slot, targets);
-            if (!includeRegistrations || own && !includeOwnRegistrations) continue;
+            if (project.FolderCopySlots is not null || !includeRegistrations || own && !includeOwnRegistrations) continue;
             if (Exists(project.Repository.LocalStateRoot))
             {
                 using var store = new LocalReplicaCatalogStore(project.Id, Path.Combine(project.Repository.LocalStateRoot, "replicas.json"));
@@ -181,6 +184,11 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
     private static IEnumerable<string> StorageSlots(HistoryStorageProject project, SourceId? skip, bool includeProjectSlots)
     {
         if (!Path.IsPathFullyQualified(project.BackupRoot)) yield break;
+        if (project.FolderCopySlots is { } copySlots)
+        {
+            foreach (var slot in copySlots) yield return slot;
+            yield break;
+        }
         foreach (var source in project.Sources.Where(s => s.Id != skip))
             if (BackupStoragePathService.TryResolveBackupStoragePaths(project.BackupRoot, source.DisplayName, source.Path, out _, out var archive, out var metadata))
             {
