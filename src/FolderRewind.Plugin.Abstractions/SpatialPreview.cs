@@ -102,3 +102,11 @@ public sealed record SpatialPreviewPointRequest(SpatialPreviewSource Source, str
 }
 public sealed record SpatialPreviewPoint(IReadOnlyList<FolderMetadataField> Fields,
     IReadOnlyList<PluginDiagnostic> Diagnostics);
+
+/// <summary>Opt-in standalone tools for browsing a live folder and comparing two Host-owned fixed inputs.</summary>
+public interface IStandaloneSpatialInspector : IFixedSpatialPreviewCapability
+{
+    ValueTask<FolderMetadataResult> InspectFolderAsync(string worldRoot, PluginInvocationContext context);
+    ValueTask<StoppedSourceProtectionResult> ProtectComparisonInputAsync(string worldRoot, PluginInvocationContext context);
+    IReadOnlyList<string> ExcludedRuntimeFiles { get; }
+}

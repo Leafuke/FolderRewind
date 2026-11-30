@@ -14,7 +14,14 @@ public sealed record DiscoveryRequest(IReadOnlyList<string> UserRoots)
     public bool IncludeKnownLocations { get; init; }
 }
 public sealed record DiscoveryResult(IReadOnlyList<DiscoveryCandidate> Candidates, IReadOnlyList<PluginDiagnostic> Diagnostics);
-public sealed record DiscoveryCandidate(string CandidateId, string DisplayName, IReadOnlyList<ConfigDraft> ConfigDrafts);
+public sealed record DiscoveryCandidate(string CandidateId, string DisplayName, IReadOnlyList<ConfigDraft> ConfigDrafts)
+{
+    public string? InstanceRoot { get; init; }
+    public string? CollectionRoot { get; init; }
+}
+
+/// <summary>Opt in to interactive browsing of all discovery candidates, including managed ones.</summary>
+public interface IBrowsableDiscoveryCatalog : IDiscoveryDefinitionCatalog { }
 
 /// <summary>
 /// Optional metadata extension implemented by an <see cref="IDiscoveryCapability" />
@@ -86,7 +93,10 @@ public sealed record ConfigDraft(
 public sealed record FolderDraft(
     string Path,
     string DisplayName,
-    IReadOnlyDictionary<StateOwnerId, ProviderStateDraft> ProviderStates);
+    IReadOnlyDictionary<StateOwnerId, ProviderStateDraft> ProviderStates)
+{
+    public bool IsAuxiliary { get; init; }
+}
 public sealed record ProviderStateDraft(StateOwnerId StateOwnerId, int SchemaVersion, JsonElement Data);
 
 public interface IFilePolicyCapability : IPluginCapability

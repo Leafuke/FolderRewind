@@ -386,6 +386,8 @@ M public abstract FolderRewind.Plugin.Abstractions.ISpatialPreviewDemandCapabili
 M public abstract FolderRewind.Plugin.Abstractions.ISpatialScopeSelectionCapability.ResolveSelectionAsync(FolderRewind.Plugin.Abstractions.SpatialScopeRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.SpatialScopeResult>
 M public abstract FolderRewind.Plugin.Abstractions.ISpatialTransferOutput.DeleteAsync(System.String relativePath,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask
 M public abstract FolderRewind.Plugin.Abstractions.ISpatialTransferOutput.OpenWriteAsync(System.String relativePath,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<System.IO.Stream>
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialInspector.InspectFolderAsync(System.String worldRoot,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.FolderMetadataResult>
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialInspector.ProtectComparisonInputAsync(System.String worldRoot,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult>
 M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.AcquireInputAsync(System.String pinnedWorldRoot,FolderRewind.Plugin.Abstractions.SpatialTransferWorld expected,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult>
 M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.BuildGroupAsync(FolderRewind.Plugin.Abstractions.SpatialTransferRequest request,FolderRewind.Plugin.Abstractions.SpatialTransferGroup group,FolderRewind.Plugin.Abstractions.ISpatialTransferOutput output,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask
 M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.InspectInputAsync(System.String selectedRoot,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferWorld>>
@@ -602,8 +604,10 @@ P FolderRewind.Plugin.Abstractions.CorrelatedTargetMatch.PhysicalRoot:System.Str
 P FolderRewind.Plugin.Abstractions.CorrelatedTargetMatches.Complete:System.Boolean { public get; public init; }
 P FolderRewind.Plugin.Abstractions.CorrelatedTargetMatches.Targets:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.CorrelatedTargetMatch> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryCandidate.CandidateId:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.DiscoveryCandidate.CollectionRoot:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryCandidate.ConfigDrafts:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ConfigDraft> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryCandidate.DisplayName:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.DiscoveryCandidate.InstanceRoot:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor.Aliases:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor.DefinitionId:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor.DisplayName:System.String { public get; public init; }
@@ -621,6 +625,7 @@ P FolderRewind.Plugin.Abstractions.FilePolicyResult.RequiredInclusions:System.Co
 P FolderRewind.Plugin.Abstractions.FilePolicyResult.TypedRequiredExclusions:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PathFilterRule> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FilePolicyResult.TypedRequiredInclusions:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PathFilterRule> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FolderDraft.DisplayName:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FolderDraft.IsAuxiliary:System.Boolean { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FolderDraft.Path:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FolderDraft.ProviderStates:System.Collections.Generic.IReadOnlyDictionary<FolderRewind.Plugin.Abstractions.StateOwnerId,FolderRewind.Plugin.Abstractions.ProviderStateDraft> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FolderMetadataField.DisplayName:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
@@ -690,6 +695,7 @@ P FolderRewind.Plugin.Abstractions.IRestoreStagingPreparationCapability.Supports
 P FolderRewind.Plugin.Abstractions.ISpatialComparisonCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.ISpatialScopeSelectionCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
+P FolderRewind.Plugin.Abstractions.IStandaloneSpatialInspector.ExcludedRuntimeFiles:System.Collections.Generic.IReadOnlyList<System.String> { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.PolicyVersion:System.String { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
@@ -1176,6 +1182,7 @@ T public interface FolderRewind.Plugin.Abstractions.IBackupRunCoordinationCapabi
 T public interface FolderRewind.Plugin.Abstractions.IBackupRunCoordinationSession : System.IAsyncDisposable
 T public interface FolderRewind.Plugin.Abstractions.IBackupScopeCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IBackupSourceBoundaryView
+T public interface FolderRewind.Plugin.Abstractions.IBrowsableDiscoveryCatalog : FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog
 T public interface FolderRewind.Plugin.Abstractions.ICapturedSourceValidator
 T public interface FolderRewind.Plugin.Abstractions.ICapturedSourceView
 T public interface FolderRewind.Plugin.Abstractions.IConfigReconciliationCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
@@ -1221,6 +1228,7 @@ T public interface FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability : 
 T public interface FolderRewind.Plugin.Abstractions.ISpatialPreviewDemandCapability : FolderRewind.Plugin.Abstractions.IPluginCapability,FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability
 T public interface FolderRewind.Plugin.Abstractions.ISpatialScopeSelectionCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.ISpatialTransferOutput
+T public interface FolderRewind.Plugin.Abstractions.IStandaloneSpatialInspector : FolderRewind.Plugin.Abstractions.IFixedSpatialPreviewCapability,FolderRewind.Plugin.Abstractions.IPluginCapability,FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability
 T public interface FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionLease : System.IAsyncDisposable
