@@ -8660,4 +8660,6 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Terrain_NewWorldName" xml:space="preserve"><value>生成结果 · {0}</value></data>
   <data name="Terrain_ChooseOutputParent" xml:space="preserve"><value>选择存放位置…</value></data>
   <data name="Terrain_ChoicesChanged" xml:space="preserve"><value>取舍已更新。请再次核对覆盖范围后生成。</value></data>
+  <data name="WorldTools_InvalidProposal" xml:space="preserve"><value>插件返回的项目补充建议无效。</value></data>
+  <data name="WorldTools_StartupResult" xml:space="preserve"><value>启动发现新增 {0} 个项目，为已有项目添加 {1} 个来源。</value></data>
 </root>

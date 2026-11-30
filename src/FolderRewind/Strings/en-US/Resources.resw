@@ -8660,4 +8660,6 @@ Effective bounds {1}</value></data>
   <data name="Terrain_NewWorldName" xml:space="preserve"><value>Result · {0}</value></data>
   <data name="Terrain_ChooseOutputParent" xml:space="preserve"><value>Choose containing folder…</value></data>
   <data name="Terrain_ChoicesChanged" xml:space="preserve"><value>Decisions have changed. Review coverage again before creating the world.</value></data>
+  <data name="WorldTools_InvalidProposal" xml:space="preserve"><value>The plugin returned an invalid project change.</value></data>
+  <data name="WorldTools_StartupResult" xml:space="preserve"><value>Startup discovery created {0} projects and added {1} sources to existing projects.</value></data>
 </root>

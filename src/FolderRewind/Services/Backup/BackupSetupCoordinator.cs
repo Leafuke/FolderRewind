@@ -158,7 +158,7 @@ public static class BackupSetupCoordinator
     }
 
     internal static async Task<BackupSetupCommitResult> CommitAsync(IReadOnlyList<BackupConfig> projects,
-        IReadOnlyDictionary<string, string>? passwords = null, CancellationToken token = default)
+        IReadOnlyDictionary<string, string>? passwords = null, CancellationToken token = default, Func<bool>? requireCurrent = null)
     {
         await CommitGate.WaitAsync(token);
         var newCredentials = new List<string>();
@@ -209,7 +209,11 @@ public static class BackupSetupCoordinator
             }
             var configs = ConfigService.CurrentConfig.BackupConfigs;
             await ConfigEditTransaction.ApplyAsync(
-                () => { foreach (var config in projects) configs.Add(config); },
+                () =>
+                {
+                    if (requireCurrent?.Invoke() == false) throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
+                    foreach (var config in projects) configs.Add(config);
+                },
                 () => { foreach (var config in projects) configs.Remove(config); },
                 () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"), token);
             newCredentials.Clear();

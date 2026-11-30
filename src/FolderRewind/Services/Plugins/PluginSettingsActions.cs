@@ -606,8 +606,6 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
             else
                 NotificationService.ShowSuccess(I18n.GetString("Plugins_SettingsSaved"));
             PluginService.RefreshInstalledList();
-            await FolderRewind.Services.Plugins.V3.PluginV3DiscoveryService
-                .RunAutoCreateAsync(pluginId);
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { throw; }
         catch (Exception ex)

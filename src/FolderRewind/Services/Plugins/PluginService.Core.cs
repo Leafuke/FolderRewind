@@ -61,7 +61,7 @@ public static partial class PluginService
 
             await PluginV3PackageService.InitializeAsync().ConfigureAwait(false);
             if (!PluginRuntimeModeService.IsSafeMode)
-                await PluginV3DiscoveryService.RunStartupAutoCreateAsync().ConfigureAwait(false);
+                await PluginV3DiscoveryService.RunStartupDiscoveryAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
