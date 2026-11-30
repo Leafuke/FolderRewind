@@ -191,6 +191,7 @@ namespace FolderRewind
                 Program.Instance?.SetReady(() => _window.DispatcherQueue.TryEnqueue(RestoreWindowFromTray));
 
                 StartHistoryWarmup();
+                TaskObserver.Observe(RecoverTerrainPublicationsAsync(), nameof(App));
 
                 _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
                 {
@@ -690,6 +691,13 @@ namespace FolderRewind
                     nameof(App),
                     ex);
             }
+        }
+
+        private static async Task RecoverTerrainPublicationsAsync()
+        {
+            var issues = await Task.Run(() => SpatialTransferPublication.Recover(ConfigService.ConfigDirectory));
+            foreach (var issue in issues)
+                NotificationService.ShowWarning(I18n.Format("Terrain_RecoveryIssue", issue));
         }
 
         private void StartHistoryWarmup()

@@ -1,4 +1,5 @@
 ﻿using FolderRewind.Models;
+using FolderRewind.Plugin.Runtime.IO;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Operations;
 using System;
@@ -16,7 +17,8 @@ internal sealed class PluginV3SpatialPreview
     private readonly HashSet<Task> _calls = [];
     private bool _closed;
     private Task? _closeTask;
-    private readonly ConfigSnapshot _origin;
+    private readonly ConfigSnapshot? _origin;
+    private readonly DirectoryPathLease? _standaloneRoot;
     private readonly FolderSnapshot _originFolder;
     public SpatialPreviewSource Source { get; }
     public string CameraIdentity { get; }
@@ -28,6 +30,18 @@ internal sealed class PluginV3SpatialPreview
         _originFolder = origin.Folders.Single(f => f.FolderId == source.Folder.FolderId);
         CameraIdentity = _originFolder.Path + (versionIdentity is null ? "" : "|history:" + versionIdentity);
     }
+    private PluginV3SpatialPreview(SpatialPreviewSource source, DirectoryPathLease root)
+    {
+        Source = source;
+        _originFolder = source.Folder;
+        _standaloneRoot = root;
+        CameraIdentity = root.PhysicalPath;
+    }
+
+    internal static PluginV3SpatialPreview OpenStandalone(ConfigKindRef kind, Guid id, DirectoryPathLease root, string name)
+        => new(new(null, new(id, root.PhysicalPath, name, new Dictionary<StateOwnerId, ProviderStateSnapshot>()), Guid.NewGuid())
+            { StandaloneKind = kind, WorldId = ".", CacheBudgetBytes = 64L * 1024 * 1024 }, root);
+
     public static PluginV3SpatialPreview Open(string configId, Guid folderId)
     {
         var config = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == configId);
@@ -62,7 +76,7 @@ internal sealed class PluginV3SpatialPreview
         using var lease = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialPreviewCapability>(new(kind.OwnerId.Value), c => c.Kind == kind);
         return lease is not null;
     }
-    public bool IsCurrent() => IsCurrent(_origin, _originFolder.FolderId);
+    public bool IsCurrent() => _origin is null ? !_closed : IsCurrent(_origin, _originFolder.FolderId);
     internal static bool CanUseWorkspace(BackupConfig config, SpatialWorkspaceMode mode)
     {
         var kind = PluginV3ModelMapper.ToKind(config); var owner = new PluginId(kind.OwnerId.Value);
@@ -117,7 +131,7 @@ internal sealed class PluginV3SpatialPreview
         try { await Task.WhenAll(calls).ConfigureAwait(false); } catch { /* Original callers observe errors. */ }
         using var scope = NativeHostMutationContext.EnterCoordinatorCallback();
         try { await new SpatialPreviewDispatcher(PluginV3RuntimeService.Runtime).CloseAsync(Source).ConfigureAwait(false); }
-        finally { _lifetime.Dispose(); }
+        finally { _standaloneRoot?.Dispose(); _lifetime.Dispose(); }
     }
     public static string Localize(LocalizedText value) => I18n.PickBest(value.Translations, value.Default) ?? value.Default;
 }

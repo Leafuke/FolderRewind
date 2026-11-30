@@ -175,14 +175,14 @@ public sealed partial class SpatialPreviewViewModel : CommunityToolkit.Mvvm.Comp
     }
     public void SaveCamera(string layer, double x, double y, double scale, int? height)
     {
-        if (Session is not { } session) return;
-        Cameras.Save(new(session.Source.Config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity),
+        if (Session is not { Source.Config: { } config } session) return;
+        Cameras.Save(new(config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity),
             new(layer, x, y, scale, height) { ViewModeId = CurrentMode?.Mode.Id, ShowStatusOverlay = ShowStatusOverlay });
     }
     public PreviewCameraState? SavedCamera(string? layer = null, string? mode = null)
     {
-        if (Session is not { } session) return null;
-        return Cameras.Get(new(session.Source.Config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity), layer, mode);
+        if (Session is not { Source.Config: { } config } session) return null;
+        return Cameras.Get(new(config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity), layer, mode);
     }
     public void UpdateCursor(double x, double y, SpatialPreviewLayer layer)
         => CursorText = $"{HorizontalAxis}: {Math.Floor(x):N0}  {VerticalAxis}: {Math.Floor(y):N0} · {CellLabel}: {Math.Floor(x / layer.MinorGridSize):N0}, {Math.Floor(y / layer.MinorGridSize):N0}";

@@ -700,6 +700,63 @@
   <data name="SponsorWindow_PolicyText.Text" xml:space="preserve">
     <value>Sponsor Edition policy</value>
   </data>
+  <data name="Terrain_Entry.Content" xml:space="preserve"><value>Merge world terrain</value></data>
+  <data name="Terrain_Title.Text" xml:space="preserve"><value>Merge world terrain (experimental)</value></data>
+  <data name="Terrain_Intro.Text" xml:space="preserve"><value>Choose two Java worlds or saves folders. Exit both worlds when reviewing coverage or creating the result.</value></data>
+  <data name="Terrain_Manage.Content" xml:space="preserve"><value>Manage plugins</value></data>
+  <data name="Terrain_Source.Text" xml:space="preserve"><value>Source world</value></data>
+  <data name="Terrain_Target.Text" xml:space="preserve"><value>Target base world</value></data>
+  <data name="Terrain_SourcePath.AutomationProperties.Name" xml:space="preserve"><value>Source world or saves folder path</value></data>
+  <data name="Terrain_TargetPath.AutomationProperties.Name" xml:space="preserve"><value>Target world or saves folder path</value></data>
+  <data name="Terrain_Browse.Content" xml:space="preserve"><value>Browse</value></data>
+  <data name="Terrain_ChooseWorld.PlaceholderText" xml:space="preserve"><value>Choose one world</value></data>
+  <data name="Terrain_Load.Content" xml:space="preserve"><value>Load both worlds</value></data>
+  <data name="Terrain_SelectHelp.Text" xml:space="preserve"><value>Drag to pan. Scroll to zoom. In selection mode, click or drag to select, Ctrl to add and Alt to remove.</value></data>
+  <data name="Terrain_MinX.Header" xml:space="preserve"><value>Start X</value></data>
+  <data name="Terrain_MinZ.Header" xml:space="preserve"><value>Start Z</value></data>
+  <data name="Terrain_MaxX.Header" xml:space="preserve"><value>End X</value></data>
+  <data name="Terrain_MaxZ.Header" xml:space="preserve"><value>End Z</value></data>
+  <data name="Terrain_Add.Content" xml:space="preserve"><value>Add range</value></data>
+  <data name="Terrain_Remove.Content" xml:space="preserve"><value>Remove range</value></data>
+  <data name="Terrain_Clear.Content" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="Terrain_Keep.Content" xml:space="preserve"><value>Keep target</value></data>
+  <data name="Terrain_UseSource.Content" xml:space="preserve"><value>Use source</value></data>
+  <data name="Terrain_Brush.Content" xml:space="preserve"><value>Use source in overlaps when selecting chunks</value></data>
+  <data name="Terrain_Output.Header" xml:space="preserve"><value>Full path for the new world</value></data>
+  <data name="Terrain_OutputHelp.Text" xml:space="preserve"><value>Source terrain replaces the entire chunk column, including underground blocks and points of interest. Ordinary entities, player data, world seed, map IDs and the in-game world name come from the target. Structures crossing a chunk boundary may have seams.</value></data>
+  <data name="Terrain_Preview.Content" xml:space="preserve"><value>Preview changes</value></data>
+  <data name="Terrain_Generate.Content" xml:space="preserve"><value>Create new world</value></data>
+  <data name="Terrain_Cancel.Content" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Terrain_Unavailable" xml:space="preserve"><value>Install or enable a compatible terrain transfer plugin.</value></data>
+  <data name="Terrain_AbsolutePath" xml:space="preserve"><value>Enter the full path to the folder.</value></data>
+  <data name="Terrain_InputChanged" xml:space="preserve"><value>The world's binding, contents or offline guard changed. Load the worlds again.</value></data>
+  <data name="Terrain_SelectArea" xml:space="preserve"><value>Select the chunks to merge first.</value></data>
+  <data name="Terrain_Incompatible" xml:space="preserve"><value>This pair cannot generate a world. Both inputs need the same supported data version, Overworld layout and data pack configuration (1.20.4 or 26.1.2).</value></data>
+  <data name="Terrain_Protecting" xml:space="preserve"><value>Checking offline access and the selected chunks…</value></data>
+  <data name="Terrain_LockFailed" xml:space="preserve"><value>Could not protect {0}. Exit the world and check that session.lock exists. {1}</value></data>
+  <data name="Terrain_Capturing" xml:space="preserve"><value>Capturing selected source files and the complete target base…</value></data>
+  <data name="Terrain_Building" xml:space="preserve"><value>Building selected terrain and points of interest…</value></data>
+  <data name="Terrain_Verifying" xml:space="preserve"><value>Reopening output to verify chunks and base files…</value></data>
+  <data name="Terrain_RecoveryIssue" xml:space="preserve"><value>A terrain transfer needs attention. Staging has been retained. {0}</value></data>
+  <data name="Terrain_Canceled" xml:space="preserve"><value>Operation canceled.</value></data>
+  <data name="Terrain_Failed" xml:space="preserve"><value>Terrain transfer could not finish. {0}</value></data>
+  <data name="Terrain_Loading" xml:space="preserve"><value>Reading world directories…</value></data>
+  <data name="Terrain_NoWorld" xml:space="preserve"><value>No recognizable Java world was found on at least one side. Check the paths.</value></data>
+  <data name="Terrain_PickOne" xml:space="preserve"><value>Choose one world on each side.</value></data>
+  <data name="Terrain_Seeds" xml:space="preserve"><value>The worlds have different seeds. Merged terrain may have seams.</value></data>
+  <data name="Terrain_DefaultName" xml:space="preserve"><value>{0}-merged</value></data>
+  <data name="Terrain_InvalidRange" xml:space="preserve"><value>Enter a valid block range and select at most 65,536 chunks.</value></data>
+  <data name="Terrain_Selected" xml:space="preserve"><value>Selected {0:N0} chunks · Decisions for {1:N0} · Reviewed {2:N0}</value></data>
+  <data name="Terrain_Plan" xml:space="preserve"><value>Fill {0} · Overwrite {1} · Keep target {2} · Locked {3} · Identical {4} · Absent in source {5} · Storage or runtime only {6}</value></data>
+  <data name="Terrain_Recheck" xml:space="preserve"><value>The fixed inputs differ from the preview. Review the updated counts before creating the world.</value></data>
+  <data name="Terrain_NoChanges" xml:space="preserve"><value>No changes to write in this selection.</value></data>
+  <data name="Terrain_Published" xml:space="preserve"><value>Created the new world at {0}</value></data>
+  <data name="Terrain_OpenResult.Content" xml:space="preserve"><value>Open result folder</value></data>
+  <data name="Terrain_PreviewResult.Content" xml:space="preserve"><value>Preview result</value></data>
+  <data name="Terrain_ResultReady" xml:space="preserve"><value>The new world is ready.</value></data>
+  <data name="Terrain_ResultPreviewing" xml:space="preserve"><value>The right map shows the generated world.</value></data>
+  <data name="Terrain_CleanupPending" xml:space="preserve"><value>The new world is ready. FolderRewind will retry staging cleanup the next time it starts. {0}</value></data>
+  <data name="Terrain_OpenResultFailed" xml:space="preserve"><value>Could not open the result folder. {0}</value></data>
   <data name="HomePage_FavoriteFolders.Text" xml:space="preserve">
     <value>Favorite folders</value>
   </data>

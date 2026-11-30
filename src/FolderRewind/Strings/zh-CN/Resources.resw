@@ -700,6 +700,63 @@
   <data name="SponsorWindow_PolicyText.Text" xml:space="preserve">
     <value>赞助者版策略</value>
   </data>
+  <data name="Terrain_Entry.Content" xml:space="preserve"><value>合并存档地形</value></data>
+  <data name="Terrain_Title.Text" xml:space="preserve"><value>合并存档地形（实验性）</value></data>
+  <data name="Terrain_Intro.Text" xml:space="preserve"><value>选择两个 Java 版世界或 saves 目录。核对覆盖范围及生成新世界时，请退出这两个世界。</value></data>
+  <data name="Terrain_Manage.Content" xml:space="preserve"><value>管理插件</value></data>
+  <data name="Terrain_Source.Text" xml:space="preserve"><value>源世界</value></data>
+  <data name="Terrain_Target.Text" xml:space="preserve"><value>目标底本</value></data>
+  <data name="Terrain_SourcePath.AutomationProperties.Name" xml:space="preserve"><value>源世界或 saves 文件夹路径</value></data>
+  <data name="Terrain_TargetPath.AutomationProperties.Name" xml:space="preserve"><value>目标底本或 saves 文件夹路径</value></data>
+  <data name="Terrain_Browse.Content" xml:space="preserve"><value>浏览</value></data>
+  <data name="Terrain_ChooseWorld.PlaceholderText" xml:space="preserve"><value>选择一个世界</value></data>
+  <data name="Terrain_Load.Content" xml:space="preserve"><value>读取两个世界</value></data>
+  <data name="Terrain_SelectHelp.Text" xml:space="preserve"><value>拖动平移，滚轮缩放。开启框选后可点选或拖选，Ctrl 追加，Alt 移除。</value></data>
+  <data name="Terrain_MinX.Header" xml:space="preserve"><value>起点 X</value></data>
+  <data name="Terrain_MinZ.Header" xml:space="preserve"><value>起点 Z</value></data>
+  <data name="Terrain_MaxX.Header" xml:space="preserve"><value>终点 X</value></data>
+  <data name="Terrain_MaxZ.Header" xml:space="preserve"><value>终点 Z</value></data>
+  <data name="Terrain_Add.Content" xml:space="preserve"><value>添加范围</value></data>
+  <data name="Terrain_Remove.Content" xml:space="preserve"><value>移除范围</value></data>
+  <data name="Terrain_Clear.Content" xml:space="preserve"><value>清空选区</value></data>
+  <data name="Terrain_Keep.Content" xml:space="preserve"><value>保留目标</value></data>
+  <data name="Terrain_UseSource.Content" xml:space="preserve"><value>采用来源</value></data>
+  <data name="Terrain_Brush.Content" xml:space="preserve"><value>点选或框选时，重叠处采用源地形</value></data>
+  <data name="Terrain_Output.Header" xml:space="preserve"><value>新世界的完整目录路径</value></data>
+  <data name="Terrain_OutputHelp.Text" xml:space="preserve"><value>采用源地形会替换从地表到地下的整列区块及其兴趣点。普通实体、玩家数据、世界种子、地图编号和游戏内世界名沿用目标底本。跨区块建筑可能产生接缝。</value></data>
+  <data name="Terrain_Preview.Content" xml:space="preserve"><value>核对覆盖范围</value></data>
+  <data name="Terrain_Generate.Content" xml:space="preserve"><value>生成新世界</value></data>
+  <data name="Terrain_Cancel.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="Terrain_Unavailable" xml:space="preserve"><value>请安装或启用与本版本匹配的地形转移插件。</value></data>
+  <data name="Terrain_AbsolutePath" xml:space="preserve"><value>请输入文件夹的完整路径。</value></data>
+  <data name="Terrain_InputChanged" xml:space="preserve"><value>输入世界的路径、内容或离线保护已变化，请重新读取世界。</value></data>
+  <data name="Terrain_SelectArea" xml:space="preserve"><value>请先选择需要合并的区块。</value></data>
+  <data name="Terrain_Incompatible" xml:space="preserve"><value>此组合无法生成新世界。两侧需要相同的受支持数据版本、主世界布局及数据包配置（1.20.4 或 26.1.2）。</value></data>
+  <data name="Terrain_Protecting" xml:space="preserve"><value>正在核对两个世界的离线状态和所选区块…</value></data>
+  <data name="Terrain_LockFailed" xml:space="preserve"><value>无法保护世界 {0}。请退出该世界并确认 session.lock 已存在。{1}</value></data>
+  <data name="Terrain_Capturing" xml:space="preserve"><value>正在固定所选源文件和完整目标底本…</value></data>
+  <data name="Terrain_Building" xml:space="preserve"><value>正在生成所选地形和兴趣点…</value></data>
+  <data name="Terrain_Verifying" xml:space="preserve"><value>正在重新读取输出并校验区块和底本文件…</value></data>
+  <data name="Terrain_RecoveryIssue" xml:space="preserve"><value>有一个地形生成操作需要核对。暂存已保留。{0}</value></data>
+  <data name="Terrain_Canceled" xml:space="preserve"><value>操作已取消。</value></data>
+  <data name="Terrain_Failed" xml:space="preserve"><value>无法完成地形操作。{0}</value></data>
+  <data name="Terrain_Loading" xml:space="preserve"><value>正在读取世界目录…</value></data>
+  <data name="Terrain_NoWorld" xml:space="preserve"><value>至少有一侧未找到可识别的 Java 世界。请检查路径。</value></data>
+  <data name="Terrain_PickOne" xml:space="preserve"><value>请在每侧的世界列表中各选一个存档。</value></data>
+  <data name="Terrain_Seeds" xml:space="preserve"><value>世界种子不同。混合地形可能出现接缝。</value></data>
+  <data name="Terrain_DefaultName" xml:space="preserve"><value>{0}-合并结果</value></data>
+  <data name="Terrain_InvalidRange" xml:space="preserve"><value>请输入有效的方块范围，单次最多选择 65,536 个区块。</value></data>
+  <data name="Terrain_Selected" xml:space="preserve"><value>当前选中 {0:N0} 个区块 · 已指定取舍 {1:N0} 个 · 已核对 {2:N0} 个</value></data>
+  <data name="Terrain_Plan" xml:space="preserve"><value>补入 {0} · 覆盖 {1} · 保留目标 {2} · 锁定 {3} · 相同 {4} · 源未生成 {5} · 仅存储或运行差异 {6}</value></data>
+  <data name="Terrain_Recheck" xml:space="preserve"><value>固定输入与预览不同。请核对最新覆盖摘要后再生成。</value></data>
+  <data name="Terrain_NoChanges" xml:space="preserve"><value>选区没有需要写入的变化。</value></data>
+  <data name="Terrain_Published" xml:space="preserve"><value>新世界已生成：{0}</value></data>
+  <data name="Terrain_OpenResult.Content" xml:space="preserve"><value>打开结果文件夹</value></data>
+  <data name="Terrain_PreviewResult.Content" xml:space="preserve"><value>预览结果</value></data>
+  <data name="Terrain_ResultReady" xml:space="preserve"><value>新世界已生成。</value></data>
+  <data name="Terrain_ResultPreviewing" xml:space="preserve"><value>右图正在预览生成的新世界。</value></data>
+  <data name="Terrain_CleanupPending" xml:space="preserve"><value>新世界已生成。部分暂存文件未能清理，FolderRewind 会在下次启动时重试。{0}</value></data>
+  <data name="Terrain_OpenResultFailed" xml:space="preserve"><value>无法打开结果文件夹。{0}</value></data>
   <data name="HomePage_FavoriteFolders.Text" xml:space="preserve">
     <value>收藏的文件夹</value>
   </data>
