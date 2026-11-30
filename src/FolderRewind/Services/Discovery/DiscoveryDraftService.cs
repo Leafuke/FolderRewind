@@ -335,6 +335,12 @@ public static class DiscoveryDraftService
             var directory = ConfigService.ConfigDirectory;
             foreach (var config in newConfigs)
             {
+                if (config.StorageMode == BackupStorageMode.FolderCopy)
+                {
+                    foreach (var folder in config.SourceFolders)
+                        if (BackupSetupCoordinator.TryGetCopySlot(folder, out var slot)) folder.CopyFolderName = slot;
+                    continue;
+                }
                 var parent = config.DestinationPath;
                 var reservation = await Task.Run(() => ProjectBackupRootReservation.Reserve(parent, new(config.Id)));
                 roots.Add((config, parent, reservation));
@@ -342,7 +348,7 @@ public static class DiscoveryDraftService
                 await Task.Run(() => reservation.Record(directory));
                 config.DestinationPath = reservation.Root;
             }
-            validationError = BackupSetupCoordinator.ValidateNewProjects(newConfigs, destinationsAreParents: false);
+            validationError = BackupSetupCoordinator.ValidateNewProjects(newConfigs);
             if (validationError.Length > 0) return new() { ErrorMessage = validationError };
             var committed = CommitSelected(selected);
             keep = committed.Success;
@@ -523,7 +529,7 @@ public static class DiscoveryDraftService
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var newDestinations = newConfigs
-            .Select(config => ProjectBackupRootReservation.PreviewPath(config.DestinationPath, new(config.Id)))
+            .Select(config => ProjectBackupRootReservation.NormalizeRoot(config.DestinationPath))
             .ToList();
         if (newDestinations.GroupBy(path => path, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() > 1)
             || newDestinations.Any(existingDestinations.Contains))
@@ -551,8 +557,7 @@ public static class DiscoveryDraftService
                     .ToList();
             foreach (var folder in folders)
             {
-                var destination = draft.Reconciliation == BackupConfigDraftReconciliation.NewConfiguration
-                    ? ProjectBackupRootReservation.PreviewPath(config.DestinationPath, new(config.Id)) : config.DestinationPath;
+                var destination = config.DestinationPath;
                 if (!BackupStoragePathService.TryResolveBackupStoragePaths(
                         destination,
                         folder.DisplayName,

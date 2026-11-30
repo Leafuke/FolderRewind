@@ -519,6 +519,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
     private BackupConfig PrepareSetupDraft(BackupConfigDraft draft)
     {
         var config = DiscoveryDraftService.PrepareNewSetupDraft(draft);
+        config.StorageMode = SetupReentry?.SetupStorageMode ?? config.StorageMode;
         var saved = SetupReentry?.ResumingSelections.SingleOrDefault(s => s.Identity.HasSameStableIdentity(config.DiscoveryOrigin?.Identity));
         if (saved is not null)
         {
@@ -529,7 +530,12 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
                 throw new InvalidOperationException(I18n.GetString("GameDiscovery_IncompatibleResume"));
             config.IconGlyph = saved.IconGlyph;
             config.IsEncrypted = saved.IsEncrypted;
+            config.StorageMode = saved.StorageMode;
+            foreach (var source in config.SourceFolders)
+                if (saved.CopyFolderNames?.TryGetValue(source.Path, out var name) == true)
+                    source.CopyFolderName = name;
         }
+        if (config.StorageMode == BackupStorageMode.FolderCopy) config.IsEncrypted = false;
         return config;
     }
     public IReadOnlyList<BackupConfig> TakeSelectedSetupDrafts()
@@ -698,6 +704,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
                 UserRoot = _pluginBatchRoot,
                 IncludeKnownLocations = _pluginBatchIncludeKnownLocations,
                 ReturnDraftToSetup = true,
+                SetupStorageMode = SetupReentry?.SetupStorageMode,
                 ResumingSelections = SetupReentry?.ResumingSelections ?? [], DraftGeneration = SetupReentry?.DraftGeneration
             };
     }

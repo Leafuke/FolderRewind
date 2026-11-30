@@ -105,23 +105,41 @@ internal sealed class ConfigSettingsDraftService
                 return Failed(ConfigProjectSaveFailureKind.ConflictingName, I18n.GetString("Setup_InvalidName"), conflictId: sameName.Id, conflictName: sameName.Name);
         }
         var selectedParent = submitted.DestinationPath;
+        if (submitted.StorageMode != current.StorageMode || !Enum.IsDefined(submitted.StorageMode))
+            return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, I18n.GetString("FolderCopy_InvalidMode"));
+        var folderCopy = submitted.StorageMode == BackupStorageMode.FolderCopy;
         var destinationChanged = !StringComparer.OrdinalIgnoreCase.Equals(FolderNameConflictService.NormalizeDestinationPath(selectedParent),
             FolderNameConflictService.NormalizeDestinationPath(current.DestinationPath));
         if (destinationChanged && !Path.IsPathFullyQualified(selectedParent))
             return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, I18n.GetString("Setup_InvalidDestination"), selectedParent);
         var configDirectory = ConfigService.ConfigDirectory;
-        if (destinationChanged && await ProjectArchiveStorage.HasRetainedStorageAsync(current, configDirectory, token))
+        if (destinationChanged && !folderCopy && await ProjectArchiveStorage.HasRetainedStorageAsync(current, configDirectory, token))
             return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, I18n.GetString("BackupStorage_MoveRequired"), selectedParent);
         ProjectBackupRootReservation? chosenRoot = null;
         try
         {
-            if (destinationChanged)
+            if (destinationChanged && !folderCopy)
                 chosenRoot = await Task.Run(() => ProjectBackupRootReservation.Reserve(selectedParent, new(submitted.Id)), token);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, I18n.GetString("BackupStorage_OwnershipUnavailable"), selectedParent); }
         using var rootReservation = chosenRoot;
-        submitted.DestinationPath = rootReservation?.Root ?? current.DestinationPath;
+        submitted.DestinationPath = rootReservation?.Root ?? (folderCopy ? selectedParent : current.DestinationPath);
+        if (folderCopy)
+        {
+            var existingSlots = current.SourceFolders.ToDictionary(f => f.Id, StringComparer.Ordinal);
+            foreach (var folder in submitted.SourceFolders)
+            {
+                if (!BackupSetupCoordinator.TryGetCopySlot(folder, out var slot)
+                    || existingSlots.TryGetValue(folder.Id, out var prior) && prior.CopyFolderName is { } existingSlot
+                        && !StringComparer.OrdinalIgnoreCase.Equals(existingSlot, slot))
+                    return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, I18n.GetString("FolderCopy_InvalidSlot"));
+                folder.CopyFolderName = slot;
+            }
+            var peers = configs.ToArray();
+            var layoutError = await Task.Run(() => FolderCopyProjectLayout.Validate(submitted, peers, destinationChanged), token);
+            if (layoutError.Length != 0) return Failed(ConfigProjectSaveFailureKind.InvalidBackupRoot, layoutError, selectedParent);
+        }
         var scopeChanged = JsonSerializer.Serialize(submitted.BackupScope, AppJsonContext.Default.BackupScopeSettings)
             != JsonSerializer.Serialize(current.BackupScope, AppJsonContext.Default.BackupScopeSettings)
             || submitted.ConsistencyIntent != current.ConsistencyIntent
@@ -139,12 +157,15 @@ internal sealed class ConfigSettingsDraftService
         {
             if (changedSources.Length > 0)
             {
+                var peers = configs.ToArray();
+                if (!await Task.Run(() => FolderCopyProjectLayout.SourcesOutsideOtherCopies(submitted.Id, changedSources, peers), token))
+                    return Failed(ConfigProjectSaveFailureKind.SourcePathOverlap, I18n.GetString("Setup_PathOverlap"), submitted.DestinationPath);
                 var problem = await Task.Run(() => BackupSetupCoordinator.ValidateSources(submitted, changedSources,
                     submitted.SourceFolders.Except(changedSources), confirmedHandoff: confirmedHandoff), token);
                 if (problem.Length != 0)
                     return Failed(ConfigProjectSaveFailureKind.SourcePathOverlap, problem, submitted.DestinationPath);
             }
-            if (Path.IsPathFullyQualified(submitted.DestinationPath))
+            if (!folderCopy && Path.IsPathFullyQualified(submitted.DestinationPath))
                 foreach (var source in bindingChanged ? submitted.SourceFolders.ToArray() : changedSources)
                 {
                     var slots = BackupSetupCoordinator.GetStorageSlots(submitted.DestinationPath, source).ToArray();
@@ -171,10 +192,10 @@ internal sealed class ConfigSettingsDraftService
         foreach (var source in submitted.SourceFolders)
             if (current.SourceFolders.FirstOrDefault(f => f.Id == source.Id) is { } savedSource) source.LastBackupTime = savedSource.LastBackupTime;
         var replacement = BackupConfigCloneService.CloneForRuntimeMutation(submitted, I18n.GetString("Common_Failed"));
-        var cloudChanged = replacement.Cloud.Enabled != current.Cloud.Enabled || replacement.Cloud.PublishMetadataOnly != current.Cloud.PublishMetadataOnly
+        var cloudChanged = !folderCopy && (replacement.Cloud.Enabled != current.Cloud.Enabled || replacement.Cloud.PublishMetadataOnly != current.Cloud.PublishMetadataOnly
             || replacement.Cloud.RemotePathSuffix != current.Cloud.RemotePathSuffix
             || replacement.Cloud.ConnectionProfileId != current.Cloud.ConnectionProfileId
-            || replacement.Cloud.WritableEvidence != current.Cloud.WritableEvidence;
+            || replacement.Cloud.WritableEvidence != current.Cloud.WritableEvidence);
         if (cloudChanged)
             await CloudSyncService.CloseCloudAdmissionAsync(current, token);
         var cloudRuntime = cloudChanged ? await History.Application.NativeHistoryCoreGateway.EnsureReadyAsync(current, token) : null;
@@ -217,8 +238,11 @@ internal sealed class ConfigSettingsDraftService
         LastCommittedHandoff = replacement.SourceFolders.Count == 0 ? null
             : new(replacement, replacement.Id, replacement.ConfigRevision, replacement.SourceFolders.Select(f => f.Id));
         _baseline = Serialize(LastCommittedSnapshot);
-        CloudSyncService.ResumeCloudJobs(replacement);
-        HistoryMaintenanceService.ConfigurationChanged(replacement.Id);
+        if (!folderCopy)
+        {
+            CloudSyncService.ResumeCloudJobs(replacement);
+            HistoryMaintenanceService.ConfigurationChanged(replacement.Id);
+        }
         return new() { Success = true };
 
         ConfigSaveResult Failed(ConfigProjectSaveFailureKind kind, string message, string? backupRoot = null,

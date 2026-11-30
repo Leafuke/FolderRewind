@@ -5180,6 +5180,65 @@ Pull Request：{1}</value>
   <data name="Setup_StageLocation" xml:space="preserve"><value>设置项目</value></data>
   <data name="Setup_StageReview" xml:space="preserve"><value>确认创建</value></data>
   <data name="Setup_StageResult" xml:space="preserve"><value>创建结果</value></data>
+  <data name="FolderCopy_Mode.Header" xml:space="preserve"><value>备份方式</value></data>
+  <data name="FolderCopy_ModePicker.AutomationProperties.Name" xml:space="preserve"><value>选择备份方式</value></data>
+  <data name="FolderCopy_VersionMode.Content" xml:space="preserve"><value>版本备份</value></data>
+  <data name="FolderCopy_CopyMode.Content" xml:space="preserve"><value>文件夹副本</value></data>
+  <data name="FolderCopy_UnknownMode" xml:space="preserve"><value>未知备份方式</value></data>
+  <data name="FolderCopy_VersionDescription" xml:space="preserve"><value>保留备份版本，方便恢复到较早的状态。</value></data>
+  <data name="FolderCopy_RetainsDeleted" xml:space="preserve"><value>源文件删除后，副本保留原文件。</value></data>
+  <data name="FolderCopy_RetainsDeletedText.Text" xml:space="preserve"><value>源文件删除后，副本保留原文件。</value></data>
+  <data name="FolderCopy_Targets.Header" xml:space="preserve"><value>来源与副本目录</value></data>
+  <data name="FolderCopy_SlotName.Header" xml:space="preserve"><value>副本文件夹名称</value></data>
+  <data name="FolderCopy_DestinationTitle" xml:space="preserve"><value>副本所在的父文件夹</value></data>
+  <data name="FolderCopy_DestinationDescription" xml:space="preserve"><value>每个来源使用下方列出的专属子文件夹。更改这里会在新位置初始化副本，原位置的文件继续保留。</value></data>
+  <data name="FolderCopy_NewOtherMode" xml:space="preserve"><value>用相同来源新建「{0}」项目</value></data>
+  <data name="FolderCopy_AlternateProjectName" xml:space="preserve"><value>{0}（{1}）</value></data>
+  <data name="FolderCopy_Open.Content" xml:space="preserve"><value>打开副本</value></data>
+  <data name="FolderCopy_OpenLabel.Text" xml:space="preserve"><value>打开副本</value></data>
+  <data name="FolderCopy_ManagerOpen.AutomationProperties.Name" xml:space="preserve"><value>打开所选来源的副本</value></data>
+  <data name="FolderCopy_ManagerOpen.ToolTipService.ToolTip" xml:space="preserve"><value>打开所选副本或展开验证菜单</value></data>
+  <data name="FolderCopy_Verify.Content" xml:space="preserve"><value>验证副本</value></data>
+  <data name="FolderCopy_VerifyMenu.Text" xml:space="preserve"><value>验证副本</value></data>
+  <data name="FolderCopy_VerifyAll.Content" xml:space="preserve"><value>验证全部副本</value></data>
+  <data name="FolderCopy_VerifyHint.Text" xml:space="preserve"><value>验证会读取所选范围内的源文件与副本文件并比较内容。大文件夹可能需要较长时间。</value></data>
+  <data name="FolderCopy_VerifyProgress.AutomationProperties.Name" xml:space="preserve"><value>正在验证副本</value></data>
+  <data name="FolderCopy_CancelVerify.Content" xml:space="preserve"><value>取消验证</value></data>
+  <data name="FolderCopy_ViewTasks.Content" xml:space="preserve"><value>查看任务</value></data>
+  <data name="FolderCopy_NoCompleteUpdate" xml:space="preserve"><value>暂无</value></data>
+  <data name="FolderCopy_LastComplete" xml:space="preserve"><value>上次完整更新 · {0}</value></data>
+  <data name="FolderCopy_PartialScope" xml:space="preserve"><value>副本只更新所选范围。范围以外已复制的文件继续保留。</value></data>
+  <data name="FolderCopy_TargetUnavailable" xml:space="preserve"><value>找不到副本文件夹 {0}。请先运行备份或检查目标磁盘。</value></data>
+  <data name="FolderCopy_DeleteProjectConfirmation" xml:space="preserve"><value>删除项目「{0}」及其计划？已复制的文件会保留在原位置。</value></data>
+  <data name="FolderCopy_ChooseSlot" xml:space="preserve"><value>来源 {0} 的默认名称不可用。请为它在 {1} 下选择一个独立名称。</value></data>
+  <data name="FolderCopy_ViewFilter.Content" xml:space="preserve"><value>查看过滤规则</value></data>
+  <data name="FolderCopy_Retry.Content" xml:space="preserve"><value>重试</value></data>
+  <data name="FolderCopy_FilterBlacklistHint" xml:space="preserve"><value>来源 {0} 中的 {1} 正被独占。如果无需备份它，可添加下方的文件规则并保存。下次备份会使用已保存的规则。</value></data>
+  <data name="FolderCopy_FilterWhitelistHint" xml:space="preserve"><value>来源 {0} 中的 {1} 正被独占。请等待文件释放，或调整白名单的包含规则并保存。</value></data>
+  <data name="FolderCopy_FilterReviewHint" xml:space="preserve"><value>来源 {0} 中的 {1} 正被独占。请检查规则范围，或等待文件释放后重试。</value></data>
+  <data name="FolderCopy_FilterWorldWarning" xml:space="preserve"><value>排除此文件可能让副本缺少 Minecraft 世界数据。</value></data>
+  <data name="FolderCopy_Preparing" xml:space="preserve"><value>正在检查副本来源和目标</value></data>
+  <data name="FolderCopy_Reading" xml:space="preserve"><value>正在读取源文件</value></data>
+  <data name="FolderCopy_RequestSave" xml:space="preserve"><value>正在请求游戏保存</value></data>
+  <data name="FolderCopy_Installing" xml:space="preserve"><value>正在更新副本</value></data>
+  <data name="FolderCopy_ReleasedInstalling" xml:space="preserve"><value>已解除游戏冻结，正在更新副本</value></data>
+  <data name="FolderCopy_Verifying" xml:space="preserve"><value>正在验证副本文件内容</value></data>
+  <data name="FolderCopy_ReleaseUnconfirmed" xml:space="preserve"><value>游戏释放待确认。请检查原游戏会话后再重试。</value></data>
+  <data name="FolderCopy_LiveReadExpired" xml:space="preserve"><value>已超过游戏读取窗口。请重试，或退出世界后更新副本。</value></data>
+  <data name="FolderCopy_NotBound" xml:space="preserve"><value>游戏联动 · 当前没有可用的在线世界绑定</value></data>
+  <data name="FolderCopy_BindingReady" xml:space="preserve"><value>游戏联动 · 在线世界已绑定</value></data>
+  <data name="FolderCopy_AmbiguousBinding" xml:space="preserve"><value>游戏联动 · 发现多个匹配的绑定。请检查游戏连接。</value></data>
+  <data name="FolderCopy_PeerUpgrade" xml:space="preserve"><value>游戏联动 · 当前游戏端需要更新才能创建在线副本。</value></data>
+  <data name="FolderCopy_CoordinationUnavailable" xml:space="preserve"><value>暂时无法确认游戏存档的读取状态。请检查游戏联动，或退出世界后重试。</value></data>
+  <data name="FolderCopy_UnsupportedOperation" xml:space="preserve"><value>当前备份方式不支持此操作。</value></data>
+  <data name="FolderCopy_ResultSummary" xml:space="preserve"><value>已更新 {0} 个文件，{1} 个相同，保留 {2} 个旧项，{3} 个问题。</value></data>
+  <data name="FolderCopy_SourceLocked" xml:space="preserve"><value>无法读取 {0}，文件正由其他程序独占。</value></data>
+  <data name="FolderCopy_Issue" xml:space="preserve"><value>{0} · {1} · {2} · 系统错误 {3} · {4}</value></data>
+  <data name="FolderCopy_Verified" xml:space="preserve"><value>副本验证完成。所选范围内的文件内容一致。</value></data>
+  <data name="Setup_OutcomeCopied" xml:space="preserve"><value>副本已更新</value></data>
+  <data name="BackupReceipt_Copied" xml:space="preserve"><value>已更新副本</value></data>
+  <data name="BackupReceipt_NoChange" xml:space="preserve"><value>无变化</value></data>
+  <data name="BackupReceipt_Verified" xml:space="preserve"><value>已验证副本</value></data>
   <data name="Setup_ContentHelp.Text" xml:space="preserve"><value>选择要备份的目录，可添加多个。</value></data>
   <data name="Setup_AddFolder.Content" xml:space="preserve"><value>选择文件夹</value></data>
   <data name="Setup_RemoveSource.Content" xml:space="preserve"><value>移除选中内容</value></data>
@@ -5191,7 +5250,7 @@ Pull Request：{1}</value>
   <data name="Setup_Discard.Content" xml:space="preserve"><value>丢弃已保存草稿</value></data>
   <data name="Setup_Name.Header" xml:space="preserve"><value>备份项目名称</value></data>
   <data name="Setup_Destination.Header" xml:space="preserve"><value>备份保存位置</value></data>
-  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>选择父目录</value></data>
+  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>选择目录</value></data>
   <data name="Setup_LocationHelp.Text" xml:space="preserve"><value>新建普通项目默认使用标准备份和保留设置。之后可在项目设置中启用定时备份或云端同步。</value></data>
   <data name="Setup_ConfirmHelp.Text" xml:space="preserve"><value>请核对本次保护范围与保存位置。可以创建后立即备份，也可以稍后手动备份。</value></data>
   <data name="Setup_ViewProject.Content" xml:space="preserve"><value>打开项目</value></data>
@@ -5203,7 +5262,18 @@ Pull Request：{1}</value>
   <data name="Setup_CreateOnly.Content" xml:space="preserve"><value>仅创建</value></data>
   <data name="Setup_Later.Content" xml:space="preserve"><value>保存草稿</value></data>
   <data name="Setup_InvalidName" xml:space="preserve"><value>请输入项目名称。同名项目请使用其他名称。</value></data>
-  <data name="Setup_InvalidDestination" xml:space="preserve"><value>请选择保存备份的父文件夹，或输入完整路径。</value></data>
+  <data name="Setup_InvalidDestination" xml:space="preserve"><value>请选择备份目录，或输入完整路径。</value></data>
+  <data name="FolderCopy_ResolveConflict.Content" xml:space="preserve"><value>处理副本冲突</value></data>
+  <data name="FolderCopy_ConflictFile" xml:space="preserve"><value>选择要恢复的文件</value></data>
+  <data name="FolderCopy_ConflictHint" xml:space="preserve"><value>所选文件的副本已被外部修改。将使用当前源文件替换所选副本。副本目录：{0}</value></data>
+  <data name="FolderCopy_RestoreFromSource" xml:space="preserve"><value>用源文件恢复</value></data>
+  <data name="FolderCopy_ConflictChanged" xml:space="preserve"><value>来源或副本目录已变更，请重新检查副本后再恢复。</value></data>
+  <data name="FolderCopy_UnverifiedSource" xml:space="preserve"><value>源文件在读取期间发生变化，本次读取未能验证。请重试。</value></data>
+  <data name="FolderCopy_HistoryUnavailable" xml:space="preserve"><value>文件夹副本没有历史版本。请在项目中打开副本或验证文件。</value></data>
+  <data name="FolderCopy_InvalidSlot" xml:space="preserve"><value>请选择有效的副本文件夹名称。已有副本的目录名已固定。</value></data>
+  <data name="FolderCopy_InvalidMode" xml:space="preserve"><value>已有项目的备份方式已固定。请新建项目以选择其他备份方式。</value></data>
+  <data name="FolderCopy_PlainFolder" xml:space="preserve"><value>文件夹副本以普通文件存储。请选择未启用归档加密或云上传的配置。</value></data>
+  <data name="FolderCopy_SlotInUse" xml:space="preserve"><value>目标子目录已被使用，请选择新的目录：{0}</value></data>
   <data name="Setup_NoSources" xml:space="preserve"><value>至少选择一个备份源。</value></data>
   <data name="Setup_SourceUnavailable" xml:space="preserve"><value>源目录不可访问，请重新选择。</value></data>
   <data name="Setup_BroadRoot" xml:space="preserve"><value>这个位置的范围太大。请选择其中要备份的子文件夹。</value></data>
@@ -5576,10 +5646,10 @@ Pull Request：{1}</value>
   <data name="Setup_SelectScenario" xml:space="preserve"><value>选择备份场景</value></data>
   <data name="Setup_StepNumber" xml:space="preserve"><value>步骤 {0} / 3</value></data>
   <data name="Setup_NameCard.Header" xml:space="preserve"><value>项目名称</value></data>
-  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>备份父目录</value></data>
+  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>备份目录</value></data>
   <data name="Setup_ActualBackupRootCard.Header" xml:space="preserve"><value>实际备份目录</value></data>
   <data name="BackupStorage_MoveRequired" xml:space="preserve"><value>项目已有备份。请使用“迁到独立目录”保留并核验已有备份。</value></data>
-  <data name="BackupStorage_OwnershipUnavailable" xml:space="preserve"><value>无法确认这个备份目录的归属，请检查路径或选择其他父目录。</value></data>
+  <data name="BackupStorage_OwnershipUnavailable" xml:space="preserve"><value>请选择空目录，或此项目原先使用的专属备份目录。请检查目录归属和访问权限。</value></data>
   <data name="BackupStorage_Inspect.Content" xml:space="preserve"><value>检查备份目录</value></data>
   <data name="BackupStorage_Move.Content" xml:space="preserve"><value>迁到独立目录</value></data>
   <data name="BackupStorage_InspectionSource" xml:space="preserve"><value>项目 {0} · 来源 {1}&#10;归档目录 {2}&#10;旧元数据目录 {3}&#10;来源历史版本数 {4}</value></data>
@@ -5590,7 +5660,7 @@ Pull Request：{1}</value>
   <data name="BackupStorage_MoveConfirmation" xml:space="preserve"><value>将备份从 {0} 复制到 {1}。核验完成后切换项目位置，保留原始归档。</value></data>
   <data name="BackupStorage_MoveComplete" xml:space="preserve"><value>已核验并切换到 {0}。原始归档仍在原目录。</value></data>
   <data name="BackupStorage_MovePendingHistory" xml:space="preserve"><value>有进行中的历史维护或归档事务。请完成后重试迁移。</value></data>
-  <data name="BackupStorage_ResumeMove" xml:space="preserve"><value>已有待续办的迁移，请选择上次使用的父目录。</value></data>
+  <data name="BackupStorage_ResumeMove" xml:space="preserve"><value>已有待续办的迁移，请选择上次使用的目标目录。</value></data>
   <data name="Setup_KindCard.Header" xml:space="preserve"><value>项目类型</value></data>
   <data name="Setup_IconCard.Header" xml:space="preserve"><value>图标</value></data>
   <data name="Setup_ReviewContent.Header" xml:space="preserve"><value>备份内容</value></data>
@@ -8174,7 +8244,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="CloudAdoption_SourceTip" xml:space="preserve"><value>当前分支</value></data>
   <data name="CloudAdoption_NoTip" xml:space="preserve"><value>此来源没有可接续的单一分支端点。</value></data>
   <data name="CloudAdoption_LocalPath" xml:space="preserve"><value>本机来源目录</value></data>
-  <data name="CloudAdoption_Parent" xml:space="preserve"><value>本地备份父目录</value></data>
+  <data name="CloudAdoption_Parent" xml:space="preserve"><value>本地备份目录</value></data>
   <data name="CloudAdoption_Id" xml:space="preserve"><value>项目标识 {0}</value></data>
   <data name="CloudAdoption_PendingOtherSelection" xml:space="preserve"><value>此项目已有为其他目标或绑定暂存的接管。</value></data>
   <data name="CloudAdoption_LocalRecovery" xml:space="preserve"><value>在本机完成恢复检查后，可分别授权备份和上传。</value></data>

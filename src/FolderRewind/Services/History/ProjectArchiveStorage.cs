@@ -22,9 +22,14 @@ internal static class ProjectArchiveStorage
     internal static HistoryStorageProject Describe(BackupConfig config, string configDirectory)
     {
         var id = new HistoryConfigId(config.Id);
-        return new(id, config.Name, config.DestinationPath, HistoryRepositoryPaths.ForConfigDirectory(configDirectory, id),
+        var project = new HistoryStorageProject(id, config.Name, config.DestinationPath, HistoryRepositoryPaths.ForConfigDirectory(configDirectory, id),
             config.SourceFolders.Select(folder => new HistoryStorageSource(new SourceId(System.Guid.Parse(folder.Id)), folder.DisplayName, folder.Path)).ToArray(),
             config.Id, configDirectory);
+        if (config.StorageMode != BackupStorageMode.FolderCopy || !Path.IsPathFullyQualified(config.DestinationPath)) return project;
+        var slots = new List<string> { Path.Combine(config.DestinationPath, FolderCopySession.ControlDirectoryName) };
+        foreach (var source in config.SourceFolders)
+            if (BackupSetupCoordinator.TryGetCopySlot(source, out var slot)) slots.Add(Path.Combine(config.DestinationPath, slot));
+        return project with { FolderCopySlots = slots };
     }
 
     internal static Task<bool> HasRetainedStorageAsync(BackupConfig config, string configDirectory, CancellationToken token)
@@ -60,6 +65,7 @@ internal static class ProjectArchiveStorage
             var rows = new List<SourceHealth>();
             foreach (var candidate in projects)
             {
+                if (candidate.StorageMode != BackupStorageMode.VersionHistory) continue;
                 var project = Describe(candidate, directory);
                 if (project.Id != current.Id && !SameStorageRoot(project.BackupRoot, current.BackupRoot)) continue;
                 IReadOnlyList<SourceVersion>? versions = null;

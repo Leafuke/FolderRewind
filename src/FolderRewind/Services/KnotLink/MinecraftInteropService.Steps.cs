@@ -13,7 +13,7 @@ namespace FolderRewind.Services.KnotLink;
 internal sealed partial class MinecraftInteropService
 {
     internal sealed class Work(MinecraftInteropService host, string id, string kind, string target,
-        string? initiator, string? actionBinding = null) : ICorrelatedOperationSteps
+        string? initiator, string? actionBinding = null, bool folderCopy = false) : ICorrelatedOperationSteps
     {
         internal TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal string Id => id;
@@ -26,6 +26,15 @@ internal sealed partial class MinecraftInteropService
         private readonly object _gate = new();
         private Pending? _step;
         private readonly Dictionary<string, (string Session, string Outcome, bool Continuous, string? Handoff)> _acks = [];
+        private readonly Dictionary<Guid, string> _copyFrozen = [];
+        private readonly HashSet<Guid> _copyThawed = [];
+        private readonly HashSet<Guid> _copyReleased = [];
+        private readonly HashSet<Guid> _copyFreezeClaimed = [];
+        internal bool CopyFrozen(Guid source) { lock (_gate) return _copyFrozen.ContainsKey(source); }
+        internal string? CopyWorld(Guid source) { lock (_gate) return _copyFrozen.GetValueOrDefault(source); }
+        internal bool CopyThawed(Guid source) { lock (_gate) return _copyThawed.Contains(source); }
+        internal bool CopyReleaseUnknown(Guid source)
+        { lock (_gate) return _copyFreezeClaimed.Contains(source) && !_copyReleased.Contains(source); }
         private readonly HashSet<string> _observers = initiator is null ? [] : [initiator];
         private Binding? _exited;
         private string? _handoff;
@@ -113,10 +122,11 @@ internal sealed partial class MinecraftInteropService
                 && SameRoot(MinecraftTargetGuard.Canonical(b.Root), physical)).ToArray();
             // A submitting game has already proved this exact binding. A stale binding from
             // an earlier JVM must neither take its action nor prevent the new owner from saving.
-            if (actionBinding is not null && target == ConfigId + "/" + folderId.ToString("D"))
+            if (!folderCopy && actionBinding is not null && target == ConfigId + "/" + folderId.ToString("D"))
                 peers = peers.Where(b => b.Session == initiator && b.Id == actionBinding).ToArray();
             if (peers.Length != 1) throw new InteropError(peers.Length == 0 ? "stale_binding" : "target_ambiguous");
             var peer = peers[0];
+            if (folderCopy && !peer.FolderCopy) throw new InteropError("unsupported_option");
             Pending p;
             lock (_gate)
             {
@@ -185,6 +195,7 @@ internal sealed partial class MinecraftInteropService
                     if (!p.Claimed)
                     {
                         p.Claimed = true;
+                        if (folderCopy && p.Kind == "saveAndFreeze") _copyFreezeClaimed.Add(Guid.Parse(p.Peer.Target.Split('/')[^1]));
                         p.LaunchUntil = Environment.TickCount64 + 5000;
                         Volatile.Write(ref p.Deadline,Environment.TickCount64 + 30000);
                         if (p.Kind == "open") MayHaveOpened = true;
@@ -206,6 +217,16 @@ internal sealed partial class MinecraftInteropService
                 if (!valid) throw new InteropError("step_conflict");
                 if (p.Kind == "saveAndExit" && outcome == "released") { _exited = p.Peer; _handoff = handoff; }
                 if (p.Kind == "open") OpenConfirmed = outcome is "opened" or "failed" or "abandoned";
+                if (folderCopy)
+                {
+                    var source = Guid.Parse(p.Peer.Target.Split('/')[^1]);
+                    if (p.Kind == "saveAndFreeze" && outcome == "frozen") _copyFrozen[source] = p.Peer.Root;
+                    if (p.Kind == "thaw" && outcome == "thawed")
+                    {
+                        _copyReleased.Add(source);
+                        if (continuous) _copyThawed.Add(source);
+                    }
+                }
                 var snapshot = Update(s =>
                 {
                     s.Remove("step");

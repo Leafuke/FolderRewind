@@ -34,7 +34,7 @@ internal static partial class NativeArtifactAcceptance
         bool Incremental = true, int Iterations = 1, bool Lifecycle = false, bool Benchmark = false, int PreviousVersions = 0,
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
         bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
-        int[]? InteropPorts = null);
+        int[]? InteropPorts = null, string? FolderCopyGameWorld = null);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -107,6 +107,19 @@ internal static partial class NativeArtifactAcceptance
                     config.Archive.MaxSmartBackupsPerFull = 0;
                     if (!request.Incremental) config.ArtifactTransformPolicy = null;
                 }
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+                if (request.FolderCopyGameWorld is { } gameWorld)
+                {
+                    var directory = Path.GetFullPath(gameWorld);
+                    if (request.Encrypted || !File.Exists(Path.Combine(directory, "level.dat"))
+                        || !File.Exists(Path.Combine(Directory.GetParent(directory)!.FullName, "folder-copy-game-fixture"))
+                        || !BackupPathOverlapPolicy.Validate(directory, root).IsSafe)
+                        throw new IOException("A separate, explicitly marked disposable game is required.");
+                    source = directory;
+                    config.StorageMode = BackupStorageMode.FolderCopy;
+                    config.ArtifactTransformPolicy = null;
+                }
+#endif
                 config.SourceFolders.Add(new ManagedFolder { Id = request.SourceId, Path = source, DisplayName = "world" });
                 var saved = await ConfigService.UpdateAndSaveAsync(c => { c.BackupConfigs.Clear(); c.BackupConfigs.Add(config); c.GlobalSettings.SevenZipPath = request.SevenZip; });
                 if (!saved.Success) throw new IOException(saved.ErrorMessage);
@@ -149,6 +162,7 @@ internal static partial class NativeArtifactAcceptance
                 new PluginV3ActivationStore(), manifest));
             if (!activation.Success) throw new InvalidOperationException(JsonSerializer.Serialize(activation.Diagnostics));
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+            if (request.FolderCopyGameWorld is not null) return await RunFolderCopyGameAsync(root, config);
             if (request.InteropPorts is not null)
             {
                 config.ArtifactTransformPolicy = null;

@@ -76,7 +76,7 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
         var parent = await MainWindowService.PickFolderPathAsync("FolderRewind.ConfigSettings.MoveBackupRoot",
             MainWindowService.SuggestedPickerLocation.ComputerFolder);
         if (string.IsNullOrWhiteSpace(parent)) return;
-        var destination = History.Storage.ProjectBackupRootReservation.PreviewPath(parent, new(project.Id));
+        var destination = History.Storage.ProjectBackupRootReservation.NormalizeRoot(parent);
         if (!await AppDialogService.Default.ConfirmAsync(I18n.GetString("BackupStorage_Move.Content"),
             I18n.Format("BackupStorage_MoveConfirmation", project.DestinationPath, destination),
             I18n.GetString("BackupStorage_Move.Content"), XamlRoot, cancellationToken: _token)) return;

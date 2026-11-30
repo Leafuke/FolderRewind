@@ -55,7 +55,8 @@ public static partial class CloudSyncService
             Convert.ToHexString(SHA256.HashData(HistoryRepositoryDescriptor.Create(new(config.Id)).ToCanonicalBytes())), credentialRevision, working);
     }
 
-    internal static bool HasAutomaticCloudPermission(BackupConfig config) => config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0
+    internal static bool HasAutomaticCloudPermission(BackupConfig config) => config.StorageMode == BackupStorageMode.VersionHistory
+        && config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0
         && !CloudAdoptionCloudPermissionService.IsPending(config);
 
     internal static async Task PrepareCloudAdmissionAsync(BackupConfig config, HistoryRuntime runtime, CancellationToken token)
@@ -102,6 +103,7 @@ public static partial class CloudSyncService
         => job.Automatic && (current?.Cloud.Enabled != true || current.Cloud.PublishMetadataOnly != job.MetadataOnly);
     internal static void ResumeCloudJobs(BackupConfig config)
     {
+        if (config.StorageMode != BackupStorageMode.VersionHistory) return;
         ResumeOfflineCopies(config);
         lock (AutomaticSyncLock)
         {

@@ -59,6 +59,10 @@ internal sealed partial class MinecraftInteropService
             if (kind == "restore" && bound is { } b && (b.Container && b.Target == targetRef || explicitTarget && b.Environment == "dedicated"))
                 throw new InteropError("target_unverified");
             var (config,folder) = Resolve(targetRef,kind == "backupAll");
+            var copy = config.StorageMode == BackupStorageMode.FolderCopy;
+            if (copy && (kind is not ("backup" or "backupAll") || bound?.FolderCopy != true
+                || (bool?)options["protect"] == true || options.ContainsKey("mode") || options.ContainsKey("compression")))
+                throw new InteropError("unsupported_option");
             var signature = NativeHistoryConfigLease.Signature(config);
             Func<Work,Task> execute;
             var queued = Initial(id,kind,targetRef);
@@ -123,7 +127,7 @@ internal sealed partial class MinecraftInteropService
                     return queued;
                 });
                 if (!reserved.New) return reserved.Snapshot;
-                var work = new Work(this,id,kind,targetRef,session,bound?.Target == targetRef ? bound.Id : null);
+                var work = new Work(this,id,kind,targetRef,session,bound?.Target == targetRef ? bound.Id : null, copy);
                 _work[id] = work;
                 var job = Task.Run(async () =>
                 {
@@ -222,13 +226,25 @@ internal sealed partial class MinecraftInteropService
         if (result.HistoryRecoveryRequired) { Unresolved(w); return; }
         var success = result.Outcome is OperationOutcome.Success or OperationOutcome.NoChanges or OperationOutcome.SuccessWithWarnings;
         var r = new JsonObject { ["outcome"] = success ? "succeeded" : result.Outcome == OperationOutcome.Canceled ? "cancelled" : "failed" };
-        if (!success) r["code"] = "operation_failed";
+        if (!success && result.Outcome != OperationOutcome.Canceled)
+            r["code"] = result.SourceOutcomes.Select(s => s.CopyFailureCode).FirstOrDefault(s => s is not null) ?? "operation_failed";
+        if (result.CopyRunId is not null)
+        {
+            r["updatedFiles"] = result.ToOperationResult().UpdatedCopyFiles;
+            if (result.CopyVerification) r["verified"] = success;
+        }
         if (w.Kind == "backupAll")
         {
             var sources = result.SourceOutcomes;
             r["counts"] = new JsonObject { ["created"] = sources.Count(s => s.CreatedNewArchive), ["unchanged"] = sources.Count(s => s.Status == BackupSourceExecutionStatus.Reused),
                 ["failed"] = sources.Count(s => s.OperationOutcome is OperationOutcome.Failed or OperationOutcome.Blocked),
                 ["cancelled"] = sources.Count(s => s.OperationOutcome == OperationOutcome.Canceled) };
+            if (result.CopyRunId is not null) r["counts"]!["updated"] = sources.Count(s => s.Status == BackupSourceExecutionStatus.Copied);
+            if (result.CopyRunId is not null)
+            {
+                r["failureCodes"] = new JsonObject(sources.Where(s => s.CopyFailureCode is not null)
+                    .Select(s => new KeyValuePair<string, JsonNode?>(w.ConfigId + "/" + s.FolderId, JsonValue.Create(s.CopyFailureCode))));
+            }
             r["failures"] = MinecraftWire.Array(sources.Where(s => s.OperationOutcome is OperationOutcome.Failed or OperationOutcome.Blocked)
                 .Select(s => w.ConfigId + "/" + s.FolderId));
         }
@@ -236,7 +252,7 @@ internal sealed partial class MinecraftInteropService
         {
             var refId = result.CommittedBatch?.Run.SourceResults.SingleOrDefault()?.VersionId;
             if ((protect || result.CreatedNewArchive) && refId is null) { Unresolved(w); return; }
-            r["effect"] = result.CreatedNewArchive ? "created" : protect ? "reused" : "unchanged";
+            r["effect"] = result.ToOperationResult().CopyChanged ? "copied" : result.CreatedNewArchive ? "created" : protect ? "reused" : "unchanged";
             if (refId is not null) r["backupRef"] = refId.Value.Value.ToString("D");
             if (protect) r["important"] = true;
         }
@@ -254,16 +270,16 @@ internal sealed partial class MinecraftInteropService
         Finished(w,r);
     }
 
-    internal static LocalOperation? EnterLocal(string kind,string configId,IReadOnlyList<ManagedFolder> folders)
+    internal static LocalOperation? EnterLocal(string kind,string configId,IReadOnlyList<ManagedFolder> folders, string? operationId = null, bool copy = false)
     {
         var host = Current;
         if (host is null || Active.Value is not null || folders.Count == 0) return null;
         var targets = folders.Select(f => configId + "/" + f.Id).ToHashSet(StringComparer.Ordinal);
         var peers = host._bindings.Values.Where(b => targets.Contains(b.Target)).ToArray();
         if (peers.Length == 0) return null;
-        var id = Guid.NewGuid().ToString("D");
+        var id = operationId ?? Guid.NewGuid().ToString("D");
         var target = folders.Count == 1 ? targets.Single() : configId;
-        var work = new Work(host,id,kind,target,peers[0].Session);
+        var work = new Work(host,id,kind,target,copy ? null : peers[0].Session, folderCopy: copy);
         host._receipts.Reserve(id,new JsonObject { ["origin"] = "host", ["targetRef"] = target },() => Initial(id,kind,target));
         host._work[id] = work;
         Active.Value = work;

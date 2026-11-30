@@ -17,16 +17,31 @@ public static class BackupSetupCoordinator
 {
     private static readonly SemaphoreSlim CommitGate = new(1, 1);
 
+    internal static bool TryGetCopySlot(ManagedFolder source, out string name)
+    {
+        name = source.CopyFolderName ?? string.Empty;
+        if (source.CopyFolderName is null && !BackupStoragePathService.TryResolveStorageFolderName(null, source.Path, out name))
+            return false;
+        return FolderCopySession.IsValidOutputName(name);
+    }
+
     // 发现更新保留原三方复核。本边界只提交全新项目，不修改既有规则。
     public static string ValidateNewProjects(IReadOnlyList<BackupConfig> projects)
-        => ValidateNewProjects(projects, destinationsAreParents: true);
+        => ValidateNewProjects(projects, ConfigService.CurrentConfig.BackupConfigs);
 
-    internal static string ValidateNewProjects(IReadOnlyList<BackupConfig> projects, bool destinationsAreParents)
+    internal static Task<string> ValidateNewProjectsAsync(IReadOnlyList<BackupConfig> projects, CancellationToken token = default)
     {
-        var existing = ConfigService.CurrentConfig.BackupConfigs;
+        var pending = projects.Select(ConfigSnapshotMapper.Copy).ToArray();
+        var existing = ConfigService.CurrentConfig.BackupConfigs.Select(ConfigSnapshotMapper.Copy).ToArray();
+        return Task.Run(() => ValidateNewProjects(pending, existing), token);
+    }
+
+    private static string ValidateNewProjects(IReadOnlyList<BackupConfig> projects, IEnumerable<BackupConfig> existing)
+    {
         var names = existing.Select(c => c.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ids = existing.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
-        var destinations = existing.Select(c => FolderNameConflictService.NormalizeDestinationPath(c.DestinationPath))
+        var destinations = existing.Where(c => c.StorageMode == BackupStorageMode.VersionHistory)
+            .Select(c => FolderNameConflictService.NormalizeDestinationPath(c.DestinationPath))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var config in projects)
         {
@@ -34,10 +49,19 @@ public static class BackupSetupCoordinator
                 return I18n.GetString("Setup_InvalidName");
             if (string.IsNullOrWhiteSpace(config.DestinationPath) || !Path.IsPathFullyQualified(config.DestinationPath))
                 return I18n.GetString("Setup_InvalidDestination");
-            var root = destinationsAreParents ? ProjectBackupRootReservation.PreviewPath(config.DestinationPath, new(config.Id)) : config.DestinationPath;
-            if (!destinations.Add(FolderNameConflictService.NormalizeDestinationPath(root)))
-                return I18n.GetString("Setup_InvalidDestination");
+            if (!Enum.IsDefined(config.StorageMode)) return I18n.GetString("FolderCopy_InvalidMode");
+            var copy = config.StorageMode == BackupStorageMode.FolderCopy;
+            var root = config.DestinationPath;
+            if (!copy && !destinations.Add(FolderNameConflictService.NormalizeDestinationPath(root)))
+                return I18n.GetString("GameDiscovery_Draft_DuplicateDestination");
             if (config.SourceFolders.Count == 0) return I18n.GetString("Setup_NoSources");
+            if (!FolderCopyProjectLayout.SourcesOutsideOtherCopies(config.Id, config.SourceFolders, existing.Concat(projects)))
+                return I18n.GetString("Setup_PathOverlap");
+            if (copy)
+            {
+                var layoutError = FolderCopyProjectLayout.Validate(config, existing.Concat(projects), initializing: true);
+                if (layoutError.Length != 0) return layoutError;
+            }
             var sourceError = ValidateSources(config, config.SourceFolders, [], root);
             if (sourceError.Length != 0) return sourceError;
         }
@@ -53,6 +77,11 @@ public static class BackupSetupCoordinator
         foreach (var source in retained)
         {
             if (Path.IsPathFullyQualified(source.Path)) roots.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source.Path)));
+            if (config.StorageMode == BackupStorageMode.FolderCopy)
+            {
+                if (TryGetCopySlot(source, out var slot)) storageNames.Add(slot);
+                continue;
+            }
             if (BackupStoragePathService.TryResolveBackupStoragePaths(destination, source.DisplayName, source.Path,
                 out var name, out _, out _)) storageNames.Add(name);
         }
@@ -62,8 +91,15 @@ public static class BackupSetupCoordinator
                 return I18n.GetString("Setup_SourceUnavailable");
             if (BackupSourceRootSafetyPolicy.IsBroadRoot(source.Path) && source.SourceScope.Mode == BackupSourceScopeMode.All)
                 return I18n.GetString("Setup_BroadRoot");
-            if (!roots.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source.Path)))
-                || !BackupStoragePathService.TryResolveBackupStoragePaths(destination, source.DisplayName, source.Path,
+            if (!roots.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source.Path)))) return I18n.GetString("Setup_DuplicateSource");
+            if (config.StorageMode == BackupStorageMode.FolderCopy)
+            {
+                if (!TryGetCopySlot(source, out var slot)) return I18n.GetString("FolderCopy_InvalidSlot");
+                if (!storageNames.Add(slot)) return I18n.GetString("Setup_DuplicateSource");
+                if (!BackupPathOverlapPolicy.Validate(source.Path, Path.Combine(destination, slot)).IsSafe) return I18n.GetString("Setup_PathOverlap");
+                continue;
+            }
+            if (!BackupStoragePathService.TryResolveBackupStoragePaths(destination, source.DisplayName, source.Path,
                     out var storageName, out var archivePath, out var metadataPath)
                 || !storageNames.Add(storageName)) return I18n.GetString("Setup_DuplicateSource");
             if (!BackupPathOverlapPolicy.Validate(source.Path, destination, archivePath, metadataPath).IsSafe)
@@ -86,7 +122,12 @@ public static class BackupSetupCoordinator
         RequireCurrent();
         var error = ValidateSources(config, sources, config.SourceFolders);
         if (error.Length != 0) throw new InvalidOperationException(error);
+        if (!FolderCopyProjectLayout.SourcesOutsideOtherCopies(config.Id, sources, ConfigService.CurrentConfig.BackupConfigs))
+            throw new InvalidOperationException(I18n.GetString("Setup_PathOverlap"));
         var draft = BackupConfigCloneService.CloneForRuntimeMutation(config, I18n.GetString("Common_Failed"));
+        if (config.StorageMode == BackupStorageMode.FolderCopy)
+            foreach (var source in sources)
+                if (TryGetCopySlot(source, out var slot)) source.CopyFolderName = slot;
         foreach (var source in sources) draft.SourceFolders.Add(source);
         foreach (var source in sources)
         {
@@ -97,8 +138,13 @@ public static class BackupSetupCoordinator
         RequireCurrent();
         error = ValidateSources(config, sources, config.SourceFolders);
         if (error.Length != 0) throw new InvalidOperationException(error);
-        var slots = sources.SelectMany(source => GetStorageSlots(config.DestinationPath, source)).ToArray();
-        using var storage = await ProjectArchiveStorage.Ownership.PinAsync(new(config.Id), slots, token, includeOwnRegistrations: false);
+        if (config.StorageMode == BackupStorageMode.FolderCopy)
+        {
+            error = FolderCopyProjectLayout.Validate(draft, ConfigService.CurrentConfig.BackupConfigs);
+            if (error.Length != 0) throw new InvalidOperationException(error);
+        }
+        using var storage = config.StorageMode == BackupStorageMode.FolderCopy ? null : await ProjectArchiveStorage.Ownership.PinAsync(
+            new(config.Id), sources.SelectMany(source => GetStorageSlots(config.DestinationPath, source)).ToArray(), token, includeOwnRegistrations: false);
         var previousRevision = config.ConfigRevision;
         await ConfigEditTransaction.ApplyAsync(() =>
         {
@@ -120,19 +166,24 @@ public static class BackupSetupCoordinator
         var keepRoots = false;
         try
         {
-            var error = ValidateNewProjects(projects);
+            var error = await ValidateNewProjectsAsync(projects, token);
             if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
             foreach (var config in projects)
             {
                 var parent = config.DestinationPath;
-                ProjectBackupRootReservation root;
-                try { root = await Task.Run(() => ProjectBackupRootReservation.Reserve(parent, new(config.Id)), token); }
-                catch (Exception storageError) when (storageError is IOException or UnauthorizedAccessException)
-                { throw new IOException(I18n.GetString("BackupStorage_OwnershipUnavailable"), storageError); }
-                roots.Add((config, parent, root));
-                config.DestinationPath = root.Root;
+                if (config.StorageMode == BackupStorageMode.VersionHistory)
+                {
+                    ProjectBackupRootReservation root;
+                    try { root = await Task.Run(() => ProjectBackupRootReservation.Reserve(parent, new(config.Id)), token); }
+                    catch (Exception storageError) when (storageError is IOException or UnauthorizedAccessException)
+                    { throw new IOException(I18n.GetString("BackupStorage_OwnershipUnavailable"), storageError); }
+                    roots.Add((config, parent, root));
+                    config.DestinationPath = root.Root;
+                }
                 foreach (var source in config.SourceFolders)
                 {
+                    if (config.StorageMode == BackupStorageMode.FolderCopy && TryGetCopySlot(source, out var slot))
+                        source.CopyFolderName = slot;
                     var resolved = await PluginV3BackupSourceResolver.ResolveAsync(config, source, token);
                     if (resolved.IsBoundaryBlocked) throw new InvalidOperationException(
                         string.Join("; ", resolved.Diagnostics.Select(d => d.Code)));
@@ -148,7 +199,7 @@ public static class BackupSetupCoordinator
             }
             // 异步校验期间可能有其他入口写入，最终提交前再次检查。
             token.ThrowIfCancellationRequested();
-            error = ValidateNewProjects(projects, destinationsAreParents: false);
+            error = ValidateNewProjects(projects);
             if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
             var configDirectory = ConfigService.ConfigDirectory;
             foreach (var item in roots)

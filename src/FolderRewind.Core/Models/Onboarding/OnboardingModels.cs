@@ -9,11 +9,12 @@ public enum OnboardingCheckState { NotApplicable, Unknown, Checking, NeedsInput,
 public sealed record OnboardingCheck(string Code, OnboardingCheckState State, string Message,
     DateTimeOffset CheckedAtUtc, IReadOnlyList<string> AllowedActions);
 
-public enum SetupSourceOutcome { Captured, NoChange, Failed, Canceled, NotExecuted, NeedsRecovery }
+public enum SetupSourceOutcome { Captured, NoChange, Failed, Canceled, NotExecuted, NeedsRecovery, Copied }
 public sealed record SetupSourceResult(string SourceId, string Name, SetupSourceOutcome Outcome,
     string? VersionId, bool IsPartial, IReadOnlyList<string> Diagnostics)
 {
     public IReadOnlyList<PluginDiagnostic> WarningDiagnostics { get; init; } = [];
+    public string CopySummary { get; init; } = string.Empty;
 }
 public sealed record SetupBackupResult(IReadOnlyList<SetupSourceResult> Sources, string? CheckpointId,
     string? RunId, bool RecoveryRequired, DateTimeOffset ObservedAtUtc)

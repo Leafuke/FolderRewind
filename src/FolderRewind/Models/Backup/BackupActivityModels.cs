@@ -32,6 +32,18 @@ namespace FolderRewind.Models
         [JsonIgnore] public bool NeedsManualCleanup => IsMaintenance && MaintenanceState == HistoryMaintenanceState.NeedsCompaction;
         [JsonIgnore] public string MaintenancePauseLabel => I18n.GetString(MaintenanceState == HistoryMaintenanceState.Paused ? "Maintenance_Resume" : "Maintenance_Pause");
         [JsonIgnore] public string TaskId { get; } = System.Guid.NewGuid().ToString("N");
+        private IReadOnlyList<FolderCopyConflict> _copyConflicts = [];
+        [JsonIgnore] public IReadOnlyList<FolderCopyConflict> CopyConflicts
+        {
+            get => _copyConflicts;
+            set => SetProperty(ref _copyConflicts, value);
+        }
+        private string? _copyLockedSourcePath;
+        private bool _folderCopyCanRetry;
+        [JsonIgnore] public string? CopySourceRoot { get; init; }
+        [JsonIgnore] public bool IsFolderCopyVerification { get; init; }
+        [JsonIgnore] public string? CopyLockedSourcePath { get => _copyLockedSourcePath; set => SetProperty(ref _copyLockedSourcePath, value); }
+        [JsonIgnore] public bool FolderCopyCanRetry { get => _folderCopyCanRetry; set => SetProperty(ref _folderCopyCanRetry, value); }
         [JsonIgnore] public bool IsSourceBackup { get; init; }
         [JsonIgnore] public bool IsBackupRun { get; init; }
         [JsonIgnore] public string BackupRunScope { get; init; } = string.Empty;

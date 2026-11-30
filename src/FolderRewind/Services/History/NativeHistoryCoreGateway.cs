@@ -44,6 +44,7 @@ public static class NativeHistoryCoreGateway
         IReadOnlyList<LegacyHistoryRecord>? legacy = null;
         foreach (var config in configs)
         {
+            if (config.StorageMode != BackupStorageMode.VersionHistory) continue;
             if (DataMigrationService.IsAwaitingHistory(config))
             { Failed[new HistoryConfigId(config.Id).Value] = I18n.GetString("Migration_AwaitingHistory"); continue; }
             try
@@ -67,6 +68,7 @@ public static class NativeHistoryCoreGateway
 
     public static async Task<HistoryRuntime> EnsureReadableAsync(BackupConfig config, CancellationToken cancellationToken = default)
     {
+        RequireVersionHistory(config);
         var identity = new HistoryConfigId(config.Id);
         var directory = ConfigService.ConfigDirectory;
         var runtime = await Runtimes.GetOrCreateAsync(identity, (_, token) => Task.Run(() =>
@@ -340,6 +342,7 @@ public static class NativeHistoryCoreGateway
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(config);
+        RequireVersionHistory(config);
         var configId = new HistoryConfigId(config.Id);
         using var recoveryScope = !Runtimes.TryGet(configId, out _) && NotificationOperationScope.Current is null
             ? new NotificationOperationScope(new(NotificationTargetKind.History, ConfigId: config.Id), context: new("", "Recovery")) : null;
@@ -414,6 +417,12 @@ public static class NativeHistoryCoreGateway
         binding.Repository.CloudAdmissionExpected = config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0;
         binding.Repository.StorageOwnership = ProjectArchiveStorage.Ownership;
         return binding.Repository;
+    }
+
+    private static void RequireVersionHistory(BackupConfig config)
+    {
+        if (config.StorageMode != BackupStorageMode.VersionHistory)
+            throw new InvalidOperationException(I18n.GetString("FolderCopy_HistoryUnavailable"));
     }
 
     internal static LegacyMigrationSourceSnapshot[] MigrationSources(BackupConfig config)

@@ -69,7 +69,7 @@ public sealed partial class CloudRecoveryPage
             try
             {
                 actualRoot.Text = Path.IsPathFullyQualified(parent.Text)
-                    ? I18n.GetString("Setup_ActualBackupRootCard.Header") + "\n" + ProjectBackupRootReservation.PreviewPath(parent.Text, history.Repository.ConfigId)
+                    ? I18n.GetString("Setup_ActualBackupRootCard.Header") + "\n" + ProjectBackupRootReservation.NormalizeRoot(parent.Text)
                     : "";
             }
             catch (ArgumentException) { actualRoot.Text = ""; }

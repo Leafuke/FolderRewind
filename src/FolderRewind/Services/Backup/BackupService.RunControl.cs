@@ -35,8 +35,8 @@ public static partial class BackupService
         => options is { Source: BackupInvocationSource.Manual or BackupInvocationSource.Automatic or BackupInvocationSource.PluginHotkey, Protect: false,
                 RequestSemanticCheckpoint: false, ConfigurationHandoff: null }
             && intent == HistoryCommitIntent.AdvanceBranch
-            && config.Kind?.OwnerId == "folderrewind.core"
-            && !NativeHistoryArtifactTransformPolicy.IsIncremental(config.ArtifactTransformPolicy);
+            && (config.StorageMode == BackupStorageMode.FolderCopy || config.Kind?.OwnerId == "folderrewind.core"
+                && !NativeHistoryArtifactTransformPolicy.IsIncremental(config.ArtifactTransformPolicy));
 
     private sealed class UserBackupRun(string operationId, BackupConfig config, ManagedFolder? source)
     {

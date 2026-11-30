@@ -22,7 +22,10 @@ internal sealed record HistorySourceBoundaryResolution(
     FolderSnapshot FolderSnapshot,
     PluginId? ActivePluginId,
     IReadOnlyList<PluginDiagnostic> Diagnostics,
-    bool IsBlocked);
+    bool IsBlocked)
+{
+    public EffectiveSourceBoundarySnapshot? CopyExclusions { get; init; }
+}
 
 /// <summary>Resolves the authoritative managed boundary shared by capture, restore, checkout and merge.</summary>
 internal static class HistorySourceBoundaryResolver
@@ -47,6 +50,7 @@ internal static class HistorySourceBoundaryResolver
         var runtimeState = isCore ? PluginRuntimeState.Active : runtime.GetSnapshot(pluginId).State;
         var activePluginId = isCore || runtimeState != PluginRuntimeState.Active ? null : (PluginId?)pluginId;
         var diagnostics = new List<PluginDiagnostic>();
+        EffectiveSourceBoundarySnapshot? copyExclusions = null;
 
         if (!isCore && runtimeState == PluginRuntimeState.Active)
         {
@@ -62,6 +66,13 @@ internal static class HistorySourceBoundaryResolver
                     var policy = await filePolicyLease.Capability.ResolveAsync(
                         new FilePolicyRequest(configSnapshot, folderSnapshot),
                         filePolicyLease.Context).ConfigureAwait(false);
+                    if (config.StorageMode == BackupStorageMode.FolderCopy)
+                    {
+                        // Mandatory exclusions remain active even when a user whitelist selects the same file.
+                        var mandatory = new FilterSettings();
+                        MergeFilePolicy(mandatory, policy);
+                        copyExclusions = EffectiveSourceBoundaryFactory.Create(folder.Path, null, mandatory);
+                    }
                     MergeFilePolicy(config.Filters, policy);
                     diagnostics.AddRange(policy.Diagnostics);
                 }
@@ -145,7 +156,7 @@ internal static class HistorySourceBoundaryResolver
             folderSnapshot,
             activePluginId,
             diagnostics,
-            IsBlocked: false);
+            IsBlocked: false) { CopyExclusions = copyExclusions };
     }
 
     private static HistorySourceBoundaryResolution Blocked(

@@ -31,6 +31,7 @@ public sealed partial class ConfigSettingsDialogViewModel
         if (edited && !_savingDraft) _draftSaveResult = null;
         OnPropertyChanged(nameof(HasUnsavedChanges));
         SaveCommand?.NotifyCanExecuteChanged();
+        RaiseCopyCommands();
         OnPropertyChanged(nameof(IsSavingSettings));
         OnPropertyChanged(nameof(DraftStatusText));
         OnPropertyChanged(nameof(HasSettingsConflict)); OnPropertyChanged(nameof(ConflictText));

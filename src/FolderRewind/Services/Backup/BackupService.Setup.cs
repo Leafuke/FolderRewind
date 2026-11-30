@@ -16,6 +16,33 @@ public static partial class BackupService
         var requested = config.SourceFolders.Where(s => sourceIds is null || sourceIds.Contains(s.Id)).ToArray();
         var result = await ExecuteBackupTransactionAsync(config, requested,
             BackupInvocationOptions.ForManual(""), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+        if (config.StorageMode == BackupStorageMode.FolderCopy)
+        {
+            var copySources = requested.Select(folder =>
+            {
+                var copied = result.SourceOutcomes.FirstOrDefault(source => source.FolderId == Guid.Parse(folder.Id));
+                var outcome = copied?.OperationOutcome switch
+                {
+                    OperationOutcome.Canceled => SetupSourceOutcome.Canceled,
+                    OperationOutcome.NoChanges => SetupSourceOutcome.NoChange,
+                    OperationOutcome.Success or OperationOutcome.SuccessWithWarnings
+                        when copied.CopyResult?.Complete == true => SetupSourceOutcome.Copied,
+                    null => result.Outcome == OperationOutcome.Canceled ? SetupSourceOutcome.NotExecuted : SetupSourceOutcome.Failed,
+                    _ => SetupSourceOutcome.Failed
+                };
+                var error = copied?.ErrorMessage ?? result.Diagnostic;
+                return new SetupSourceResult(folder.Id, folder.DisplayName, outcome, null, folder.SourceScope.IsPartial
+                    || (folder.BackupScopeOverride ?? config.BackupScope).IsPluginScopeEnabled,
+                    string.IsNullOrWhiteSpace(error) ? [] : [error])
+                {
+                    CopySummary = copied?.CopyResult is { } summary
+                        ? I18n.Format("FolderCopy_ResultSummary", summary.Added + summary.Updated, summary.Unchanged, summary.Retained, summary.Issues.Count)
+                        : string.Empty,
+                    WarningDiagnostics = OperationDiagnosticFormatter.CaptureWarnings(copied?.WarningDiagnostics ?? [], [])
+                };
+            }).ToArray();
+            return new(copySources, null, result.CopyRunId, false, DateTimeOffset.UtcNow);
+        }
         var run = result.CommittedBatch?.Run;
         var versions = result.CommittedBatch?.NewVersions;
         var sources = requested.Select(folder =>

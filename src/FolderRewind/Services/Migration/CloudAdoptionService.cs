@@ -54,15 +54,16 @@ internal static class CloudAdoptionService
             return origin.Branches.SingleOrDefault(branch => branch.UpdateId.ToString() == selected.BranchUpdateId)
                 ?? throw new InvalidDataException(I18n.GetString("CloudAdoption_BranchRequired"));
         }).ToArray();
-        var plannedRoot = ProjectBackupRootReservation.PreviewPath(selection.Parent, id);
+        var old = CloudAdoptionStateStore.Load(directory, id);
+        var format = old?.FormatVersion ?? 2;
+        var plannedRoot = AdoptionRoot(selection.Parent, id, format);
         var project = BuildProject(current.Target, id, selection, plannedRoot);
         var setupError = BackupSetupCoordinator.ValidateSources(project, project.SourceFolders, []);
         if (setupError.Length != 0) throw new InvalidOperationException(setupError);
         await ValidateKindAsync(project, token).ConfigureAwait(false);
-        var old = CloudAdoptionStateStore.Load(directory, id);
         var permission = old?.Token ?? CloudAdoptionStateStore.PendingTokenForResume(directory, id) ?? Guid.NewGuid().ToString("N");
         var transaction = new ConfigImportTransactionStore(ConfigService.ConfigFilePath);
-        var intent = new CloudAdoptionIntent(1, id, permission, current.Target, current.Repository.Folder, project.Name,
+        var intent = new CloudAdoptionIntent(format, id, permission, current.Target, current.Repository.Folder, project.Name,
             selection.Parent, selection.Sources, selection.KindOwner, selection.KindId, selection.IsEncrypted, current.Fingerprint);
         if (old is not null && transaction.ImportForWorkflow(permission, out var previousActivation)?.Status == ConfigImportStatus.StagedRequiresRestart)
         {
@@ -80,7 +81,7 @@ internal static class CloudAdoptionService
         CloudAdoptionStateStore.Begin(directory, intent);
         project.CloudAdoptionPermissionId = intent.Token;
 
-        using var reservation = ProjectBackupRootReservation.Reserve(intent.Parent, id);
+        using var reservation = ProjectBackupRootReservation.Reserve(plannedRoot, id);
         using (await ProjectArchiveStorage.Ownership.PinAsync(id, [reservation.Root], token).ConfigureAwait(false)) { }
         reservation.Record(directory);
         reservation.Keep();
@@ -281,6 +282,10 @@ internal static class CloudAdoptionService
         WriteWorkflowIfMissing(intent, config);
     }
 
+    private static string AdoptionRoot(string selected, HistoryConfigId id, int format)
+        => format == 1 ? Path.Combine(ProjectBackupRootReservation.NormalizeRoot(selected), "project-" + HistoryRepositoryPaths.EncodeConfigPathSegment(id))
+            : ProjectBackupRootReservation.NormalizeRoot(selected);
+
     internal static void ValidatePendingConfiguration(BackupConfig config, CloudAdoptionIntent intent)
     {
         var directory = ConfigService.ConfigDirectory;
@@ -292,7 +297,7 @@ internal static class CloudAdoptionService
                 && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(s.Path), Path.GetFullPath(source.LocalPath))))
             || config.Kind.OwnerId != intent.KindOwner || config.Kind.KindId != intent.KindId || config.IsEncrypted != intent.IsEncrypted
             || !StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(config.DestinationPath),
-                ProjectBackupRootReservation.PreviewPath(intent.Parent, id)))
+                AdoptionRoot(intent.Parent, id, intent.FormatVersion)))
             throw new InvalidDataException("Cloud adoption activation does not match its confirmed project or sources.");
         var paths = HistoryRepositoryPaths.ForConfigDirectory(directory, id);
         if (!File.Exists(paths.DescriptorPath)) throw new IOException("The adopted repository is missing.");

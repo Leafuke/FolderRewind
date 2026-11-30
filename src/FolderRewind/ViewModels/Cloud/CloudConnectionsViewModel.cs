@@ -33,8 +33,9 @@ public sealed class CloudConnectionsViewModel : ViewModelBase
     {
         Connections.Clear(); Projects.Clear();
         var app = ConfigService.CurrentConfig;
-        _projectIds = app.BackupConfigs.Select(p => p.Id).ToArray();
-        foreach (var project in app.BackupConfigs) Projects.Add(project.Name);
+        var historyProjects = app.BackupConfigs.Where(p => p.StorageMode == BackupStorageMode.VersionHistory).ToArray();
+        _projectIds = historyProjects.Select(p => p.Id).ToArray();
+        foreach (var project in historyProjects) Projects.Add(project.Name);
         foreach (var profile in app.CloudConnections)
         {
             var direct = app.BackupConfigs.Where(p => p.Cloud.ConnectionProfileId == profile.Id).Select(p => p.Name);

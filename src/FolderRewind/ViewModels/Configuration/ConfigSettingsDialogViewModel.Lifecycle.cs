@@ -108,8 +108,18 @@ namespace FolderRewind.ViewModels
             switch (e.PropertyName)
             {
                 case nameof(BackupConfig.Name):
+                    RaiseCloudUiProperties();
+                    break;
                 case nameof(BackupConfig.DestinationPath):
                     RaiseCloudUiProperties();
+                    RefreshCopySources();
+                    break;
+                case nameof(BackupConfig.Kind):
+                case nameof(BackupConfig.RequiredPluginId):
+                    RefreshCopySources();
+                    break;
+                case nameof(BackupConfig.StorageMode):
+                    RaiseCopyModeProperties();
                     break;
             }
         }
@@ -139,6 +149,7 @@ namespace FolderRewind.ViewModels
             }
 
             RefreshAutomationFolderOptions();
+            RefreshCopySources();
         }
 
         private void OnSourceFolderPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -149,6 +160,7 @@ namespace FolderRewind.ViewModels
                 e.PropertyName == nameof(ManagedFolder.DisplayName))
             {
                 RefreshAutomationFolderOptions();
+                RefreshCopySources();
             }
         }
 
@@ -230,6 +242,7 @@ namespace FolderRewind.ViewModels
             OnPropertyChanged(nameof(IsBackupBlacklistMode));
             OnPropertyChanged(nameof(IsBackupWhitelistMode));
             OnPropertyChanged(nameof(BackupWhitelistCleanWarningText));
+            OnPropertyChanged(nameof(LockedFileHint));
         }
 
         private BackupScopeOption? SelectedBackupScopeOption

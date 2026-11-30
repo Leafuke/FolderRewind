@@ -27,7 +27,7 @@ public sealed class HistoryRewriteStorageTests
             reservation.Record(config);
             reservation.Keep();
         }
-        Assert.AreEqual(ProjectBackupRootReservation.PreviewPath(parent, fixture.Config), active);
+        Assert.AreEqual(parent, active);
         using (var reopened = ProjectBackupRootReservation.Reserve(parent, fixture.Config)) reopened.Verify();
         ProjectBackupRootReservation.RequireRecordedOwnership(active, fixture.Config, config);
         Directory.Move(active, active + "-original");
@@ -50,24 +50,27 @@ public sealed class HistoryRewriteStorageTests
         var alias = Path.Combine(fixture.Root, "chosen-alias");
         Directory.CreateSymbolicLink(alias, first);
         string active;
-        using (var reserve = ProjectBackupRootReservation.Reserve(alias, fixture.Config))
+        using (var reserve = ProjectBackupRootReservation.Reserve(Path.Combine(alias, "world"), fixture.Config))
         { active = reserve.Root; reserve.Record(config); reserve.Keep(); }
         Directory.Delete(alias);
         Directory.CreateSymbolicLink(alias, second);
         Directory.CreateDirectory(active);
-        File.Copy(Directory.EnumerateFiles(ProjectBackupRootReservation.PreviewPath(first, fixture.Config)).Single(),
+        File.Copy(Directory.EnumerateFiles(ProjectBackupRootReservation.NormalizeRoot(Path.Combine(first, "world"))).Single(),
             Path.Combine(active, ".folderrewind-project.json"));
         Assert.ThrowsExactly<IOException>(() => ProjectBackupRootReservation.RequireRecordedOwnership(active, fixture.Config, config));
 
         var unused = new HistoryConfigId(Guid.NewGuid().ToString());
         string unusedRoot;
-        using (var reserve = ProjectBackupRootReservation.Reserve(second, unused))
+        using (var reserve = ProjectBackupRootReservation.Reserve(Path.Combine(second, "unused"), unused))
         { unusedRoot = reserve.Root; reserve.Record(config); }
         Assert.IsFalse(Directory.Exists(unusedRoot));
-        var reserved = ProjectBackupRootReservation.PreviewPath(second, unused);
+        var reserved = ProjectBackupRootReservation.NormalizeRoot(Path.Combine(second, "unused"));
         Directory.CreateDirectory(reserved);
+        using (var reuse = ProjectBackupRootReservation.Reserve(reserved, unused)) reuse.Record(config);
+        Assert.IsTrue(Directory.Exists(reserved));
+        Assert.IsFalse(Directory.EnumerateFileSystemEntries(reserved).Any());
         File.WriteAllText(Path.Combine(reserved, "user-entry"), "keep");
-        Assert.ThrowsExactly<IOException>(() => ProjectBackupRootReservation.Reserve(second, unused));
+        Assert.ThrowsExactly<IOException>(() => ProjectBackupRootReservation.Reserve(Path.Combine(second, "unused"), unused));
         Assert.AreEqual("keep", File.ReadAllText(Path.Combine(reserved, "user-entry")));
     }
 

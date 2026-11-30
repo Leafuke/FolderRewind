@@ -57,6 +57,7 @@ namespace FolderRewind.ViewModels
             RefreshAutomationFolderOptions();
             RaiseCloudUiProperties();
             InitializeActions(actionsFactory(this));
+            RaiseCopyModeProperties();
         }
 
         public void Unbind()
@@ -110,6 +111,7 @@ namespace FolderRewind.ViewModels
             RefreshAutomationFolderOptions();
             RaiseCloudUiProperties();
             ObserveDraft();
+            RaiseCopyModeProperties();
         }
 
         public BackupConfig Config => _config;
@@ -162,7 +164,7 @@ namespace FolderRewind.ViewModels
 
         public bool IsBackupWhitelistMode => _config.Filters?.BackupFilterMode == BackupFilterMode.Whitelist;
 
-        public string BackupWhitelistCleanWarningText => I18n.GetString("ConfigSettingsDialog_BackupWhitelistCleanWarning");
+        public string BackupWhitelistCleanWarningText => I18n.GetString(IsFolderCopy ? "FolderCopy_RetainsDeleted" : "ConfigSettingsDialog_BackupWhitelistCleanWarning");
 
         public IReadOnlyList<BackupScopeOption> BackupScopeOptions => _backupScopeOptions;
 

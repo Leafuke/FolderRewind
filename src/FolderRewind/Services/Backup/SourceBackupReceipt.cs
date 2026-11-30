@@ -11,6 +11,10 @@ namespace FolderRewind.Services;
 
 internal sealed record SourceBackupReceipt(string Outcome, string? OperationId, DateTimeOffset Finished, string? SourcePath = null)
 {
+    public DateTimeOffset? LastCompleteCopyUpdate { get; init; }
+    public string? CopyDestination { get; init; }
+    public string? CopySummary { get; init; }
+
     private static string FilePath(string project, string source)
         => Path.Combine(ConfigService.ConfigDirectory, "local-state", "source-results",
             HistoryRepositoryPaths.EncodeConfigPathSegment(new HistoryConfigId(project)), Guid.Parse(source).ToString("N") + ".json");
@@ -21,9 +25,18 @@ internal sealed record SourceBackupReceipt(string Outcome, string? OperationId, 
             throw new IOException("The source result path is redirected.");
     }
 
-    internal static async Task RecordAsync(string project, ManagedFolder source, BackupTask? task, string outcome)
+    internal static async Task RecordAsync(string project, ManagedFolder source, BackupTask? task, string outcome,
+        string? copyDestination = null, DateTimeOffset? lastCompleteUtc = null, string? copySummary = null)
     {
-        var receipt = new SourceBackupReceipt(outcome, task?.OperationId ?? task?.TaskId, DateTimeOffset.UtcNow, outcome == "Missing" ? source.Path : null);
+        if (copyDestination is not null && lastCompleteUtc is null && source.LastResult is null)
+            await LoadAsync(project, source).ConfigureAwait(false);
+        var receipt = new SourceBackupReceipt(outcome, task?.OperationId ?? task?.TaskId, DateTimeOffset.UtcNow, outcome == "Missing" ? source.Path : null)
+        {
+            CopyDestination = copyDestination,
+            LastCompleteCopyUpdate = lastCompleteUtc ?? (copyDestination is not null && string.Equals(copyDestination,
+                source.LastResult?.CopyDestination, StringComparison.OrdinalIgnoreCase) ? source.LastResult?.LastCompleteCopyUpdate : null),
+            CopySummary = copySummary
+        };
         await UiDispatcherService.RunOnUiAsync(() => source.LastResult = receipt);
         try
         {
@@ -46,7 +59,7 @@ internal sealed record SourceBackupReceipt(string Outcome, string? OperationId, 
             {
                 RequireLocalPath(path);
                 using var file = File.OpenRead(path);
-                return file.Length <= 4096 ? await JsonSerializer.DeserializeAsync(file, AppJsonContext.Default.SourceBackupReceipt) : null;
+                return file.Length <= 32 * 1024 ? await JsonSerializer.DeserializeAsync(file, AppJsonContext.Default.SourceBackupReceipt) : null;
             });
             if (source.LastResult is null && result is not null) source.LastResult = result;
         }

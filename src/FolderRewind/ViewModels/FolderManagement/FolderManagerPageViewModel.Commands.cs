@@ -21,6 +21,8 @@ public sealed partial class FolderManagerPageViewModel
     public bool CanExecuteActions => HasCurrentConfig && _commands.CanExecute;
     public bool CanBackupConfig => CanExecuteActions && HasFolders;
     public bool CanBackupSelected => CanExecuteActions && _selectedFolder is not null && _context.Contains(_selectedFolder);
+    public bool IsFolderCopy => CurrentConfig?.StorageMode == BackupStorageMode.FolderCopy;
+    public bool IsVersionHistory => CurrentConfig?.StorageMode == BackupStorageMode.VersionHistory;
     internal sealed record DescriptionEdit(ManagedFolder Folder, string Text);
     public IAsyncRelayCommand<ManagedFolder> RemoveFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ToggleFavoriteCommand { get; }
@@ -37,6 +39,8 @@ public sealed partial class FolderManagerPageViewModel
     public IAsyncRelayCommand PluginDiscoverCommand { get; }
     public IAsyncRelayCommand BackupConfigCommand { get; }
     public IAsyncRelayCommand BackupSelectedCommand { get; }
+    public IAsyncRelayCommand OpenSelectedCopyCommand { get; }
+    public IAsyncRelayCommand VerifySelectedCopyCommand { get; }
     public IAsyncRelayCommand HotkeyBackupCommand { get; }
     public IAsyncRelayCommand ConfigSettingsCommand { get; }
     public IAsyncRelayCommand DeleteProjectCommand { get; }
@@ -86,6 +90,19 @@ public sealed partial class FolderManagerPageViewModel
         BackupSelectedCommand = new AsyncRelayCommand(token => RunBackupAsync(
             _selectedFolder is { } folder ? _context.CaptureBackup(folder, BackupComment) : null, token), () => CanBackupSelected);
         _allCommands.Add(BackupSelectedCommand);
+        OpenSelectedCopyCommand = new AsyncRelayCommand(token => _commands.RunAsync(inner =>
+            CurrentConfig is { StorageMode: BackupStorageMode.FolderCopy } project && _selectedFolder is { } folder
+                ? FolderCopyPresentation.OpenAsync(project, folder, inner) : Task.CompletedTask, token), () => IsFolderCopy && CanBackupSelected);
+        _allCommands.Add(OpenSelectedCopyCommand);
+        VerifySelectedCopyCommand = new AsyncRelayCommand(async token =>
+        {
+            if (!IsFolderCopy || CurrentConfig is not { } project || _selectedFolder is not { } folder) return;
+            try { await BackupService.VerifyFolderCopyAsync(project, folder, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (NotificationService.WasExceptionReported(error)) { }
+            catch (Exception error) { _interaction.Notify(error.Message, error: true); }
+        }, () => IsFolderCopy && CanBackupSelected);
+        _allCommands.Add(VerifySelectedCopyCommand);
         HotkeyBackupCommand = PageCommand(HotkeyBackupCoreAsync);
         ConfigSettingsCommand = PageCommand(ConfigSettingsCoreAsync);
         DeleteProjectCommand = PageCommand(DeleteProjectCoreAsync);
@@ -166,7 +183,7 @@ public sealed partial class FolderManagerPageViewModel
     {
         var project = CurrentConfig!;
         if (!await _interaction.ConfirmAsync(I18n.GetString("ConfigSettingsDialog_DeleteConfirmTitle"),
-                I18n.Format("ProjectMenu_DeleteConfirmation", project.Name), token, destructive: true)) return;
+                I18n.Format(IsFolderCopy ? "FolderCopy_DeleteProjectConfirmation" : "ProjectMenu_DeleteConfirmation", project.Name), token, destructive: true)) return;
         if (!ReferenceEquals(CurrentConfig, project)) return;
         await BackupProjectDeletionService.DeleteAsync(project, token);
     }
@@ -293,7 +310,11 @@ public sealed partial class FolderManagerPageViewModel
         BackupConfig config, string signature)
     {
         if (candidates.ToAdd.Count > 0)
+        {
+            if (config.StorageMode == BackupStorageMode.FolderCopy &&
+                !await ChooseCopySlotsAsync(config, candidates.ToAdd, token)) return;
             await BackupSetupCoordinator.AddSourcesAsync(config, signature, candidates.ToAdd, token);
+        }
         token.ThrowIfCancellationRequested();
         await SuggestPluginAsync(candidates.ToAdd, token);
         if (candidates.DuplicateDisplayNames.Count > 0)
@@ -301,6 +322,31 @@ public sealed partial class FolderManagerPageViewModel
                 I18n.Format("FolderManager_DuplicateDisplayName_BatchContent", CurrentConfig?.Name ?? string.Empty,
                     string.Join(Environment.NewLine, candidates.DuplicateDisplayNames.Distinct().Order().Select(n => $"- {n}"))), token);
         await ShowUnsafeAsync(candidates.UnsafePaths, token);
+    }
+
+    private async Task<bool> ChooseCopySlotsAsync(BackupConfig project, IReadOnlyList<ManagedFolder> candidates, CancellationToken token)
+    {
+        var usedSlots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in project.SourceFolders)
+            if (BackupSetupCoordinator.TryGetCopySlot(source, out var existing)) usedSlots.Add(existing);
+        foreach (var source in candidates)
+        {
+            var valid = BackupSetupCoordinator.TryGetCopySlot(source, out var slot);
+            var occupied = valid && await Task.Run(() => SlotHasFiles(Path.Combine(project.DestinationPath, slot)), token);
+            while (!valid || occupied || usedSlots.Contains(slot))
+            {
+                var choice = await _interaction.RequestCopySlotNameAsync(source, project.DestinationPath, slot, token);
+                if (choice is null) return false;
+                source.CopyFolderName = choice;
+                valid = BackupSetupCoordinator.TryGetCopySlot(source, out slot);
+                occupied = valid && await Task.Run(() => SlotHasFiles(Path.Combine(project.DestinationPath, slot)), token);
+            }
+            source.CopyFolderName = slot;
+            usedSlots.Add(slot);
+        }
+        return true;
+
+        static bool SlotHasFiles(string path) => File.Exists(path) || Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any();
     }
 
     private async Task SuggestPluginAsync(IEnumerable<ManagedFolder> folders, CancellationToken token)
@@ -329,6 +375,8 @@ public sealed partial class FolderManagerPageViewModel
 
     private void NotifyActionState()
     {
+        OnPropertyChanged(nameof(IsFolderCopy));
+        OnPropertyChanged(nameof(IsVersionHistory));
         OnPropertyChanged(nameof(CanExecuteActions));
         OnPropertyChanged(nameof(CanBackupConfig));
         OnPropertyChanged(nameof(CanBackupSelected));

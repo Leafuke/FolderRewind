@@ -85,7 +85,7 @@ internal static class CloudAdoptionStateStore
 
     private static void Validate(CloudAdoptionIntent intent, HistoryConfigId id)
     {
-        if (intent.FormatVersion != 1 || intent.ConfigId != id || !Guid.TryParseExact(intent.Token, "N", out var token) || token == Guid.Empty
+        if (intent.FormatVersion is not (1 or 2) || intent.ConfigId != id || !Guid.TryParseExact(intent.Token, "N", out var token) || token == Guid.Empty
             || !Guid.TryParseExact(id.Value, "N", out var config) || config == Guid.Empty
             || intent.Target is null || string.IsNullOrWhiteSpace(intent.Target.Key) || string.IsNullOrWhiteSpace(intent.Target.RemoteRoot)
             || string.IsNullOrWhiteSpace(intent.Target.TargetRevision) || string.IsNullOrWhiteSpace(intent.Target.CredentialRevision)

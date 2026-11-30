@@ -25,6 +25,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
     private static string? _fixtureRoot;
     private static int SendPort = 6370, QueryPort = 6376, ResponderPort = 6378;
+    internal static void ConfigureGameFixtureEndpoint(string directory) => _fixtureRoot = directory;
     internal static void ConfigureIsolatedFixture(string directory,int[] ports)
     {
         if (ports.Length != 4 || ports.Distinct().Count() != 4 || ports.Any(p => p is < 49152 or > 65535))
@@ -38,6 +39,18 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
     internal static readonly AsyncLocal<Work?> Active = new();
     internal static ICorrelatedOperationSteps? Steps => Active.Value ?? (ICorrelatedOperationSteps?)
         (Current is null ? null : UnboundSteps.Instance);
+    internal static ICorrelatedOperationSteps CopySteps => Active.Value ?? (ICorrelatedOperationSteps)UnboundSteps.Instance;
+
+    internal static string GetFolderCopyBindingStatusKey(string configId, string folderId)
+    {
+        var peers = Current?._bindings.Values.Where(b => b.Target == configId + "/" + folderId).ToArray() ?? [];
+        return peers.Length switch
+        {
+            0 => "FolderCopy_NotBound",
+            1 => peers[0].FolderCopy ? "FolderCopy_BindingReady" : "FolderCopy_PeerUpgrade",
+            _ => "FolderCopy_AmbiguousBinding"
+        };
+    }
     private sealed class UnboundSteps : ICorrelatedOperationSteps
     {
         internal static readonly UnboundSteps Instance = new();
@@ -65,7 +78,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
     private long _nextRecovery;
     private string Descriptor => Path.Combine(Root, "endpoints", _instance + ".json");
 
-    internal sealed record Binding(string Id, string Session, string Target, string Root, bool Container, string Environment);
+    internal sealed record Binding(string Id, string Session, string Target, string Root, bool Container, string Environment, bool FolderCopy = false);
     private MinecraftInteropService()
     {
         _receipts = new(Path.Combine(ConfigService.ConfigDirectory, "minecraft-interop-v3"));
@@ -226,19 +239,21 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
                 using (var lease = PluginV3RuntimeService.Runtime.TryAcquire<IKnotLinkIntegrationCapability>(pluginId))
                 {
                     var ready = lease?.Capability is ICorrelatedTargetMatcher;
+                    using var coordinator = PluginV3RuntimeService.Runtime.TryAcquire<IBackupRunCoordinationCapability>(pluginId);
+                    var capabilities = coordinator?.Capability is IFolderCopyRunCoordinationCapability ? Supported : Supported.Where(c => c != "folderCopy");
                     var manifest = PluginV3RuntimeService.FindManifest(pluginId);
                     var installed = lease is null ? PluginV3PackageService.GetInstalledPluginInfos(_token).FirstOrDefault(p => p.Id == pluginId.Value) : null;
                     var response = new JsonObject { ["product"] = "folderrewind", ["domainId"] = _receipts.DomainId,
                         ["protocolMajor"] = 3, ["appVersion"] = AppRuntimeInfo.GetApplicationVersion()?.ToString() ?? "unknown",
                         ["pluginState"] = lease is not null ? "active" : installed is null ? "missing" : !installed.IsEnabled ? "disabled" : "unavailable",
                         ["minecraftInterop"] = ready ? "ready" : lease is not null ? "upgradePlugin" : "unavailable",
-                        ["capabilities"] = ready ? MinecraftWire.Array(Supported) : new JsonArray() };
+                        ["capabilities"] = ready ? MinecraftWire.Array(capabilities) : new JsonArray() };
                     if (manifest is not null) response["pluginVersion"] = manifest.Version.ToString();
                     return WithWindow(response);
                 }
             case "match":
             case "bind":
-                body.Only("sessionId", "worldRoot", "environment", "targetRef", "handoffId");
+                body.Only("sessionId", "worldRoot", "environment", "targetRef", "handoffId", "folderCopy");
                 var session = body.Uuid("sessionId");
                 var environment = body.Required("environment");
                 if (environment is not ("integrated" or "dedicated")) throw new InteropError("invalid_message");
@@ -247,10 +262,11 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
                     return new() { ["targets"] = new JsonArray(matches.Select(m => (JsonNode?)DescribeTarget(m)).ToArray()) };
                 var target = body.Required("targetRef");
                 var selected = matches.SingleOrDefault(m => Ref(m) == target) ?? throw new InteropError("target_not_found");
+                bool copySupport = (bool?)body["folderCopy"] == true;
                 var binding = _bindings.GetOrAdd(session, _ => new(Guid.NewGuid().ToString("D"),session,target,
-                    selected.PhysicalRoot, selected.IsContainer, environment));
+                    selected.PhysicalRoot, selected.IsContainer, environment, copySupport));
                 if (binding.Target != target || !SameRoot(binding.Root, selected.PhysicalRoot)
-                    || binding.Environment != environment) throw new InteropError("stale_binding");
+                    || binding.Environment != environment || binding.FolderCopy != copySupport) throw new InteropError("stale_binding");
                 var bound = WithWindow(new() { ["bindingId"] = binding.Id, ["targetRef"] = target });
                 if (body.ContainsKey("handoffId") && environment == "dedicated" && !binding.Container)
                 {

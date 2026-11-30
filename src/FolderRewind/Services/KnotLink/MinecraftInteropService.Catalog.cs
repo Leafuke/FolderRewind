@@ -17,7 +17,7 @@ namespace FolderRewind.Services.KnotLink;
 internal sealed partial class MinecraftInteropService
 {
     private static readonly string[] Supported = ["backup","catalog","hotBackup","restoreIntegrated","restoreSidecar",
-        "protect","importance","backupAll","selectedRegions","restorePreservePaths","preservePlayerData","backupOverrides"];
+        "protect","importance","backupAll","selectedRegions","restorePreservePaths","preservePlayerData","backupOverrides","folderCopy"];
 
     private static BackupConfig[] Configs() => ConfigService.CurrentConfig?.BackupConfigs
         .Where(c => PluginV3ModelMapper.ToKind(c).OwnerId.Value == PluginV3OfflineUpgradeService.MineRewindId
@@ -55,6 +55,7 @@ internal sealed partial class MinecraftInteropService
             case "latest":
             case "backups":
                 var (c,f) = Resolve(body.Required("targetRef"));
+                if (c.StorageMode != BackupStorageMode.VersionHistory) throw new InteropError("unsupported_option");
                 var versions = await NativeHistoryCoreGateway.ListVersionsAsync(c.Id,new(Guid.Parse(f!.Id)),cancellationToken:_token)
                     .ConfigureAwait(false);
                 if (view == "importance")

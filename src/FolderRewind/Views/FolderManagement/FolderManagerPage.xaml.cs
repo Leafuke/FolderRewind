@@ -35,7 +35,7 @@ namespace FolderRewind.Views
             // Keep both rows in place. Reclaim space from labels rather than
             // moving commands or the comment field into extra rows.
             foreach (var label in new UIElement[] { ProjectLabel, SelectedLabel, BackupCommentLabel,
-                AddFolderText, AddFolderChevron, BackupConfigText, BackupSelectedText, HistoryText })
+                AddFolderText, AddFolderChevron, BackupConfigText, BackupSelectedText, HistoryText, FolderCopyLabel })
                 label.Visibility = textVisibility;
             CommentIcon.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
             CommentBox.PlaceholderText = I18n.GetString(compact
@@ -45,9 +45,9 @@ namespace FolderRewind.Views
             Grid.SetColumnSpan(ConfigSelector, compact ? 2 : 1);
             Grid.SetColumn(SelectedFolderName, compact ? 1 : 2);
             Grid.SetColumnSpan(SelectedFolderName, compact ? 2 : 1);
-            foreach (var content in new[] { AddFolderContent, BackupConfigContent, BackupSelectedContent, HistoryContent })
+            foreach (var content in new[] { AddFolderContent, BackupConfigContent, BackupSelectedContent, HistoryContent, FolderCopyContent })
                 content.Spacing = compact ? 0 : 8;
-            foreach (var button in new[] { AddFolderButton, BackupConfigButton, BackupSelectedButton, HistoryButton })
+            foreach (var button in new Control[] { AddFolderButton, BackupConfigButton, BackupSelectedButton, HistoryButton, FolderCopyButton })
                 button.Padding = compact ? new Thickness(8, 4, 8, 4) : new Thickness(12, 4, 12, 4);
         }
 
@@ -316,6 +316,8 @@ namespace FolderRewind.Views
                     preview.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
                 else if (item is MenuFlyoutItem { Tag: "SpatialScope" } scope)
                     scope.Visibility = ViewModel.CurrentConfig is { } scopeConfig && Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(scopeConfig, SpatialWorkspaceMode.Scope) ? Visibility.Visible : Visibility.Collapsed;
+                else if (item is MenuFlyoutItem { Tag: "VersionDetails" } details)
+                    details.Visibility = ViewModel.IsVersionHistory ? Visibility.Visible : Visibility.Collapsed;
         }
         private void OnSpatialPreviewClick(object sender, RoutedEventArgs e)
         {
@@ -346,7 +348,7 @@ namespace FolderRewind.Views
 
         private void OnHistoryClick(object sender, RoutedEventArgs e)
         {
-            if (!ViewModel.CanBackupSelected || ViewModel.SelectedFolder is not { } folder || ViewModel.CurrentConfig is not { } config)
+            if (!ViewModel.IsVersionHistory || !ViewModel.CanBackupSelected || ViewModel.SelectedFolder is not { } folder || ViewModel.CurrentConfig is not { } config)
             {
                 return;
             }

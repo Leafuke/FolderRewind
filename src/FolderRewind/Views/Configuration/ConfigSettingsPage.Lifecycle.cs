@@ -15,6 +15,7 @@ public sealed partial class ConfigSettingsPage
 {
     private bool _allowNavigation;
     private bool _leaving;
+    private ConfigSettingsNavigationParameter? _requestedSection;
     private void OnCloudSetup(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("CloudProject", new ConfigSettingsNavigationParameter(Config.Id));
     private void OnContinueProjectMigration(object sender, RoutedEventArgs e)
         => NavigationService.NavigateTo("Migration", new MigrationWizardRequest(MigrationWizardMode.Continue, ConfigId: Config.Id));
@@ -33,7 +34,7 @@ public sealed partial class ConfigSettingsPage
         if (query.Length > 0)
             foreach (var tab in ConfigSelectorBar.Items)
             {
-                if (tab.Tag is not string group) continue;
+                if (tab.Tag is not string group || !IsSettingsGroupVisible(group)) continue;
                 var label = tab.Text;
                 if (label.Contains(query, StringComparison.CurrentCultureIgnoreCase))
                     hits.Add(new(tab, label, null, [], label.Equals(query, StringComparison.CurrentCultureIgnoreCase) ? 0 : 2));
@@ -77,10 +78,29 @@ public sealed partial class ConfigSettingsPage
         catch { NavigationService.NavigateTo("Home"); return; }
         Rebind(ViewModel.Config);
         ViewModel.ActivateActions();
-        ConfigSelectorBar.SelectedItem = ConfigSelectorBar.Items.FirstOrDefault(i => string.Equals(i.Tag as string, request?.Group, StringComparison.Ordinal)) ?? ConfigSelectorBar.Items[0];
+        _requestedSection = request;
+        if (IsLoaded) ApplyRequestedSection();
+        else Loaded += OnSettingsLoaded;
         ViewModel.AcceptDraftNormalization();
+        ViewModel.ObserveCopyReceipts();
         SettingsSearchBox.Text = "";
         SearchFeedback.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnSettingsLoaded(object sender, RoutedEventArgs e)
+    {
+        Loaded -= OnSettingsLoaded;
+        // SelectorBar 初始化模板时会选回首项，等首次布局完成后再定位到任务所指的文件规则。
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplyRequestedSection);
+    }
+
+    private void ApplyRequestedSection()
+    {
+        if (_requestedSection is not { } request) return;
+        _requestedSection = null;
+        ConfigSelectorBar.SelectedItem = ConfigSelectorBar.Items.FirstOrDefault(i =>
+            IsSettingsGroupVisible(i.Tag as string) && string.Equals(i.Tag as string, request.Group, StringComparison.Ordinal)) ?? ConfigSelectorBar.Items[0];
+        NavigateToLockedCopyFile(request.LockedFile);
     }
     protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
     {
@@ -120,7 +140,10 @@ public sealed partial class ConfigSettingsPage
     }
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        Loaded -= OnSettingsLoaded;
+        _requestedSection = null;
         ViewModel.CancelActions();
+        ViewModel.StopObservingCopyReceipts();
         ViewModel.Unbind();
         Config.PropertyChanged -= OnDialogConfigPropertyChanged;
         Config.Cloud.PropertyChanged -= OnDialogCloudPropertyChanged;

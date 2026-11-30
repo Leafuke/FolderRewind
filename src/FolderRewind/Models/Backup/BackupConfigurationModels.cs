@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 
 namespace FolderRewind.Models
 {
+    public enum BackupStorageMode { VersionHistory = 0, FolderCopy = 1 }
 
     /// <summary>
     /// 单个备份配置/任务组 (融合了 MineBackup 的 Config 和 SpecialConfig)
@@ -25,6 +26,7 @@ namespace FolderRewind.Models
         private string _id = Guid.NewGuid().ToString();
         private string _name = I18n.Format("Config_DefaultBackupName");
         private string _destinationPath = "";
+        private BackupStorageMode _storageMode;
         private string _iconGlyph = "\uE8B7"; // 默认文件夹图标
         private string _summaryText = I18n.Format("BackupConfig_DefaultSummary");
         private bool _isEncrypted = false; // 是否为加密配置
@@ -41,6 +43,8 @@ namespace FolderRewind.Models
         public string Id { get => _id; set => SetProperty(ref _id, value); }
         public string Name { get => _name; set => SetProperty(ref _name, value); }
         public string DestinationPath { get => _destinationPath; set => SetProperty(ref _destinationPath, value); }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public BackupStorageMode StorageMode { get => _storageMode; set => SetProperty(ref _storageMode, value); }
         public string ConfigRevision
         {
             get => _configRevision;
@@ -186,6 +190,7 @@ namespace FolderRewind.Models
         private string _id = Guid.NewGuid().ToString();
         private string _path = "";
         private string _displayName = "";
+        private string? _copyFolderName;
         private string _description = "";
         private string? _statusText;
         private string _lastBackupTime;
@@ -230,6 +235,10 @@ namespace FolderRewind.Models
         }
 
         public string DisplayName { get => _displayName; set => SetProperty(ref _displayName, value ?? string.Empty); }
+
+        // 副本槽位在创建时固定，来源显示名或物理路径变更不应搬动已有副本。
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CopyFolderName { get => _copyFolderName; set => SetProperty(ref _copyFolderName, value); }
 
         public string Description { get => _description; set => SetProperty(ref _description, value ?? string.Empty); }
 

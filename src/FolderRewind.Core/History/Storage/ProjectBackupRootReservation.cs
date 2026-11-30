@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace FolderRewind.History.Storage;
 
-/// <summary>The configured destination remains the actual root. The selected parent is input to placement only.</summary>
+/// <summary>The selected directory is the project root. Ownership is bound to its physical identity.</summary>
 internal sealed class ProjectBackupRootReservation : IDisposable
 {
     private const string MarkerName = ".folderrewind-project.json";
@@ -20,14 +20,15 @@ internal sealed class ProjectBackupRootReservation : IDisposable
     private readonly RootOwnership _ownership;
     private readonly RestoreObjectIdentity? _createdMarker;
     private (string Path, RestoreObjectIdentity Identity)? _createdBinding;
+    private readonly bool _createdRoot;
     private bool _keep;
     private bool _disposed;
 
     private sealed record RootOwnership(int FormatVersion, HistoryConfigId ConfigId, RestoreObjectIdentity Directory, Guid CreationId);
 
-    private ProjectBackupRootReservation(string root, DirectoryPathLease parent, RootOwnership ownership, RestoreObjectIdentity? createdMarker)
+    private ProjectBackupRootReservation(string root, DirectoryPathLease parent, RootOwnership ownership, RestoreObjectIdentity? createdMarker, bool createdRoot = false)
     {
-        Root = root; _parent = parent; _ownership = ownership; _createdMarker = createdMarker;
+        _createdRoot = createdRoot; Root = root; _parent = parent; _ownership = ownership; _createdMarker = createdMarker;
         _rootHold = new DirectoryPathLease(root);
         try { Verify(); }
         catch { _rootHold.Dispose(); throw; }
@@ -35,16 +36,16 @@ internal sealed class ProjectBackupRootReservation : IDisposable
 
     internal string Root { get; }
 
-    internal static string PreviewPath(string parent, HistoryConfigId id)
+    internal static string NormalizeRoot(string selectedDirectory)
     {
-        if (!Path.IsPathFullyQualified(parent)) throw new ArgumentException("A backup parent must be an absolute path.", nameof(parent));
-        return Path.Combine(Path.GetFullPath(parent), "project-" + HistoryRepositoryPaths.EncodeConfigPathSegment(id));
+        if (!Path.IsPathFullyQualified(selectedDirectory)) throw new ArgumentException("The backup folder must be an absolute path.", nameof(selectedDirectory));
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedDirectory));
     }
 
-    internal static ProjectBackupRootReservation Reserve(string parent, HistoryConfigId id)
+    internal static ProjectBackupRootReservation Reserve(string selectedDirectory, HistoryConfigId id)
     {
-        var root = PreviewPath(parent, id);
-        parent = Path.GetDirectoryName(root)!;
+        var root = NormalizeRoot(selectedDirectory);
+        var parent = Path.GetDirectoryName(root) ?? throw new IOException("Choose a project directory inside the volume.");
         using var ancestor = DirectoryPathLease.BindExistingAncestor(parent);
         Directory.CreateDirectory(parent);
         var parentLease = new DirectoryPathLease(parent);
@@ -52,13 +53,18 @@ internal sealed class ProjectBackupRootReservation : IDisposable
         {
             var physical = Path.Combine(parentLease.PhysicalPath, Path.GetFileName(root));
             var existing = WindowsRestoreFileSystem.TryIdentity(physical);
-            if (existing is not null)
+            if (existing is not null && File.Exists(Path.Combine(physical, MarkerName)))
             {
                 var owner = RequireOwnership(physical, id, existing);
                 return new(root, parentLease, owner, null);
             }
-            var created = WindowsRestoreFileSystem.CreateDirectoryNew(root, WindowsRestoreFileSystem.Identity(parentLease.PhysicalPath));
-            var ownership = new RootOwnership(1, id, created.Identity, Guid.NewGuid());
+            using var existingHold = existing is null ? null : new DirectoryPathLease(root);
+            if (existing is not null && (!existing.Directory || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0
+                || Directory.EnumerateFileSystemEntries(physical).Any()))
+                throw new IOException("Choose an empty directory or the existing directory owned by this project.");
+            var created = existing is null ? WindowsRestoreFileSystem.CreateDirectoryNew(root,
+                WindowsRestoreFileSystem.Identity(parentLease.PhysicalPath)) : default;
+            var ownership = new RootOwnership(1, id, existing ?? created.Identity, Guid.NewGuid());
             var marker = Path.Combine(physical, MarkerName);
             RestoreObjectIdentity? markerId = null;
             try
@@ -70,14 +76,14 @@ internal sealed class ProjectBackupRootReservation : IDisposable
                     JsonSerializer.Serialize(stream, ownership, Json);
                     stream.Flush(flushToDisk: true);
                 }
-                return new(root, parentLease, ownership, markerId);
+                return new(root, parentLease, ownership, markerId, existing is null);
             }
             catch
             {
                 try
                 {
                     if (markerId is not null) WindowsRestoreFileSystem.DeleteOwned(marker, markerId);
-                    WindowsRestoreFileSystem.DeleteOwned(physical, created.Identity);
+                    if (existing is null) WindowsRestoreFileSystem.DeleteOwned(physical, created.Identity);
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
                 throw;
@@ -181,7 +187,7 @@ internal sealed class ProjectBackupRootReservation : IDisposable
             if (RequireOwnership(physical, _ownership.ConfigId, WindowsRestoreFileSystem.Identity(physical)) != _ownership
                 || Directory.EnumerateFileSystemEntries(physical).Any(path => Path.GetFileName(path) != MarkerName)) return;
             WindowsRestoreFileSystem.DeleteOwned(Path.Combine(physical, MarkerName), _createdMarker);
-            WindowsRestoreFileSystem.DeleteOwned(physical, _ownership.Directory);
+            if (_createdRoot) WindowsRestoreFileSystem.DeleteOwned(physical, _ownership.Directory);
             if (_createdBinding is { } binding)
                 WindowsRestoreFileSystem.DeleteOwned(binding.Path, binding.Identity);
         }

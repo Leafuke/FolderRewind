@@ -56,7 +56,7 @@ namespace FolderRewind.Services
             }
 
             return config.SourceFolders
-                .Select(ResolveDisplayName)
+                .Select(folder => ResolveStorageName(config, folder))
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .Where(group => group.Count() > 1)
@@ -98,6 +98,10 @@ namespace FolderRewind.Services
                 .ToArray();
         }
 
+        private static string ResolveStorageName(BackupConfig config, ManagedFolder folder)
+            => config.StorageMode == BackupStorageMode.FolderCopy && BackupSetupCoordinator.TryGetCopySlot(folder, out var slot)
+                ? slot : ResolveDisplayName(folder);
+
         public static string NormalizeDestinationPath(string? destinationPath)
         {
             if (string.IsNullOrWhiteSpace(destinationPath))
@@ -125,7 +129,7 @@ namespace FolderRewind.Services
                     {
                         ConfigId = config.Id,
                         ConfigName = ResolveConfigName(config),
-                        FolderName = ResolveDisplayName(folder)
+                        FolderName = ResolveStorageName(config, folder)
                     }))
                 .Where(entry => !string.IsNullOrWhiteSpace(entry.FolderName))
                 .ToList();

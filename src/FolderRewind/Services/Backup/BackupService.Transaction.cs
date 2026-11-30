@@ -24,6 +24,13 @@ public static partial class BackupService
     {
         public OperationOutcome Outcome { get; set; } = OperationOutcome.Failed;
         public bool CreatedNewArchive { get; init; }
+        public string? CopyRunId { get; init; }
+        public bool CopyVerification { get; init; }
+        public BackupOperationResult ToOperationResult() => new(Outcome, CreatedNewArchive, HistoryRecoveryRequired)
+        {
+            CopyChanged = SourceOutcomes.Any(s => s.CopyResult?.Changed == true),
+            UpdatedCopyFiles = SourceOutcomes.Sum(s => (s.CopyResult?.Added ?? 0) + (s.CopyResult?.Updated ?? 0))
+        };
         public IReadOnlyList<BackupSourceExecutionOutcome> SourceOutcomes { get; init; } = Array.Empty<BackupSourceExecutionOutcome>();
         public HistoryCommitBatch? CommittedBatch { get; init; }
         public IReadOnlyDictionary<SourceId, string> FileReferences { get; init; } = new Dictionary<SourceId, string>();

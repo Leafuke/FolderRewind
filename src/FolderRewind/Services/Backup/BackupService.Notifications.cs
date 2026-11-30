@@ -24,8 +24,10 @@ public static partial class BackupService
         NativeHistoryApplicationService.WorldHandoffCapture? handoff = null)
     {
         var internalCapture = invocationOptions?.Source == BackupInvocationSource.Internal || safetySnapshotIntent is not null;
+        var copy = config?.StorageMode == BackupStorageMode.FolderCopy;
+        var copyId = copy ? MinecraftInteropService.Active.Value?.Id ?? Guid.NewGuid().ToString("D") : null;
         var target = new NotificationTarget(NotificationTargetKind.Tasks,
-            internalCapture ? NotificationOperationScope.Current?.OperationId : null, config?.Id,
+            internalCapture ? NotificationOperationScope.Current?.OperationId : copyId, config?.Id,
             requestedFolders?.Count == 1 ? requestedFolders[0].Id : null);
         using var operation = new NotificationOperationScope(target, internalCapture,
             new(target.OperationId ?? "", internalCapture ? "SafetySnapshot" : "Backup"));
@@ -33,6 +35,12 @@ public static partial class BackupService
             requestedFolders?.Count == 1 ? requestedFolders[0].DisplayName : config?.Name ?? "",
             invocationOptions?.Source == BackupInvocationSource.Automatic ? NotificationTrigger.Automatic
                 : invocationOptions?.Source is BackupInvocationSource.Manual or BackupInvocationSource.PluginHotkey ? NotificationTrigger.Manual : NotificationTrigger.Unknown);
+        if (config is not null && (!Enum.IsDefined(config.StorageMode) || copy && (internalCapture || invocationOptions?.Protect == true
+            || invocationOptions?.RequestSemanticCheckpoint == true || intent != HistoryCommitIntent.AdvanceBranch)))
+        {
+            var blocked = BackupTransactionExecutionResult.Blocked(I18n.GetString("FolderCopy_UnsupportedOperation"));
+            batch.Complete(blocked); return blocked;
+        }
         if (NativeHostMutationContext.IsNestedMutationBlocked)
         {
             var blocked = BackupTransactionExecutionResult.Blocked("NestedHostMutationNotAllowed");
@@ -49,13 +57,13 @@ public static partial class BackupService
             && CanOfferRunCancellation(config!, invocationOptions, intent)
             ? new UserBackupRun(operation.OperationId, config!, requestedFolders!.Count == 1 ? requestedFolders[0] : null) : null;
         using var localInterop = !internalCapture && config is not null && requestedFolders is not null
-            ? MinecraftInteropService.EnterLocal(requestedFolders.Count == 1 ? "backup" : "backupAll",config.Id,requestedFolders) : null;
+            ? MinecraftInteropService.EnterLocal(requestedFolders.Count == 1 ? "backup" : "backupAll",config.Id,requestedFolders,copyId,copy) : null;
         MinecraftTargetGuard? readGuard = null;
         try
         {
             if (userRun is not null) await userRun.RegisterAsync().ConfigureAwait(false);
             invocationOptions ??= BackupInvocationOptions.Default;
-            if (!internalCapture && config is not null && requestedFolders is { Count: > 0 })
+            if (!copy && !internalCapture && config is not null && requestedFolders is { Count: > 0 })
                 readGuard = NativeHistoryApplicationService.AcquireInteropGuard(config,
                     MinecraftInteropService.Active.Value?.GuidId ?? Guid.NewGuid(),
                     requestedFolders.Select(f => f.Path).ToArray(), readOnly: true);
@@ -89,7 +97,8 @@ public static partial class BackupService
                 var retryAdmission = false;
                 try
                 {
-                    result = await ExecuteBackupTransactionCoreAsync(config!, requestedFolders!, invocationOptions, intent,
+                    result = copy ? await ExecuteFolderCopyAsync(config!, requestedFolders!, invocationOptions, userRun, cancellationToken).ConfigureAwait(false)
+                        : await ExecuteBackupTransactionCoreAsync(config!, requestedFolders!, invocationOptions, intent,
                         safetySnapshotIntent, cancellationToken, existingOperation, preservation, handoff, localUserRun).ConfigureAwait(false);
                 }
                 catch (BackupCoordinationAdmissionRequiredException) when (admission == 0 && existingOperation is null) { retryAdmission = true; }
@@ -123,7 +132,7 @@ public static partial class BackupService
                 if (userRun is not null) userRun.Result = result;
                 batch.Complete(result);
                 localInterop?.FinishBackup(result, invocationOptions.Protect);
-                HistoryMaintenanceService.Start();
+                if (!copy) HistoryMaintenanceService.Start();
                 return result;
             }
         }
@@ -184,11 +193,30 @@ public static partial class BackupService
                 + string.Join(",", result.CompletionDiagnostics.Concat(result.SourceOutcomes.SelectMany(o => o.WarningDiagnostics)).Where(d => d.Severity == DiagnosticSeverity.Warning).Select(d => d.Code).Distinct()));
             try
             {
-                _target = _target with { RunId = result.CommittedBatch?.Run.RunId.ToString(), HistoryCreated = result.CommittedBatch is not null ? true : result.HistoryRecoveryRequired ? null : false };
+                _target = _target with { RunId = result.CopyRunId ?? result.CommittedBatch?.Run.RunId.ToString(), HistoryCreated = result.CommittedBatch is not null ? true : result.HistoryRecoveryRequired ? null : false };
                 if (NotificationOperationScope.Current is { } operation) operation.Target = _target;
                 var canceled = result.Outcome == OperationOutcome.Canceled;
                 var failed = result.Outcome is OperationOutcome.Failed or OperationOutcome.Blocked or OperationOutcome.RecoveryRequired;
                 var warning = result.HistoryRecoveryRequired || result.Outcome is OperationOutcome.SuccessWithWarnings or OperationOutcome.CommittedRecoveryRequired;
+                if (result.CopyRunId is not null)
+                {
+                    var copies = result.SourceOutcomes.Select(s => s.CopyResult).OfType<FolderCopyResult>().ToArray();
+                    var copyErrors = result.SourceOutcomes.Where(s => s.ErrorMessage.Length != 0).Select(s => s.FolderName + ": " + s.ErrorMessage);
+                    var issueCount = result.SourceOutcomes.Sum(s => Math.Max(s.CopyResult?.Issues.Count ?? 0,
+                        s.OperationOutcome == OperationOutcome.Failed ? 1 : 0));
+                    var copyMessage = result.CopyVerification && !failed && !canceled ? I18n.GetString("FolderCopy_Verified")
+                        : I18n.Format("FolderCopy_ResultSummary", copies.Sum(c => c.Added + c.Updated),
+                            copies.Sum(c => c.Unchanged), copies.Sum(c => c.Retained), issueCount);
+                    var copyDetails = string.Join(Environment.NewLine, copyErrors.Append(result.Diagnostic ?? string.Empty).Distinct()).Trim();
+                    var outcome = canceled ? NotificationResultKind.Canceled : failed ? NotificationResultKind.Failed
+                        : warning ? NotificationResultKind.Warning : result.Outcome == OperationOutcome.NoChanges
+                            ? NotificationResultKind.NoChanges : NotificationResultKind.Success;
+                    Publish(copyMessage, copyDetails, canceled ? NotificationSeverity.Informational : failed ? NotificationSeverity.Error
+                        : warning ? NotificationSeverity.Warning : NotificationSeverity.Success,
+                        failed ? NotificationImportance.Error : warning ? NotificationImportance.Important : NotificationImportance.Info,
+                        "copy:" + result.CopyRunId + ":" + outcome, canceled ? null : !failed, result: outcome, summary: copyMessage);
+                    return;
+                }
                 var committed = result.CommittedBatch is not null;
                 var succeeded = committed ? result.SourceOutcomes.Count(o => o.Status == BackupSourceExecutionStatus.NewArchive) : 0;
                 var unchanged = committed || result.Outcome == OperationOutcome.NoChanges

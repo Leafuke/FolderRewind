@@ -44,7 +44,7 @@ internal static class ProjectBackupRelocationService
         return await Task.Run(async () =>
         {
             var oldRoot = Path.GetFullPath(snapshot.DestinationPath);
-            var nextRoot = ProjectBackupRootReservation.PreviewPath(selectedParent, identity);
+            var nextRoot = ProjectBackupRootReservation.NormalizeRoot(selectedParent);
             if (SamePath(oldRoot, nextRoot)) return oldRoot;
             using var source = new DirectoryPathLease(oldRoot);
             ProjectBackupRootReservation.RequireRecordedOwnership(oldRoot, identity, directory);

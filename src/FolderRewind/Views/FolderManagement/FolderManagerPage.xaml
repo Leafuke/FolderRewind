@@ -58,7 +58,8 @@
                         AutomationProperties.AutomationId="ProjectOnboardingActions">
                     <FontIcon Glyph="&#xE712;" FontSize="16"/>
                     <Button.Flyout><MenuFlyout>
-                        <MenuFlyoutItem x:Uid="CloudSetup_Menu" Click="OnCloudSetup" AutomationProperties.AutomationId="ProjectCloudSetup"/>
+                        <MenuFlyoutItem x:Uid="CloudSetup_Menu" Click="OnCloudSetup" AutomationProperties.AutomationId="ProjectCloudSetup"
+                                        Visibility="{x:Bind ViewModel.IsVersionHistory, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                         <MenuFlyoutItem x:Uid="MinecraftCheck_Open" Click="OnMinecraftIntegration" AutomationProperties.AutomationId="ProjectMinecraftIntegration"/>
                         <MenuFlyoutItem x:Uid="Timing_Open" Click="OnViewTimings" AutomationProperties.AutomationId="ProjectViewTimings"/>
                         <MenuFlyoutSeparator/>
@@ -112,7 +113,8 @@
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </Grid>
 
-            <Grid x:Name="CommentLayout" Grid.Row="2" Grid.Column="1" ColumnSpacing="8" Margin="0,0,8,0">
+            <Grid x:Name="CommentLayout" Grid.Row="2" Grid.Column="1" ColumnSpacing="8" Margin="0,0,8,0"
+                  Visibility="{x:Bind ViewModel.IsVersionHistory, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Grid VerticalAlignment="Center">
                     <TextBlock x:Name="BackupCommentLabel" x:Uid="FolderManager_BackupComment"
@@ -138,12 +140,27 @@
             </Button>
             <Button x:Name="HistoryButton" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" x:Uid="FolderManager_HistoryButton" MinWidth="32" MinHeight="32"
                     VerticalAlignment="Stretch" AutomationProperties.AutomationId="FolderManagerOpenHistory"
+                    Visibility="{x:Bind ViewModel.IsVersionHistory, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"
                     IsEnabled="{x:Bind ViewModel.CanBackupSelected, Mode=OneWay}" Click="OnHistoryClick">
                 <StackPanel x:Name="HistoryContent" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE81C;" FontSize="16"/>
                     <TextBlock x:Name="HistoryText" x:Uid="FolderManager_History" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
+            <SplitButton x:Name="FolderCopyButton" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                         x:Uid="FolderCopy_ManagerOpen" Command="{x:Bind ViewModel.OpenSelectedCopyCommand}"
+                         IsEnabled="{x:Bind ViewModel.CanBackupSelected, Mode=OneWay}"
+                         Visibility="{x:Bind ViewModel.IsFolderCopy, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"
+                         AutomationProperties.AutomationId="FolderManagerOpenFolderCopy">
+                <StackPanel x:Name="FolderCopyContent" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE8B7;" FontSize="16"/>
+                    <TextBlock x:Name="FolderCopyLabel" x:Uid="FolderCopy_OpenLabel" VerticalAlignment="Center"/>
+                </StackPanel>
+                <SplitButton.Flyout><MenuFlyout>
+                    <MenuFlyoutItem x:Uid="FolderCopy_VerifyMenu" Command="{x:Bind ViewModel.VerifySelectedCopyCommand}"
+                                    AutomationProperties.AutomationId="FolderManagerVerifyFolderCopy"/>
+                </MenuFlyout></SplitButton.Flyout>
+            </SplitButton>
         </Grid>
 
         <!-- 文件夹列表 -->
@@ -333,7 +350,7 @@
                                     <MenuFlyoutItem x:Uid="FolderManager_OpenFolder" Icon="Folder"
                                                     AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerOpenFolder}"
                                                     Click="OnOpenFolderClick"/>
-                                    <MenuFlyoutItem x:Uid="FolderManager_Details"
+                                    <MenuFlyoutItem x:Uid="FolderManager_Details" Tag="VersionDetails"
                                                     AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerDetails}"
                                                     Click="OnShowFolderDetailsClick">
                                         <MenuFlyoutItem.Icon>

@@ -5180,6 +5180,65 @@ This updates the folder’s backup scope and restores the project’s backup fil
   <data name="Setup_StageLocation" xml:space="preserve"><value>Set up project</value></data>
   <data name="Setup_StageReview" xml:space="preserve"><value>Review and create</value></data>
   <data name="Setup_StageResult" xml:space="preserve"><value>Setup result</value></data>
+  <data name="FolderCopy_Mode.Header" xml:space="preserve"><value>Backup method</value></data>
+  <data name="FolderCopy_ModePicker.AutomationProperties.Name" xml:space="preserve"><value>Choose a backup method</value></data>
+  <data name="FolderCopy_VersionMode.Content" xml:space="preserve"><value>Version history</value></data>
+  <data name="FolderCopy_CopyMode.Content" xml:space="preserve"><value>Folder copy</value></data>
+  <data name="FolderCopy_UnknownMode" xml:space="preserve"><value>Unknown backup method</value></data>
+  <data name="FolderCopy_VersionDescription" xml:space="preserve"><value>Keep backup versions so you can restore an earlier state.</value></data>
+  <data name="FolderCopy_RetainsDeleted" xml:space="preserve"><value>When a source file is deleted, the copy keeps the file.</value></data>
+  <data name="FolderCopy_RetainsDeletedText.Text" xml:space="preserve"><value>When a source file is deleted, the copy keeps the file.</value></data>
+  <data name="FolderCopy_Targets.Header" xml:space="preserve"><value>Sources and copy locations</value></data>
+  <data name="FolderCopy_SlotName.Header" xml:space="preserve"><value>Copy folder name</value></data>
+  <data name="FolderCopy_DestinationTitle" xml:space="preserve"><value>Copy parent folder</value></data>
+  <data name="FolderCopy_DestinationDescription" xml:space="preserve"><value>Each source has its own subfolder listed below. Changing this location starts a copy in the new location and keeps the files in the previous location.</value></data>
+  <data name="FolderCopy_NewOtherMode" xml:space="preserve"><value>Create a {0} project with the same sources</value></data>
+  <data name="FolderCopy_AlternateProjectName" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="FolderCopy_Open.Content" xml:space="preserve"><value>Open copy</value></data>
+  <data name="FolderCopy_OpenLabel.Text" xml:space="preserve"><value>Open copy</value></data>
+  <data name="FolderCopy_ManagerOpen.AutomationProperties.Name" xml:space="preserve"><value>Open the selected folder copy</value></data>
+  <data name="FolderCopy_ManagerOpen.ToolTipService.ToolTip" xml:space="preserve"><value>Open the selected copy or expand the verification menu</value></data>
+  <data name="FolderCopy_Verify.Content" xml:space="preserve"><value>Verify copy</value></data>
+  <data name="FolderCopy_VerifyMenu.Text" xml:space="preserve"><value>Verify copy</value></data>
+  <data name="FolderCopy_VerifyAll.Content" xml:space="preserve"><value>Verify all copies</value></data>
+  <data name="FolderCopy_VerifyHint.Text" xml:space="preserve"><value>Verification reads and compares the contents of source and copy files in the selected scope. Large folders may take longer.</value></data>
+  <data name="FolderCopy_VerifyProgress.AutomationProperties.Name" xml:space="preserve"><value>Verifying copies</value></data>
+  <data name="FolderCopy_CancelVerify.Content" xml:space="preserve"><value>Cancel verification</value></data>
+  <data name="FolderCopy_ViewTasks.Content" xml:space="preserve"><value>View tasks</value></data>
+  <data name="FolderCopy_NoCompleteUpdate" xml:space="preserve"><value>None yet</value></data>
+  <data name="FolderCopy_LastComplete" xml:space="preserve"><value>Last complete update · {0}</value></data>
+  <data name="FolderCopy_PartialScope" xml:space="preserve"><value>The copy updates the selected scope. Files copied earlier outside that scope are kept.</value></data>
+  <data name="FolderCopy_TargetUnavailable" xml:space="preserve"><value>The copy folder {0} is unavailable. Run a backup or check the destination drive.</value></data>
+  <data name="FolderCopy_DeleteProjectConfirmation" xml:space="preserve"><value>Delete the project “{0}” and its schedules? Copied files will remain where they are.</value></data>
+  <data name="FolderCopy_ChooseSlot" xml:space="preserve"><value>The default name for {0} is unavailable. Choose a different name for its folder under {1}.</value></data>
+  <data name="FolderCopy_ViewFilter.Content" xml:space="preserve"><value>View file filters</value></data>
+  <data name="FolderCopy_Retry.Content" xml:space="preserve"><value>Retry</value></data>
+  <data name="FolderCopy_FilterBlacklistHint" xml:space="preserve"><value>Another program has exclusive access to {1} in {0}. If you can omit this file, add the file rule below and save. The next backup will use the saved rules.</value></data>
+  <data name="FolderCopy_FilterWhitelistHint" xml:space="preserve"><value>Another program has exclusive access to {1} in {0}. Wait for it to be released, or adjust and save the allowlist.</value></data>
+  <data name="FolderCopy_FilterReviewHint" xml:space="preserve"><value>Another program has exclusive access to {1} in {0}. Review the filter scope or retry once the file is released.</value></data>
+  <data name="FolderCopy_FilterWorldWarning" xml:space="preserve"><value>Excluding this file can leave the copy missing Minecraft world data.</value></data>
+  <data name="FolderCopy_Preparing" xml:space="preserve"><value>Checking the copy source and destination</value></data>
+  <data name="FolderCopy_Reading" xml:space="preserve"><value>Reading source files</value></data>
+  <data name="FolderCopy_RequestSave" xml:space="preserve"><value>Requesting a game save</value></data>
+  <data name="FolderCopy_Installing" xml:space="preserve"><value>Updating the copy</value></data>
+  <data name="FolderCopy_ReleasedInstalling" xml:space="preserve"><value>Game resumed. Updating the copy</value></data>
+  <data name="FolderCopy_Verifying" xml:space="preserve"><value>Verifying copy contents</value></data>
+  <data name="FolderCopy_ReleaseUnconfirmed" xml:space="preserve"><value>Game release is unconfirmed. Check the original game session before retrying.</value></data>
+  <data name="FolderCopy_LiveReadExpired" xml:space="preserve"><value>The game read window expired. Retry, or leave the world before updating the copy.</value></data>
+  <data name="FolderCopy_NotBound" xml:space="preserve"><value>Game integration · No active world binding is available</value></data>
+  <data name="FolderCopy_BindingReady" xml:space="preserve"><value>Game integration · Online world is bound</value></data>
+  <data name="FolderCopy_AmbiguousBinding" xml:space="preserve"><value>Game integration · More than one binding matches. Check the game connections.</value></data>
+  <data name="FolderCopy_PeerUpgrade" xml:space="preserve"><value>Game integration · Update the game companion to copy the world while playing.</value></data>
+  <data name="FolderCopy_CoordinationUnavailable" xml:space="preserve"><value>The game save could not be read with confirmed coordination. Check the game connection or retry after leaving the world.</value></data>
+  <data name="FolderCopy_UnsupportedOperation" xml:space="preserve"><value>The current backup method does not support this operation.</value></data>
+  <data name="FolderCopy_ResultSummary" xml:space="preserve"><value>Updated {0} files, {1} unchanged, {2} older items kept, {3} issues.</value></data>
+  <data name="FolderCopy_SourceLocked" xml:space="preserve"><value>Could not read {0}. Another program has exclusive access.</value></data>
+  <data name="FolderCopy_Issue" xml:space="preserve"><value>{0} · {1} · {2} · System error {3} · {4}</value></data>
+  <data name="FolderCopy_Verified" xml:space="preserve"><value>Copy verification complete. File contents match within the selected scope.</value></data>
+  <data name="Setup_OutcomeCopied" xml:space="preserve"><value>Copy updated</value></data>
+  <data name="BackupReceipt_Copied" xml:space="preserve"><value>Copy updated</value></data>
+  <data name="BackupReceipt_NoChange" xml:space="preserve"><value>No changes</value></data>
+  <data name="BackupReceipt_Verified" xml:space="preserve"><value>Copy verified</value></data>
   <data name="Setup_ContentHelp.Text" xml:space="preserve"><value>Select the folders to back up. You can add more than one.</value></data>
   <data name="Setup_AddFolder.Content" xml:space="preserve"><value>Choose a folder</value></data>
   <data name="Setup_RemoveSource.Content" xml:space="preserve"><value>Remove selected content</value></data>
@@ -5191,7 +5250,7 @@ This updates the folder’s backup scope and restores the project’s backup fil
   <data name="Setup_Discard.Content" xml:space="preserve"><value>Discard saved draft</value></data>
   <data name="Setup_Name.Header" xml:space="preserve"><value>Project name</value></data>
   <data name="Setup_Destination.Header" xml:space="preserve"><value>Backup location</value></data>
-  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>Choose parent folder</value></data>
+  <data name="Setup_BrowseDestination.Content" xml:space="preserve"><value>Choose folder</value></data>
   <data name="Setup_LocationHelp.Text" xml:space="preserve"><value>New folder projects start with standard backup and retention settings. You can turn on scheduled backups or cloud sync in project settings.</value></data>
   <data name="Setup_ConfirmHelp.Text" xml:space="preserve"><value>Review the selected content and destination. Back up now or create the project for later.</value></data>
   <data name="Setup_ViewProject.Content" xml:space="preserve"><value>Open project</value></data>
@@ -5203,7 +5262,18 @@ This updates the folder’s backup scope and restores the project’s backup fil
   <data name="Setup_CreateOnly.Content" xml:space="preserve"><value>Create only</value></data>
   <data name="Setup_Later.Content" xml:space="preserve"><value>Save draft</value></data>
   <data name="Setup_InvalidName" xml:space="preserve"><value>Enter a project name. If it’s already in use, choose another name.</value></data>
-  <data name="Setup_InvalidDestination" xml:space="preserve"><value>Choose a parent folder for your backups or enter its full path.</value></data>
+  <data name="Setup_InvalidDestination" xml:space="preserve"><value>Choose a backup folder or enter its full path.</value></data>
+  <data name="FolderCopy_ResolveConflict.Content" xml:space="preserve"><value>Resolve copy conflicts</value></data>
+  <data name="FolderCopy_ConflictFile" xml:space="preserve"><value>File to restore</value></data>
+  <data name="FolderCopy_ConflictHint" xml:space="preserve"><value>The selected copy was edited outside FolderRewind. Replace it with the current source file in {0}.</value></data>
+  <data name="FolderCopy_RestoreFromSource" xml:space="preserve"><value>Restore from source</value></data>
+  <data name="FolderCopy_ConflictChanged" xml:space="preserve"><value>The source or copy folder has changed. Check the copy again before restoring.</value></data>
+  <data name="FolderCopy_UnverifiedSource" xml:space="preserve"><value>A source file changed during capture and the sealed input could not be verified. Retry.</value></data>
+  <data name="FolderCopy_HistoryUnavailable" xml:space="preserve"><value>Folder copies have no version history. Open or verify the copy from the project.</value></data>
+  <data name="FolderCopy_InvalidSlot" xml:space="preserve"><value>Choose a valid folder name. An existing copy keeps its original folder name.</value></data>
+  <data name="FolderCopy_InvalidMode" xml:space="preserve"><value>This project's backup method is fixed. Create a new project to use another method.</value></data>
+  <data name="FolderCopy_PlainFolder" xml:space="preserve"><value>Folder copies store ordinary files. Choose a configuration without archive encryption or cloud upload.</value></data>
+  <data name="FolderCopy_SlotInUse" xml:space="preserve"><value>The destination folder is in use. Choose a new folder: {0}</value></data>
   <data name="Setup_NoSources" xml:space="preserve"><value>Select at least one backup source.</value></data>
   <data name="Setup_SourceUnavailable" xml:space="preserve"><value>A source directory is unavailable. Select it again.</value></data>
   <data name="Setup_BroadRoot" xml:space="preserve"><value>This location is too broad. Choose a folder inside it to back up.</value></data>
@@ -5576,10 +5646,10 @@ Remote locations come from history records and have not been checked online. Dow
   <data name="Setup_SelectScenario" xml:space="preserve"><value>Choose what to back up</value></data>
   <data name="Setup_StepNumber" xml:space="preserve"><value>Step {0} of 3</value></data>
   <data name="Setup_NameCard.Header" xml:space="preserve"><value>Project name</value></data>
-  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>Backup parent folder</value></data>
+  <data name="Setup_LocationCard.Header" xml:space="preserve"><value>Backup folder</value></data>
   <data name="Setup_ActualBackupRootCard.Header" xml:space="preserve"><value>Actual backup folder</value></data>
   <data name="BackupStorage_MoveRequired" xml:space="preserve"><value>This project has backups. Use Move to a dedicated folder to copy and verify them.</value></data>
-  <data name="BackupStorage_OwnershipUnavailable" xml:space="preserve"><value>Ownership of this backup folder could not be verified. Check the path or choose another parent folder.</value></data>
+  <data name="BackupStorage_OwnershipUnavailable" xml:space="preserve"><value>Choose an empty folder or the folder already owned by this project. Check ownership and access permissions.</value></data>
   <data name="BackupStorage_Inspect.Content" xml:space="preserve"><value>Inspect backup folders</value></data>
   <data name="BackupStorage_Move.Content" xml:space="preserve"><value>Move to a dedicated folder</value></data>
   <data name="BackupStorage_InspectionSource" xml:space="preserve"><value>Project {0} · Source {1}&#10;Archive folder {2}&#10;Legacy metadata folder {3}&#10;Source history versions {4}</value></data>
@@ -5590,7 +5660,7 @@ Remote locations come from history records and have not been checked online. Dow
   <data name="BackupStorage_MoveConfirmation" xml:space="preserve"><value>Copy backups from {0} to {1}. The project switches after verification. Original archives remain in place.</value></data>
   <data name="BackupStorage_MoveComplete" xml:space="preserve"><value>Verified and switched to {0}. Original archives are still in their previous folder.</value></data>
   <data name="BackupStorage_MovePendingHistory" xml:space="preserve"><value>Finish pending history maintenance or archive transactions before retrying the move.</value></data>
-  <data name="BackupStorage_ResumeMove" xml:space="preserve"><value>A move is pending. Select the parent folder used for that move.</value></data>
+  <data name="BackupStorage_ResumeMove" xml:space="preserve"><value>A move is pending. Select the destination used for that move.</value></data>
   <data name="Setup_KindCard.Header" xml:space="preserve"><value>Project type</value></data>
   <data name="Setup_IconCard.Header" xml:space="preserve"><value>Icon</value></data>
   <data name="Setup_ReviewContent.Header" xml:space="preserve"><value>Content</value></data>
@@ -8174,7 +8244,7 @@ Technical details: job {0}, requested generation {1}, processed generation {2}.<
   <data name="CloudAdoption_SourceTip" xml:space="preserve"><value>Current branch</value></data>
   <data name="CloudAdoption_NoTip" xml:space="preserve"><value>This source has no unambiguous branch tip to continue.</value></data>
   <data name="CloudAdoption_LocalPath" xml:space="preserve"><value>Local source folder</value></data>
-  <data name="CloudAdoption_Parent" xml:space="preserve"><value>Local backup parent folder</value></data>
+  <data name="CloudAdoption_Parent" xml:space="preserve"><value>Local backup folder</value></data>
   <data name="CloudAdoption_Id" xml:space="preserve"><value>Project identity {0}</value></data>
   <data name="CloudAdoption_PendingOtherSelection" xml:space="preserve"><value>An adoption for a different target or binding is already pending for this project.</value></data>
   <data name="CloudAdoption_LocalRecovery" xml:space="preserve"><value>After completing local recovery checks, you can authorize backups and uploads separately.</value></data>

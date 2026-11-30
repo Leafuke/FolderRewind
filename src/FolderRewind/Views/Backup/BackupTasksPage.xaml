@@ -45,6 +45,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
                             <!-- Row 0: 标题行 - 图标、名称、状态、进度百分比 -->
@@ -101,6 +102,19 @@
                                 <Button Content="{x:Bind MaintenancePauseLabel, Mode=OneWay}" Click="OnMaintenancePause" IsEnabled="{x:Bind CanPauseMaintenance, Mode=OneWay}"/>
                                 <Button x:Uid="Maintenance_ManualCleanup" Click="OnMaintenanceManual"
                                     Visibility="{x:Bind NeedsManualCleanup, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="4">
+                                <Button x:Uid="FolderCopy_ResolveConflict" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                        AutomationProperties.AutomationId="FolderCopyResolveConflict" Click="OnResolveCopyConflict"
+                                        Visibility="{x:Bind views:BackupTasksPage.ShowConflicts(CopyConflicts.Count), Mode=OneWay}"/>
+                                <StackPanel Margin="0,8,0,0" Spacing="8"
+                                            Visibility="{x:Bind CopyLockedSourcePath, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}">
+                                    <TextBlock Text="{x:Bind views:BackupTasksPage.CopyLockText(CopyLockedSourcePath), Mode=OneWay}" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="FolderCopyLockedSourcePath"/>
+                                    <Button x:Uid="FolderCopy_ViewFilter" Click="OnOpenCopyFilter" AutomationProperties.AutomationId="FolderCopyViewFilter"/>
+                                </StackPanel>
+                                <Button Margin="0,8,0,0" x:Uid="FolderCopy_Retry" Click="OnRetryFolderCopy" AutomationProperties.AutomationId="FolderCopyRetry"
+                                        Visibility="{x:Bind FolderCopyCanRetry, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                             </StackPanel>
                         </Grid>
                     </Grid>

@@ -279,6 +279,8 @@ namespace FolderRewind.ViewModels
                 return result;
             }
 
+            distinguishNames |= IsFolderCopy;
+
             var knownPaths = new HashSet<string>(
                 CurrentConfig.SourceFolders.Select(f => f.Path ?? string.Empty),
                 StringComparer.OrdinalIgnoreCase);
@@ -501,6 +503,9 @@ namespace FolderRewind.ViewModels
 
         private bool IsSourceStorageSafe(string path, string displayName)
         {
+            if (CurrentConfig is { StorageMode: BackupStorageMode.FolderCopy } project)
+                return Path.IsPathFullyQualified(path) && Path.IsPathFullyQualified(project.DestinationPath)
+                    && BackupPathOverlapPolicy.Validate(path, Path.Combine(project.DestinationPath, FolderCopySession.ControlDirectoryName)).IsSafe;
             if (CurrentConfig == null
                 || !BackupStoragePathService.TryResolveBackupStoragePaths(
                     CurrentConfig.DestinationPath,

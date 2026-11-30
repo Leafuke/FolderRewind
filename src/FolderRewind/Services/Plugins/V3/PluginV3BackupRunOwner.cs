@@ -93,12 +93,19 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
                 logicalBindings.Add(snapshot.FolderId, (folder.Path, resolution.EffectiveBoundary.Fingerprint));
             }
             var correlated = MinecraftInteropService.Active.Value;
-            var request = new BackupRunCoordinationRequest(correlated?.GuidId ?? Guid.NewGuid(), PluginV3ModelMapper.ToSnapshot(config), sources.Values.ToArray(),
-                options.Protect || config.ConsistencyIntent == PersistedConsistencyIntent.Require ? ConsistencyIntent.Require : ConsistencyIntent.Prefer);
+            var copy = config.StorageMode == BackupStorageMode.FolderCopy;
+            var idForRun = correlated?.GuidId ?? (copy && Guid.TryParse(NotificationOperationScope.Current?.OperationId, out var operation) ? operation : Guid.NewGuid());
+            var request = new BackupRunCoordinationRequest(idForRun, PluginV3ModelMapper.ToSnapshot(config), sources.Values.ToArray(),
+                copy || options.Protect || config.ConsistencyIntent == PersistedConsistencyIntent.Require ? ConsistencyIntent.Require : ConsistencyIntent.Prefer);
             using var diagnostics = NotificationOperationScope.EnterChild(c => c with { PluginId = lease.Context.PluginId.Value,
                 Capability = "BackupRunCoordination", CoordinationOperationId = request.OperationId.ToString("D") });
             using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
-            var session = await lease.Capability.CreateSessionAsync(request, lease.Context with { CorrelatedSteps = MinecraftInteropService.Steps }).ConfigureAwait(false);
+            var context = lease.Context with { CorrelatedSteps = copy ? MinecraftInteropService.CopySteps : MinecraftInteropService.Steps };
+            if (copy && kind.OwnerId.Value == PluginV3OfflineUpgradeService.MineRewindId && kind.KindId == "minecraft-saves"
+                && lease.Capability is not IFolderCopyRunCoordinationCapability) { lease.Dispose(); return null; }
+            var session = copy && lease.Capability is IFolderCopyRunCoordinationCapability copyCoordinator
+                ? await copyCoordinator.CreateFolderCopySessionAsync(request, context).ConfigureAwait(false)
+                : await lease.Capability.CreateSessionAsync(request, context).ConfigureAwait(false);
             return new(config.Id, lease, session, sources, logicalBindings, request.OperationId, request.Intent);
         }
         catch { lease.Dispose(); throw; }
@@ -164,7 +171,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var dispatch = BackupTerminalDispatch.NotRequired;
         var finalOutcome = result.ToPluginResult().Outcome;
-        if (SignalOwner == OperationId && MinecraftInteropService.Active.Value is null)
+        if (result.CopyRunId is null && SignalOwner == OperationId && MinecraftInteropService.Active.Value is null)
         {
             // Preserve the source-level wire fields, but release no game terminal before the whole batch decides.
             var queued = true;

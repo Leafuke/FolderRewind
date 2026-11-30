@@ -19,6 +19,7 @@ internal interface IFolderManagerInteractionService
     Task<string?> PickFolderAsync(string identifier, CancellationToken token);
     Task<string?> PickIconAsync(CancellationToken token);
     Task<string?> RequestRenameAsync(ManagedFolder folder, CancellationToken token);
+    Task<string?> RequestCopySlotNameAsync(ManagedFolder folder, string parent, string name, CancellationToken token) => Task.FromResult<string?>(null);
     Task<BackupSourceScope?> EditScopeAsync(BackupConfig config, ManagedFolder folder, CancellationToken token);
     Task ShowDetailsAsync(BackupConfig config, ManagedFolder folder, CancellationToken token);
     Task ShowConfigSettingsAsync(BackupConfig config, CancellationToken token);
@@ -86,6 +87,26 @@ internal sealed class FolderManagerInteractionService(Func<XamlRoot?> root) : IF
         dialog.Initialize(folder, FolderRenameService.PreviewRename(folder, leaf));
         return await AppDialogService.Default.ShowCustomAsync(dialog, root(), token) == ContentDialogResult.Primary
             ? dialog.ViewModel.NewLeafName : null;
+    }
+    public async Task<string?> RequestCopySlotNameAsync(ManagedFolder folder, string parent, string name, CancellationToken token)
+    {
+        var input = new TextBox { Header = I18n.GetString("FolderCopy_SlotName.Header"), Text = name };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(input, "ManagerNewCopySlotName");
+        var body = new StackPanel { Spacing = 8, Children =
+            {
+                new TextBlock { Text = I18n.Format("FolderCopy_ChooseSlot", folder.Path, parent), TextWrapping = TextWrapping.Wrap },
+                input
+            } };
+        var dialog = new ContentDialog
+        {
+            Title = I18n.GetString("FolderCopy_SlotName.Header"),
+            Content = body,
+            PrimaryButtonText = I18n.GetString("Common_Confirm"),
+            CloseButtonText = I18n.GetString("Common_Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+        return await AppDialogService.Default.ShowCustomAsync(dialog, root(), token) == ContentDialogResult.Primary
+            ? input.Text : null;
     }
     public async Task<BackupSourceScope?> EditScopeAsync(BackupConfig config, ManagedFolder folder, CancellationToken token)
     {

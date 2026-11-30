@@ -81,7 +81,8 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         }
     }
     public BatchObservableCollection<SafetySnapshotViewItem> ActiveSafetySnapshots { get; } = [];
-    public ObservableCollection<BackupConfig> Configs => ConfigService.CurrentConfig?.BackupConfigs ?? [];
+    public IReadOnlyList<BackupConfig> Configs => ConfigService.CurrentConfig?.BackupConfigs
+        .Where(c => c.StorageMode == BackupStorageMode.VersionHistory).ToArray() ?? [];
     private GlobalSettings? _observedSettings;
     private GlobalSettings? Settings => ConfigService.CurrentConfig?.GlobalSettings;
     public bool IsEmpty { get => _isEmpty; private set => SetProperty(ref _isEmpty, value); }

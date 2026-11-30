@@ -21,11 +21,13 @@ public sealed partial class ConfigSettingsDialogViewModel
     public IAsyncRelayCommand SaveCommand { get; private set; } = null!;
     public bool LastSaveSucceeded { get; private set; }
     internal Func<Task<ConfigSaveResult>>? SaveDraft { get; set; }
-    private bool CanStartSettingsOperation => _actionLifetime.CanExecute && !_savingDraft && !_saveController.IsSaving && !_semanticCheckpointRunning;
+    private bool CanStartSettingsOperation => _actionLifetime.CanExecute && !_savingDraft && !_saveController.IsSaving
+        && !_semanticCheckpointRunning && VerifyCopyCommand?.IsRunning != true;
     private void InitializeActions(IConfigSettingsActions actions)
     {
         _actions = actions;
         InitializeSemanticCommands();
+        InitializeCopyActions();
         EditCommand = new RelayCommand<ConfigSettingsEditRequest>(ApplyDraftEdit);
         ActionCommand = new AsyncRelayCommand<ConfigSettingsAction>(
             (action, token) => _actionLifetime.RunAsync(ct => _actions.ExecuteAsync(action, ct), token),
@@ -55,9 +57,9 @@ public sealed partial class ConfigSettingsDialogViewModel
     private string? ValidateForSave()
     {
         RefreshSemanticAvailability();
-        if (ExperimentalSemanticBackupEnabled && _semanticUnavailableReason is not null)
+        if (IsVersionHistory && ExperimentalSemanticBackupEnabled && _semanticUnavailableReason is not null)
             return I18n.GetString(_semanticUnavailableReason);
-        foreach (var folder in _editingDraft is null ? Config.SourceFolders ?? new ObservableCollection<ManagedFolder>() : [])
+        foreach (var folder in _editingDraft is null && IsVersionHistory ? Config.SourceFolders ?? new ObservableCollection<ManagedFolder>() : [])
         {
             if (!BackupStoragePathService.TryResolveBackupStoragePaths(
                     Config.DestinationPath,
@@ -80,7 +82,8 @@ public sealed partial class ConfigSettingsDialogViewModel
             }
         }
 
-        if (!TryValidateAndNormalizeAdditionalSevenZipArguments(out var errorMessage))
+        string errorMessage;
+        if (IsVersionHistory && !TryValidateAndNormalizeAdditionalSevenZipArguments(out errorMessage))
         {
             return errorMessage;
         }

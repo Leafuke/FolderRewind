@@ -70,7 +70,7 @@ public sealed partial class BackupSetupPage : Page
         var path = await MainWindowService.PickFolderPathAsync("FolderRewind.Setup.Destination", MainWindowService.SuggestedPickerLocation.ComputerFolder);
         if (_active && !string.IsNullOrWhiteSpace(path)) ViewModel.Destination = path;
     });
-    private void OnNext(object sender, RoutedEventArgs e) => ViewModel.Next();
+    private async void OnNext(object sender, RoutedEventArgs e) => await ViewModel.NextAsync();
     private void OnBack(object sender, RoutedEventArgs e) => ViewModel.Back();
     private Task<string?> RequestPassword() => new HomeInteractionService(() => XamlRoot).RequestEncryptionPasswordAsync(_lifetime.Token);
     private async void OnCreateBackup(object sender, RoutedEventArgs e) => await RunAsync(() => ViewModel.SubmitAsync(true, RequestPassword, _lifetime.Token));
@@ -87,6 +87,11 @@ public sealed partial class BackupSetupPage : Page
     });
     private void OnCancel(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("Home");
     private void OnProject(object sender, RoutedEventArgs e) { if (ViewModel.CreatedConfigId is { } id) NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(id)); }
+    private void OnViewCopyTasks(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.BackupResult?.RunId is { } operationId)
+            NavigationService.NavigateTo("Tasks", new NotificationNavigationParameter(new(NotificationTargetKind.Tasks, OperationId: operationId)));
+    }
     private void OnVersions(object sender, RoutedEventArgs e)
     {
         if (ViewModel.CreatedConfigId is not { } id) return;
@@ -96,7 +101,8 @@ public sealed partial class BackupSetupPage : Page
         if (path is null) { ViewModel.Message = I18n.GetString("Setup_SelectResultSource"); return; }
         NavigationService.NavigateTo("History", ManagerNavigationParameter.ForFolder(id, path));
     }
-    private void OnDiscovery(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("GameDiscovery", new GameDiscoveryNavigationParameter { ReturnDraftToSetup = true });
+    private void OnDiscovery(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("GameDiscovery",
+        new GameDiscoveryNavigationParameter { ReturnDraftToSetup = true, SetupStorageMode = ViewModel.Draft.StorageMode });
     private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
         var scenario = _entryScenario;
@@ -121,6 +127,7 @@ public sealed partial class BackupSetupPage : Page
         }
         if (!FolderRewind.Services.Discovery.GameDiscoveryProviderFactory.GetPluginBatchAvailability(pluginId).IsAvailable)
             throw new InvalidOperationException(I18n.GetString("Setup_PluginUnavailable"));
-        if (_active) NavigationService.NavigateTo("GameDiscovery", GameDiscoveryNavigationParameter.ForPluginDiscovery(pluginId, returnDraftToSetup: true));
+        if (_active) NavigationService.NavigateTo("GameDiscovery", GameDiscoveryNavigationParameter.ForPluginDiscovery(pluginId,
+            returnDraftToSetup: true, setupStorageMode: ViewModel.Draft.StorageMode));
     });
 }

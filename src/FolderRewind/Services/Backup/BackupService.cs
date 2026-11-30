@@ -39,7 +39,7 @@ namespace FolderRewind.Services
                 new BackupInvocationOptions { Source = BackupInvocationSource.Manual, PreferApplicationConsistentSnapshot = true,
                     Comment = I18n.GetString("SemanticBackup_CheckpointHistoryComment"), RequestSemanticCheckpoint = true, ConfigurationHandoff = handoff },
                 HistoryCommitIntent.AdvanceBranch, cancellationToken: token).ConfigureAwait(false);
-            return new(result.Outcome, result.CreatedNewArchive, result.HistoryRecoveryRequired);
+            return result.ToOperationResult();
         }
         internal static BackupTaskCollection TaskRegistry { get; } = new();
         public static ObservableCollection<BackupTask> ActiveTasks => TaskRegistry;
@@ -90,6 +90,8 @@ namespace FolderRewind.Services
             internal bool WarningNotificationSent { get; set; }
             public string? GeneratedFileName { get; init; }
             public BackupTask? Task { get; init; }
+            public FolderCopyResult? CopyResult { get; init; }
+            public string? CopyFailureCode { get; init; }
             public bool MissingSource { get; init; }
             public bool CreatedNewArchive => Status == BackupSourceExecutionStatus.NewArchive;
 
@@ -158,7 +160,7 @@ namespace FolderRewind.Services
                 CancellationToken.None).ConfigureAwait(false);
 
             Log(I18n.Format("BackupService_Log_TaskEnd"), LogLevel.Info);
-            return new(result.Outcome, result.CreatedNewArchive, result.HistoryRecoveryRequired);
+            return result.ToOperationResult();
         }
 
         internal static async Task<SafetySnapshot> CreateSafetySnapshotAsync(
@@ -208,7 +210,7 @@ namespace FolderRewind.Services
                 config, [folder], invocationOptions ?? BackupInvocationOptions.Default,
                 HistoryCommitIntent.AdvanceBranch, safetySnapshotIntent: null,
                 CancellationToken.None).ConfigureAwait(false);
-            return new(result.Outcome, result.CreatedNewArchive, result.HistoryRecoveryRequired);
+            return result.ToOperationResult();
         }
 
         /// <summary>
