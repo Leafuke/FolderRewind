@@ -1,4 +1,5 @@
 using FolderRewind.Plugin.Runtime.Operations;
+using FolderRewind.Plugin.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -31,6 +32,24 @@ internal static class PluginToolsCatalog
         {
             if (PluginV3RuntimeService.FindManifest(id) is not { } manifest) continue;
             var entries = new List<PluginToolEntry>();
+            using var discovery = PluginV3RuntimeService.Runtime.TryAcquire<IDiscoveryCapability>(id);
+            if (discovery?.Capability is IBrowsableDiscoveryCatalog)
+            {
+                AddWorldTool(WorldToolMode.Find, null, "\uE721");
+                foreach (var kind in manifest.ConfigKinds.Select(k => k.Kind))
+                {
+                    using var map = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialPreviewCapability>(id, p => p.Kind == kind);
+                    if (map?.Capability is not IStandaloneSpatialInspector) continue;
+                    AddWorldTool(WorldToolMode.Browse, kind, "\uE707");
+                    using var compare = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialComparisonCapability>(id, p => p.Kind == kind);
+                    if (compare is not null) AddWorldTool(WorldToolMode.Compare, kind, "\uE8AB");
+                }
+            }
+            void AddWorldTool(WorldToolMode mode, ConfigKindRef? kind, string icon)
+            {
+                var target = new WorldToolTarget(id, manifest.Version, mode, kind);
+                entries.Add(new(target.Title, target.Description, icon, "WorldTools", target));
+            }
             foreach (var provider in terrain[id])
             {
                 var title = I18n.GetString("Terrain_Title.Text");

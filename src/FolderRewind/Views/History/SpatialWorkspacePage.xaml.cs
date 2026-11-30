@@ -27,6 +27,7 @@ public sealed partial class SpatialWorkspacePage : Page
 {
     public SpatialWorkspaceViewModel ViewModel { get; } = new();
     private bool _binding, _syncing, _active, _rightOnly, _overlayLoading, _overlayPending, _zoomNext;
+    internal bool IsStandalone { get; private set; }
     private string? _cameraKey;
     private bool _cameraInitialized;
     private long _overlayGeneration;
@@ -78,7 +79,9 @@ public sealed partial class SpatialWorkspacePage : Page
 #if SPATIAL_WORKSPACE_UI_ACCEPTANCE
         Services.Development.MergeWorkspaceUiAcceptance.ObserveSpatial(this);
 #endif
-        if (e.Parameter is SpatialWorkspaceNavigationParameter navigation) await ViewModel.InitializeAsync(navigation);
+        IsStandalone = e.Parameter is LocalWorldPair;
+        if (e.Parameter is LocalWorldPair pair) await ViewModel.InitializeStandaloneAsync(pair);
+        else if (e.Parameter is SpatialWorkspaceNavigationParameter navigation) await ViewModel.InitializeAsync(navigation);
         if (_active) { UpdateChoices(); UpdateMaps(); Resize(); }
     }
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -262,6 +265,12 @@ public sealed partial class SpatialWorkspacePage : Page
     {
         if (_binding || !_active || ViewModel.IsBusy || sender is ComboBox { SelectedItem: null }) return;
         ViewModel.Left = LeftInput.SelectedItem as SpatialWorkspaceChoice; ViewModel.Right = RightInput.SelectedItem as SpatialWorkspaceChoice;
+        if (IsStandalone && ViewModel.Left == ViewModel.Right)
+        {
+            var other = ViewModel.Inputs.First(i => i != ViewModel.Left);
+            if (ReferenceEquals(sender, LeftInput)) ViewModel.Right = other;
+            else ViewModel.Left = other;
+        }
         await ViewModel.ChangeInputsAsync(); UpdateChoices(); UpdateMaps();
     }
     private async void OnWorldChanged(object sender, SelectionChangedEventArgs e)

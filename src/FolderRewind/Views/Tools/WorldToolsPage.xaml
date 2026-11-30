@@ -1,0 +1,127 @@
+<Page x:Class="FolderRewind.Views.WorldToolsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:vm="using:FolderRewind.ViewModels">
+    <Page.Resources>
+        <Style x:Key="WorldCard" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16"/>
+        </Style>
+        <Style x:Key="WorldRow" TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="8,4"/>
+        </Style>
+        <DataTemplate x:Key="WorldChoice" x:DataType="vm:DiscoveredWorldRow">
+            <StackPanel Spacing="2" Padding="2,4" ToolTipService.ToolTip="{x:Bind Path, Mode=OneTime}">
+                <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{x:Bind Path, Mode=OneTime}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </DataTemplate>
+    </Page.Resources>
+    <Grid x:Name="WorldToolsLayout" Padding="24" RowDefinitions="Auto,Auto,*" RowSpacing="12" SizeChanged="OnSizeChanged">
+        <StackPanel Spacing="4">
+            <HyperlinkButton x:Uid="Tools_Breadcrumb" Click="OnReturn" Padding="0,0,8,4"/>
+            <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1"/>
+            <TextBlock x:Name="Help" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <InfoBar Grid.Row="1" x:Name="Feedback" IsOpen="False" Severity="Warning" IsClosable="True"/>
+        <Grid Grid.Row="2" x:Name="Finder" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8" Visibility="Collapsed">
+            <Grid x:Name="FinderBar" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12">
+                <TextBox x:Name="Search" x:Uid="WorldTools_Search" TextChanged="OnFilter" HorizontalAlignment="Stretch"/>
+                <StackPanel x:Name="ScanActions" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="ScanKnown" x:Uid="GameDiscovery_PluginBatch_DiscoverKnown" Click="OnScan" AutomationProperties.AutomationId="WorldToolsScan"/>
+                    <Button x:Name="ChooseRoot" x:Uid="GameDiscovery_PluginBatch_PickRoot" Click="OnPickRoot" AutomationProperties.AutomationId="WorldToolsPick"/>
+                    <Button x:Name="CancelScan" x:Uid="GameDiscoveryPage_Cancel" Click="OnCancelScan" Visibility="Collapsed"/>
+                </StackPanel>
+            </Grid>
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="ScanStatus" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>
+                <Button Grid.Column="1" x:Name="DetailsButton" x:Uid="WorldTools_ScanDetails" Visibility="Collapsed" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0">
+                        <Button.Flyout><Flyout><ScrollViewer MaxHeight="220" MaxWidth="420"><TextBlock x:Name="DiagnosticDetails" IsTextSelectionEnabled="True" TextWrapping="Wrap"/></ScrollViewer></Flyout></Button.Flyout>
+                    </Button>
+            </Grid>
+            <Grid Grid.Row="2" x:Name="Explorer" ColumnSpacing="12" RowDefinitions="*,Auto">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="DetailsColumn" Width="300"/></Grid.ColumnDefinitions>
+                <ListView x:Name="Worlds" SelectionMode="Single" ItemContainerStyle="{StaticResource WorldRow}" SelectionChanged="OnRowSelected" AutomationProperties.AutomationId="WorldToolsResults">
+                    <ListView.ItemTemplate><DataTemplate x:DataType="vm:DiscoveredWorldRow">
+                        <Grid ColumnDefinitions="32,Auto,*" ColumnSpacing="10" Padding="0,4">
+                            <CheckBox MinWidth="0" IsChecked="{x:Bind Selected, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Name, Mode=OneTime}"
+                                Visibility="{x:Bind CanCreate, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}"/>
+                            <FontIcon Grid.Column="1" Glyph="{x:Bind Glyph, Mode=OneTime}" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                            <StackPanel Grid.Column="2" Spacing="2" ToolTipService.ToolTip="{x:Bind Path, Mode=OneTime}">
+                                <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"><Run Text="{x:Bind InstanceName, Mode=OneTime}"/><Run Text="  ·  "/><Run Text="{x:Bind Status, Mode=OneTime}"/></TextBlock>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate></ListView.ItemTemplate>
+                </ListView>
+                <TextBlock x:Name="EmptyList" Grid.ColumnSpan="2" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Visibility="Collapsed"/>
+                <Border x:Name="DetailsPane" Grid.Column="1" Style="{StaticResource WorldCard}" VerticalAlignment="Top" Visibility="Collapsed">
+                    <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Name="DetailName" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="DetailInstance" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="DetailPath" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            <TextBlock x:Name="DetailStatus" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
+                            <StackPanel Spacing="8" Orientation="Horizontal" Margin="0,4,0,0">
+                                <Button x:Name="OpenMap" x:Uid="WorldTools_ViewMap" Click="OnRowMap"/>
+                                <Button x:Uid="WorldTools_OpenFolder" Click="OnRowFolder"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+            <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Padding="0,10,0,0">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="SelectionCount" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" x:Name="Create" x:Uid="WorldTools_Create" Click="OnCreate" Style="{StaticResource AccentButtonStyle}" IsEnabled="False"/>
+                </Grid>
+            </Border>
+        </Grid>
+        <ScrollViewer Grid.Row="2" x:Name="Inputs" HorizontalContentAlignment="Stretch" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="1000"/></Grid.ColumnDefinitions>
+                <Border x:Name="MapCard" Style="{StaticResource WorldCard}" VerticalAlignment="Top" Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <TextBlock x:Uid="WorldTools_WorldFolder" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Uid="WorldTools_OpenWorld" Click="OnPickWorld" Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="WorldToolsOpenWorld"/>
+                            <HyperlinkButton x:Uid="WorldTools_FromList" Click="OnKnownWorld"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="Comparison" Visibility="Collapsed" Spacing="16">
+                    <Grid x:Name="PairCards" ColumnSpacing="12" RowSpacing="0" RowDefinitions="Auto,Auto">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="RightColumn" Width="*"/></Grid.ColumnDefinitions>
+                        <Border x:Name="LeftCard" Grid.Column="0" Style="{StaticResource WorldCard}">
+                            <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+                                <TextBlock x:Uid="WorldTools_LeftLabel" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Grid.Row="1" x:Name="LeftName" x:Uid="WorldTools_NoSelection" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Row="2" x:Name="LeftPath" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                                <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+                                    <Button x:Uid="WorldTools_PickLeft" Tag="Left" Click="OnPickWorld" AutomationProperties.AutomationId="WorldToolsPickLeft"/>
+                                    <HyperlinkButton x:Uid="WorldTools_FromLeftList" Tag="Left" Click="OnKnownWorld"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border x:Name="RightCard" Grid.Column="1" Style="{StaticResource WorldCard}">
+                            <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+                                <TextBlock x:Uid="WorldTools_RightLabel" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Grid.Row="1" x:Name="RightName" x:Uid="WorldTools_NoSelection" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Row="2" x:Name="RightPath" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                                <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+                                    <Button x:Uid="WorldTools_PickRight" Tag="Right" Click="OnPickWorld" AutomationProperties.AutomationId="WorldToolsPickRight"/>
+                                    <HyperlinkButton x:Uid="WorldTools_FromRightList" Tag="Right" Click="OnKnownWorld"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <Button x:Name="Compare" HorizontalAlignment="Right" x:Uid="WorldTools_CompareButton" Click="OnCompare" Style="{StaticResource AccentButtonStyle}" IsEnabled="False"/>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+        <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" Grid.Row="1" VerticalAlignment="Top" Height="3"/>
+    </Grid>
+</Page>

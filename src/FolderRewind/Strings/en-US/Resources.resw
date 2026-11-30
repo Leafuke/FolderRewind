@@ -8660,6 +8660,54 @@ Effective bounds {1}</value></data>
   <data name="Terrain_NewWorldName" xml:space="preserve"><value>Result · {0}</value></data>
   <data name="Terrain_ChooseOutputParent" xml:space="preserve"><value>Choose containing folder…</value></data>
   <data name="Terrain_ChoicesChanged" xml:space="preserve"><value>Decisions have changed. Review coverage again before creating the world.</value></data>
+  <data name="WorldTools_Find" xml:space="preserve"><value>Find Minecraft saves</value></data>
+  <data name="WorldTools_Browse" xml:space="preserve"><value>Browse a world map</value></data>
+  <data name="WorldTools_Compare" xml:space="preserve"><value>Compare two saves</value></data>
+  <data name="WorldTools_FindHelp" xml:space="preserve"><value>Select sources for backup, or choose a row to see its location and map.</value></data>
+  <data name="WorldTools_BrowseHelp" xml:space="preserve"><value>Open a Java Edition world folder to see its map, or choose a world from a saves folder.</value></data>
+  <data name="WorldTools_CompareHelp" xml:space="preserve"><value>Choose two Java Edition saves to compare. Exit both worlds while their comparison data is prepared.</value></data>
+  <data name="WorldTools_Unmanaged" xml:space="preserve"><value>Not in a project</value></data>
+  <data name="WorldTools_Managed" xml:space="preserve"><value>Projects: {0}</value></data>
+  <data name="WorldTools_Auxiliary" xml:space="preserve"><value>Additional source</value></data>
+  <data name="WorldTools_Found" xml:space="preserve"><value>Found {0} sources</value></data>
+  <data name="WorldTools_OpenFolder.Content" xml:space="preserve"><value>Open folder</value></data>
+  <data name="WorldTools_ViewMap.Content" xml:space="preserve"><value>View map</value></data>
+  <data name="WorldTools_Create.Content" xml:space="preserve"><value>Create projects for selected sources</value></data>
+  <data name="WorldTools_CompareButton.Content" xml:space="preserve"><value>Compare saves</value></data>
+  <data name="WorldTools_CloseWorld" xml:space="preserve"><value>Cannot capture a stable offline input. Exit the world and try again. Folder: {0}</value></data>
   <data name="WorldTools_InvalidProposal" xml:space="preserve"><value>The plugin returned an invalid project change.</value></data>
   <data name="WorldTools_StartupResult" xml:space="preserve"><value>Startup discovery created {0} projects and added {1} sources to existing projects.</value></data>
+  <data name="WorldTools_ProviderFind" xml:space="preserve"><value>Find saves</value></data>
+  <data name="WorldTools_ProviderBrowse" xml:space="preserve"><value>Browse maps</value></data>
+  <data name="WorldTools_ProviderCompare" xml:space="preserve"><value>Compare saves</value></data>
+  <data name="WorldTools_ProviderFindHelp" xml:space="preserve"><value>Scan known locations or choose a folder to see sources and their projects.</value></data>
+  <data name="WorldTools_ProviderBrowseHelp" xml:space="preserve"><value>Open a source folder to browse its map.</value></data>
+  <data name="WorldTools_ProviderCompareHelp" xml:space="preserve"><value>Choose two sources and close the applications using them before comparing.</value></data>
+  <data name="WorldTools_PickLeft.Content" xml:space="preserve"><value>Choose left save…</value></data>
+  <data name="WorldTools_PickRight.Content" xml:space="preserve"><value>Choose right save…</value></data>
+  <data name="WorldTools_OpenWorld.Content" xml:space="preserve"><value>Open a save folder…</value></data>
+  <data name="WorldTools_FromList.Content" xml:space="preserve"><value>Choose from local saves</value></data>
+  <data name="WorldTools_LeftLabel.Text" xml:space="preserve"><value>Left save</value></data>
+  <data name="WorldTools_RightLabel.Text" xml:space="preserve"><value>Right save</value></data>
+  <data name="WorldTools_NoSelection.Text" xml:space="preserve"><value>Choose a save</value></data>
+  <data name="WorldTools_WorldFolder.Text" xml:space="preserve"><value>World folder</value></data>
+  <data name="WorldTools_Search.PlaceholderText" xml:space="preserve"><value>Search saves, instances or paths</value></data>
+  <data name="WorldTools_Search.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search saves, instances or paths</value></data>
+  <data name="WorldTools_ScanDetails.Content" xml:space="preserve"><value>Scan details</value></data>
+  <data name="WorldTools_Filtered" xml:space="preserve"><value>Showing {0} of {1} sources</value></data>
+  <data name="WorldTools_SkippedLinks" xml:space="preserve"><value>Skipped {0} linked directories.</value></data>
+  <data name="WorldTools_ChooseWorld" xml:space="preserve"><value>Choose a save</value></data>
+  <data name="WorldTools_NoWorld" xml:space="preserve"><value>No compatible save was found. Choose a world folder or a folder containing worlds.</value></data>
+  <data name="Discovery_ProjectContents" xml:space="preserve"><value>{0} · {1} sources ({2})</value></data>
+  <data name="Discovery_SourceDetails.Content" xml:space="preserve"><value>View paths</value></data>
+  <data name="Discovery_SourceLocations" xml:space="preserve"><value>Source folders</value></data>
+  <data name="Discovery_BackupLocation" xml:space="preserve"><value>Backup destination</value></data>
+  <data name="Discovery_SkippedDetails.Content" xml:space="preserve"><value>View skipped items</value></data>
+  <data name="WorldTools_NoResults" xml:space="preserve"><value>No saves found. Choose a launcher, instance or saves folder to scan.</value></data>
+  <data name="WorldTools_FilterEmpty" xml:space="preserve"><value>No matching saves. Try another name or path.</value></data>
+  <data name="WorldTools_WithWarnings" xml:space="preserve"><value>{0} · Some locations could not be fully scanned</value></data>
+  <data name="WorldTools_FromLeftList.Content" xml:space="preserve"><value>Choose from local saves</value></data>
+  <data name="WorldTools_FromRightList.Content" xml:space="preserve"><value>Choose from local saves</value></data>
+  <data name="WorldTools_FromLeftList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose the left save from local saves</value></data>
+  <data name="WorldTools_FromRightList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose the right save from local saves</value></data>
 </root>

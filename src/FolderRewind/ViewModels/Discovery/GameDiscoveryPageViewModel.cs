@@ -174,6 +174,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         && PluginBatchItems.Any(item => item.IsSelected)
         && string.IsNullOrWhiteSpace(PluginBatchFatalMessage)
         && (!RequiresPluginBatchBroadRootConfirmation || IsPluginBatchBroadRootConfirmed);
+    public string PluginBatchSelectionLabel => I18n.Format("MergeWorkspace_SelectedCount", PluginBatchItems.Count(i => i.IsSelected));
     public int PluginBatchSkippedCount => (_pluginBatchPlan?.ExistingCount ?? 0)
         + (_pluginBatchPlan?.UnavailableCount ?? 0);
     public int HiddenSelectedCount => Games.Count(item => item.IsSelected && !VisibleGames.Contains(item));
@@ -713,6 +714,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
     {
 
         PluginBatchItems.Clear();
+        OnPropertyChanged(nameof(PluginBatchSelectionLabel));
         PluginBatchSummary = string.Empty;
         PluginBatchSkippedSummary = string.Empty;
         PluginBatchFatalMessage = string.Empty;
@@ -761,9 +763,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             _pluginBatchPlan.UnavailableCount);
         PluginBatchSkippedSummary = string.Join(Environment.NewLine, _pluginBatchPlan.SkippedMessages);
         RefreshPluginBatchSelectionState();
-        ProgressText = !string.IsNullOrWhiteSpace(PluginBatchFatalMessage)
-            ? PluginBatchFatalMessage
-            : I18n.GetString("GameDiscovery_Status_Complete");
+        ProgressText = string.Empty;
         OnPropertyChanged(nameof(RequiresPluginBatchBroadRootConfirmation));
         OnPropertyChanged(nameof(PluginBatchSkippedCount));
         OnPropertyChanged(nameof(CanCommitPluginBatch));
@@ -791,6 +791,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             IsPluginBatchBroadRootConfirmed = false;
         }
         PluginBatchBroadRootSummary = broadRootSummary;
+        OnPropertyChanged(nameof(PluginBatchSelectionLabel));
         OnPropertyChanged(nameof(RequiresPluginBatchBroadRootConfirmation));
         OnPropertyChanged(nameof(CanCommitPluginBatch));
     }
@@ -1023,6 +1024,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         Drafts.Clear();
         ReviewRows.Clear();
         PluginBatchItems.Clear();
+        OnPropertyChanged(nameof(PluginBatchSelectionLabel));
         SelectedGame = null;
         _pluginBatchPluginId = string.Empty;
         _pluginBatchPluginName = string.Empty;

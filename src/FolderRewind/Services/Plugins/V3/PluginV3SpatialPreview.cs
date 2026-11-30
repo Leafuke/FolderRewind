@@ -38,9 +38,9 @@ internal sealed class PluginV3SpatialPreview
         CameraIdentity = root.PhysicalPath;
     }
 
-    internal static PluginV3SpatialPreview OpenStandalone(ConfigKindRef kind, Guid id, DirectoryPathLease root, string name)
+    internal static PluginV3SpatialPreview OpenStandalone(ConfigKindRef kind, Guid id, DirectoryPathLease root, string name, SpatialFixedInput? fixedInput = null, string? world = ".")
         => new(new(null, new(id, root.PhysicalPath, name, new Dictionary<StateOwnerId, ProviderStateSnapshot>()), Guid.NewGuid())
-            { StandaloneKind = kind, WorldId = ".", CacheBudgetBytes = 64L * 1024 * 1024 }, root);
+            { StandaloneKind = kind, FixedInput = fixedInput, WorldId = world, CacheBudgetBytes = 64L * 1024 * 1024 }, root);
 
     public static PluginV3SpatialPreview Open(string configId, Guid folderId)
     {

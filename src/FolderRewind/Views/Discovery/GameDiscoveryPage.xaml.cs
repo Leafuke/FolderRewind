@@ -78,6 +78,24 @@ public sealed partial class GameDiscoveryPage : Page
     }
     private void OnCancelClick(object sender, RoutedEventArgs e) => ViewModel.Cancel();
 
+    private async void OnBatchDetails(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: PluginBatchCreationSummaryItem item }) return;
+        var details = new StackPanel { Spacing = 8 };
+        void AddText(string value, bool heading)
+        {
+            details.Children.Add(new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = !heading,
+                Style = (Style)Application.Current.Resources[heading ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"] });
+        }
+        AddText(I18n.GetString("Discovery_SourceLocations"), true);
+        AddText(item.SourceSummary, false);
+        AddText(I18n.GetString("Discovery_BackupLocation"), true);
+        AddText(item.DestinationPath, false);
+        await AppDialogService.Default.ShowCustomAsync(new ContentDialog { Title = item.ConfigName, CloseButtonText = I18n.GetString("Common_Close"),
+            Content = new ScrollViewer { Content = details, MaxHeight = Math.Clamp(XamlRoot.Size.Height * .55, 100, 480),
+                HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } }, XamlRoot);
+    }
+
     private async void OnPluginKnownLocationsClick(object sender, RoutedEventArgs e)
         => await ViewModel.ScanPluginKnownLocationsAsync();
 
@@ -296,10 +314,11 @@ public sealed partial class GameDiscoveryPage : Page
     {
         _detailsFlyout?.Hide();
         var content = new StackPanel { Spacing = 8, MaxWidth = 520 };
-        foreach (var text in new[] { resource.Expression, resource.Tags, resource.Evidence })
+        foreach (var text in new[] { resource.Candidate.FixedRoot, resource.Expression, resource.Tags, resource.Evidence }.Distinct())
             if (!string.IsNullOrWhiteSpace(text)) content.Children.Add(new TextBlock
                 { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
-        var flyout = new Flyout { Content = content };
+        var flyout = new Flyout { Content = new ScrollViewer { Content = content, MaxHeight = Math.Clamp(XamlRoot.Size.Height * .5, 100, 360),
+            HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } };
         flyout.Closed += OnResourceDetailsClosed;
         _detailsFlyout = flyout;
         flyout.ShowAt(target);

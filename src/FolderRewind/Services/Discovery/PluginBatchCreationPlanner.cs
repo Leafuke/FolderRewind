@@ -29,8 +29,19 @@ public sealed class PluginBatchCreationSummaryItem : ObservableObject
         }
     }
     public string ConfigName => Draft.ProposedConfig.Name;
+    public override string ToString() => ConfigName;
     public string KindName { get; }
     public string DestinationPath => Draft.ProposedConfig.DestinationPath;
+    public string ContentsLabel
+    {
+        get
+        {
+            var names = Draft.SelectedResources.Select(resource => resource.DisplayName).Take(3);
+            var preview = string.Join(" · ", names);
+            if (Draft.SelectedResources.Count > 3) preview += " …";
+            return I18n.Format("Discovery_ProjectContents", KindName, Draft.SelectedResources.Count, preview);
+        }
+    }
     public string SourceSummary => string.Join(
         Environment.NewLine,
         Draft.SelectedResources

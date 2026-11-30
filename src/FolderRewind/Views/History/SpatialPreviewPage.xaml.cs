@@ -19,6 +19,7 @@ public sealed partial class SpatialPreviewPage : Page
 {
     public SpatialPreviewViewModel ViewModel { get; } = new();
     private SpatialPreviewNavigationParameter? _navigation;
+    internal bool IsStandalone => _navigation?.Standalone is not null;
     private PreviewLayerChoice? _currentLayer;
     private bool _heightDragging;
     private bool _settingOptions;

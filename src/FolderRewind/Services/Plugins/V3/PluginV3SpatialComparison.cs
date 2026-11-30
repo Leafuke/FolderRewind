@@ -27,9 +27,11 @@ internal static class PluginV3SpatialComparison
     internal static async IAsyncEnumerable<SpatialComparisonPage> ReadAsync(SpatialComparisonRequest initial,
         [EnumeratorCancellation] CancellationToken token)
     {
+        var independent = initial.Left.Config is null && initial.Right.Config is null && initial.Left.StandaloneKind is not null
+            && initial.Left.StandaloneKind == initial.Right.StandaloneKind;
         if (initial.Left.FixedInput is null || initial.Right.FixedInput is null
-            || initial.Left.Config is not { } left || initial.Right.Config is not { } right || left.ConfigId != right.ConfigId || initial.Left.Kind != initial.Right.Kind
-            || initial.Left.Folder.FolderId != initial.Right.Folder.FolderId)
+            || !independent && (initial.Left.Config is not { } left || initial.Right.Config is not { } right || left.ConfigId != right.ConfigId || initial.Left.Kind != initial.Right.Kind
+            || initial.Left.Folder.FolderId != initial.Right.Folder.FolderId))
             throw new InvalidDataException("Spatial comparison requires two fixed views of the same Source.");
         using var lease = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialComparisonCapability>(new(initial.Left.Kind.OwnerId.Value), c => c.Kind == initial.Left.Kind, token)
             ?? throw new InvalidOperationException(I18n.GetString("SpatialWorkspace_ComparisonUnavailable"));

@@ -8660,6 +8660,54 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Terrain_NewWorldName" xml:space="preserve"><value>生成结果 · {0}</value></data>
   <data name="Terrain_ChooseOutputParent" xml:space="preserve"><value>选择存放位置…</value></data>
   <data name="Terrain_ChoicesChanged" xml:space="preserve"><value>取舍已更新。请再次核对覆盖范围后生成。</value></data>
+  <data name="WorldTools_Find" xml:space="preserve"><value>查找 Minecraft 存档</value></data>
+  <data name="WorldTools_Browse" xml:space="preserve"><value>浏览世界地图</value></data>
+  <data name="WorldTools_Compare" xml:space="preserve"><value>比较两个存档</value></data>
+  <data name="WorldTools_FindHelp" xml:space="preserve"><value>勾选要备份的来源，或选择一项查看路径和地图。</value></data>
+  <data name="WorldTools_BrowseHelp" xml:space="preserve"><value>打开 Java 版世界文件夹即可看图。选择 saves 目录时，可以从其中挑选世界。</value></data>
+  <data name="WorldTools_CompareHelp" xml:space="preserve"><value>选好两个 Java 版存档后开始比较。准备比较数据前，请退出这两个世界。</value></data>
+  <data name="WorldTools_Unmanaged" xml:space="preserve"><value>尚未加入项目</value></data>
+  <data name="WorldTools_Managed" xml:space="preserve"><value>已加入：{0}</value></data>
+  <data name="WorldTools_Auxiliary" xml:space="preserve"><value>附加来源</value></data>
+  <data name="WorldTools_Found" xml:space="preserve"><value>找到 {0} 个来源</value></data>
+  <data name="WorldTools_OpenFolder.Content" xml:space="preserve"><value>打开目录</value></data>
+  <data name="WorldTools_ViewMap.Content" xml:space="preserve"><value>查看地图</value></data>
+  <data name="WorldTools_Create.Content" xml:space="preserve"><value>为所选来源创建项目</value></data>
+  <data name="WorldTools_CompareButton.Content" xml:space="preserve"><value>开始比较</value></data>
+  <data name="WorldTools_CloseWorld" xml:space="preserve"><value>无法取得稳定的离线输入。请退出世界后重试。目录：{0}</value></data>
   <data name="WorldTools_InvalidProposal" xml:space="preserve"><value>插件返回的项目补充建议无效。</value></data>
   <data name="WorldTools_StartupResult" xml:space="preserve"><value>启动发现新增 {0} 个项目，为已有项目添加 {1} 个来源。</value></data>
+  <data name="WorldTools_ProviderFind" xml:space="preserve"><value>查找存档</value></data>
+  <data name="WorldTools_ProviderBrowse" xml:space="preserve"><value>浏览地图</value></data>
+  <data name="WorldTools_ProviderCompare" xml:space="preserve"><value>比较两个存档</value></data>
+  <data name="WorldTools_ProviderFindHelp" xml:space="preserve"><value>扫描已知位置或选择目录，查看来源及其项目。</value></data>
+  <data name="WorldTools_ProviderBrowseHelp" xml:space="preserve"><value>打开来源文件夹以浏览地图。</value></data>
+  <data name="WorldTools_ProviderCompareHelp" xml:space="preserve"><value>选择要比较的两个来源，并关闭正在使用它们的应用。</value></data>
+  <data name="WorldTools_PickLeft.Content" xml:space="preserve"><value>选择左侧存档…</value></data>
+  <data name="WorldTools_PickRight.Content" xml:space="preserve"><value>选择右侧存档…</value></data>
+  <data name="WorldTools_OpenWorld.Content" xml:space="preserve"><value>打开存档文件夹…</value></data>
+  <data name="WorldTools_FromList.Content" xml:space="preserve"><value>从本机列表选择</value></data>
+  <data name="WorldTools_LeftLabel.Text" xml:space="preserve"><value>左侧存档</value></data>
+  <data name="WorldTools_RightLabel.Text" xml:space="preserve"><value>右侧存档</value></data>
+  <data name="WorldTools_NoSelection.Text" xml:space="preserve"><value>尚未选择</value></data>
+  <data name="WorldTools_WorldFolder.Text" xml:space="preserve"><value>世界文件夹</value></data>
+  <data name="WorldTools_Search.PlaceholderText" xml:space="preserve"><value>搜索存档、实例或路径</value></data>
+  <data name="WorldTools_Search.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>搜索存档、实例或路径</value></data>
+  <data name="WorldTools_ScanDetails.Content" xml:space="preserve"><value>扫描详情</value></data>
+  <data name="WorldTools_Filtered" xml:space="preserve"><value>显示 {0} / {1} 个来源</value></data>
+  <data name="WorldTools_SkippedLinks" xml:space="preserve"><value>扫描时跳过了 {0} 个链接目录。</value></data>
+  <data name="WorldTools_ChooseWorld" xml:space="preserve"><value>选择存档</value></data>
+  <data name="WorldTools_NoWorld" xml:space="preserve"><value>所选位置没有与此工具兼容的存档。请选择世界文件夹或包含世界的目录。</value></data>
+  <data name="Discovery_ProjectContents" xml:space="preserve"><value>{0} · {1} 个来源（{2}）</value></data>
+  <data name="Discovery_SourceDetails.Content" xml:space="preserve"><value>查看路径</value></data>
+  <data name="Discovery_SourceLocations" xml:space="preserve"><value>备份来源</value></data>
+  <data name="Discovery_BackupLocation" xml:space="preserve"><value>备份位置</value></data>
+  <data name="Discovery_SkippedDetails.Content" xml:space="preserve"><value>查看跳过项</value></data>
+  <data name="WorldTools_NoResults" xml:space="preserve"><value>没有找到存档。可以选择启动器、实例或存档目录重新扫描。</value></data>
+  <data name="WorldTools_FilterEmpty" xml:space="preserve"><value>没有匹配的存档。试试其他名称或路径。</value></data>
+  <data name="WorldTools_WithWarnings" xml:space="preserve"><value>{0} · 部分位置未能完整扫描</value></data>
+  <data name="WorldTools_FromLeftList.Content" xml:space="preserve"><value>从本机列表选择</value></data>
+  <data name="WorldTools_FromRightList.Content" xml:space="preserve"><value>从本机列表选择</value></data>
+  <data name="WorldTools_FromLeftList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>从本机存档中选择左侧存档</value></data>
+  <data name="WorldTools_FromRightList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>从本机存档中选择右侧存档</value></data>
 </root>

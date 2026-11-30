@@ -103,6 +103,7 @@ public sealed partial class SpatialPreviewViewModel : CommunityToolkit.Mvvm.Comp
             }
             token.ThrowIfCancellationRequested();
             var session = _opening = _history is { } history ? PluginV3SpatialPreview.Open(history)
+                : navigation.Standalone is { } local ? PluginV3SpatialPreview.OpenStandalone(local.Kind, local.Id, local.Pin(), local.Name)
                 : PluginV3SpatialPreview.Open(navigation.ConfigId, navigation.FolderId);
             Title = session.Source.Folder.DisplayName;
             IsPartialSource = session.Source.IsPartial;
@@ -110,7 +111,9 @@ public sealed partial class SpatialPreviewViewModel : CommunityToolkit.Mvvm.Comp
                 ? I18n.Format("Preview_HistorySource", UserDisplayFormatter.Date(historical.Version.CreatedAtUtc.ToLocalTime()),
                     UserDisplayFormatter.LongTime(historical.Version.CreatedAtUtc.ToLocalTime()), historical.Version.VersionId.ToString()[..8])
                     + (historical.IsPartial ? " · " + I18n.GetString("Preview_HistoryPartial") : "")
-                : I18n.Format("Preview_CurrentPath", session.OriginalPath);
+                : I18n.Format("Preview_CurrentPath", navigation.Standalone?.Path ?? session.OriginalPath);
+            if (navigation.Standalone is { } world)
+                SourceLabel += Environment.NewLine + await Task.Run(() => StandaloneWorldTools.ReadInformationAsync(world, token), token);
             var description = await session.DescribeAsync(token);
             if (!_epoch.IsCurrent(revision) || !session.IsCurrent()) return;
             Session = session; _opening = null;
