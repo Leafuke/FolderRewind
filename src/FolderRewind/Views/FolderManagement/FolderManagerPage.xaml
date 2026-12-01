@@ -347,6 +347,8 @@
                                     <MenuFlyoutItem x:Uid="Preview_Open" Tag="SpatialPreview" Click="OnSpatialPreviewClick"
                                                     AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerPreview}"/>
                                     <MenuFlyoutItem x:Uid="SpatialWorkspace_OpenScope" AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerSpatialScope}" Tag="SpatialScope" Click="OnSpatialScopeClick"/>
+                                    <MenuFlyoutItem x:Uid="MinecraftRegionBackup_Clear" Tag="ClearMinecraftRegion" Click="OnClearMinecraftRegionClick" Visibility="Collapsed"
+                                                    AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerClearMinecraftRegion}"/>
                                     <MenuFlyoutItem x:Uid="FolderManager_OpenFolder" Icon="Folder"
                                                     AutomationProperties.AutomationId="{x:Bind Id, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerOpenFolder}"
                                                     Click="OnOpenFolderClick"/>

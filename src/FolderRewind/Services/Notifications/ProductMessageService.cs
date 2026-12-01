@@ -51,7 +51,9 @@ internal static class ProductMessageService
             }
         }
         catch (Exception error) { LogService.LogError("Product content cache could not be read.", nameof(ProductMessageService), error); }
-        await UiDispatcherService.RunOnUiAsync(() => Reconcile(false));
+        var discoveredReset = false;
+        await UiDispatcherService.RunOnUiAsync(() => { discoveredReset = Reconcile(false); });
+        if (discoveredReset) await SaveStateAsync();
         _reminderTimer = new Timer(_ => TaskObserver.Observe(RemindDueAsync(), nameof(ProductMessageService)),
             null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
@@ -106,11 +108,26 @@ internal static class ProductMessageService
     }
 
     // All state mutation and notification projection happen on the UI dispatcher.
-    private static void Reconcile(bool allowNewAlert, bool allowDue = false)
+    private static bool Reconcile(bool allowNewAlert, bool allowDue = false)
     {
         var now = DateTimeOffset.UtcNow;
         foreach (var key in States.Where(p => p.Value is null).Select(p => p.Key).ToArray()) States.Remove(key);
         var active = new HashSet<string>(StringComparer.Ordinal);
+        var migrationKeys = new HashSet<string>(StringComparer.Ordinal);
+        var discoveredReset = false;
+        foreach (var project in ConfigService.CurrentConfig.BackupConfigs)
+        {
+            if (project.MinecraftRegionSelectionResetUtc is not { } resetUtc) continue;
+            var revision = resetUtc.UtcDateTime.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var key = $"minecraft-region-reset:{project.Id}:{revision}";
+            migrationKeys.Add(key);
+            var state = EnsureState(key, default);
+            discoveredReset |= !state.Discovered;
+            Publish(key, revision, resetUtc, I18n.GetString("MinecraftRegionBackup_ResetTitle"),
+                I18n.Format("MinecraftRegionBackup_ResetMessage", project.Name),
+                new(NotificationTargetKind.FolderManager, ConfigId: project.Id), NotificationImportance.Important,
+                NotificationCategory.Attention, state, enabled: true, newAlerts: true, dueAlerts: false, active);
+        }
         var settings = ConfigService.CurrentConfig.GlobalSettings;
         var current = AppRuntimeInfo.GetApplicationVersion();
         var update = AppUpdateService.Latest;
@@ -163,11 +180,12 @@ internal static class ProductMessageService
             States.Remove(key);
         if (States.Count > 512)
         {
-            var retained = Notices.Select(n => n.Key).Append(updateKey).ToHashSet(StringComparer.Ordinal);
+            var retained = Notices.Select(n => n.Key).Append(updateKey).Concat(migrationKeys).ToHashSet(StringComparer.Ordinal);
             foreach (var key in States.Where(p => !retained.Contains(p.Key)).OrderBy(p => p.Value.ExpiresUtc)
                 .Take(States.Count - 512).Select(p => p.Key).ToArray()) States.Remove(key);
         }
         Notify();
+        return discoveredReset;
     }
 
     private static ProductMessageState EnsureState(string key, DateTimeOffset expires)

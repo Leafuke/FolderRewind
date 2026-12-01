@@ -4888,7 +4888,7 @@ Pull Request：{1}</value>
   <data name="GameDiscovery_Status_UpToDate" xml:space="preserve"><value>已是最新</value></data>
   <data name="GameDiscovery_Status_NewResources" xml:space="preserve"><value>发现新资源</value></data>
   <data name="GameDiscovery_HiddenSelection" xml:space="preserve"><value>筛选隐藏了已选中的 {0} 个游戏。这些游戏仍会出现在审查列表中。</value></data>
-  <data name="FolderManager_EditSourceScope.Text" xml:space="preserve"><value>编辑备份范围</value></data>
+  <data name="FolderManager_EditSourceScope.Text" xml:space="preserve"><value>编辑文件包含规则…</value></data>
   <data name="SourceScopeEditor_Title" xml:space="preserve"><value>编辑来源备份范围</value></data>
   <data name="SourceScopeEditor_Description.Text" xml:space="preserve"><value>选择此文件夹中要备份的内容。</value></data>
   <data name="SourceScopeEditor_ModeAll.Content" xml:space="preserve"><value>全部文件</value></data>
@@ -8710,4 +8710,20 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="WorldTools_FromRightList.Content" xml:space="preserve"><value>从本机列表选择</value></data>
   <data name="WorldTools_FromLeftList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>从本机存档中选择左侧存档</value></data>
   <data name="WorldTools_FromRightList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>从本机存档中选择右侧存档</value></data>
+  <data name="MinecraftRegionBackup_Mode" xml:space="preserve"><value>选定 Minecraft 区域</value></data>
+  <data name="MinecraftRegionBackup_ModeDescription" xml:space="preserve"><value>打开世界卡片的「⋯」菜单，选择「地图选择备份范围…」。未设置选区的来源按完整范围备份。</value></data>
+  <data name="MinecraftRegionBackup_OpenWorldCards.Content" xml:space="preserve"><value>前往世界卡片</value></data>
+  <data name="MinecraftRegionBackup_Clear.Text" xml:space="preserve"><value>清除选区</value></data>
+  <data name="MinecraftRegionBackup_ClearTitle" xml:space="preserve"><value>清除此世界的备份选区？</value></data>
+  <data name="MinecraftRegionBackup_ClearMessage" xml:space="preserve"><value>清除后，此来源将按完整范围备份，仍应用文件规则。</value></data>
+  <data name="MinecraftRegionBackup_SavedInactive" xml:space="preserve"><value>选区已保存 · 未启用</value></data>
+  <data name="MinecraftRegionBackup_PreviewInactive" xml:space="preserve"><value>项目仍按完整范围备份。启用「选定 Minecraft 区域」后，保存的选区才会生效。</value></data>
+  <data name="MinecraftRegionBackup_IncludesWhenEnabled" xml:space="preserve"><value>启用后将包含符合以下规则的文件</value></data>
+  <data name="MinecraftRegionBackup_ConfirmInactive" xml:space="preserve"><value>保存此世界的选区。请在项目设置中启用「选定 Minecraft 区域」以应用选区。</value></data>
+  <data name="MinecraftRegionBackup_MultipleWorlds" xml:space="preserve"><value>此来源包含多个世界，使用完整范围。请在单世界来源上设置备份区域。</value></data>
+  <data name="MinecraftRegionBackup_SingleWorldRequired" xml:space="preserve"><value>无法确认此来源只有一个可识别的 Minecraft 世界。</value></data>
+  <data name="MinecraftRegionBackup_SelectionUnavailable" xml:space="preserve"><value>无法验证已保存的 Minecraft 选区。请检查插件和来源，或打开世界卡片的「⋯」菜单并选择「清除选区」。</value></data>
+  <data name="MinecraftRegionBackup_ResetTitle" xml:space="preserve"><value>Minecraft 备份选区已重置</value></data>
+  <data name="MinecraftRegionBackup_ResetMessage" xml:space="preserve"><value>升级已清除「{0}」的旧选区。后续备份将使用完整范围，仍应用文件规则，可能包含更多文件。如需按区域备份，请在项目设置中启用「选定 Minecraft 区域」，再打开世界卡片的「⋯」菜单并选择「地图选择备份范围…」。</value></data>
+  <data name="MinecraftRegionBackup_OpenProject" xml:space="preserve"><value>前往项目</value></data>
 </root>

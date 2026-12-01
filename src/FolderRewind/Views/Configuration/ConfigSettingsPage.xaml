@@ -189,6 +189,9 @@
                     <StackPanel Spacing="8">
                         <ComboBox x:Uid="ConfigSettingsDialog_BackupScope_CardInput" ItemsSource="{x:Bind ViewModel.BackupScopeOptions, Mode=OneWay}" DisplayMemberPath="DisplayName" SelectedIndex="{x:Bind ViewModel.BackupScopeSelectedIndex, Mode=OneWay}" SelectionChanged="OnBackupScopeSelectionChanged" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ConfigSettingsDialog_BackupScope"/>
                         <TextBlock Text="{x:Bind ViewModel.BackupScopeDescription, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                        <Button x:Uid="MinecraftRegionBackup_OpenWorldCards" AutomationProperties.AutomationId="MinecraftRegionBackup_OpenWorldCards"
+                                Click="OnOpenWorldCardsClick" HorizontalAlignment="Left"
+                                Visibility="{x:Bind ViewModel.IsMinecraftRegionModeSelected, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                         <Border Style="{StaticResource CautionCardStyle}" Visibility="{x:Bind ViewModel.IsPluginBackupScopeSelected, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
                             <TextBlock Text="{x:Bind ViewModel.CopyAwareScopeWarning, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                         </Border>

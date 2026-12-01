@@ -182,13 +182,26 @@ namespace FolderRewind.Services
                 config.GlobalSettings.Language,
                 StringComparison.Ordinal);
 
+            var regionsMigrated = ConfigPersistencePolicy.ResetLegacyMinecraftRegions(config, DateTimeOffset.UtcNow);
+            if (regionsMigrated)
+            {
+                var saveResult = ConfigWriter.EnqueueAsync(() => SerializeConfig(config), publishSavedEvent: false)
+                    .GetAwaiter().GetResult();
+                if (!saveResult.Success)
+                {
+                    EnterRecoveryMode(new ConfigRecoveryDiagnostic("config_minecraft_region_migration_failed",
+                        saveResult.ErrorMessage, ConfigPath, preparation.RecoveryCopyPath));
+                    return;
+                }
+            }
+
             CurrentConfig = config;
             ApplyLogSettings(config.GlobalSettings);
             _initialized = true;
 
             if (!deferMachineBindings) RegisterRcloneCredentialMigrations();
 
-            if (createdDefault || languageNormalized)
+            if (!regionsMigrated && (createdDefault || languageNormalized))
             {
                 var saveResult = SaveWithResult(publishSavedEvent: false);
                 if (!saveResult.Success)
@@ -388,6 +401,8 @@ namespace FolderRewind.Services
                 {
                     backupConfig.ConfigRevision = Guid.NewGuid().ToString("N");
                 }
+                if (!repairSourceIdentities && MinecraftRegionBackupPolicy.AppliesTo(backupConfig))
+                    backupConfig.MinecraftRegionBackupEnabled ??= false;
                 if (backupConfig.ArtifactTransformPolicy is not null)
                 {
                     backupConfig.ArtifactTransformPolicy.Transformer ??= new ArtifactTransformerReference();
@@ -826,6 +841,7 @@ namespace FolderRewind.Services
             RemoveOnboardingMachineBindings(imported);
             NormalizeConfig(imported);
             PrepareCurrentSchemaPersistence(imported);
+            ConfigPersistencePolicy.ResetLegacyMinecraftRegions(imported, DateTimeOffset.UtcNow);
             if (mode == ConfigImportMode.LocalRestore)
             {
                 var target = targetSnapshot ?? throw new InvalidOperationException("Local restore requires a detached target configuration snapshot.");
@@ -941,6 +957,7 @@ namespace FolderRewind.Services
                 RemoveOnboardingMachineBindings(restored);
                 NormalizeConfig(restored);
                 PrepareCurrentSchemaPersistence(restored);
+                ConfigPersistencePolicy.ResetLegacyMinecraftRegions(restored, DateTimeOffset.UtcNow);
                 return ReplaceFromRecoveryAction(SerializeConfig(restored), "before-restore-copy");
             }
             catch (Exception ex)

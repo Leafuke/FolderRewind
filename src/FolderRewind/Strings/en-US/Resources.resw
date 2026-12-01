@@ -4888,7 +4888,7 @@ Pull request: {1}</value>
   <data name="GameDiscovery_Status_UpToDate" xml:space="preserve"><value>Up to date</value></data>
   <data name="GameDiscovery_Status_NewResources" xml:space="preserve"><value>New resources</value></data>
   <data name="GameDiscovery_HiddenSelection" xml:space="preserve"><value>Selected games hidden by the filter: {0}. They still appear in the review list.</value></data>
-  <data name="FolderManager_EditSourceScope.Text" xml:space="preserve"><value>Edit backup scope</value></data>
+  <data name="FolderManager_EditSourceScope.Text" xml:space="preserve"><value>Edit file inclusion rules…</value></data>
   <data name="SourceScopeEditor_Title" xml:space="preserve"><value>Edit source backup scope</value></data>
   <data name="SourceScopeEditor_Description.Text" xml:space="preserve"><value>Choose what to back up in this folder.</value></data>
   <data name="SourceScopeEditor_ModeAll.Content" xml:space="preserve"><value>All files</value></data>
@@ -8710,4 +8710,20 @@ Effective bounds {1}</value></data>
   <data name="WorldTools_FromRightList.Content" xml:space="preserve"><value>Choose from local saves</value></data>
   <data name="WorldTools_FromLeftList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose the left save from local saves</value></data>
   <data name="WorldTools_FromRightList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose the right save from local saves</value></data>
+  <data name="MinecraftRegionBackup_Mode" xml:space="preserve"><value>Selected Minecraft regions</value></data>
+  <data name="MinecraftRegionBackup_ModeDescription" xml:space="preserve"><value>Open the world card’s more options menu and choose Select backup area on map. Sources without a selection use the full scope.</value></data>
+  <data name="MinecraftRegionBackup_OpenWorldCards.Content" xml:space="preserve"><value>Go to world cards</value></data>
+  <data name="MinecraftRegionBackup_Clear.Text" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="MinecraftRegionBackup_ClearTitle" xml:space="preserve"><value>Clear this world's backup selection?</value></data>
+  <data name="MinecraftRegionBackup_ClearMessage" xml:space="preserve"><value>This source will use the full backup scope with its file rules applied.</value></data>
+  <data name="MinecraftRegionBackup_SavedInactive" xml:space="preserve"><value>Selection saved · inactive</value></data>
+  <data name="MinecraftRegionBackup_PreviewInactive" xml:space="preserve"><value>This project uses the full scope. Enable Selected Minecraft regions to apply saved selections.</value></data>
+  <data name="MinecraftRegionBackup_IncludesWhenEnabled" xml:space="preserve"><value>Files that will be included when enabled</value></data>
+  <data name="MinecraftRegionBackup_ConfirmInactive" xml:space="preserve"><value>Save this world's selection. Enable Selected Minecraft regions in Project Settings to apply it.</value></data>
+  <data name="MinecraftRegionBackup_MultipleWorlds" xml:space="preserve"><value>This source contains multiple worlds and uses the full scope. Set backup regions on a source with one world.</value></data>
+  <data name="MinecraftRegionBackup_SingleWorldRequired" xml:space="preserve"><value>Could not confirm that this source contains exactly one recognizable Minecraft world.</value></data>
+  <data name="MinecraftRegionBackup_SelectionUnavailable" xml:space="preserve"><value>Could not verify the saved Minecraft selection. Check the plugin and source, or choose Clear selection from the world card’s more options menu.</value></data>
+  <data name="MinecraftRegionBackup_ResetTitle" xml:space="preserve"><value>Minecraft backup selections reset</value></data>
+  <data name="MinecraftRegionBackup_ResetMessage" xml:space="preserve"><value>The upgrade cleared old selections for {0}. Future backups use the full scope with file rules applied and may include more files. To back up selected regions, enable Selected Minecraft regions in Project Settings, then choose Select backup area on map from the world card’s more options menu.</value></data>
+  <data name="MinecraftRegionBackup_OpenProject" xml:space="preserve"><value>Open project</value></data>
 </root>

@@ -34,7 +34,7 @@ internal static partial class NativeArtifactAcceptance
         bool Incremental = true, int Iterations = 1, bool Lifecycle = false, bool Benchmark = false, int PreviousVersions = 0,
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
         bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
-        int[]? InteropPorts = null, string? FolderCopyGameWorld = null);
+        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -63,6 +63,10 @@ internal static partial class NativeArtifactAcceptance
             ConfigService.Initialize();
             if (!ConfigService.ConfigDirectory.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Acceptance configuration escaped its workspace.");
+            if (request.MinecraftRegionUpgrade && ConfigService.IsRecoveryMode)
+                throw new IOException(ConfigService.RecoveryDiagnostic?.Code);
+            if (request.MinecraftRegionUpgrade && request.Phase == "migration-confirm")
+                return await ConfirmMinecraftScopesAfterRestartAsync(root);
             var started = DateTimeOffset.UtcNow;
             BackupConfig config;
             if (request.Phase is "capture" or "migration-import")
@@ -161,6 +165,7 @@ internal static partial class NativeArtifactAcceptance
                 hostServices,
                 new PluginV3ActivationStore(), manifest));
             if (!activation.Success) throw new InvalidOperationException(JsonSerializer.Serialize(activation.Diagnostics));
+            if (request.MinecraftRegionUpgrade) return await RunMinecraftRegionUpgradeAsync(request, config, root);
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
             if (request.FolderCopyGameWorld is not null) return await RunFolderCopyGameAsync(root, config);
             if (request.InteropPorts is not null)

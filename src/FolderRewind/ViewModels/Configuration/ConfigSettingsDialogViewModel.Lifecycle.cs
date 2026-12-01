@@ -249,7 +249,7 @@ namespace FolderRewind.ViewModels
         {
             get
             {
-                var scopeId = _config.BackupScope?.ScopeId ?? string.Empty;
+                var scopeId = SelectedBackupScopeId;
                 return _backupScopeOptions.FirstOrDefault(option =>
                            string.Equals(option.Id, scopeId, StringComparison.OrdinalIgnoreCase))
                        ?? _backupScopeOptions.FirstOrDefault();
@@ -287,6 +287,7 @@ namespace FolderRewind.ViewModels
             OnPropertyChanged(nameof(BackupScopeSelectedIndex));
             OnPropertyChanged(nameof(HasPluginBackupScopeOptions));
             OnPropertyChanged(nameof(IsPluginBackupScopeSelected));
+            OnPropertyChanged(nameof(IsMinecraftRegionModeSelected));
             OnPropertyChanged(nameof(BackupScopeDescription));
             OnPropertyChanged(nameof(SelectedBackupScopeParameters));
         }

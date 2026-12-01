@@ -47,9 +47,7 @@ internal static class PluginV3ModelMapper
         BackupConfig config,
         ManagedFolder folder)
     {
-        var json = JsonSerializer.Serialize(config, AppJsonContext.Default.BackupConfig);
-        var clone = JsonSerializer.Deserialize(json, AppJsonContext.Default.BackupConfig)
-            ?? throw new InvalidDataException("Could not clone the backup configuration for a v3 operation.");
+        var clone = BackupConfigCloneService.CloneForRuntimeMutation(config, "Could not clone the backup configuration for a v3 operation.");
         var clonedFolder = clone.SourceFolders.FirstOrDefault(candidate =>
             string.Equals(candidate.Id, folder.Id, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidDataException("The operation folder is missing from the cloned configuration.");

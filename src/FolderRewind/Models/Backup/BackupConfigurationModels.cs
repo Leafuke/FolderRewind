@@ -133,6 +133,22 @@ namespace FolderRewind.Models
         private BackupScopeSettings _BackupScope = new();
         public BackupScopeSettings BackupScope { get => _BackupScope; set => SetProperty(ref _BackupScope, value); }
 
+        private bool? _minecraftRegionBackupEnabled;
+        // A missing value in an older Minecraft project is the migration marker.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? MinecraftRegionBackupEnabled
+        {
+            get => _minecraftRegionBackupEnabled;
+            set => SetProperty(ref _minecraftRegionBackupEnabled, value);
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DateTimeOffset? MinecraftRegionSelectionResetUtc { get; set; }
+
+        // An empty scope represents an explicit full-scope operation.
+        [JsonIgnore]
+        internal BackupScopeSettings? OperationBackupScopeOverride { get; set; }
+
         // 云上传设置（通过外部工具执行）
         public CloudSettings Cloud { get; set; } = new();
 
@@ -198,6 +214,7 @@ namespace FolderRewind.Models
         private string _coverImagePath = ""; // 对应封面图片路径
         private BackupSourceScope _sourceScope = new();
         private BackupScopeSettings? _backupScopeOverride;
+        private BackupScopeSettings? _minecraftRegionSelection;
 
         public ManagedFolder() : this(I18n.Format("FolderManager_NeverBackedUp"))
         {
@@ -214,6 +231,13 @@ namespace FolderRewind.Models
         {
             get => _backupScopeOverride;
             set => SetProperty(ref _backupScopeOverride, value);
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BackupScopeSettings? MinecraftRegionSelection
+        {
+            get => _minecraftRegionSelection;
+            set => SetProperty(ref _minecraftRegionSelection, value);
         }
 
         // 核心路径

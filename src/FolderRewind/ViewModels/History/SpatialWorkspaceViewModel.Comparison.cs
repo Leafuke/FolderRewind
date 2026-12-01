@@ -183,7 +183,11 @@ public sealed partial class SpatialWorkspaceViewModel
     public async Task SelectAreaAsync(SpatialPreviewBounds bounds, bool additive, bool remove)
     {
         if (World is null || Layer is null || !CanEdit) return;
-        if (IsScope) { await EditScopeAreaAsync(new(World.Id, Layer.Id, bounds), additive, remove); return; }
+        if (IsScope)
+        {
+            if (CanEditScope) await EditScopeAreaAsync(new(World.Id, Layer.Id, bounds), additive, remove);
+            return;
+        }
         if (IsMerge)
         {
             if (!CanDecide) return;

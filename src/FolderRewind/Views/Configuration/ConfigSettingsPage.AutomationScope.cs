@@ -115,6 +115,9 @@ namespace FolderRewind.Views
             RebuildBackupScopeParameterPanel();
         }
 
+        private void OnOpenWorldCardsClick(object sender, RoutedEventArgs e) =>
+            NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(Config.Id));
+
         private void RebuildBackupScopeParameterPanel()
         {
             if (BackupScopeParametersPanel == null)

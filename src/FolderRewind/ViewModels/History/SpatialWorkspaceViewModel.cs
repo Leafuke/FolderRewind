@@ -123,6 +123,8 @@ public sealed partial class SpatialWorkspaceViewModel : ViewModelBase, IAsyncDis
     private void Notify()
     {
         foreach (var name in new[] { nameof(Title), nameof(Status), nameof(Error), nameof(Counts), nameof(Details), nameof(IsBusy), nameof(IsScanning), nameof(HasActivity), nameof(CanCancel), nameof(NeedsDownload), nameof(CanEdit), nameof(CanDecide), nameof(CanGenerate), nameof(CanUndo), nameof(CanChangeHeight), nameof(IsScope), nameof(IsMerge), nameof(HasMaps), nameof(CanNextPage), nameof(IsCompare), nameof(HasSpatialIndex), nameof(HasDetails), nameof(FocusLabel), nameof(CanLocate), nameof(CategorySummary), nameof(CategoryBreakdown), nameof(HasCategorySummary), nameof(BatchOnlyUnresolved), nameof(SelectionFeedback), nameof(HasSelectionFeedback), nameof(LeftLabel), nameof(RightLabel), nameof(ModeLegend) }) OnPropertyChanged(name);
+        OnPropertyChanged(nameof(CanEditScope));
+        OnPropertyChanged(nameof(IsOtherScope));
     }
     private LocalWorldPair? _standalone;
     internal Task InitializeStandaloneAsync(LocalWorldPair pair) => RunAsync(async token =>
@@ -161,15 +163,19 @@ public sealed partial class SpatialWorkspaceViewModel : ViewModelBase, IAsyncDis
             var original = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == navigation.ConfigId);
             _config = ConfigSnapshotMapper.Copy(original); _origin = PluginV3ModelMapper.ToSnapshot(_config);
             Title = I18n.GetString("SpatialWorkspace_Title_" + navigation.Mode) + " · " + _config.SourceFolders.Single(f => Guid.Parse(f.Id) == navigation.FolderId).DisplayName;
-            var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(_config, token);
-            _viewStatePath = Path.Combine(runtime.Repository.Paths.LocalStateRoot, "spatial-view-state", $"{navigation.FolderId:N}-{navigation.Mode}-{navigation.SessionId:N}.json");
+            var runtime = IsScope ? null : await NativeHistoryCoreGateway.EnsureReadableAsync(_config, token);
+            _viewStatePath = Path.Combine(runtime?.Repository.Paths.LocalStateRoot ?? ConfigService.ConfigDirectory,
+                "spatial-view-state", $"{navigation.FolderId:N}-{navigation.Mode}-{navigation.SessionId:N}.json");
             _viewState = await Task.Run(() => SpatialWorkspaceViewStateStore.Load(_viewStatePath), token);
             Search = _viewState.Search; Filter = _viewState.PresentationVersion < 2 && IsMerge ? "Unresolved" : _viewState.Filter; Height = _viewState.Height;
             OnPropertyChanged(nameof(Search));
-            var protectedRoots = ConfigService.CurrentConfig.BackupConfigs.SelectMany(c => c.SourceFolders.Select(f => f.Path))
-                .Append(ConfigService.ConfigDirectory).Append(runtime.Repository.Paths.RepositoryRoot).Where(path => !string.IsNullOrWhiteSpace(path));
-            _storage = await SpatialWorkspaceStorage.CreateAsync(NativeHistoryApplicationService.RequirePreviewRoot(_config, runtime.Repository.Paths.RepositoryRoot), protectedRoots, token);
-            var indexRoot = await _storage.CreateDirectoryAsync(token); _mergeIndexRoot = indexRoot; _index = new(Path.Combine(indexRoot, "spatial.db"));
+            if (runtime is not null)
+            {
+                var protectedRoots = ConfigService.CurrentConfig.BackupConfigs.SelectMany(c => c.SourceFolders.Select(f => f.Path))
+                    .Append(ConfigService.ConfigDirectory).Append(runtime.Repository.Paths.RepositoryRoot).Where(path => !string.IsNullOrWhiteSpace(path));
+                _storage = await SpatialWorkspaceStorage.CreateAsync(NativeHistoryApplicationService.RequirePreviewRoot(_config, runtime.Repository.Paths.RepositoryRoot), protectedRoots, token);
+                var indexRoot = await _storage.CreateDirectoryAsync(token); _mergeIndexRoot = indexRoot; _index = new(Path.Combine(indexRoot, "spatial.db"));
+            }
             if (IsScope)
             {
                 _scopeDraft = new(original); Inputs.Add(new("live", I18n.GetString("SpatialWorkspace_Live")));
@@ -193,7 +199,7 @@ public sealed partial class SpatialWorkspaceViewModel : ViewModelBase, IAsyncDis
             }
             else
             {
-                var versions = await runtime.Query.GetAllVersionsAsync(token);
+                var versions = await runtime!.Query.GetAllVersionsAsync(token);
                 var sourceVersions = versions.Where(v => v.SourceId.Value == navigation.FolderId).OrderByDescending(v => v.CreatedAtUtc).ToArray();
                 var labels = await HistoryVersionLabels.ReadAsync(runtime, sourceVersions, token);
                 foreach (var version in sourceVersions) Inputs.Add(new(version.VersionId.ToString(), labels[version.VersionId]));

@@ -310,12 +310,17 @@ namespace FolderRewind.Views
         private void OnFolderActionsOpening(object sender, object args)
         {
             if (sender is not MenuFlyout flyout) return;
-            var available = ViewModel.CurrentConfig is { } config && Services.Plugins.V3.PluginV3SpatialPreview.CanPreview(config);
+            var config = ViewModel.CurrentConfig;
+            var available = config is not null && Services.Plugins.V3.PluginV3SpatialPreview.CanPreview(config);
+            var canClearRegion = config is not null && MinecraftRegionBackupPolicy.AppliesTo(config)
+                && flyout.Target?.DataContext is ManagedFolder { MinecraftRegionSelection: not null };
             foreach (var item in flyout.Items)
                 if (item is MenuFlyoutItem { Tag: "SpatialPreview" } preview)
                     preview.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
                 else if (item is MenuFlyoutItem { Tag: "SpatialScope" } scope)
-                    scope.Visibility = ViewModel.CurrentConfig is { } scopeConfig && Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(scopeConfig, SpatialWorkspaceMode.Scope) ? Visibility.Visible : Visibility.Collapsed;
+                    scope.Visibility = config is not null && Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(config, SpatialWorkspaceMode.Scope) ? Visibility.Visible : Visibility.Collapsed;
+                else if (item is MenuFlyoutItem { Tag: "ClearMinecraftRegion" } clearRegion)
+                    clearRegion.Visibility = canClearRegion ? Visibility.Visible : Visibility.Collapsed;
                 else if (item is MenuFlyoutItem { Tag: "VersionDetails" } details)
                     details.Visibility = ViewModel.IsVersionHistory ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -327,9 +332,16 @@ namespace FolderRewind.Views
         }
         private void OnSpatialScopeClick(object sender, RoutedEventArgs e)
         {
-            if (GetActionFolder(sender) is { } folder && ViewModel.CurrentConfig is { } config && Guid.TryParse(folder.Id, out var id))
-                NavigationService.NavigateTo("SpatialWorkspace", new SpatialWorkspaceNavigationParameter(config.Id, id, SpatialWorkspaceMode.Scope));
+            if (GetActionFolder(sender) is not { } folder || ViewModel.CurrentConfig is not { } config || !Guid.TryParse(folder.Id, out var id)) return;
+            if (!Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(config, SpatialWorkspaceMode.Scope))
+            {
+                NotificationService.ShowWarning(I18n.GetString("SpatialWorkspace_ScopeUnavailable"));
+                return;
+            }
+            NavigationService.NavigateTo("SpatialWorkspace", new SpatialWorkspaceNavigationParameter(config.Id, id, SpatialWorkspaceMode.Scope));
         }
+        private void OnClearMinecraftRegionClick(object sender, RoutedEventArgs e) =>
+            ExecuteCommand(ViewModel.ClearMinecraftRegionSelectionCommand, GetActionFolder(sender));
         private void OnRetrySource(object sender, RoutedEventArgs e)
         {
             if (GetActionFolder(sender) is not null) ExecuteCommand(ViewModel.BackupSelectedCommand);

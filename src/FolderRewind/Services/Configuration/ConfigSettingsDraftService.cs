@@ -257,6 +257,6 @@ internal sealed class ConfigSettingsDraftService
     internal static string SectionLabel(string section) => I18n.GetString("SettingsConflict_" + (section switch
     {
         "Cloud" => "Cloud", "SourceFolders" => "Sources", "Archive" => "Archive", "Automation" => "Automation",
-        "Filters" => "Filters", "BackupScope" => "Scope", "Deleted" => "Deleted", "Replaced" => "Replaced", _ => "General"
+        "Filters" => "Filters", "BackupScope" or "MinecraftRegionBackupEnabled" => "Scope", "Deleted" => "Deleted", "Replaced" => "Replaced", _ => "General"
     }));
 }

@@ -37,6 +37,38 @@ internal static class ConfigPersistencePolicy
             }
         }
     }
+
+    internal static bool ResetLegacyMinecraftRegions(AppConfig config, DateTimeOffset now)
+    {
+        var migrated = false;
+        foreach (var project in config.BackupConfigs.Where(item => item is not null && MinecraftRegionBackupPolicy.AppliesTo(item)))
+        {
+            if (project.MinecraftRegionBackupEnabled.HasValue) continue;
+
+            var removedSelection = HasLegacyRegion(project.BackupScope);
+            project.BackupScope = new();
+            foreach (var source in project.SourceFolders.Where(item => item is not null))
+            {
+                removedSelection |= HasLegacyRegion(source.BackupScopeOverride) || source.MinecraftRegionSelection is not null;
+                source.BackupScopeOverride = null;
+                source.MinecraftRegionSelection = null;
+            }
+            project.MinecraftRegionBackupEnabled = false;
+            if (removedSelection)
+            {
+                project.MinecraftRegionSelectionResetUtc = now;
+                project.ConfigRevision = Guid.NewGuid().ToString("N");
+            }
+            migrated = true;
+        }
+        return migrated;
+    }
+
+    private static bool HasLegacyRegion(BackupScopeSettings? scope) => scope is not null
+        && (MinecraftRegionBackupPolicy.IsRegionScope(scope) || scope.SpatialSelection is not null
+            || scope.Parameters.Any(pair => (string.Equals(pair.Key, "areas", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(pair.Key, "spatialSelectionV1", StringComparison.OrdinalIgnoreCase))
+                && !string.IsNullOrWhiteSpace(pair.Value)));
 }
 
 internal sealed class ConfigSourceIdentityException(bool duplicate)

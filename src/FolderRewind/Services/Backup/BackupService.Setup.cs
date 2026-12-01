@@ -31,8 +31,7 @@ public static partial class BackupService
                     _ => SetupSourceOutcome.Failed
                 };
                 var error = copied?.ErrorMessage ?? result.Diagnostic;
-                return new SetupSourceResult(folder.Id, folder.DisplayName, outcome, null, folder.SourceScope.IsPartial
-                    || (folder.BackupScopeOverride ?? config.BackupScope).IsPluginScopeEnabled,
+                return new SetupSourceResult(folder.Id, folder.DisplayName, outcome, null, MinecraftRegionBackupPolicy.IsPartial(config, folder),
                     string.IsNullOrWhiteSpace(error) ? [] : [error])
                 {
                     CopySummary = copied?.CopyResult is { } summary

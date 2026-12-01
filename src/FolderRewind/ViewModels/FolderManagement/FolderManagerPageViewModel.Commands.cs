@@ -33,6 +33,7 @@ public sealed partial class FolderManagerPageViewModel
     public IAsyncRelayCommand<ManagedFolder> RelocateSourceCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> RenameFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> EditSourceScopeCommand { get; }
+    public IAsyncRelayCommand<ManagedFolder> ClearMinecraftRegionSelectionCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ChangeIconCommand { get; }
     public IAsyncRelayCommand AddSingleFolderCommand { get; }
     public IAsyncRelayCommand AddSubFoldersCommand { get; }
@@ -81,6 +82,7 @@ public sealed partial class FolderManagerPageViewModel
         });
         RenameFolderCommand = ItemCommand(RenameFolderCoreAsync);
         EditSourceScopeCommand = ItemCommand(EditSourceScopeCoreAsync);
+        ClearMinecraftRegionSelectionCommand = ItemCommand(ClearMinecraftRegionSelectionAsync);
         ChangeIconCommand = ItemCommand(ChangeIconCoreAsync);
         AddSingleFolderCommand = PageCommand(AddSingleFolderCoreAsync);
         AddSubFoldersCommand = PageCommand(AddSubFoldersCoreAsync);
@@ -218,6 +220,17 @@ public sealed partial class FolderManagerPageViewModel
             (broad, ct) => ConfirmAsync(broad ? "SourceScopeEditor_BroadRootTitle" : "SourceScopeEditor_ExpandTitle",
                 broad ? "SourceScopeEditor_BroadRootContent" : "SourceScopeEditor_ExpandContent", ct, true),
             value => folder.SourceScope = value, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"), token);
+    }
+
+    private async Task ClearMinecraftRegionSelectionAsync(ManagedFolder folder, CancellationToken token)
+    {
+        if (CurrentConfig is not { } project || !MinecraftRegionBackupPolicy.AppliesTo(project)
+            || folder.MinecraftRegionSelection is null) return;
+        var draft = new ConfigSettingsDraftService(project);
+        if (!await ConfirmAsync("MinecraftRegionBackup_ClearTitle", "MinecraftRegionBackup_ClearMessage", token, destructive: true)) return;
+        draft.Draft.SourceFolders.Single(source => source.Id == folder.Id).MinecraftRegionSelection = null;
+        var result = await draft.CommitAsync(token);
+        if (!result.Success) _interaction.Notify(result.ErrorMessage, error: true);
     }
 
     private async Task ChangeIconCoreAsync(ManagedFolder folder, CancellationToken token)

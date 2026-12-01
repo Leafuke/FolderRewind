@@ -337,7 +337,7 @@ public sealed partial class SpatialWorkspacePage : Page
     private async Task<bool> ConfirmAsync(string key, string? summary = null)
     {
         var text = I18n.GetString(key) + "\n" + (summary ?? ViewModel.Counts);
-        if (key == "SpatialWorkspace_ConfirmScope") text += "\n\n" + ViewModel.Details;
+        if (key is "SpatialWorkspace_ConfirmScope" or "MinecraftRegionBackup_ConfirmInactive") text += "\n\n" + ViewModel.Details;
         var content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true } };
         var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = I18n.GetString("SpatialWorkspace_ConfirmTitle"), Content = content,
             PrimaryButtonText = I18n.GetString("SpatialWorkspace_Confirm"), CloseButtonText = I18n.GetString("SpatialWorkspace_CancelText"), DefaultButton = ContentDialogButton.Close };
@@ -361,7 +361,12 @@ public sealed partial class SpatialWorkspacePage : Page
     private async void OnNextConflict(object sender, RoutedEventArgs e) => await GuardAsync(() => ViewModel.NextUnresolvedAsync());
     private async void OnGenerate(object sender, RoutedEventArgs e) => await ViewModel.GenerateResultAsync();
     private async void OnPreviewScope(object sender, RoutedEventArgs e) => await ViewModel.PreviewScopeAsync();
-    private async void OnSaveScope(object sender, RoutedEventArgs e) { await ViewModel.PreviewScopeAsync(); if (string.IsNullOrEmpty(ViewModel.Error) && await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.SaveScopeAsync(); }
+    private async void OnSaveScope(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.PreviewScopeAsync();
+        if (ViewModel.HasScopeFilePreview && string.IsNullOrEmpty(ViewModel.Error) && await ConfirmAsync(ViewModel.IsScopeInactive
+            ? "MinecraftRegionBackup_ConfirmInactive" : "SpatialWorkspace_ConfirmScope")) await ViewModel.SaveScopeAsync();
+    }
     private async void OnInheritScope(object sender, RoutedEventArgs e) { if (await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.ResetScopeAsync(true); }
     private async void OnFullScope(object sender, RoutedEventArgs e) { if (await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.ResetScopeAsync(false); }
 }

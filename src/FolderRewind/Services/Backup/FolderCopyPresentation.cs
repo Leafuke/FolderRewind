@@ -51,12 +51,14 @@ internal static class FolderCopyPresentation
             ConsistencyIntent = reviewed.ConsistencyIntent,
             Filters = reviewed.Filters,
             BackupScope = reviewed.BackupScope,
+            MinecraftRegionBackupEnabled = reviewed.MinecraftRegionBackupEnabled,
             SourceFolders = new ObservableCollection<ManagedFolder>(reviewed.SourceFolders.Select(source => new ManagedFolder
             {
                 Path = source.Path,
                 DisplayName = source.DisplayName,
                 SourceScope = source.SourceScope,
-                BackupScopeOverride = source.BackupScopeOverride
+                BackupScopeOverride = source.BackupScopeOverride,
+                MinecraftRegionSelection = source.MinecraftRegionSelection
             }))
         };
         draft.DestinationPath = ConfigService.BuildDefaultDestinationPath(draft.Name);

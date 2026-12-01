@@ -69,6 +69,7 @@ internal static class OperationDiagnosticFormatter
             "restore.coordination_changed" => "OperationDiagnostic_RestoreCoordinationChanged",
             "minerewind.playerdata_world_unresolved" => "OperationDiagnostic_PlayerWorldUnresolved",
             "minerewind.scope_world_unresolved" => "OperationDiagnostic_ScopeWorldUnresolved",
+            "backup.minecraft_region_selection_unavailable" => "MinecraftRegionBackup_SelectionUnavailable",
             "minerewind.coordination_needs_reset" => "OperationDiagnostic_CoordinationNeedsReset",
             "minerewind.coordination_busy" or "minerewind.consistency_multiple_active_worlds" => "OperationDiagnostic_CoordinationBusy",
             "minerewind.coordination_window_expired" => "OperationDiagnostic_CoordinationWindowExpired",

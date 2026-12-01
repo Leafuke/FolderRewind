@@ -62,6 +62,7 @@ internal static class NativeHistoryConfigLease
                 {
                     objects.AddRange([folder, folder.SourceScope, folder.SourceScope.IncludePatterns, folder.ProviderStates]);
                     if (folder.BackupScopeOverride is { } sourceScope) objects.AddRange([sourceScope, sourceScope.Parameters]);
+                    if (folder.MinecraftRegionSelection is { } selection) objects.AddRange([selection, selection.Parameters]);
                     objects.AddRange(folder.ProviderStates.Values);
                 }
                 frozen = ConfigMutationProtection.Freeze(objects);

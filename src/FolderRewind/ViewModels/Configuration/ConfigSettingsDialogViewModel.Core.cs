@@ -1,4 +1,5 @@
 using FolderRewind.Models;
+using FolderRewind.Plugin.Runtime.Configuration;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using System;
@@ -168,6 +169,11 @@ namespace FolderRewind.ViewModels
 
         public IReadOnlyList<BackupScopeOption> BackupScopeOptions => _backupScopeOptions;
 
+        private string SelectedBackupScopeId => MinecraftRegionBackupPolicy.AppliesTo(_config)
+            ? (_config.MinecraftRegionBackupEnabled == true
+                ? ConfigSchema.MineRewindSelectedRegionsScopeId : string.Empty)
+            : _config.BackupScope?.ScopeId ?? string.Empty;
+
         public int BackupScopeSelectedIndex
         {
             get
@@ -178,7 +184,7 @@ namespace FolderRewind.ViewModels
                     return -1;
                 }
 
-                var scopeId = _config.BackupScope?.ScopeId ?? string.Empty;
+                var scopeId = SelectedBackupScopeId;
                 var index = _backupScopeOptions
                     .Select((option, i) => (option, i))
                     .FirstOrDefault(pair => string.Equals(pair.option.Id, scopeId, StringComparison.OrdinalIgnoreCase)).i;
@@ -203,16 +209,21 @@ namespace FolderRewind.ViewModels
                 return false;
             }
 
-            _config.BackupScope ??= new BackupScopeSettings();
             var option = _backupScopeOptions[value];
-            if (string.Equals(_config.BackupScope.ScopeId, option.Id, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(SelectedBackupScopeId, option.Id, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
 
-            _config.BackupScope.OwnerId = option.Definition?.OwnerId ?? string.Empty;
-            _config.BackupScope.ScopeId = option.Id;
-            EnsureScopeParameterDefaults(option);
+            if (MinecraftRegionBackupPolicy.AppliesTo(_config))
+                _config.MinecraftRegionBackupEnabled = option.Id.Length > 0;
+            else
+            {
+                _config.BackupScope ??= new BackupScopeSettings();
+                _config.BackupScope.OwnerId = option.Definition?.OwnerId ?? string.Empty;
+                _config.BackupScope.ScopeId = option.Id;
+                EnsureScopeParameterDefaults(option);
+            }
             RaiseBackupScopeUiProperties();
             return true;
         }
@@ -220,6 +231,9 @@ namespace FolderRewind.ViewModels
         public bool HasPluginBackupScopeOptions => _backupScopeOptions.Count > 1;
 
         public bool IsPluginBackupScopeSelected => SelectedBackupScopeOption?.Definition != null;
+
+        public bool IsMinecraftRegionModeSelected => MinecraftRegionBackupPolicy.AppliesTo(_config)
+            && _config.MinecraftRegionBackupEnabled == true;
 
         public string BackupScopeDescription => SelectedBackupScopeOption?.Description ?? string.Empty;
 
@@ -270,16 +284,24 @@ namespace FolderRewind.ViewModels
                 null)
             };
 
-            foreach (var definition in PluginService.GetBackupScopeDefinitions(_config))
+            if (MinecraftRegionBackupPolicy.AppliesTo(_config))
             {
-                options.Add(new BackupScopeOption(
-                    definition.Id,
-                    string.IsNullOrWhiteSpace(definition.DisplayName) ? definition.Id : definition.DisplayName,
-                    definition.Description ?? string.Empty,
-                    definition));
+                options.Add(new BackupScopeOption(ConfigSchema.MineRewindSelectedRegionsScopeId,
+                    I18n.GetString("MinecraftRegionBackup_Mode"), I18n.GetString("MinecraftRegionBackup_ModeDescription"), null));
+            }
+            else
+            {
+                foreach (var definition in PluginService.GetBackupScopeDefinitions(_config))
+                {
+                    options.Add(new BackupScopeOption(
+                        definition.Id,
+                        string.IsNullOrWhiteSpace(definition.DisplayName) ? definition.Id : definition.DisplayName,
+                        definition.Description ?? string.Empty,
+                        definition));
+                }
             }
 
-            var selectedScopeId = _config.BackupScope?.ScopeId ?? string.Empty;
+            var selectedScopeId = SelectedBackupScopeId;
             if (!string.IsNullOrWhiteSpace(selectedScopeId)
                 && !options.Any(option => string.Equals(option.Id, selectedScopeId, StringComparison.OrdinalIgnoreCase)))
             {

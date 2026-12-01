@@ -331,7 +331,8 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
             Kind = new() { OwnerId = Draft.Kind.OwnerId, KindId = Draft.Kind.KindId }, IsEncrypted = Draft.IsEncrypted, IconGlyph = Draft.IconGlyph,
             StorageMode = Draft.StorageMode, CopyFolderNames = CaptureCopyFolderNames(Draft),
             InputRules = _preserveInputRules ? new(Draft.Filters, Draft.BackupScope, Draft.ConsistencyIntent, Draft.RequiredPluginId,
-                Draft.SourceFolders.Select(f => new BackupSetupSourceRules(f.Path, f.DisplayName, f.SourceScope, f.BackupScopeOverride)).ToList()) : null });
+                Draft.SourceFolders.Select(f => new BackupSetupSourceRules(f.Path, f.DisplayName, f.SourceScope,
+                    f.BackupScopeOverride, f.MinecraftRegionSelection)).ToList(), Draft.MinecraftRegionBackupEnabled) : null });
         MessageSeverity = SetupMessageSeverity.Success;
         Message = I18n.GetString("Setup_DraftSavedShort");
         OnPropertyChanged(nameof(HasSavedDraft));
@@ -377,7 +378,9 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
         if (session.InputRules is { } saved)
         {
             Draft.Filters = saved.Filters;
-            Draft.BackupScope = saved.Scope;
+            var minecraft = MinecraftRegionBackupPolicy.AppliesTo(Draft);
+            Draft.BackupScope = minecraft ? new() : saved.Scope;
+            if (minecraft) Draft.MinecraftRegionBackupEnabled = saved.MinecraftRegionBackupEnabled ?? false;
             Draft.ConsistencyIntent = saved.ConsistencyIntent;
             Draft.RequiredPluginId = saved.RequiredPluginId;
             var rules = saved.Sources.ToDictionary(row => row.Path, StringComparer.OrdinalIgnoreCase);
@@ -386,7 +389,8 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
                 if (!rules.TryGetValue(folder.Path, out var rule)) throw new InvalidDataException(I18n.GetString("Setup_DraftInvalid"));
                 folder.DisplayName = rule.DisplayName;
                 folder.SourceScope = rule.Scope;
-                folder.BackupScopeOverride = rule.ScopeOverride;
+                folder.BackupScopeOverride = minecraft ? null : rule.ScopeOverride;
+                folder.MinecraftRegionSelection = minecraft ? rule.MinecraftRegionSelection : null;
             }
         }
         foreach (var source in Draft.SourceFolders)

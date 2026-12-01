@@ -26,8 +26,10 @@ public sealed class BackupSetupSession
 
 // 保存从现有项目沿用的读取边界，恢复草稿时不得把部分范围扩大为整个来源。
 public sealed record BackupSetupInputRules(FilterSettings Filters, BackupScopeSettings Scope,
-    PersistedConsistencyIntent ConsistencyIntent, string RequiredPluginId, List<BackupSetupSourceRules> Sources);
-public sealed record BackupSetupSourceRules(string Path, string DisplayName, BackupSourceScope Scope, BackupScopeSettings? ScopeOverride);
+    PersistedConsistencyIntent ConsistencyIntent, string RequiredPluginId, List<BackupSetupSourceRules> Sources,
+    bool? MinecraftRegionBackupEnabled = null);
+public sealed record BackupSetupSourceRules(string Path, string DisplayName, BackupSourceScope Scope,
+    BackupScopeSettings? ScopeOverride, BackupScopeSettings? MinecraftRegionSelection = null);
 
 // Only host-owned choices are persisted. Provider payloads, cloud settings, credentials, and previous readiness are excluded.
 public sealed class BackupSetupDraftSelection

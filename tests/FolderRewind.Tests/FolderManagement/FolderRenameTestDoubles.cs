@@ -8,6 +8,17 @@ namespace FolderRewind.Models
         public string Path { get; set; } = string.Empty;
         public string DisplayName { get; set; } = string.Empty;
         public BackupSourceScope SourceScope { get; set; } = new();
+        public BackupScopeSettings? BackupScopeOverride { get; set; }
+        public BackupScopeSettings? MinecraftRegionSelection { get; set; }
+    }
+
+    public sealed class BackupScopeSettings
+    {
+        public string OwnerId { get; set; } = "";
+        public string ScopeId { get; set; } = "";
+        public IDictionary<string, string> Parameters { get; } = new Dictionary<string, string>();
+        public SpatialScopeSelectionMetadata? SpatialSelection { get; set; }
+        public bool IsPluginScopeEnabled => OwnerId.Length > 0 && ScopeId.Length > 0;
     }
 
     public sealed class AutomationSettings
@@ -23,6 +34,11 @@ namespace FolderRewind.Models
         public ObservableCollection<ManagedFolder> SourceFolders { get; set; } = [];
         public AutomationSettings Automation { get; set; } = new();
         public FilterSettings Filters { get; set; } = new();
+        public ConfigKindReference Kind { get; set; } = new();
+        public BackupScopeSettings BackupScope { get; set; } = new();
+        public bool? MinecraftRegionBackupEnabled { get; set; }
+        public DateTimeOffset? MinecraftRegionSelectionResetUtc { get; set; }
+        public BackupScopeSettings? OperationBackupScopeOverride { get; set; }
     }
 
     public sealed class GlobalSettings

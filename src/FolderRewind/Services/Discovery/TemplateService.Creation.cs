@@ -81,6 +81,11 @@ namespace FolderRewind.Services
                     TemplateName = template.Name
                 }
             };
+            if (MinecraftRegionBackupPolicy.AppliesTo(config))
+            {
+                config.BackupScope = new();
+                config.MinecraftRegionBackupEnabled = false;
+            }
 
             // 这里先生成候选项，不直接写进 Config.SourceFolders。
             // 游戏模板的推断再聪明，也不该替用户静默决定最终要备份哪些目录。

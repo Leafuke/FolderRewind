@@ -38,6 +38,7 @@ internal static class NotificationContentFormatter
         NotificationTargetKind.History => "NotificationUI_ViewHistory",
         NotificationTargetKind.CloudProject => "NotificationUI_ViewCloud",
         NotificationTargetKind.Configuration => "Product_CheckConfiguration",
+        NotificationTargetKind.FolderManager when target.ConfigId is not null => "MinecraftRegionBackup_OpenProject",
         NotificationTargetKind.Logs => "NotificationCenter_OpenLogs.Content",
         _ => "NotificationCenter_OpenTarget.Content"
     };

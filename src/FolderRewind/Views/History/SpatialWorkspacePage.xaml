@@ -105,11 +105,13 @@
                 </CommandBar.SecondaryCommands>
             </CommandBar>
             <CommandBar DefaultLabelPosition="Right" Visibility="{x:Bind ViewModel.IsScope, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
-                <AppBarButton x:Uid="SpatialWorkspace_PreviewScope" AutomationProperties.AutomationId="SpatialWorkspace_PreviewScope" Click="OnPreviewScope" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
-                <AppBarButton x:Uid="SpatialWorkspace_SaveScope" AutomationProperties.AutomationId="SpatialWorkspace_SaveScope" Click="OnSaveScope" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
+                <AppBarButton x:Uid="SpatialWorkspace_PreviewScope" AutomationProperties.AutomationId="SpatialWorkspace_PreviewScope" Click="OnPreviewScope" IsEnabled="{x:Bind ViewModel.CanEditScope, Mode=OneWay}"/>
+                <AppBarButton x:Uid="SpatialWorkspace_SaveScope" AutomationProperties.AutomationId="SpatialWorkspace_SaveScope" Click="OnSaveScope" IsEnabled="{x:Bind ViewModel.CanEditScope, Mode=OneWay}"/>
                 <CommandBar.SecondaryCommands>
-                    <AppBarButton x:Uid="SpatialWorkspace_InheritScope" AutomationProperties.AutomationId="SpatialWorkspace_InheritScope" Click="OnInheritScope" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
-                    <AppBarButton x:Uid="SpatialWorkspace_FullScope" AutomationProperties.AutomationId="SpatialWorkspace_FullScope" Click="OnFullScope" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
+                    <AppBarButton x:Uid="SpatialWorkspace_InheritScope" AutomationProperties.AutomationId="SpatialWorkspace_InheritScope" Click="OnInheritScope" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"
+                                  Visibility="{x:Bind ViewModel.IsOtherScope, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                    <AppBarButton x:Uid="SpatialWorkspace_FullScope" AutomationProperties.AutomationId="SpatialWorkspace_FullScope" Click="OnFullScope" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"
+                                  Visibility="{x:Bind ViewModel.IsOtherScope, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                 </CommandBar.SecondaryCommands>
             </CommandBar>
 

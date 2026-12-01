@@ -124,6 +124,8 @@ internal static class ConfigSnapshotMapper
         Automation = Copy(value.Automation),
         Filters = Copy(value.Filters),
         BackupScope = Copy(value.BackupScope),
+        MinecraftRegionBackupEnabled = value.MinecraftRegionBackupEnabled,
+        MinecraftRegionSelectionResetUtc = value.MinecraftRegionSelectionResetUtc,
         Cloud = Copy(value.Cloud),
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
@@ -258,6 +260,7 @@ internal static class ConfigSnapshotMapper
         CoverImagePath = value.CoverImagePath,
         SourceScope = Copy(value.SourceScope),
         BackupScopeOverride = value.BackupScopeOverride is null ? null : Copy(value.BackupScopeOverride),
+        MinecraftRegionSelection = value.MinecraftRegionSelection is null ? null : Copy(value.MinecraftRegionSelection),
         ProviderStates = value.ProviderStates is null ? null! : value.ProviderStates.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), StringComparer.OrdinalIgnoreCase),
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };

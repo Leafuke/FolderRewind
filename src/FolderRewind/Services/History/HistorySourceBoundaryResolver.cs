@@ -2,6 +2,7 @@ using FolderRewind.History.Domain;
 using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Activation;
+using FolderRewind.Plugin.Runtime.Operations;
 using FolderRewind.Services.Plugins.V3;
 using System;
 using System.Collections.Generic;
@@ -38,8 +39,9 @@ internal static class HistorySourceBoundaryResolver
         ArgumentNullException.ThrowIfNull(originalConfig);
         ArgumentNullException.ThrowIfNull(originalFolder);
         var (config, folder) = PluginV3ModelMapper.CloneForOperation(originalConfig, originalFolder);
-        if (folder.BackupScopeOverride is { } scopeOverride)
-            config.BackupScope = ConfigSnapshotMapper.Copy(scopeOverride);
+        var savedSelection = MinecraftRegionBackupPolicy.UsesSavedSelection(config, folder);
+        var selectedScope = MinecraftRegionBackupPolicy.SelectPluginScope(config, folder);
+        config.BackupScope = ConfigSnapshotMapper.Copy(selectedScope) ?? new();
         var configSnapshot = PluginV3ModelMapper.ToSnapshot(config);
         var folderId = Guid.Parse(folder.Id);
         var folderSnapshot = configSnapshot.Folders.Single(value => value.FolderId == folderId);
@@ -51,6 +53,9 @@ internal static class HistorySourceBoundaryResolver
         var activePluginId = isCore || runtimeState != PluginRuntimeState.Active ? null : (PluginId?)pluginId;
         var diagnostics = new List<PluginDiagnostic>();
         EffectiveSourceBoundarySnapshot? copyExclusions = null;
+        HistorySourceBoundaryResolution ScopeFailure(string code, IReadOnlyDictionary<string, string>? arguments = null) =>
+            Blocked(config, folder, configSnapshot, folderSnapshot, activePluginId, diagnostics,
+                savedSelection ? "backup.minecraft_region_selection_unavailable" : code, "BackupScope", owner.Value, arguments);
 
         if (!isCore && runtimeState == PluginRuntimeState.Active)
         {
@@ -89,7 +94,17 @@ internal static class HistorySourceBoundaryResolver
             }
         }
 
-        if (config.BackupScope?.IsPluginScopeEnabled == true)
+        if (savedSelection)
+        {
+            var settings = config.BackupScope;
+            if (!MinecraftRegionBackupPolicy.IsRegionScope(settings)
+                || MinecraftRegionBackupPolicy.ReadSelection(settings) is not { } selection
+                || activePluginId is null
+                || !await CanResolveSelectionAsync(runtime, configSnapshot, folderSnapshot, selection, cancellationToken).ConfigureAwait(false))
+                return ScopeFailure("plugin.backup_scope_parameters_invalid");
+        }
+
+        if (config.BackupScope.IsPluginScopeEnabled)
         {
             using var scopeLease = isCore
                 ? null
@@ -98,10 +113,9 @@ internal static class HistorySourceBoundaryResolver
                     capability => capability.Kind == configSnapshot.Kind,
                     cancellationToken);
             if (scopeLease is null)
-                return Blocked(config, folder, configSnapshot, folderSnapshot, activePluginId,
-                    diagnostics, "plugin.backup_scope_mismatch", "BackupScope", owner.Value);
+                return ScopeFailure("plugin.backup_scope_mismatch");
 
-            var backupScope = config.BackupScope ?? new BackupScopeSettings();
+            var backupScope = config.BackupScope;
             var descriptor = scopeLease.Capability.Scopes.SingleOrDefault(candidate =>
                 string.Equals(candidate.Id.OwnerId.Value, backupScope.OwnerId, StringComparison.Ordinal)
                 && string.Equals(candidate.Id.ScopeId, backupScope.ScopeId, StringComparison.Ordinal));
@@ -110,8 +124,7 @@ internal static class HistorySourceBoundaryResolver
                     descriptor.FormSchema,
                     backupScope.Parameters ?? new Dictionary<string, string>(),
                     out var parameters))
-                return Blocked(config, folder, configSnapshot, folderSnapshot, activePluginId,
-                    diagnostics, "plugin.backup_scope_parameters_invalid", "BackupScope", owner.Value);
+                return ScopeFailure("plugin.backup_scope_parameters_invalid");
             try
             {
                 using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
@@ -124,9 +137,9 @@ internal static class HistorySourceBoundaryResolver
                     scopeLease.Context).ConfigureAwait(false);
                 diagnostics.AddRange(scope.Diagnostics);
                 if (scope.Readiness == OperationReadiness.Blocked)
-                    return Blocked(config, folder, configSnapshot, folderSnapshot, activePluginId,
-                        diagnostics, "plugin.backup_scope_blocked", "BackupScope", owner.Value);
-                var effectivePatterns = folder.SourceScope.IsPartial && originalFolder.BackupScopeOverride is not null
+                    return ScopeFailure("plugin.backup_scope_blocked");
+                var effectivePatterns = folder.SourceScope.IsPartial
+                    && (MinecraftRegionBackupPolicy.AppliesTo(config) || folder.BackupScopeOverride is not null)
                     ? SourceScopeIntersection.Intersect(folder.SourceScope.IncludePatterns, scope.IncludePatterns, cancellationToken)
                     : BackupSourceScopePatternSet.NormalizeAndValidate(scope.IncludePatterns);
                 folder.SourceScope = new BackupSourceScope
@@ -142,9 +155,7 @@ internal static class HistorySourceBoundaryResolver
             }
             catch (Exception ex)
             {
-                return Blocked(config, folder, configSnapshot, folderSnapshot, activePluginId,
-                    diagnostics, "plugin.backup_scope_failed", "BackupScope", owner.Value,
-                    new Dictionary<string, string> { ["error"] = ex.Message });
+                return ScopeFailure("plugin.backup_scope_failed", new Dictionary<string, string> { ["error"] = ex.Message });
             }
         }
 
@@ -157,6 +168,27 @@ internal static class HistorySourceBoundaryResolver
             activePluginId,
             diagnostics,
             IsBlocked: false) { CopyExclusions = copyExclusions };
+    }
+
+    private static async ValueTask<bool> CanResolveSelectionAsync(PluginRuntimeManager runtime, ConfigSnapshot config,
+        FolderSnapshot folder, SpatialScopeSelectionMetadata selection, CancellationToken token)
+    {
+        var source = new SpatialPreviewSource(config, folder, Guid.NewGuid());
+        var preview = new SpatialPreviewDispatcher(runtime);
+        try
+        {
+            using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
+            try
+            {
+                var description = await preview.DescribeAsync(source, token).ConfigureAwait(false);
+                return MinecraftRegionBackupPolicy.MatchesWorld(selection, MinecraftRegionBackupPolicy.SelectionWorld(description));
+            }
+            finally { await preview.CloseAsync(source).ConfigureAwait(false); }
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private static HistorySourceBoundaryResolution Blocked(
