@@ -17,6 +17,7 @@ namespace FolderRewind.Views;
 public sealed partial class BackupSetupPage : Page
 {
     public BackupSetupViewModel ViewModel { get; } = new();
+    internal MinecraftGameBackupViewModel GameBackup { get; } = new();
     private bool _active;
     private readonly CancellationTokenSource _lifetime = new();
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
@@ -27,11 +28,21 @@ public sealed partial class BackupSetupPage : Page
         ResultButtons.Orientation = orientation;
     }
     private BackupSetupScenario _entryScenario;
-    public BackupSetupPage() { InitializeComponent(); Loaded += OnPageLoaded; }
+    public BackupSetupPage()
+    {
+        InitializeComponent();
+        Loaded += OnPageLoaded;
+        ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(BackupSetupViewModel.Stage) && ViewModel.IsResult)
+                GameBackup.RefreshConnection();
+        };
+    }
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         _active = true;
         ViewModel.Initialize(e.Parameter as BackupSetupNavigationParameter);
+        GameBackup.Reset();
         _entryScenario = (e.Parameter as BackupSetupNavigationParameter)?.Scenario ?? BackupSetupScenario.None;
         base.OnNavigatedTo(e);
     }
@@ -40,6 +51,7 @@ public sealed partial class BackupSetupPage : Page
     public Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ShowNot(bool value) => Show(!value);
     public static Visibility ShowResultDetails(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+    private bool CanOpenGameBackup(bool canEdit, bool canConfigure) => canEdit && canConfigure;
     private async void OnResultDetails(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string text }) return;
@@ -101,6 +113,30 @@ public sealed partial class BackupSetupPage : Page
         if (path is null) { ViewModel.Message = I18n.GetString("Setup_SelectResultSource"); return; }
         NavigationService.NavigateTo("History", ManagerNavigationParameter.ForFolder(id, path));
     }
+    private async void OnGameBackup(object sender, RoutedEventArgs e) => await RunAsync(async () =>
+    {
+        if (!ViewModel.ShowMinecraftGameBackup || !CanOpenGameBackup(ViewModel.CanEdit, GameBackup.CanConfigure)) return;
+        var project = ViewModel.Draft;
+        GameBackup.RefreshConnection();
+        if (GameBackup.IsConnected)
+        {
+            ViewModel.RequireCreatedContextCurrent();
+            var selectedPath = ResultSourcePicker.SelectedItem as string;
+            var source = project.SourceFolders.Count == 1 ? project.SourceFolders[0]
+                : project.SourceFolders.FirstOrDefault(folder => folder.Path == selectedPath);
+            NavigationService.NavigateTo("MinecraftIntegration", source is null
+                ? ManagerNavigationParameter.ForConfig(project.Id)
+                : ManagerNavigationParameter.ForFolder(project.Id, source.Path));
+            return;
+        }
+
+        await GameBackup.ConfigureAsync(token => MinecraftGameBackupDialog.ConfirmAsync(XamlRoot, token), () =>
+        {
+            if (!ReferenceEquals(project, ViewModel.Draft))
+                throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
+            ViewModel.RequireCreatedContextCurrent();
+        }, _lifetime.Token);
+    });
     private void OnDiscovery(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("GameDiscovery",
         new GameDiscoveryNavigationParameter { ReturnDraftToSetup = true, SetupStorageMode = ViewModel.Draft.StorageMode });
     private void OnPageLoaded(object sender, RoutedEventArgs e)

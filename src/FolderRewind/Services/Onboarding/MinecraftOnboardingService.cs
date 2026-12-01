@@ -1,5 +1,7 @@
+using FolderRewind.Models;
 using FolderRewind.Services.Plugins.V3;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,24 +17,63 @@ namespace FolderRewind.Services
 
     public static class MinecraftOnboardingService
     {
+        private static readonly HashSet<string> BasicPluginActions = ["install-minerewind", "enable-minerewind"];
+        private static readonly HashSet<string> GameBackupActions = [.. BasicPluginActions, "install-knotlink-server", "enable-knotlink-host"];
+        private static readonly SemaphoreSlim PresetGate = new(1, 1);
+
+        internal static bool IsMinecraftProject(BackupConfig? config) =>
+            config?.Kind is { OwnerId: PluginV3OfflineUpgradeService.MineRewindId, KindId: "minecraft-saves" };
+
+        internal static bool IsKnotLinkConnected =>
+            ConfigService.CurrentConfig.GlobalSettings.EnableKnotLink && KnotLinkService.IsInitialized;
+
         public static async Task PrepareBasicPluginAsync(CancellationToken ct = default)
         {
             var result = await PluginPresetService.ExecuteAsync(PluginPresetService.MinecraftEnhancedExperiencePath,
                 new InteractiveExternalInstallerConsent(), cancellationToken: ct,
-                selectedActions: new System.Collections.Generic.HashSet<string> { "install-minerewind", "enable-minerewind" });
+                selectedActions: BasicPluginActions);
             if (!result.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, result.Steps.Select(s => s.Message)));
         }
+
+        internal static async Task<MinecraftOnboardingResult> ConfigureGameBackupAsync(IProgress<string> progress, CancellationToken ct)
+        {
+            if (!await PresetGate.WaitAsync(0, ct)) return PresetBusy();
+            try
+            {
+                if (IsKnotLinkConnected) return Connected();
+                if (!PluginV3RuntimeService.IsActive(new(PluginV3OfflineUpgradeService.MineRewindId)))
+                    return new() { Message = I18n.GetString("MinecraftGameBackup_PluginRequired") };
+
+                var result = await ExecutePresetAsync(progress, ct, GameBackupActions);
+                if (result.Success && IsKnotLinkConnected) return Connected();
+
+                var incomplete = result.Steps.FirstOrDefault(step =>
+                    step.Outcome is PluginPresetStepOutcome.Blocked or PluginPresetStepOutcome.Failed);
+                return new() { Message = incomplete?.Message ?? I18n.GetString("PluginPreset_KnotLinkConnectionFailed") };
+            }
+            finally
+            {
+                PresetGate.Release();
+            }
+        }
+
         public static async Task<MinecraftOnboardingResult> InstallPresetAsync(
             IProgress<string>? progress = null,
             CancellationToken ct = default)
         {
             try
             {
-                var result = await PluginPresetService.ExecuteAsync(
-                    PluginPresetService.MinecraftEnhancedExperiencePath,
-                    new InteractiveExternalInstallerConsent(),
-                    progress,
-                    ct);
+                if (!await PresetGate.WaitAsync(0, ct)) return PresetBusy();
+                PluginPresetRunResult result;
+                try
+                {
+                    result = await ExecutePresetAsync(progress, ct);
+                }
+                finally
+                {
+                    PresetGate.Release();
+                }
+
                 var message = string.Join(
                     Environment.NewLine,
                     result.Steps.Select(value => I18n.Format(
@@ -59,6 +100,17 @@ namespace FolderRewind.Services
                 return new MinecraftOnboardingResult { Success = false, Message = ex.Message };
             }
         }
+
+        private static ValueTask<PluginPresetRunResult> ExecutePresetAsync(
+            IProgress<string>? progress, CancellationToken ct, IReadOnlySet<string>? actions = null)
+            => PluginPresetService.ExecuteAsync(PluginPresetService.MinecraftEnhancedExperiencePath,
+                new InteractiveExternalInstallerConsent(), progress, ct, actions);
+
+        private static MinecraftOnboardingResult PresetBusy() =>
+            new() { Message = I18n.GetString("MinecraftGameBackup_PresetBusy") };
+
+        private static MinecraftOnboardingResult Connected() =>
+            new() { Success = true, Message = I18n.GetString("MinecraftGameBackup_Connected") };
 
         private sealed class InteractiveExternalInstallerConsent : IPluginPresetConsentBroker
         {

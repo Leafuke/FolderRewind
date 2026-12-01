@@ -48,6 +48,8 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     public bool ShowBack => IsLocation || IsReview;
     public bool CanSaveDraft => !IsChoosingScenario && !IsResult;
     public bool ShowResultSourcePicker => IsResult && HasMultipleSources && HasVersions;
+    public bool ShowMinecraftGameBackup =>
+        IsResult && CreatedConfigId is not null && MinecraftOnboardingService.IsMinecraftProject(Draft);
     public bool HasSources => SourceRows.Count > 0;
     public bool HasSavedDraft => BackupSetupSessionStore.HasDraft;
     public bool CanStartBackup => IsResult && !_backupAttempted;
@@ -441,6 +443,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
                 ResultRows.Add(new(name, source.Path, I18n.GetString(status), warnings,
                     string.Join(Environment.NewLine, new[] { result?.CopySummary, scope }.Where(line => !string.IsNullOrEmpty(line))), details));
             }
+        OnPropertyChanged(nameof(ShowMinecraftGameBackup));
         foreach (var property in new[] { nameof(IsContent), nameof(IsLocation), nameof(IsReview), nameof(IsResult), nameof(HasMultipleSources), nameof(StageTitle), nameof(IsChoosingScenario), nameof(IsFolderContent), nameof(IsManualContent), nameof(IsMinecraftContent), nameof(IsOtherGameContent), nameof(ShowDraftActions), nameof(ShowBack), nameof(CanSaveDraft), nameof(ShowResultSourcePicker), nameof(HasSources), nameof(HasSavedDraft), nameof(CanStartBackup), nameof(CanRetry), nameof(HasVersions), nameof(HasCopyRun), nameof(KindDisplay), nameof(EncryptionDisplay), nameof(StepDisplay), nameof(ResultTitle) }) OnPropertyChanged(property);
     }
 }

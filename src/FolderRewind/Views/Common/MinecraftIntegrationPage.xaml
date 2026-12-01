@@ -15,6 +15,10 @@
             </toolkit:SettingsCard>
             <TextBlock x:Uid="MinecraftCheck_Help" TextWrapping="Wrap"/>
             <Button x:Name="CheckButton" x:Uid="MinecraftCheck_Check" Click="OnCheck" AutomationProperties.AutomationId="MinecraftIntegrationCheck"/>
+            <StackPanel x:Name="GameBackupActions" Spacing="8" Visibility="Collapsed">
+                <Button x:Uid="MinecraftGameBackup_Setup" Click="OnGameBackup" Visibility="{x:Bind ShowGameBackupSetup(GameBackup.IsConnected), Mode=OneWay}" IsEnabled="{x:Bind GameBackup.CanConfigure, Mode=OneWay}" AutomationProperties.AutomationId="MinecraftIntegrationGameBackup"/>
+                <InfoBar IsOpen="{x:Bind GameBackup.HasMessage, Mode=OneWay}" Message="{x:Bind GameBackup.Message, Mode=OneWay}" Severity="{x:Bind GameBackup.Severity, Mode=OneWay}" IsClosable="False" AutomationProperties.AutomationId="MinecraftIntegrationGameBackupStatus" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
             <TextBlock x:Name="CheckResults" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite"/>
             <TextBlock Visibility="{x:Bind HasItems(HostChecks.Count), Mode=OneWay}" x:Uid="MinecraftCheck_HostGroup" Style="{StaticResource SubtitleTextBlockStyle}"/>
             <ItemsControl ItemsSource="{x:Bind HostChecks, Mode=OneWay}">

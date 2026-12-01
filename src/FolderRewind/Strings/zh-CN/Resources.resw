@@ -5453,6 +5453,15 @@ Pull Request：{1}</value>
   <data name="CloudSetup_UploadIncomplete" xml:space="preserve"><value>云副本未完成，请查看诊断后重试。</value></data>
   <data name="Export_DownloadNeeded" xml:space="preserve"><value>此版本有缺失的本地数据。确认后仅从云读取必要依赖并验证完整性；不会上传历史、写入探测或覆盖原目录。</value></data>
   <data name="Onboarding_ProjectActions.AutomationProperties.Name" xml:space="preserve"><value>项目操作</value></data>
+  <data name="MinecraftGameBackup_Setup.Content" xml:space="preserve"><value>设置游戏内备份</value></data>
+  <data name="MinecraftGameBackup_Title" xml:space="preserve"><value>在游戏里备份（可选）</value></data>
+  <data name="MinecraftGameBackup_Explanation" xml:space="preserve"><value>在 Minecraft 里用 /mb backup 备份当前世界，需要先配置 KnotLink，再安装与游戏版本和加载器匹配的 MineBackup 模组。应用会复用兼容的 KnotLink 服务，缺少时引导你下载安装。</value></data>
+  <data name="MinecraftGameBackup_Configure" xml:space="preserve"><value>配置 KnotLink</value></data>
+  <data name="MinecraftGameBackup_Later" xml:space="preserve"><value>之后再说</value></data>
+  <data name="MinecraftGameBackup_DownloadMod" xml:space="preserve"><value>下载 MineBackup 模组</value></data>
+  <data name="MinecraftGameBackup_Connected" xml:space="preserve"><value>KnotLink 已连接。请进入世界检查联动。</value></data>
+  <data name="MinecraftGameBackup_PluginRequired" xml:space="preserve"><value>请先在设置中的 Minecraft 入门预设启用 MineRewind，然后重试。</value></data>
+  <data name="MinecraftGameBackup_PresetBusy" xml:space="preserve"><value>正在配置 Minecraft 联动。请等当前操作完成后重试。</value></data>
   <data name="MinecraftCheck_Open.Text" xml:space="preserve"><value>检查 Minecraft 联动</value></data>
   <data name="MinecraftCheck_Title.Text" xml:space="preserve"><value>Minecraft 联动检查</value></data>
   <data name="MinecraftCheck_WorldPicker.Header" xml:space="preserve"><value>选择世界</value></data>

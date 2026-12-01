@@ -128,6 +128,10 @@
       <Button Margin="0,0,8,8" x:Uid="FolderCopy_ViewTasks" Click="OnViewCopyTasks" Visibility="{x:Bind Show(ViewModel.HasCopyRun), Mode=OneWay}" AutomationProperties.AutomationId="SetupViewCopyTasks"/>
       <Button Margin="0,0,8,8" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_Retry" Click="OnRetry" Visibility="{x:Bind Show(ViewModel.CanRetry), Mode=OneWay}" AutomationProperties.AutomationId="SetupRetry"/>
      </StackPanel>
+     <StackPanel Spacing="8" Visibility="{x:Bind Show(ViewModel.ShowMinecraftGameBackup), Mode=OneWay}">
+      <Button Content="{x:Bind GameBackup.ResultActionText, Mode=OneWay}" IsEnabled="{x:Bind CanOpenGameBackup(ViewModel.CanEdit, GameBackup.CanConfigure), Mode=OneWay}" Click="OnGameBackup" AutomationProperties.AutomationId="SetupMinecraftGameBackup"/>
+      <InfoBar IsOpen="{x:Bind GameBackup.HasMessage, Mode=OneWay}" Message="{x:Bind GameBackup.Message, Mode=OneWay}" Severity="{x:Bind GameBackup.Severity, Mode=OneWay}" IsClosable="False" AutomationProperties.AutomationId="SetupMinecraftGameBackupStatus" AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
     </StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind Show(ViewModel.ShowDraftActions), Mode=OneWay}">
      <Button IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_Resume" Click="OnResume" AutomationProperties.AutomationId="SetupResume"/>

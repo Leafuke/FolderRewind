@@ -151,6 +151,7 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneRemotePayloadVerifier.cs" Link="Host/Services/Cloud/RcloneRemotePayloadVerifier.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/ToolExecutableVerifier.cs" Link="Host/Services/Common/ToolExecutableVerifier.cs" />
     <Compile Include="../../src/FolderRewind/Services/Onboarding/OnboardingRepairPolicy.cs" Link="Host/Services/Onboarding/OnboardingRepairPolicy.cs" />
+    <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkOnboardingWorkflow.cs" Link="Host/Services/KnotLink/KnotLinkOnboardingWorkflow.cs" />
     <Compile Include="../../src/FolderRewind/Services/Onboarding/SetupBackupPresentationPolicy.cs" Link="Host/Services/Onboarding/SetupBackupPresentationPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/MainWindowSizePolicy.cs" Link="Host/Services/Shell/MainWindowSizePolicy.cs" />
     <Compile Include="../../src/FolderRewind/AppConstants.cs" Link="Host/AppConstants.cs" />
