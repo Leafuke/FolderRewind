@@ -3278,7 +3278,7 @@ Expected SHA-256:
     <value>Confirm cloud backup preset</value>
   </data>
   <data name="CloudOnboarding_ConfirmContent" xml:space="preserve">
-    <value>Prepare cloud backup tools for “{0}”. {1} Reuse usable installed tools first. When missing, download rclone 1.75.1 and OpenList 4.2.6 as needed for your device through the selected source, verify them, and save their paths. Configure the cloud connection afterwards.</value>
+    <value>Prepare cloud backup tools for “{0}”. {1} Reuse usable installed tools first. When missing, download rclone 1.76.0 and OpenList 4.2.10 as needed for your device through the selected source, verify them, and save their paths. Configure the cloud connection afterwards.</value>
   </data>
   <data name="CloudOnboarding_ConfirmPrimary" xml:space="preserve">
     <value>Prepare tools</value>
@@ -7636,7 +7636,7 @@ Inspection and batch checking are separate. Decisions affect complete merge item
   <data name="CloudWizard_UseLocal.Content" xml:space="preserve"><value>Use configured local OpenList</value></data>
   <data name="CloudWizard_UseExternal.Content" xml:space="preserve"><value>Use an externally running service</value></data>
   <data name="CloudWizard_InitializeOpenList.Header" xml:space="preserve"><value>Prepare local OpenList</value></data>
-  <data name="CloudWizard_InitializationHelp.Text" xml:space="preserve"><value>Reuse compatible tools first, or download and verify OpenList 4.2.6 when needed. Initialization creates a new dedicated directory. The administrator is admin. Set and remember the initial password; FR does not store it or reset existing instances.</value></data>
+  <data name="CloudWizard_InitializationHelp.Text" xml:space="preserve"><value>Reuse compatible tools first, or download and verify OpenList 4.2.10 when needed. Initialization creates a new dedicated directory. The administrator is admin. Set and remember the initial password; FR does not store it or reset existing instances.</value></data>
   <data name="CloudWizard_PrepareOpenList.Content" xml:space="preserve"><value>Check and prepare missing rclone / OpenList tools</value></data>
   <data name="CloudWizard_InitialPassword.Header" xml:space="preserve"><value>Initial administrator password</value></data>
   <data name="CloudWizard_Port.Header" xml:space="preserve"><value>Local loopback port</value></data>
@@ -7703,7 +7703,7 @@ Inspection and batch checking are separate. Decisions affect complete merge item
   <data name="CloudWizard_JobRegistered" xml:space="preserve"><value>Cloud job registered: {0}. Leaving does not cancel it. View progress on the project cloud backup page.</value></data>
   <data name="CloudWizard_InitializationInput" xml:space="preserve"><value>Check executable path, initial password, and port (1024–65535).</value></data>
   <data name="CloudWizard_InitializationOverlap" xml:space="preserve"><value>The initialization directory must not overlap backup sources, repositories, or FR configuration.</value></data>
-  <data name="CloudWizard_InitializationVersion" xml:space="preserve"><value>Automatic initialization supports OpenList 4.2.6 only. Initialize other versions externally before connecting.</value></data>
+  <data name="CloudWizard_InitializationVersion" xml:space="preserve"><value>Automatic initialization supports OpenList 4.2.10 only. Initialize other versions externally before connecting.</value></data>
   <data name="CloudWizard_InitializationPort" xml:space="preserve"><value>The port is occupied. Choose another port or connect to the existing service.</value></data>
   <data name="CloudWizard_InitializationFailed" xml:space="preserve"><value>Initialization did not complete. The dedicated directory is retained for inspection. Existing instances and passwords are not overwritten.</value></data>
   <data name="CloudWizard_VerificationRequired" xml:space="preserve"><value>Verify the new connection's destination before switching the project binding.</value></data>
@@ -7970,7 +7970,7 @@ New backups {2} · Unchanged {3} · With warnings {4} · Failed {5}</value></dat
   <data name="CloudEnvironment_Confirmed" xml:space="preserve"><value>Confirmed</value></data>
   <data name="CloudEnvironment_Pending" xml:space="preserve"><value>Pending</value></data>
   <data name="CloudEnvironment_Status" xml:space="preserve"><value>Program verification: {0}
-Fresh initialization compatibility (4.2.6): {1}
+Fresh initialization compatibility (4.2.10): {1}
 Paths required for local process management: {2}
 Local startup authorization: {3}
 Service endpoint reachable: {4}

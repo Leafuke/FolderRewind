@@ -35,7 +35,7 @@ jobs:
 
     steps:
       - name: Clean checkout without submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           submodules: false
 
@@ -58,7 +58,7 @@ jobs:
         run: '"version=$((Get-Content global.json -Raw | ConvertFrom-Json).sdk.version)" >> $env:GITHUB_OUTPUT'
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
 
@@ -129,7 +129,7 @@ jobs:
 
       - name: Preserve test results even on failure
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: stage-a-test-results
           path: artifacts/test-results/
@@ -137,7 +137,7 @@ jobs:
 
       - name: Preserve released migration fixture provenance
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: legacy182-fixture-evidence
           path: |
@@ -179,7 +179,7 @@ jobs:
           }
 
       - name: Preserve verified Plugin API candidate
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: plugin-api-candidate
           path: artifacts/nuget/*.nupkg
@@ -197,18 +197,18 @@ jobs:
           PLUGIN_REF: ${{ inputs.plugin_ref }}
         run: |
           if ($env:PLUGIN_REF -notmatch '^[0-9a-f]{40}$') { throw 'An exact plugin source SHA is required.' }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           path: host
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           repository: Leafuke/FolderRewind-Plugin-Minecraft
           ref: ${{ inputs.plugin_ref }}
           path: plugin
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: ${{ needs.contracts-runtime-host.outputs.sdk-version }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: plugin-api-candidate
           path: feed
@@ -240,7 +240,7 @@ jobs:
               if ([int]$counts.total -lt 1 -or [int]$counts.total -ne [int]$counts.passed) { throw "Incomplete candidate tests in $report." }
             }
           } finally { Pop-Location }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: api-candidate-plugin-tests
@@ -252,10 +252,10 @@ jobs:
     needs: [contracts-runtime-host, plugin-candidate, release-build]
     runs-on: windows-latest
     steps:
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: ${{ needs.contracts-runtime-host.outputs.sdk-version }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: plugin-api-candidate
           path: feed
@@ -295,12 +295,12 @@ jobs:
 
     steps:
       - name: Clean checkout without submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           submodules: false
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
 
@@ -331,7 +331,7 @@ jobs:
 
       - name: Preserve migration payload evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: migration-payload-${{ matrix.platform }}
           path: artifacts/migration-payload-*.json

@@ -1,4 +1,4 @@
-<Project Sdk="WixToolset.Sdk/7.0.0">
+<Project Sdk="WixToolset.Sdk/7.0.1">
   <PropertyGroup>
     <OutputType>Package</OutputType>
     <InstallerPlatform Condition="'$(InstallerPlatform)'==''">x64</InstallerPlatform>
@@ -35,7 +35,7 @@
     <Compile Include="$(GeneratedComponents)" />
     <Compile Include="Package.wxs" />
     <EmbeddedResource Include="Localization\$(Cultures).wxl" />
-    <PackageReference Include="WixToolset.UI.wixext" Version="7.0.0" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="7.0.1" />
   </ItemGroup>
   <Target Name="ValidateFinalMsiMetadata" AfterTargets="Build">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)..\scripts\build\Repair-MsiMetadata.ps1&quot; -PackagePath &quot;$(TargetPath)&quot;" />

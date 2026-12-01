@@ -13,7 +13,7 @@ $output = [IO.Path]::GetFullPath($ResultDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Use a new control-test directory.' }
 New-Item -ItemType Directory -Path $output | Out-Null
 $native = & "$PSScriptRoot/../build/Build-InstallerNative.ps1" -OutputDirectory (Join-Path $output 'native') -EnableFaultInjection | Select-Object -Last 1
-$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.0\tools\net472\x64\wix.exe'
+$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.1\tools\net472\x64\wix.exe'
 $engine = New-Object -ComObject WindowsInstaller.Installer
 $results = [Collections.Generic.List[object]]::new()
 # No production identities, application binaries, startup values or shortcuts.

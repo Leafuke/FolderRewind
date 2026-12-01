@@ -3278,7 +3278,7 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
     <value>确认开始云备份预设</value>
   </data>
   <data name="CloudOnboarding_ConfirmContent" xml:space="preserve">
-    <value>将为“{0}”准备云备份工具。{1} 优先复用已安装的可用工具；缺少时通过所选下载源获取适配设备的 rclone 1.75.1 和必要的 OpenList 4.2.6，验证后保存路径。云连接仍需后续配置。</value>
+    <value>将为“{0}”准备云备份工具。{1} 优先复用已安装的可用工具；缺少时通过所选下载源获取适配设备的 rclone 1.76.0 和必要的 OpenList 4.2.10，验证后保存路径。云连接仍需后续配置。</value>
   </data>
   <data name="CloudOnboarding_ConfirmPrimary" xml:space="preserve">
     <value>准备工具</value>
@@ -7636,7 +7636,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudWizard_UseLocal.Content" xml:space="preserve"><value>使用已配置的本机 OpenList</value></data>
   <data name="CloudWizard_UseExternal.Content" xml:space="preserve"><value>使用外部已运行服务</value></data>
   <data name="CloudWizard_InitializeOpenList.Header" xml:space="preserve"><value>首次准备本机 OpenList</value></data>
-  <data name="CloudWizard_InitializationHelp.Text" xml:space="preserve"><value>优先复用兼容程序，缺少时下载并校验 OpenList 4.2.6。初始化仅创建新的专用目录。管理员为 admin，请设置并记住初始密码；FR 不保存此密码，不重置已有实例。</value></data>
+  <data name="CloudWizard_InitializationHelp.Text" xml:space="preserve"><value>优先复用兼容程序，缺少时下载并校验 OpenList 4.2.10。初始化仅创建新的专用目录。管理员为 admin，请设置并记住初始密码；FR 不保存此密码，不重置已有实例。</value></data>
   <data name="CloudWizard_PrepareOpenList.Content" xml:space="preserve"><value>检查并补齐 rclone 与 OpenList 程序</value></data>
   <data name="CloudWizard_InitialPassword.Header" xml:space="preserve"><value>新实例的初始管理员密码</value></data>
   <data name="CloudWizard_Port.Header" xml:space="preserve"><value>本机回环端口</value></data>
@@ -7703,7 +7703,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudWizard_JobRegistered" xml:space="preserve"><value>云任务已登记：{0}。离开页面不会取消，请在项目云备份页查看进度。</value></data>
   <data name="CloudWizard_InitializationInput" xml:space="preserve"><value>请检查程序路径、初始密码和端口（1024–65535）。</value></data>
   <data name="CloudWizard_InitializationOverlap" xml:space="preserve"><value>初始化目录不能与备份源、仓库或 FR 配置目录重叠。</value></data>
-  <data name="CloudWizard_InitializationVersion" xml:space="preserve"><value>自动初始化仅支持 OpenList 4.2.6；其他版本请先自行初始化再接入。</value></data>
+  <data name="CloudWizard_InitializationVersion" xml:space="preserve"><value>自动初始化仅支持 OpenList 4.2.10；其他版本请先自行初始化再接入。</value></data>
   <data name="CloudWizard_InitializationPort" xml:space="preserve"><value>端口已占用，请选择其他端口或接入已有服务。</value></data>
   <data name="CloudWizard_InitializationFailed" xml:space="preserve"><value>初始化未完成，专用目录已保留供检查；不会覆盖已有实例或重置密码。</value></data>
   <data name="CloudWizard_VerificationRequired" xml:space="preserve"><value>请先验证新连接的目标位置，再切换项目绑定。</value></data>
@@ -7970,7 +7970,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudEnvironment_Confirmed" xml:space="preserve"><value>已确认</value></data>
   <data name="CloudEnvironment_Pending" xml:space="preserve"><value>待确认</value></data>
   <data name="CloudEnvironment_Status" xml:space="preserve"><value>程序验证：{0}
-新建初始化兼容性（4.2.6）：{1}
+新建初始化兼容性（4.2.10）：{1}
 本机管理所需路径：{2}
 本机启动授权：{3}
 服务地址可达：{4}

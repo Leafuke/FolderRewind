@@ -64,7 +64,7 @@ foreach ($culture in @('en-US','zh-CN')) {
 $english = Join-Path $work 'en-US.msi'
 $chinese = Join-Path $work 'zh-CN.msi'
 $transform = Join-Path $work 'zh-CN.mst'
-$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.0\tools\net472\x64\wix.exe'
+$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.1\tools\net472\x64\wix.exe'
 & $wix msi transform -acceptEula wix7 -t language $english $chinese -out $transform
 if ($LASTEXITCODE) { throw "Language transform build failed: $LASTEXITCODE" }
 $msi = Join-Path $output "$msiName.msi"

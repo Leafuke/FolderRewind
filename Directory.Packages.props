@@ -8,22 +8,31 @@
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageVersion Include="DiffPlex" Version="1.9.0" />
     <PackageVersion Include="H.NotifyIcon.WinUI" Version="2.4.1" />
-    <PackageVersion Include="MSTest.TestAdapter" Version="4.0.2" />
-    <PackageVersion Include="MSTest.TestFramework" Version="4.0.2" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.12" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageVersion Include="MSTest.TestAdapter" Version="4.5.3" />
+    <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Windows.AI.MachineLearning" Version="2.5.96" />
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
-    <PackageVersion Include="Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer" Version="0.7.1" />
+    <PackageVersion Include="Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer" Version="0.8.0" />
     <PackageVersion Include="Microsoft.WindowsAppSDK" Version="$(FolderRewindWindowsAppSdkVersion)" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.AI" Version="2.6.5" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.DWrite" Version="2.6.5" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.ML" Version="2.6.5" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Search" Version="2.6.5" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Widgets" Version="2.6.5" />
-    <PackageVersion Include="NuGet.Versioning" Version="7.9.0" />
-    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.12" />
-    <PackageVersion Include="ValveKeyValue" Version="0.70.0.499" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.AI" Version="$(FolderRewindWindowsAppSdkVersion)" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.DWrite" Version="$(FolderRewindWindowsAppSdkVersion)" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.ML" Version="$(FolderRewindWindowsAppSdkVersion)" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Search" Version="$(FolderRewindWindowsAppSdkVersion)" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Widgets" Version="$(FolderRewindWindowsAppSdkVersion)" />
+    <PackageVersion Include="NuGet.Versioning" Version="8.0.0" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <PackageVersion Include="ValveKeyValue" Version="0.80.0.542" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+  </ItemGroup>
+  <!-- The historical benchmark SDKs used independently versioned components. -->
+  <ItemGroup Condition="'$(FolderRewindHistoricalWindowsAppSdk)' == 'true'">
+    <PackageVersion Update="Microsoft.WindowsAppSDK.DWrite" Version="2.1.0" />
+    <PackageVersion Update="Microsoft.WindowsAppSDK.Widgets" Version="2.0.5" />
+    <PackageVersion Update="Microsoft.WindowsAppSDK.AI" Version="2.2.3" Condition="'$(FolderRewindWindowsAppSdkVersion)' == '2.2.0'" />
+    <PackageVersion Update="Microsoft.WindowsAppSDK.ML;Microsoft.Windows.AI.MachineLearning" Version="2.1.70" Condition="'$(FolderRewindWindowsAppSdkVersion)' == '2.2.0'" />
+    <PackageVersion Update="Microsoft.WindowsAppSDK.AI" Version="2.3.4" Condition="'$(FolderRewindWindowsAppSdkVersion)' == '2.3.1'" />
+    <PackageVersion Update="Microsoft.WindowsAppSDK.ML;Microsoft.Windows.AI.MachineLearning" Version="2.1.74" Condition="'$(FolderRewindWindowsAppSdkVersion)' == '2.3.1'" />
   </ItemGroup>
 </Project>
