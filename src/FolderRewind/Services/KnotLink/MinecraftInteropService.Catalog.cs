@@ -70,17 +70,12 @@ internal sealed partial class MinecraftInteropService
                         .ConfigureAwait(false);
                     var selected = versions.SingleOrDefault(v => v.VersionId == latest.Target?.Version.VersionId)
                         ?? throw new InteropError("stale_ref");
-                    return Entry(selected);
+                    return MinecraftBackupCatalog.CreateEntry(selected);
                 }
-                return Page(body,versions.Select(Entry));
+                return Page(body,versions.Select(MinecraftBackupCatalog.CreateEntry));
             default: throw new InteropError("unsupported_option");
         }
     }
-
-    private static JsonObject Entry(TimelineEntrySummary v) => new() { ["backupRef"] = v.VersionId.Value.ToString("D"),
-        ["label"] = v.FileName ?? v.DisplayName, ["important"] = v.IsPinned, ["createdAt"] = v.CreatedAtUtc.ToString("O"),
-        ["local"] = !v.IsReleased && !v.IsLocalPayloadMissing && v.LocalPath is not null,
-        ["completeness"] = v.CaptureScope == CaptureScope.FullSource ? "complete" : "partial" };
 
     private static JsonObject Page(JsonObject request,IEnumerable<JsonObject> source)
     {
@@ -107,7 +102,7 @@ internal sealed partial class MinecraftInteropService
         while (index < rows.Length && items.Count < limit)
         {
             var bytes = MinecraftWire.Utf8.GetByteCount(MinecraftWire.Encode(rows[index])) + 1;
-            if (used + bytes > MinecraftWire.MaxBytes - 1024)
+            if (used + bytes > MinecraftBackupCatalog.PageBudget)
             {
                 if (items.Count == 0) throw new InteropError("invalid_message");
                 break;
