@@ -77,6 +77,18 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
         && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(root), Path.Combine(active._repository, "transactions"));
     internal static bool IsActiveStaging(string path) => Active.Value?.Journal.Workspaces.Any(workspace =>
         Path.GetFullPath(path).StartsWith(workspace.Location.Container + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) == true;
+    internal static void SecureNewContainer(string path)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Restore workspaces require Windows.");
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        using var current = WindowsIdentity.GetCurrent();
+        var user = current.User ?? throw new IOException("Cannot identify restore workspace owner.");
+        foreach (var identity in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+            security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(path).SetAccessControl(security);
+    }
     internal string CreateStaging(SourceId source)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Restore workspaces require Windows.");
@@ -92,13 +104,7 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
                 KnownObjects = [] };
             Set(index, registration);
             // 容器仅供本次进程用户和 SYSTEM 使用，发布时再恢复目标的权限继承。
-            var security = new DirectorySecurity();
-            security.SetAccessRuleProtection(true, false);
-            var user = WindowsIdentity.GetCurrent().User ?? throw new IOException("Cannot identify restore workspace owner.");
-            foreach (var identity in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
-                security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl,
-                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            new DirectoryInfo(registration.Location.Container).SetAccessControl(security);
+            SecureNewContainer(registration.Location.Container);
             var marker = Path.Combine(registration.Location.Container, "owner.json");
             using (var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {

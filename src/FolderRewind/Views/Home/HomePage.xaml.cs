@@ -1,5 +1,6 @@
 using FolderRewind.Models;
 using FolderRewind.Services;
+using FolderRewind.Services.Plugins;
 using FolderRewind.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -203,7 +204,9 @@ public sealed partial class HomePage : Page
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
-    { ApplySortSelection(); UpdateLayoutBounds(); StartupTimingService.HomeLoaded(); }
+    {
+        ApplySortSelection(); UpdateLayoutBounds(); StartupTimingService.HomeLoaded();
+    }
 
     private void ApplySortSelection()
     {

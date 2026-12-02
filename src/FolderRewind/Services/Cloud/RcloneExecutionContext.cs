@@ -39,6 +39,7 @@ public sealed class RcloneExecutionContext : IDisposable
     public string RevisionEvidence => Convert.ToHexString(_revision);
     public string TargetRevisionEvidence { get; }
     internal bool IsDirectWebDav { get; }
+    internal bool MayUseLocalBackend { get; }
     internal Action? TargetGuard { get; set; }
     private bool _disposed;
     public RcloneExecutionContext(string executable, string configPath, string workingDirectory, string remoteRoot, string taskRoot,
@@ -79,7 +80,9 @@ public sealed class RcloneExecutionContext : IDisposable
             try
             {
                 TargetRevisionEvidence = RcloneCredentialRefresh.TargetRevision(content);
-                IsDirectWebDav = RcloneCredentialRefresh.IsDirectWebDav(content, remoteName);
+                var backend = RcloneCredentialRefresh.BackendType(content, remoteName);
+                IsDirectWebDav = backend == "webdav";
+                MayUseLocalBackend = backend is not ("webdav" or "onedrive" or "s3" or "drive");
                 AllowedTokenSections = RcloneCredentialRefresh.AuthenticationSections(content, remoteName);
             }
             catch (Exception error) { RcloneConnectionDiagnostics.AtStage(error, CredentialFailureStage.ParseConfiguration, ConfigPath); throw; }

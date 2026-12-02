@@ -120,6 +120,11 @@ internal sealed partial class FolderTransferService
             await RecheckOfferAsync(context, offer, token).ConfigureAwait(false);
             var remote = offer.OrdinaryRoot is { } relative ? CloudRemotePath.Append(context.RemoteRoot, relative)
                 : CloudRemotePath.Append(Remote(context, manifest.TransferId), "files");
+            var totalBytes = manifest.TotalBytes;
+            var totalUnits = totalBytes > 0 ? totalBytes : manifest.Entries.Count(entry => !entry.Directory);
+            long completed = 0;
+            reportProgress?.Invoke(0, totalUnits);
+            Action<long>? reportFileBytes = reportProgress is null || totalBytes == 0 ? null : bytes => reportProgress(completed + bytes, totalUnits);
             foreach (var entry in manifest.Entries.OrderBy(e => e.Path, StringComparer.Ordinal))
             {
                 token.ThrowIfCancellationRequested();
@@ -130,16 +135,26 @@ internal sealed partial class FolderTransferService
                     using var existing = File.OpenRead(local);
                     if (entry.Sha256 is not null && existing.Length == entry.Size &&
                         Convert.ToHexString(await SHA256.HashDataAsync(existing, token)).Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        FileCompleted(entry);
                         continue;
+                    }
                     existing.Dispose();
                     File.Delete(local);
                 }
-                await FetchAsync(context, CloudRemotePath.Append(remote, entry.Path), local, entry, token).ConfigureAwait(false);
+                await FetchAsync(context, CloudRemotePath.Append(remote, entry.Path), local, entry, token, reportFileBytes).ConfigureAwait(false);
+                FileCompleted(entry);
             }
             await RecheckOfferAsync(context, offer, token).ConfigureAwait(false);
             await VerifyTreeAsync(lease.PhysicalPath, manifest, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             Save(record, saved with { Ready = true });
+
+            void FileCompleted(FolderTransferEntry entry)
+            {
+                completed += totalBytes > 0 ? entry.Size : 1;
+                reportProgress?.Invoke(completed, totalUnits);
+            }
         }
         WindowsRestoreFileSystem.MoveOwnedNoReplace(stage, final, saved.Stage, parentId, parentId);
     }

@@ -13,6 +13,42 @@ namespace FolderRewind.ViewModels
 {
     public sealed partial class ConfigSettingsDialogViewModel : ViewModelBase
     {
+        public int PublicationMode
+        {
+            get => !_cloud.Enabled ? 0 : _cloud.PublishMetadataOnly ? 1 : 2;
+            set
+            {
+                if (value is < 0 or > 2 || value == PublicationMode) return;
+                if (value > 0 && (!IsVersionHistory || !HasWritableCloud))
+                {
+                    NotificationService.ShowWarning(I18n.GetString("CloudJob_WriteVerificationRequired"));
+                    OnPropertyChanged(nameof(PublicationMode));
+                    return;
+                }
+                _cloud.PublishMetadataOnly = value == 1;
+                _cloud.Enabled = value > 0;
+                RaiseCloudUiProperties();
+            }
+        }
+        public bool HasWritableCloud => _cloud.ConnectionProfileId is not null && _cloud.WritableEvidence.Length > 0 && !_cloud.LegacyConversionRequired;
+        public bool HasReadableCloud => HasWritableCloud || _cloud.ConnectionProfileId is not null && _cloud.ReadableEvidence.Length > 0;
+        public string FolderTransferDirectory
+        {
+            get => _cloud.FolderTransferDirectory;
+            set => _cloud.FolderTransferDirectory = value;
+        }
+        public string CloudLocationDescription
+        {
+            get
+            {
+                var profile = ConfigService.CurrentConfig.CloudConnections.FirstOrDefault(p => p.Id == _cloud.ConnectionProfileId);
+                if (profile is null) return I18n.GetString("ProjectCloud_Unbound");
+                var access = _cloud.WritableEvidence.Length != 0 ? "ProjectCloud_Writable" : _cloud.ReadableEvidence.Length != 0 ? "ProjectCloud_Readable" : "ProjectCloud_Unverified";
+                var suffix = _cloud.RemotePathSuffix;
+                return profile.DisplayName + "  ·  /" + suffix.TrimStart('/') + "  ·  " + I18n.GetString(access);
+            }
+        }
+
         public bool AutoUploadEnabled
         {
             get => _cloud.Enabled;
@@ -48,7 +84,7 @@ namespace FolderRewind.ViewModels
 
         public bool CanUseManualCloudActions => CloudSyncService.CanUseManualCloudActions(_config);
 
-        public bool IsLegacyCustomCommandMode => _cloud.CommandMode == CloudCommandMode.Custom;
+        public bool IsLegacyCustomCommandMode => _cloud.CommandMode == CloudCommandMode.Custom || _cloud.LegacyConversionRequired;
 
         public string CloudRemoteBasePathText => CloudConnectionCatalog.RemoteRoot(ConfigService.CurrentConfig, _config);
 

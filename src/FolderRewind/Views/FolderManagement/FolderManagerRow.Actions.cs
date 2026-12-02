@@ -47,6 +47,13 @@ public sealed partial class FolderManagerRow
             else if (item is MenuFlyoutItem { Tag: "VersionDetails" } details)
                 details.Visibility = ViewModel.IsVersionHistory ? Visibility.Visible : Visibility.Collapsed;
     }
+    private void OnManagedUpload(object sender, RoutedEventArgs e) => OpenManagedFolder(sender, true);
+    private void OnManagedDownload(object sender, RoutedEventArgs e) => OpenManagedFolder(sender, false);
+    private void OpenManagedFolder(object sender, bool upload)
+    {
+        if (GetActionFolder(sender) is { } folder && ViewModel.CurrentConfig is { } config)
+            NavigationService.NavigateTo("ManagedCloudFolder", new ManagedCloudFolderRequest(config.Id, folder.Id, upload));
+    }
     private void OnSpatialPreviewClick(object sender, RoutedEventArgs e)
     {
         if (GetActionFolder(sender) is { } folder && ViewModel.CurrentConfig is { } config

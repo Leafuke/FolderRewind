@@ -17,7 +17,7 @@ using Microsoft.UI.Xaml.Automation;
 
 namespace FolderRewind.Services;
 
-internal enum ConfigSettingsAction { Browse, OpenDestination, OpenConfigFolder, OpenConfigFile, SaveAsTemplate, OpenCloudSync, CleanNow, CleanupReport, InspectBackupRoot, MoveBackupRoot }
+internal enum ConfigSettingsAction { Browse, OpenDestination, OpenConfigFolder, OpenConfigFile, SaveAsTemplate, CleanNow, CleanupReport, InspectBackupRoot, MoveBackupRoot }
 
 internal interface IConfigSettingsActions
 {
@@ -43,7 +43,6 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
         ConfigSettingsAction.OpenConfigFolder => OpenConfigFolderAsync(),
         ConfigSettingsAction.OpenConfigFile => OpenConfigFileAsync(),
         ConfigSettingsAction.SaveAsTemplate => SaveAsTemplateAsync(),
-        ConfigSettingsAction.OpenCloudSync => OpenCloudSyncAsync(),
         ConfigSettingsAction.CleanNow => OpenCleanupAsync(false),
         ConfigSettingsAction.CleanupReport => OpenCleanupAsync(true),
         ConfigSettingsAction.InspectBackupRoot => InspectBackupRootAsync(),
@@ -195,16 +194,5 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
                 MainWindowService.GetXamlRoot() ?? XamlRoot, cancellationToken: _token);
         }
 
-    }
-    private async Task OpenCloudSyncAsync()
-    {
-
-        var dialog = new ConfigCloudSyncDialog(Config)
-        {
-            XamlRoot = MainWindowService.GetXamlRoot() ?? XamlRoot
-        };
-
-        await AppDialogService.Default.ShowCustomAsync(dialog, XamlRoot, _token);
-        ViewModel.RefreshCloudUi();
     }
 }

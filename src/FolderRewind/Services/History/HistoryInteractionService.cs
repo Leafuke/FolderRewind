@@ -180,20 +180,6 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
         return path;
     });
 
-    public Task OpenCloudSyncAsync(string configId, CancellationToken cancellationToken = default)
-        => UiDispatcherService.RunOnUiAsync(async () =>
-    {
-        var config = ConfigService.CurrentConfig?.BackupConfigs
-            .FirstOrDefault(item => string.Equals(item.Id, configId, StringComparison.OrdinalIgnoreCase));
-        if (config is null)
-        {
-            return;
-        }
-
-        var dialog = new ConfigCloudSyncDialog(config);
-        await AppDialogService.Default.ShowCustomAsync(dialog, GetXamlRoot(), cancellationToken);
-    });
-
     public void Notify(HistoryNotificationKind kind, string message)
     {
         switch (kind)

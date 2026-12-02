@@ -48,7 +48,7 @@ namespace FolderRewind.Models
         [JsonIgnore] public bool IsSourceBackup { get; init; }
         [JsonIgnore] public bool IsBackupRun { get; init; }
         [JsonIgnore] public string BackupRunScope { get; init; } = string.Empty;
-        [JsonIgnore] internal System.DateTimeOffset StartedAt { get; } = System.DateTimeOffset.UtcNow;
+        [JsonIgnore] internal System.DateTimeOffset StartedAt { get; init; } = System.DateTimeOffset.UtcNow;
         [JsonIgnore] internal bool CaptureCleanupFailed { get; set; }
         private BackupRunStage _backupRunStage;
         [JsonIgnore] internal BackupRunStage BackupRunStage
@@ -76,6 +76,13 @@ namespace FolderRewind.Models
         [JsonIgnore] public string? ConfigId { get; init; }
         [JsonIgnore] public string? FolderId { get; init; }
         [JsonIgnore] public string? JobId { get; init; }
+        [JsonIgnore] public bool HasCloudJob => Kind == BackupTaskKind.Cloud && JobId is not null;
+        private bool _canCancelFolderTransfer;
+        [JsonIgnore] public bool CanCancelFolderTransfer
+        {
+            get => _canCancelFolderTransfer;
+            internal set => SetProperty(ref _canCancelFolderTransfer, value);
+        }
         private string _folderName = string.Empty;
         private double _progress;
         private string _status = string.Empty;

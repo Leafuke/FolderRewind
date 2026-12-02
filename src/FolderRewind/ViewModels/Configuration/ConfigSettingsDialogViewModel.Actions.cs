@@ -56,6 +56,8 @@ public sealed partial class ConfigSettingsDialogViewModel
 
     private string? ValidateForSave()
     {
+        try { FolderTransferService.OrdinaryPath("check:", FolderTransferDirectory); }
+        catch (Exception) { return I18n.GetString("ProjectCloud_InvalidDirectory"); }
         RefreshSemanticAvailability();
         if (IsVersionHistory && ExperimentalSemanticBackupEnabled && _semanticUnavailableReason is not null)
             return I18n.GetString(_semanticUnavailableReason);

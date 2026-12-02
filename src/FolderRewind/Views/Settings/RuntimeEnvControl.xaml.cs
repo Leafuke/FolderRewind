@@ -51,7 +51,6 @@ namespace FolderRewind.Views.Settings
 
         public SettingsPageViewModel ViewModel { get; private set; } = null!;
         private void OnOpenCloudConnections(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("CloudConnections");
-        private void OnOpenFolderTransfer(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("FolderTransfer");
         public void ShowOpenList()
         {
             EnsureSection(EnvironmentSection, SettingsSection.Runtime);

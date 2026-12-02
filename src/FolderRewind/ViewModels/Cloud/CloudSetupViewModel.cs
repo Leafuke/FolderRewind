@@ -22,7 +22,14 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
 {
     private readonly CloudSetupSaveSession _saveSession = new();
     private readonly CloudSetupCoordinator _saveCoordinator;
-    public CloudSetupViewModel() => _saveCoordinator = new(new CloudSetupPersistence(ValidateReauthenticationBindings));
+    public CloudSetupViewModel() : this(null) { }
+    internal CloudSetupViewModel(CloudSettings? draft)
+    {
+        IsDraftLocationPicker = draft is not null;
+        _saveCoordinator = new(new CloudSetupPersistence(ValidateReauthenticationBindings, draft));
+    }
+    internal bool IsDraftLocationPicker { get; }
+    internal bool IsPersistentConnection => _manageConnection || IsDraftLocationPicker;
     internal CloudSetupSaveResult? LastSaveResult { get; private set; }
     private BackupConfig? _config;
     private bool _manageConnection;
@@ -261,7 +268,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
             _saved = false;
             ReportConnectionFailure(error);
         }
-        await RefreshJobsAsync(token);
+        if (!IsDraftLocationPicker && _config.StorageMode == BackupStorageMode.VersionHistory) await RefreshJobsAsync(token);
     }
     private void Invalidate(bool cancelCurrent = true)
     {

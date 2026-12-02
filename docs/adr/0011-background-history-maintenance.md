@@ -10,4 +10,8 @@ One maintenance execution runs globally, under its configuration operation lease
 
 Pending maintenance is visible separately from backup results and does not count as an executing task. Shutdown stops the worker and waits for active foreground leases; waiting or paused demand persists. Repeated failures stop automatic attempts and remain visible as needing attention. Device-local scheduling records and display reports never authorize deletion; existing History, Catalog, ownership and integrity evidence remain authoritative.
 
+A source group contains sources that share a registered path or a representation dependency. A confirmed local fault is reported once per incident. Each group retries independently after one and five minutes. After a third failure it waits for a relevant change, project reopen, or explicit retry. Uncertain project-wide protection blocks the project. A metadata-only publication holds no local payloads.
+
+When a retained Native version depends on several objects, the reclamation journal binds its registered root and reachable ledger facts to verified payload and envelope digests. Pending journals protect these objects during Native orphan collection. Recovery verifies the binding before reclaiming fallback files.
+
 This deliberately trades immediate count convergence for predictable backup completion and lower foreground contention. A future automatic compactor needs its own resumable preparation and resource policy; moving the old synchronous rewrite into an unbounded Task.Run is insufficient.

@@ -5156,6 +5156,9 @@ This updates the folder’s backup scope and restores the project’s backup fil
   <data name="MiniWindow_CommentBox.AutomationProperties.Name" xml:space="preserve"><value>Backup note</value></data>
   <data name="MiniWindow_OpenCommentPanel" xml:space="preserve"><value>Open backup note</value></data>
   <data name="MiniWindow_CloseCommentPanel" xml:space="preserve"><value>Close backup note</value></data>
+  <data name="MiniWindow_Background.Text" xml:space="preserve"><value>Background</value></data>
+  <data name="MiniWindow_BackgroundTransparent.Text" xml:space="preserve"><value>Transparent</value></data>
+  <data name="MiniWindow_BackgroundFrosted.Text" xml:space="preserve"><value>Frosted</value></data>
   <data name="HomePage_NewConfigButton.AutomationProperties.Name" xml:space="preserve"><value>Create backup project</value></data>
   <data name="HistoryPage_BranchCheckoutButton.AutomationProperties.Name" xml:space="preserve"><value>Check out selected branch</value></data>
   <data name="HistoryPage_BranchMoreActions.AutomationProperties.Name" xml:space="preserve"><value>More branch actions</value></data>
@@ -8757,4 +8760,93 @@ Effective bounds {1}</value></data>
   <data name="MinecraftRegionBackup_ResetTitle" xml:space="preserve"><value>Minecraft backup selections reset</value></data>
   <data name="MinecraftRegionBackup_ResetMessage" xml:space="preserve"><value>The upgrade cleared old selections for {0}. Future backups use the full scope with file rules applied and may include more files. To back up selected regions, enable Selected Minecraft regions in Project Settings, then choose Select backup area on map from the world card’s more options menu.</value></data>
   <data name="MinecraftRegionBackup_OpenProject" xml:space="preserve"><value>Open project</value></data>
+  <data name="ManagedFolder_PathConflict" xml:space="preserve"><value>File type or name casing conflicts at {0}.</value></data>
+  <data name="ManagedFolder_Changed" xml:space="preserve"><value>The destination or remote files changed. Review the differences again.</value></data>
+  <data name="ManagedFolder_UploadMenu.Text" xml:space="preserve"><value>Upload current folder…</value></data>
+  <data name="ManagedFolder_DownloadMenu.Text" xml:space="preserve"><value>Download to current folder…</value></data>
+  <data name="ProjectCloud_Unbound" xml:space="preserve"><value>No cloud location selected</value></data>
+  <data name="ProjectCloud_InvalidDirectory" xml:space="preserve"><value>Enter a relative cloud directory, such as Folder copies.</value></data>
+  <data name="ProjectCloud_OpenSettings.Text" xml:space="preserve"><value>Cloud storage settings</value></data>
+  <data name="ProjectCloud_Location.Text" xml:space="preserve"><value>Storage location</value></data>
+  <data name="ProjectCloud_Choose.Content" xml:space="preserve"><value>Choose location…</value></data>
+  <data name="ProjectCloud_FolderPath.Header" xml:space="preserve"><value>Folder copies directory</value></data>
+  <data name="ProjectCloud_FolderPath.Description" xml:space="preserve"><value>Default directory for folders uploaded from Manage.</value></data>
+  <data name="ProjectCloud_DirectoryInput.AutomationProperties.Name" xml:space="preserve"><value>Folder copies directory</value></data>
+  <data name="ProjectCloud_History.Text" xml:space="preserve"><value>Backup history</value></data>
+  <data name="ProjectCloud_AfterBackup.Header" xml:space="preserve"><value>After each backup</value></data>
+  <data name="ProjectCloud_ModeInput.AutomationProperties.Name" xml:space="preserve"><value>Cloud action after backup</value></data>
+  <data name="ProjectCloud_Portable.Header" xml:space="preserve"><value>Project settings saved with history</value></data>
+  <data name="ProjectCloud_Timeout.Header" xml:space="preserve"><value>Command timeout (seconds)</value></data>
+  <data name="ProjectCloud_Retries.Header" xml:space="preserve"><value>Retry count</value></data>
+  <data name="ProjectCloud_InitTitle" xml:space="preserve"><value>Create backup history at this location?</value></data>
+  <data name="ProjectCloud_InitCanceled" xml:space="preserve"><value>Your edits are still here. Create the cloud history to enable automatic uploads.</value></data>
+  <data name="ProjectCloud_NewReadOnly.Content" xml:space="preserve"><value>Add a read-only connection…</value></data>
+  <data name="ProjectCloud_LocationDialog" xml:space="preserve"><value>Choose a cloud location for this project</value></data>
+  <data name="ProjectCloud_CredentialHint" xml:space="preserve"><value>Connection credentials are saved on this PC. Save the project settings to use the selected location.</value></data>
+  <data name="ProjectCloud_Use" xml:space="preserve"><value>Use location</value></data>
+  <data name="ProjectCloud_MoreConnections" xml:space="preserve"><value>Add or edit connection…</value></data>
+  <data name="ProjectCloud_ReadOnly" xml:space="preserve"><value>Read from this location only</value></data>
+  <data name="ManagedFolder_UploadTitle" xml:space="preserve"><value>Upload current folder</value></data>
+  <data name="ManagedFolder_DownloadTitle" xml:space="preserve"><value>Download folder</value></data>
+  <data name="ManagedFolder_Target.Header" xml:space="preserve"><value>Cloud location</value></data>
+  <data name="ManagedFolder_Directory.Header" xml:space="preserve"><value>Directory within cloud location</value></data>
+  <data name="ManagedFolder_Destination.Header" xml:space="preserve"><value>Download to</value></data>
+  <data name="ManagedFolder_Current.Content" xml:space="preserve"><value>Current folder</value></data>
+  <data name="ManagedFolder_New.Content" xml:space="preserve"><value>New folder</value></data>
+  <data name="ManagedFolder_PickParent.Content" xml:space="preserve"><value>Choose parent directory…</value></data>
+  <data name="ManagedFolder_NewName.Header" xml:space="preserve"><value>New folder name</value></data>
+  <data name="ProjectCloud_OpenLocation.Content" xml:space="preserve"><value>Choose or verify a cloud location…</value></data>
+  <data name="ManagedFolder_Preview.Content" xml:space="preserve"><value>Preview download</value></data>
+  <data name="ManagedFolder_Upload" xml:space="preserve"><value>Upload</value></data>
+  <data name="ManagedFolder_Download" xml:space="preserve"><value>Download</value></data>
+  <data name="ManagedFolder_RemotePath" xml:space="preserve"><value>Upload to {0}</value></data>
+  <data name="ManagedFolder_PathPair" xml:space="preserve"><value>Cloud  {0}
+This PC  {1}</value></data>
+  <data name="ManagedFolder_Overwrite" xml:space="preserve"><value>Uploads the entire folder. Matching cloud files will be overwritten. Files found only in the cloud will be kept.</value></data>
+  <data name="ManagedFolder_NeedLocation" xml:space="preserve"><value>Choose a cloud location with the required access.</value></data>
+  <data name="ManagedFolder_Diff" xml:space="preserve"><value>Add {0} files, replace {1} files, and keep {2} local-only files.</value></data>
+  <data name="ManagedFolder_PlainFiles" xml:space="preserve"><value>This transfer uses the original, unencrypted files.</value></data>
+  <data name="ManagedFolder_Password" xml:space="preserve"><value>The project password is incorrect.</value></data>
+  <data name="ManagedFolder_Working" xml:space="preserve"><value>Working on files…</value></data>
+  <data name="ManagedFolder_CancelTransfer.Content" xml:space="preserve"><value>Cancel transfer</value></data>
+  <data name="ManagedFolder_Canceling" xml:space="preserve"><value>Canceling transfer…</value></data>
+  <data name="ManagedFolder_Uploaded" xml:space="preserve"><value>Folder uploaded.</value></data>
+  <data name="ManagedFolder_Downloaded" xml:space="preserve"><value>Folder downloaded.</value></data>
+  <data name="HistoryCloud_Menu.Text" xml:space="preserve"><value>Cloud history</value></data>
+  <data name="HistoryCloud_Pull.Text" xml:space="preserve"><value>Get history from cloud</value></data>
+  <data name="HistoryCloud_Catalog.Text" xml:space="preserve"><value>Publish version catalog…</value></data>
+  <data name="HistoryCloud_TwoWay.Text" xml:space="preserve"><value>Sync history both ways…</value></data>
+  <data name="HistoryCloud_Backfill.Text" xml:space="preserve"><value>Upload existing backups…</value></data>
+  <data name="HistoryCloud_TwoWayConfirm" xml:space="preserve"><value>Exchange missing version records with {0}. Your current folder stays as it is.</value></data>
+  <data name="HistoryCloud_UploadTitle" xml:space="preserve"><value>Upload backup versions</value></data>
+  <data name="HistoryCloud_Queued" xml:space="preserve"><value>Queued {0} upload tasks. See Backup tasks for progress.</value></data>
+  <data name="CloudTask_Open.Content" xml:space="preserve"><value>View task</value></data>
+  <data name="CloudTask_Catalog" xml:space="preserve"><value>Publish version catalog</value></data>
+  <data name="CloudTask_Backup" xml:space="preserve"><value>Upload backup</value></data>
+  <data name="CloudTask_Handoff" xml:space="preserve"><value>World handoff</value></data>
+  <data name="CloudTask_Interrupted" xml:space="preserve"><value>Transfer interrupted</value></data>
+  <data name="CloudTask_Unreadable" xml:space="preserve"><value>Could not read the cloud task records on this PC.</value></data>
+  <data name="CloudTask_ReviewAgain" xml:space="preserve"><value>Review transfer again</value></data>
+  <data name="CloudTask_Debug" xml:space="preserve"><value>Technical details</value></data>
+  <data name="CloudTask_Retry" xml:space="preserve"><value>Retry this task</value></data>
+  <data name="CloudTask_Abandon" xml:space="preserve"><value>Abandon this task…</value></data>
+  <data name="CloudTask_Cancel" xml:space="preserve"><value>Stop this task</value></data>
+  <data name="DeliveryTools_Title.Text" xml:space="preserve"><value>Folder delivery</value></data>
+  <data name="DeliveryTools_Hint.Text" xml:space="preserve"><value>Send a standalone folder, or receive files in a new directory.</value></data>
+  <data name="Delivery_Send.Text" xml:space="preserve"><value>Send</value></data>
+  <data name="Delivery_Receive.Text" xml:space="preserve"><value>Receive</value></data>
+  <data name="CloudRecovery_Find.Text" xml:space="preserve"><value>Choose a cloud project</value></data>
+  <data name="CloudRecovery_GetFiles.Text" xml:space="preserve"><value>Restore a backup to a new directory</value></data>
+  <data name="ProjectCloud_SettingsButton.Content" xml:space="preserve"><value>Project cloud settings</value></data>
+  <data name="ManagedFolder_ExistingPassword" xml:space="preserve"><value>Enter this project's existing backup password</value></data>
+  <data name="ConnectionLibrary_Add.Content" xml:space="preserve"><value>Add connection</value></data>
+  <data name="ConnectionLibrary_Shared.Text" xml:space="preserve"><value>Shared connection</value></data>
+  <data name="ConnectionLibrary_ReadOnly.Text" xml:space="preserve"><value>Read-only shared connection</value></data>
+  <data name="ConnectionLibrary_Project.Text" xml:space="preserve"><value>For one project…</value></data>
+  <data name="ConnectionLibrary_ChooseProject" xml:space="preserve"><value>Choose the project for this connection</value></data>
+  <data name="ProjectCloud_Writable" xml:space="preserve"><value>Read and write</value></data>
+  <data name="ProjectCloud_Readable" xml:space="preserve"><value>Read only</value></data>
+  <data name="ProjectCloud_Unverified" xml:space="preserve"><value>Verification needed</value></data>
+  <data name="ProjectCloud_Legacy.Message" xml:space="preserve"><value>This project uses a legacy upload command. Choose and verify a location, then save the project settings.</value></data>
+  <data name="ProjectCloud_SaveBeforeRepair" xml:space="preserve"><value>Save or discard your project edits before repairing task records.</value></data>
 </root>

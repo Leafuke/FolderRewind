@@ -23,6 +23,7 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryService.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferManifest.cs" Link="Host/Services/Cloud/FolderTransferManifest.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.cs" Link="Host/Services/Cloud/FolderTransferService.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.Managed.cs" Link="Host/Services/Cloud/FolderTransferService.Managed.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.Receive.cs" Link="Host/Services/Cloud/FolderTransferService.Receive.cs" />
     <Compile Include="../../src/FolderRewind/Services/Notifications/NotificationCorrelation.cs" Link="Host/Services/Notifications/NotificationCorrelation.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/DraftFileGeneration.cs" Link="Host/Services/Common/DraftFileGeneration.cs" />

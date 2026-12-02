@@ -35,6 +35,8 @@ public sealed partial class CloudSetupPage : Page
                 return;
             }
             _session = CloudWizardSessions.Get(options); var vm = _session.ViewModel;
+            vm.RecoveryMode = options.ReadOnlyAccess || options.ProfileId is not null &&
+                CloudConnectionNavigationPolicy.FindProfile(ConfigService.CurrentConfig.CloudConnections, options.ProfileId)?.Access == CloudConnectionAccess.VerifiedReadable;
             vm.PropertyChanged += OnChanged;
             if (!_session.Initialized)
             {
@@ -119,21 +121,24 @@ public sealed partial class CloudSetupPage : Page
         FixLocalBackupFolder.Visibility = vm.CanOpenLocalBindingRepair ? Visibility.Visible : Visibility.Collapsed;
         FixLocalBackupFolder.IsEnabled = vm.CanEdit;
         ChooseVersion.Visibility = vm.IsProject ? Visibility.Visible : Visibility.Collapsed;
-        OpenProject.Visibility = vm.IsProject ? Visibility.Collapsed : Visibility.Visible;
-        ResultText.Text = vm.CurrentConnectionSummary + "\n" + vm.LocationSummary + "\n"
-            + (vm.IsProject ? vm.AutomaticSummary + "\n" + vm.CopySummary + "\n" + vm.ManualJobStatus + "\n" : "") + vm.Message;
+        OpenProject.Visibility = vm.IsProject ? Visibility.Visible : Visibility.Collapsed;
+        ResultText.Text = vm.CurrentConnectionSummary + "\n" + vm.LocationSummary;
     }
     private void OnFixLocalBackupFolder(object sender, RoutedEventArgs e)
     {
         if (_session?.ViewModel is not { } vm || vm.BeginLocalBindingRepair() is not { } request) return;
         if (!NavigationService.NavigateTo("ConfigSettings", request)) vm.CancelLocalBindingRepair();
     }
+    private void OnVersionHistory(object sender, RoutedEventArgs e)
+    {
+        if (_session is { } session) NavigationService.NavigateTo("History", ManagerNavigationParameter.ForConfig(session.ViewModel.ProjectId));
+    }
     private void OnProject(object sender, RoutedEventArgs e)
     {
         if (_session is null) return;
         var id = _session.ViewModel.ProjectId;
         if (id.Length == 0) NavigationService.NavigateTo("CloudConnections");
-        else NavigationService.NavigateTo("CloudProject", new CloudSetupNavigationParameter(id, Intent: CloudSetupIntent.ProjectStatus));
+        else NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(id, "Cloud"));
     }
     private void OnFinish(object sender, RoutedEventArgs e)
     {

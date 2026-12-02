@@ -70,8 +70,8 @@ public sealed partial class CloudConnectionEditor : UserControl
         AdvancedPath.Visibility = AdvancedPathHelp.Visibility = Show(method == 2);
         RelativePath.Visibility = Show(method != 2);
         RelativePath.IsEnabled = ViewModel.CanEditConnection;
-        ConfirmPanel.Visibility = Show(step == 4); ProfileFields.Visibility = Show(!ViewModel.RecoveryMode && ViewModel.CanEditProfile);
-        UploadChoices.Visibility = Show(!ViewModel.RecoveryMode && ViewModel.IsProject);
+        ConfirmPanel.Visibility = Show(step == 4); ProfileFields.Visibility = Show((!ViewModel.RecoveryMode || ViewModel.IsPersistentConnection) && ViewModel.CanEditProfile);
+        UploadChoices.Visibility = Show(!ViewModel.IsDraftLocationPicker && !ViewModel.RecoveryMode && ViewModel.IsProject);
         UploadVersion.Visibility = Show(ViewModel.RequestFirstUpload);
         NoVersions.Visibility = Show(ViewModel.RequestFirstUpload && !ViewModel.IsBusy && ViewModel.Versions.Count == 0);
         Advanced.Visibility = Show(step is 2 or 3 && method == 2);

@@ -32,6 +32,31 @@ public static partial class CloudSyncService
         return target;
     }
 
+    internal static async Task<bool> PrepareDraftRepositoryAsync(BackupConfig pending, CloudJobTarget expected, bool initialize, CancellationToken token)
+    {
+        void Validate()
+        {
+            var live = ConfigService.CurrentConfig.BackupConfigs.SingleOrDefault(c => c.Id == pending.Id);
+            if (live is null || live.ConfigRevision != pending.ConfigRevision || RequirePublicationTarget(pending) != expected)
+                throw new InvalidOperationException(I18n.GetString("CloudJob_TargetChanged"));
+        }
+        Validate();
+        var project = await PrepareConnectionAsync(pending, token);
+        using var dependency = await AcquireHistoryDependencyAsync(pending, token);
+        using var context = CreateBoundConnection(project) ?? throw new InvalidOperationException(I18n.GetString("CloudSetup_ExplicitConfigRequired"));
+        context.TargetGuard = Validate;
+        var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(pending.Id, token);
+        var transport = new RcloneNativeHistoryTransport(context, project.Cloud.TimeoutSeconds);
+        var publication = new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav);
+        async Task<IReadOnlyList<PackId>> List(CancellationToken ct)
+        {
+            try { return await transport.ListPacksAsync(runtime.ConfigId, ct); }
+            catch (RcloneProcessException ex) when (ex.ExitCode is 3 or 4) { return []; }
+        }
+        if (!initialize) return await publication.NeedsInitializationAsync(expected, List, token);
+        await publication.PrepareConfirmedAsync(expected, List, true, token);
+        return false;
+    }
     private static BackupConfig RecheckPublicationTarget(CloudJobTarget expected)
     {
         if (!IsFrozenTargetCurrent(expected, out var current) || current is null)
@@ -45,10 +70,10 @@ public static partial class CloudSyncService
     internal static Task<bool> NeedsPublicationInitializationAsync(CloudJobTarget expected, CancellationToken token)
         => CheckPublicationTargetAsync(expected, TargetAction.Inspect, token);
 
-    internal static Task PreparePublicationTargetAsync(CloudJobTarget expected, bool allowCreate, CancellationToken token)
-        => CheckPublicationTargetAsync(expected, allowCreate ? TargetAction.Initialize : TargetAction.PrepareExisting, token);
+    internal static Task PreparePublicationTargetAsync(CloudJobTarget expected, bool allowCreate, CancellationToken token, bool resumeBlockedJobs = true)
+        => CheckPublicationTargetAsync(expected, allowCreate ? TargetAction.Initialize : TargetAction.PrepareExisting, token, resumeBlockedJobs);
 
-    private static async Task<bool> CheckPublicationTargetAsync(CloudJobTarget expected, TargetAction action, CancellationToken token)
+    private static async Task<bool> CheckPublicationTargetAsync(CloudJobTarget expected, TargetAction action, CancellationToken token, bool resumeBlockedJobs = true)
     {
         await CommandSemaphore.WaitAsync(token).ConfigureAwait(false);
         try
@@ -68,6 +93,7 @@ public static partial class CloudSyncService
             }
             if (action == TargetAction.Inspect) return await publication.NeedsInitializationAsync(expected, ListPacks, token).ConfigureAwait(false);
             await publication.PrepareConfirmedAsync(expected, ListPacks, action == TargetAction.Initialize, token).ConfigureAwait(false);
+            if (!resumeBlockedJobs) return false;
             await using (var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false))
             {
                 RecheckPublicationTarget(expected);

@@ -668,16 +668,8 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             suppressed: true).ConfigureAwait(false);
         return true;
     }
-    public async Task<bool> UploadToCloudAsync(NativeHistoryVersionViewItem item)
-    {
-        if (_currentConfig is null
-            || item.RepresentationId is not { } representationId
-            || string.IsNullOrWhiteSpace(item.LocalPath)) return false;
-        return await CloudSyncService.UploadRepresentationAsync(
-            _currentConfig,
-            representationId,
-            item.LocalPath).ConfigureAwait(false);
-    }
+    public Task<bool> UploadToCloudAsync(NativeHistoryVersionViewItem item) => _currentConfig is null
+        ? Task.FromResult(false) : PublishSelectedAsync(_currentConfig, item.VersionId, default);
     public async Task<HistoryRestoreResult?> RestoreVersionAsync(
         NativeHistoryVersionViewItem item,
         BackupService.RestoreMode mode)
@@ -1304,7 +1296,7 @@ public sealed class NativeHistoryVersionViewItem(
         .Where(name => !string.IsNullOrWhiteSpace(name)));
     public bool HasBranchDisplay => BranchDisplay.Length > 0;
     public string CloudStatusText => HasCloudCopy ? I18n.GetString("History_CloudStatus_CloudAvailable") : string.Empty;
-    public bool CanUploadToCloud => RepresentationId is not null && HasLocalFile && !HasCloudCopy;
+    public bool CanUploadToCloud => RepresentationId is not null && HasLocalFile;
     public bool CanDownloadFromCloud => RepresentationId is not null && HasCloudCopy && !HasLocalFile;
     public string CloudActionHintText => ReadinessText;
     public string DownloadFromCloudHintText => ReadinessText;

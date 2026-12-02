@@ -83,6 +83,10 @@
                         <MenuFlyoutItem x:Uid="SpatialWorkspace_OpenScope" AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerSpatialScope}" Tag="SpatialScope" Click="OnSpatialScopeClick"/>
                         <MenuFlyoutItem x:Uid="MinecraftRegionBackup_Clear" Tag="ClearMinecraftRegion" Click="OnClearMinecraftRegionClick" Visibility="Collapsed"
                                         AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerClearMinecraftRegion}"/>
+                        <MenuFlyoutItem x:Uid="ManagedFolder_UploadMenu" Icon="Upload" Click="OnManagedUpload"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=SourceUploadFolder}"/>
+                        <MenuFlyoutItem x:Uid="ManagedFolder_DownloadMenu" Icon="Download" Click="OnManagedDownload"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=SourceDownloadFolder}"/>
                         <MenuFlyoutItem Tag="Browse" x:Uid="FolderManager_OpenFolder" Icon="Folder"
                                         AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerOpenFolder}"
                                         Click="OnOpenFolderClick"/>

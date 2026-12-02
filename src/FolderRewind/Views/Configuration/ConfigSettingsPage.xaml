@@ -41,7 +41,7 @@
                         </SelectorBarItem>
                     <SelectorBarItem AutomationProperties.AutomationId="ConfigSettingsTabAutomation" x:Uid="SettingsProject_TabAutomation" Tag="Automation">
                         </SelectorBarItem>
-                    <SelectorBarItem AutomationProperties.AutomationId="ConfigSettingsTabCloud" x:Uid="SettingsProject_TabCloud" Tag="Cloud" Visibility="{x:Bind ViewModel.IsVersionHistory, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                    <SelectorBarItem AutomationProperties.AutomationId="ConfigSettingsTabCloud" x:Uid="SettingsProject_TabCloud" Tag="Cloud">
                         </SelectorBarItem>
                     <SelectorBarItem AutomationProperties.AutomationId="ConfigSettingsTabFilter" x:Uid="SettingsProject_TabFilter" Tag="Filter">
                         </SelectorBarItem>
@@ -544,68 +544,51 @@
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
-        <!-- 5. 云上传 -->
-        <ScrollViewer x:Name="CloudTabScrollViewer" x:Load="False" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="4" Padding="0,8,0,16" HorizontalAlignment="Stretch">
-                <settings:SettingsCard x:Uid="CloudConnections_ProjectBinding" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="{x:Bind ViewModel.CloudRemoteBasePathText, Mode=OneWay}" TextWrapping="Wrap"/>
-                        <TextBlock x:Uid="CloudConnections_LocationBoundary" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock x:Uid="CloudConnection_LegacyNotice" Visibility="{x:Bind ViewModel.IsLegacyCustomCommandMode, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}" TextWrapping="Wrap"/>
-                        <Button x:Uid="MigrationWizard_ReviewCloudPermissions" Click="OnContinueProjectMigration" HorizontalAlignment="Left" AutomationProperties.AutomationId="ProjectSettingsMigrationPermissions"/>
+        <ScrollViewer x:Name="CloudTabScrollViewer" x:Load="False" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" HorizontalScrollBarVisibility="Disabled">
+            <Grid Padding="0,8,0,16">
+                <StackPanel x:Name="CloudSettingsSections" Spacing="16">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Uid="ProjectCloud_Location" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,0,0,4"/>
+                        <settings:SettingsCard x:Uid="CloudConnections_ProjectBinding" Description="{x:Bind ViewModel.CloudLocationDescription, Mode=OneWay}" SizeChanged="OnSettingCardSizeChanged">
+                            <settings:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE753;"/></settings:SettingsCard.HeaderIcon>
+                            <Button x:Uid="ProjectCloud_Choose" Click="OnCloudSetup" AutomationProperties.AutomationId="ProjectSettingsCloudSetup"/>
+                        </settings:SettingsCard>
+                        <InfoBar x:Uid="ProjectCloud_Legacy" IsOpen="{x:Bind ViewModel.IsLegacyCustomCommandMode, Mode=OneWay}" IsClosable="False" Severity="Warning"/>
+                        <settings:SettingsCard x:Uid="ProjectCloud_FolderPath" SizeChanged="OnSettingCardSizeChanged">
+                            <settings:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8B7;"/></settings:SettingsCard.HeaderIcon>
+                            <TextBox Text="{x:Bind ViewModel.FolderTransferDirectory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="165" MaxWidth="320" AutomationProperties.AutomationId="ProjectCloudFolderDirectory" x:Uid="ProjectCloud_DirectoryInput"/>
+                        </settings:SettingsCard>
                     </StackPanel>
-                </settings:SettingsCard>
-                <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" x:Uid="SettingsCard_ConfigSettingsDialog_CloudSyncSection">
-                    <StackPanel Spacing="8">
-                        <Button x:Uid="CloudSetup_Open" Click="OnCloudSetup" AutomationProperties.AutomationId="ProjectSettingsCloudSetup"/>
-                        <TextBlock Text="{x:Bind ViewModel.CloudManualSyncHint, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <StackPanel Grid.Column="1" Spacing="4">
-                                <TextBlock x:Uid="ConfigSettingsDialog_CloudGuideTip" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                <HyperlinkButton x:Uid="ConfigSettingsDialog_CloudGuideOpen" HorizontalAlignment="Left" Padding="0" Click="OnOpenCloudGuideClick"/>
-                            </StackPanel>
-                        </Grid>
-                        <Button AutomationProperties.LabeledBy="{Binding ElementName=CloudSyncActionText}" Click="OnOpenCloudSyncClick" HorizontalAlignment="Left" IsEnabled="{x:Bind ViewModel.CanUseManualCloudActions, Mode=OneWay}" AutomationProperties.AutomationId="ProjectSettingsControl282">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon Glyph=""/>
-                                <TextBlock x:Name="CloudSyncActionText" x:Uid="ConfigSettingsDialog_CloudSyncOpenText"/>
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </settings:SettingsCard>
-                <settings:SettingsCard x:Uid="SettingsCard_ConfigSettingsDialog_CloudEnabled" ContentAlignment="Right" HorizontalContentAlignment="Stretch" SizeChanged="OnSettingCardSizeChanged">
-                    <ToggleSwitch x:Uid="ConfigSettingsDialog_CloudEnabled_CardInput" IsOn="{x:Bind ViewModel.AutoUploadEnabled, Mode=TwoWay}" AutomationProperties.AutomationId="ConfigSettingsDialog_CloudEnabled"/>
-                </settings:SettingsCard>
-                <settings:SettingsCard x:Uid="SettingsCard_ConfigSettingsDialog_CloudVerifyAfterUpload" ContentAlignment="Right" HorizontalContentAlignment="Stretch" SizeChanged="OnSettingCardSizeChanged">
-                    <ToggleSwitch x:Uid="ConfigSettingsDialog_CloudVerifyAfterUpload_CardInput" IsOn="{x:Bind ViewModel.CloudVerifyAfterUpload, Mode=TwoWay}" AutomationProperties.AutomationId="ConfigSettingsDialog_CloudVerifyAfterUpload"/>
-                </settings:SettingsCard>
-                <Expander x:Uid="SettingsCard_CloudAdvanced" HorizontalAlignment="Stretch" Margin="0,12,0,0" Visibility="{x:Bind ViewModel.ShowCloudUploadAdvancedSettings, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
-                    <StackPanel Spacing="12">
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.IsVersionHistory, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                        <TextBlock x:Uid="ProjectCloud_History" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,0,0,4"/>
+                        <settings:SettingsCard x:Uid="ProjectCloud_AfterBackup" SizeChanged="OnSettingCardSizeChanged">
+                            <settings:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE895;"/></settings:SettingsCard.HeaderIcon>
+                            <ComboBox SelectedIndex="{x:Bind ViewModel.PublicationMode, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.HasWritableCloud, Mode=OneWay}" AutomationProperties.AutomationId="ProjectCloudPublicationMode" x:Uid="ProjectCloud_ModeInput">
+                                <ComboBoxItem x:Uid="CloudPublication_ModeOff"/><ComboBoxItem x:Uid="CloudPublication_ModeCatalog"/><ComboBoxItem x:Uid="CloudPublication_ModeBackup"/>
+                            </ComboBox>
+                        </settings:SettingsCard>
+                        <settings:SettingsCard x:Uid="SettingsCard_ConfigSettingsDialog_CloudVerifyAfterUpload" SizeChanged="OnSettingCardSizeChanged">
+                            <ToggleSwitch x:Uid="ConfigSettingsDialog_CloudVerifyAfterUpload_CardInput" IsOn="{x:Bind ViewModel.CloudVerifyAfterUpload, Mode=TwoWay}" AutomationProperties.AutomationId="ConfigSettingsDialog_CloudVerifyAfterUpload"/>
+                        </settings:SettingsCard>
+                        <Expander x:Uid="ProjectCloud_Portable" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ProjectCloudPortable">
                             <StackPanel Spacing="8">
-                                <TextBlock x:Uid="ConfigSettingsDialog_CloudTimeout" FontWeight="SemiBold"/>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <NumberBox x:Name="CloudTimeoutBox" Value="{x:Bind ViewModel.CloudTimeoutSeconds, Mode=TwoWay}" Minimum="10" Maximum="86400" Width="140" AutomationProperties.AutomationId="CloudTimeoutBox"/>
-                                    <TextBlock x:Uid="ConfigSettingsDialog_CloudTimeoutSuffix" VerticalAlignment="Center"/>
-                                </StackPanel>
+                                <Button x:Uid="CloudProjectSettings_Configure" IsEnabled="{x:Bind ViewModel.HasWritableCloud, Mode=OneWay}" Click="OnChoosePortable" AutomationProperties.AutomationId="CloudProjectSettingsConfigure"/>
+                                <Button x:Uid="CloudProjectSettings_Browse" IsEnabled="{x:Bind ViewModel.HasReadableCloud, Mode=OneWay}" Click="OnBrowsePortable" AutomationProperties.AutomationId="CloudProjectSettingsBrowse"/>
+                                <Button x:Uid="CloudProjectSettings_Retry" IsEnabled="{x:Bind ViewModel.HasWritableCloud, Mode=OneWay}" Click="OnRetryPortable" AutomationProperties.AutomationId="CloudProjectSettingsRetry"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="8">
-                                <TextBlock x:Uid="ConfigSettingsDialog_CloudRetryCount" FontWeight="SemiBold"/>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <NumberBox x:Name="CloudRetryCountBox" Value="{x:Bind ViewModel.CloudRetryCount, Mode=TwoWay}" Minimum="0" Maximum="5" Width="120" AutomationProperties.AutomationId="CloudRetryCountBox"/>
-                                    <TextBlock x:Uid="ConfigSettingsDialog_CloudRetryCountSuffix" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Grid>
+                        </Expander>
                     </StackPanel>
-                </Expander>
-            </StackPanel>
+                    <Expander x:Uid="SettingsCard_CloudAdvanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="ProjectCloudAdvanced" Expanding="OnCloudAdvancedExpanded">
+                        <StackPanel Spacing="12">
+                            <NumberBox x:Name="CloudTimeoutBox" x:Uid="ProjectCloud_Timeout" Value="{x:Bind ViewModel.CloudTimeoutSeconds, Mode=TwoWay}" Minimum="10" Maximum="86400" Width="200" HorizontalAlignment="Left" AutomationProperties.AutomationId="CloudTimeoutBox"/>
+                            <NumberBox x:Name="CloudRetryCountBox" x:Uid="ProjectCloud_Retries" Value="{x:Bind ViewModel.CloudRetryCount, Mode=TwoWay}" Minimum="0" Maximum="5" Width="200" HorizontalAlignment="Left" AutomationProperties.AutomationId="CloudRetryCountBox"/>
+                            <Button x:Name="MissingJournalRepair" x:Uid="CloudJob_InitializeMissing" Visibility="Collapsed" Click="OnRepairCloudTasks" AutomationProperties.AutomationId="ProjectCloudRepairMissingTasks"/>
+                            <Button x:Uid="MigrationWizard_ReviewCloudPermissions" Click="OnContinueProjectMigration" AutomationProperties.AutomationId="ProjectSettingsMigrationPermissions"/>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+                <ContentControl x:Name="CloudLocationEditorHost" HorizontalContentAlignment="Stretch" Visibility="Collapsed" AutomationProperties.AutomationId="ProjectCloudLocationEditor"/>
+            </Grid>
         </ScrollViewer>
         <!-- 6. 过滤器 -->
         <ScrollViewer x:Name="FilterTabScrollViewer" x:Load="False" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" HorizontalScrollBarVisibility="Disabled">

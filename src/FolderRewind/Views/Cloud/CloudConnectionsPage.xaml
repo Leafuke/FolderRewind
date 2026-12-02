@@ -6,19 +6,22 @@
         <StackPanel Spacing="8">
             <TextBlock x:Uid="CloudConnections_Title" Style="{StaticResource TitleTextBlockStyle}"/>
             <TextBlock x:Uid="CloudConnections_Description" TextWrapping="Wrap"/>
-            <Grid x:Name="CreateActions" ColumnSpacing="12" SizeChanged="OnCreateSizeChanged">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <Button x:Name="CreateSharedButton" x:Uid="CloudConnections_CreateShared" Click="OnCreateShared" AutomationProperties.AutomationId="CloudCreateShared" VerticalAlignment="Center"/>
-                <ComboBox x:Name="ConnectionProjectPicker" Grid.Column="1" Width="280" x:Uid="CloudConnections_ProjectOwner" ItemsSource="{x:Bind ViewModel.Projects, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedProjectIndex, Mode=TwoWay}" HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.AutomationId="CloudConnectionOwner"/>
-                <Button x:Name="CreateProjectButton" Grid.Column="2" x:Uid="CloudConnections_CreateProject" Click="OnCreateProject" IsEnabled="{x:Bind ViewModel.HasProjectSelection, Mode=OneWay}" AutomationProperties.AutomationId="CloudCreateProject" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-            </Grid>
+            <DropDownButton x:Uid="ConnectionLibrary_Add" HorizontalAlignment="Left" AutomationProperties.AutomationId="CloudAddConnection">
+                <DropDownButton.Flyout><MenuFlyout>
+                    <MenuFlyoutItem x:Uid="ConnectionLibrary_Shared" Click="OnCreateShared" AutomationProperties.AutomationId="CloudCreateShared"/>
+                    <MenuFlyoutItem x:Uid="ConnectionLibrary_ReadOnly" Click="OnCreateReadOnly" AutomationProperties.AutomationId="CloudCreateReadOnly"/>
+                    <MenuFlyoutItem x:Uid="ConnectionLibrary_Project" Click="OnCreateProject" AutomationProperties.AutomationId="CloudCreateProject" IsEnabled="{x:Bind ViewModel.HasProjectSelection, Mode=OneWay}"/>
+                </MenuFlyout></DropDownButton.Flyout>
+            </DropDownButton>
         </StackPanel>
         <ListView Grid.Row="1" ItemsSource="{x:Bind ViewModel.Connections, Mode=OneWay}" SelectionChanged="OnSelected" ContainerContentChanging="OnConnectionContainerChanged" AutomationProperties.AutomationId="CloudConnectionCatalog">
             <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="vm:CloudConnectionDisplay">
-                    <StackPanel Spacing="4" Padding="8"><TextBlock Text="{x:Bind Name, Mode=OneTime}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{x:Bind Detail, Mode=OneTime}" TextWrapping="Wrap"/></StackPanel>
+                    <Grid Padding="12,10" ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                        <FontIcon Glyph="&#xE753;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/><TextBlock Text="{x:Bind Detail, Mode=OneTime}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
+                    </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>

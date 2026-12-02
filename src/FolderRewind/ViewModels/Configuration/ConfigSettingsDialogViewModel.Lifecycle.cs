@@ -313,6 +313,11 @@ namespace FolderRewind.ViewModels
 
         private void RaiseCloudUiProperties()
         {
+            OnPropertyChanged(nameof(PublicationMode));
+            OnPropertyChanged(nameof(CloudLocationDescription));
+            OnPropertyChanged(nameof(HasWritableCloud));
+            OnPropertyChanged(nameof(HasReadableCloud));
+            OnPropertyChanged(nameof(FolderTransferDirectory));
             OnPropertyChanged(nameof(AutoUploadEnabled));
             OnPropertyChanged(nameof(CloudVerifyAfterUpload));
             OnPropertyChanged(nameof(ShowCloudUploadAdvancedSettings));

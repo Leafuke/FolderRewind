@@ -13,6 +13,7 @@ internal static class CloudJobTaskRegistry
         var task = GetOrCreate(tasks, configId, jobId, name);
         task.Log = "JobId: " + jobId;
         task.ErrorMessage = string.Empty;
+        task.IsCanceled = false;
         task.ErrorDiagnostics = [];
         task.WarningDiagnostics = [];
         task.Progress = 0;

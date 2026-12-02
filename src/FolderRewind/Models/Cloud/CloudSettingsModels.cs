@@ -35,7 +35,10 @@ namespace FolderRewind.Models
         public string RemotePathSuffix { get; set; } = "";
         public string BindingRevision { get; set; } = "";
         public bool LegacyConversionRequired { get; set; }
-        public bool PublishMetadataOnly { get; set; }
+        private bool _publishMetadataOnly;
+        public bool PublishMetadataOnly { get => _publishMetadataOnly; set => SetProperty(ref _publishMetadataOnly, value); }
+        private string _folderTransferDirectory = "文件夹副本";
+        public string FolderTransferDirectory { get => _folderTransferDirectory; set => SetProperty(ref _folderTransferDirectory, value ?? ""); }
         public string WritableEvidence { get; set; } = "";
         public string ReadableEvidence { get; set; } = "";
         private bool _enabled;

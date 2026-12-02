@@ -71,6 +71,7 @@ public sealed partial class CloudRecoveryPage : Page
         ViewModel.WizardStep = 5; Editor.Visibility = Visibility.Collapsed; RecoveryPanel.Visibility = Visibility.Visible;
         Reconnect.Visibility = ViewModel.IsProject ? Visibility.Visible : Visibility.Collapsed;
         DiscoverPanel.Visibility = ViewModel.IsProject ? Visibility.Collapsed : Visibility.Visible;
+        DownloadOptions.Visibility = ViewModel.Versions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateRefreshTimer();
         if (!ViewModel.IsProject) TaskObserver.Observe(Run(ViewModel.DiscoverRepositoriesAsync), nameof(CloudRecoveryPage));
     }
@@ -98,7 +99,10 @@ public sealed partial class CloudRecoveryPage : Page
         if (_active && RecoveryPanel.Visibility == Visibility.Visible && ViewModel.CanEdit)
             await Run(ViewModel.DiscoverRepositoriesAsync);
     }
-    private async Task Run(Func<CancellationToken, Task> action) { await ViewModel.RunCheckAsync(action); if (_active) Bindings.Update(); }
+    private async Task Run(Func<CancellationToken, Task> action) {
+        await ViewModel.RunCheckAsync(action);
+        if (_active) { DownloadOptions.Visibility = ViewModel.Versions.Count > 0 ? Visibility.Visible : Visibility.Collapsed; Bindings.Update(); }
+    }
     private async void OnDiscover(object s, RoutedEventArgs e) => await Run(ViewModel.DiscoverRepositoriesAsync);
     private void OnPreviousRecoveryPage(object s, RoutedEventArgs e) => ViewModel.TurnRecoveryPage(-1);
     private void OnNextRecoveryPage(object s, RoutedEventArgs e) => ViewModel.TurnRecoveryPage(1);

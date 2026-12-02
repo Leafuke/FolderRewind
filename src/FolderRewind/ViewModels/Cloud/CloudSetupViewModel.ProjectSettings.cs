@@ -152,7 +152,7 @@ public sealed partial class CloudSetupViewModel
             ?? throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
     }
 
-    private static RcloneExecutionContext SettingsConnection(BackupConfig config, out CloudConnectionProfile profile)
+    internal static RcloneExecutionContext SettingsConnection(BackupConfig config, out CloudConnectionProfile profile)
     {
         profile = ConfigService.CurrentConfig.CloudConnections.SingleOrDefault(item => item.Id == config.Cloud.ConnectionProfileId)
             ?? throw new InvalidOperationException(I18n.GetString("Migration_CloudBindingRequired"));

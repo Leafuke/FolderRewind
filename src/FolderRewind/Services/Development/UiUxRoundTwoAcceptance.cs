@@ -110,6 +110,10 @@ internal static class UiUxRoundTwoAcceptance
             project = ConfigService.CurrentConfig.BackupConfigs.First(c => c.Id == project.Id);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(project);
             var version = (await runtime.Query.GetAllVersionsAsync(default)).OrderByDescending(v => v.CreatedAtUtc).First();
+            // The fixture has an empty remote. Simulate the explicit initialization confirmation.
+            var initialTarget = CloudSyncService.RequirePublicationTarget(project);
+            if (await CloudSyncService.NeedsPublicationInitializationAsync(initialTarget, default))
+                await CloudSyncService.PreparePublicationTargetAsync(initialTarget, true, default);
             var upload = await CloudSyncService.UploadVersionClosureAsync(project, version.VersionId);
             Require(upload.Complete, "Production upload failed.");
             var completed = runtime.CloudJobs.Read().Jobs.Single(j => j.Phase == CloudJobPhase.Succeeded);

@@ -59,5 +59,5 @@ public sealed partial class ConfigSettingsPage
     }
 
     private bool IsSettingsGroupVisible(string? group)
-        => group is not ("Resource" or "Restore" or "Cloud") || ViewModel.IsVersionHistory;
+        => group is not ("Resource" or "Restore") || ViewModel.IsVersionHistory;
 }

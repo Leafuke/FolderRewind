@@ -14,7 +14,7 @@ namespace FolderRewind.Services;
 
 internal sealed record FolderTransferTarget(string ProfileId, string ProfileRevision, string RemoteRoot, string CredentialRevision);
 internal sealed record FolderTransferSend(Guid Id, string Source, FolderTransferTarget Target, string ManifestSha256, bool Published);
-internal sealed partial class FolderTransferService(string journalRoot)
+internal sealed partial class FolderTransferService(string journalRoot, Action<long, long>? reportProgress = null)
 {
     private const string ManifestFile = "complete.v1.json";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(30);
@@ -244,27 +244,30 @@ internal sealed partial class FolderTransferService(string journalRoot)
         return result;
     }
 
-    private static async Task FetchAsync(RcloneExecutionContext context, string remote, string destination, FolderTransferEntry entry, CancellationToken token)
+    private static async Task FetchAsync(RcloneExecutionContext context, string remote, string destination, FolderTransferEntry entry,
+        CancellationToken token, Action<long>? reportBytes = null)
     {
         using var space = ArtifactSpaceBudget.Shared.Reserve(new ArtifactSpaceRequest(destination, entry.Size));
         await RcloneConnectionService.RunToNewFileAsync(context.CreateStartInfo(["cat", remote]), Timeout, token,
-            destination, (input, output, ct) => CopyFileAsync(input, output, entry.Size, ct)).ConfigureAwait(false);
+            destination, (input, output, ct) => CopyFileAsync(input, output, entry.Size, ct, reportBytes)).ConfigureAwait(false);
         if (entry.Sha256 is null) return;
         using var stream = File.OpenRead(destination);
         var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
         if (!StringComparer.OrdinalIgnoreCase.Equals(actual, entry.Sha256)) throw FolderTransferManifest.Invalid();
     }
 
-    internal static async Task CopyFileAsync(Stream input, Stream output, long expected, CancellationToken token)
+    internal static async Task CopyFileAsync(Stream input, Stream output, long expected, CancellationToken token, Action<long>? reportBytes = null)
     {
         if (expected is < 0 or > FolderTransferManifest.MaximumBytes) throw FolderTransferManifest.Invalid();
         var buffer = new byte[65536];
+        var length = expected;
         while (expected != 0)
         {
             var read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(expected, buffer.Length)), token).ConfigureAwait(false);
             if (read == 0) throw FolderTransferManifest.Invalid();
             await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
             expected -= read;
+            reportBytes?.Invoke(length - expected);
         }
         if (await input.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) != 0) throw FolderTransferManifest.Invalid();
     }

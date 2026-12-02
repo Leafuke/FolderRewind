@@ -67,7 +67,6 @@ internal interface IHistoryInteractionService
 
     Task<string?> PickFolderAsync(CancellationToken cancellationToken = default);
 
-    Task OpenCloudSyncAsync(string configId, CancellationToken cancellationToken = default);
 
     void Notify(HistoryNotificationKind kind, string message);
 

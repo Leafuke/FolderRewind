@@ -14,6 +14,7 @@ public sealed partial class PluginToolsPage : Page
 {
     private CancellationTokenSource? _load;
 
+    private void OnFolderDelivery(object sender, Microsoft.UI.Xaml.RoutedEventArgs args) => NavigationService.NavigateTo("FolderTransfer");
     public PluginToolsPage() => InitializeComponent();
 
     protected override void OnNavigatedTo(NavigationEventArgs e)

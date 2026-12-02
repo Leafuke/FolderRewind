@@ -20,7 +20,9 @@
    <Button x:Uid="CloudRecovery_Cancel" Click="OnCancelOperation" AutomationProperties.AutomationId="CloudRecoveryCancelOperation" Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
    <Button x:Uid="CloudRepair_Action" Click="OnBack" Visibility="{x:Bind ViewModel.ShowConnectionRepair, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
    <Button x:Name="Reconnect" x:Uid="CloudRecovery_ReconnectProject" Click="OnReconnect"/>
-   <StackPanel x:Name="DiscoverPanel" Spacing="12">
+   <Border Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Visibility="{x:Bind ViewModel.IsRecovery, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+   <StackPanel x:Name="DiscoverPanel" Spacing="10">
+    <TextBlock x:Uid="CloudRecovery_Find" Style="{StaticResource BodyStrongTextBlockStyle}"/>
     <Button AutomationProperties.AutomationId="CloudDiscoverProjects" x:Uid="CloudRecovery_Discover" Click="OnDiscover" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
     <CheckBox x:Uid="CloudRecovery_AutoRefresh" IsChecked="{x:Bind ViewModel.RefreshRecoveryAutomatically, Mode=OneWay}" Checked="OnRefreshModeChanged" Unchecked="OnRefreshModeChanged"/>
     <TextBlock AutomationProperties.AutomationId="CloudDiscoveryCatalogStatus" AutomationProperties.LiveSetting="Polite"
@@ -34,18 +36,21 @@
      <TextBlock Text="{x:Bind ViewModel.RecoveryPageSummary, Mode=OneWay}" VerticalAlignment="Center"/>
      <Button x:Uid="CloudRecovery_NextPage" IsEnabled="{x:Bind ViewModel.CanAdvanceRecoveryPage, Mode=OneWay}" Click="OnNextRecoveryPage"/>
     </StackPanel>
-    <Button AutomationProperties.AutomationId="CloudAnalyzeProject" x:Uid="CloudRecovery_Analyze" Click="OnAnalyze" IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
+    <Button Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="CloudAnalyzeProject" x:Uid="CloudRecovery_Analyze" Click="OnAnalyze" IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
     <TextBlock x:Name="AnalysisStatus" Visibility="Collapsed" Text="{x:Bind ViewModel.Message, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite"/>
    <Button AutomationProperties.AutomationId="CloudAdoptProject" x:Uid="CloudAdoption_Open" Click="OnAdopt"
         IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
     <Button AutomationProperties.AutomationId="CloudRecoveryProjectSettings" x:Uid="CloudProjectSettings_Browse"
         Click="OnBrowseDiscoveredProjectSettings" IsEnabled="{x:Bind ViewModel.CanAnalyzeRecovery, Mode=OneWay}"/>
-   </StackPanel>
+   </StackPanel></Border>
+   <Border x:Name="DownloadOptions" Visibility="Collapsed" Padding="16" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+   <StackPanel Spacing="10"><TextBlock x:Uid="CloudRecovery_GetFiles" Style="{StaticResource BodyStrongTextBlockStyle}"/>
    <ComboBox x:Uid="CloudSetup_Version_Input" ItemsSource="{x:Bind ViewModel.Versions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedVersionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
    <PasswordBox x:Name="RecoveryPassword" x:Uid="CloudRecovery_Password_Input" Header="{x:Bind PasswordLabel, Mode=OneTime}"/>
    <Button x:Name="RestoreButton" x:Uid="CloudRecovery_Restore" Click="OnRestore" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"/>
    <TextBlock x:Name="RestoreResult" Text="{x:Bind ViewModel.RestoreStatus, Mode=OneWay}" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite"/>
    <Button x:Name="OpenResultFolder" AutomationProperties.AutomationId="CloudRecoveryOpenResult" x:Uid="CloudRecovery_OpenResult" Click="OnOpenResult" Visibility="{x:Bind ViewModel.HasRestoredDirectory, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+   </StackPanel></Border>
    <Button x:Uid="CloudWizard_BackToConnection" Click="OnBack"/>
   </StackPanel>
   <Button x:Uid="CloudWizard_Finish" Click="OnFinish"/>

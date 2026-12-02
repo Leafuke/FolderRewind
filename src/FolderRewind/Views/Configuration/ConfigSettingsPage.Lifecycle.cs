@@ -16,7 +16,6 @@ public sealed partial class ConfigSettingsPage
     private bool _allowNavigation;
     private bool _leaving;
     private ConfigSettingsNavigationParameter? _requestedSection;
-    private void OnCloudSetup(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("CloudProject", new ConfigSettingsNavigationParameter(Config.Id));
     private void OnContinueProjectMigration(object sender, RoutedEventArgs e)
         => NavigationService.NavigateTo("Migration", new MigrationWizardRequest(MigrationWizardMode.Continue, ConfigId: Config.Id));
     private void OnApplyPerformance(object sender, RoutedEventArgs e) => ViewModel.ApplyPendingPerformance();
@@ -77,6 +76,7 @@ public sealed partial class ConfigSettingsPage
         try { ViewModel.BeginDraft(request?.ConfigId ?? ""); }
         catch { NavigationService.NavigateTo("Home"); return; }
         Rebind(ViewModel.Config);
+        ViewModel.ConfirmInitializeRepository = root => AppDialogService.Default.ConfirmAsync(I18n.GetString("ProjectCloud_InitTitle"), I18n.Format("CloudPublication_InitializeConfirm", root), I18n.GetString("Common_Confirm"), XamlRoot);
         ViewModel.ActivateActions();
         _requestedSection = request;
         if (IsLoaded) ApplyRequestedSection();
@@ -141,6 +141,7 @@ public sealed partial class ConfigSettingsPage
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         Loaded -= OnSettingsLoaded;
+        _endLocationEditor?.TrySetResult(false);
         _requestedSection = null;
         ViewModel.CancelActions();
         ViewModel.StopObservingCopyReceipts();
@@ -159,5 +160,5 @@ public sealed partial class ConfigSettingsPage
         catch (Exception error) { NotificationService.ShowError(error.Message); }
     }
     private void OnCancelClick(object sender, RoutedEventArgs e)
-        => NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(Config.Id));
+    { _allowNavigation = true; NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(Config.Id)); }
 }

@@ -144,6 +144,13 @@ namespace FolderRewind.Views
         // 公开方法：允许外部强制跳转，并同步选中项
         public bool NavigateTo(string pageTag, object? parameter = null)
         {
+            if (pageTag == "CloudProject")
+            {
+                var old = parameter as FolderRewind.Models.CloudSetupNavigationParameter;
+                string id = old?.ConfigId ?? (parameter as FolderRewind.Models.ConfigSettingsNavigationParameter)?.ConfigId ?? "";
+                pageTag = old?.JobId is null ? "ConfigSettings" : "Tasks";
+                parameter = old?.JobId is null ? new FolderRewind.Models.ConfigSettingsNavigationParameter(id, "Cloud") : old;
+            }
             Type? pageType = pageTag switch
             {
                 "Home" => typeof(HomePage),
@@ -162,7 +169,7 @@ namespace FolderRewind.Views
                 "BackupSetup" => typeof(BackupSetupPage),
                 "ConfigSettings" => typeof(ConfigSettingsPage),
                 "CloudSetup" => typeof(CloudSetupPage),
-                "CloudProject" => typeof(CloudProjectPage),
+                "ManagedCloudFolder" => typeof(ManagedCloudFolderPage),
                 "CloudRecovery" => typeof(CloudRecoveryPage),
                 "CloudConnections" => typeof(CloudConnectionsPage),
                 "MinecraftIntegration" => typeof(MinecraftIntegrationPage),
@@ -225,13 +232,15 @@ namespace FolderRewind.Views
             ExitStatusBar.IsOpen = true;
         }
 
-        private bool IsToolDetail() => ContentFrame.Content is TerrainTransferPage or PluginCommandToolPage or WorldToolsPage
+        private bool IsToolDetail() => ContentFrame.Content is FolderTransferPage or TerrainTransferPage or PluginCommandToolPage or WorldToolsPage
             || ContentFrame.Content is SpatialPreviewPage { IsStandalone: true } or SpatialWorkspacePage { IsStandalone: true };
 
         private void UpdateNavSelection(string pageTag)
         {
             if (pageTag is "TerrainTransfer" or "PluginCommandTool" or "WorldTools" || IsToolDetail()) pageTag = "Tools";
-            if (pageTag == "ConfigSettings") pageTag = "Manager";
+            if (pageTag is "ConfigSettings" or "ManagedCloudFolder") pageTag = "Manager";
+            if (pageTag == "CloudConnections") pageTag = "Settings";
+            if (pageTag == "CloudRecovery") pageTag = "Home";
             if (pageTag == "Migration") pageTag = "Settings";
             if (pageTag == "Merge") pageTag = "History";
             object? targetItem = pageTag == "Settings"
@@ -381,7 +390,7 @@ namespace FolderRewind.Views
             if (sourcePageType == typeof(BackupSetupPage)) return "BackupSetup";
             if (sourcePageType == typeof(ConfigSettingsPage)) return "ConfigSettings";
             if (sourcePageType == typeof(CloudSetupPage)) return "CloudSetup";
-            if (sourcePageType == typeof(CloudProjectPage)) return "CloudProject";
+            if (sourcePageType == typeof(ManagedCloudFolderPage)) return "Manager";
             if (sourcePageType == typeof(CloudRecoveryPage)) return "CloudRecovery";
             if (sourcePageType == typeof(CloudConnectionsPage)) return "CloudConnections";
             if (sourcePageType == typeof(MinecraftIntegrationPage)) return "MinecraftIntegration";

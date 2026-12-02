@@ -30,11 +30,12 @@
               PointerExited="MiniSquare_PointerExited"
               RightTapped="MiniSquare_RightTapped">
 
-            <Border x:Name="MiniSurfaceBorder"
-                    CornerRadius="8"
-                    Background="Transparent"
-                    BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-                    BorderThickness="1"/>
+            <SystemBackdropElement CornerRadius="8" IsHitTestVisible="False"
+                                   Visibility="{x:Bind MenuItemFrosted.IsChecked, Mode=OneWay}">
+                <SystemBackdropElement.SystemBackdrop>
+                    <DesktopAcrylicBackdrop/>
+                </SystemBackdropElement.SystemBackdrop>
+            </SystemBackdropElement>
 
             <!-- 彩色丝带：常态使用主题色，文件变化与备份结果使用对应状态色 -->
             <Border x:Name="RibbonBorder"
@@ -55,6 +56,10 @@
                     Background="Transparent"
                     BorderThickness="0"
                     Click="MiniPrimaryButton_Click">
+                <Button.Resources>
+                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent"/>
+                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="Transparent"/>
+                </Button.Resources>
                 <Grid>
                     <ProgressRing x:Name="BackupProgressRing"
                                   IsActive="False"
@@ -99,6 +104,10 @@
                             <FontIcon Glyph="&#xE76B;"/>
                         </MenuFlyoutItem.Icon>
                     </MenuFlyoutItem>
+                    <MenuFlyoutSubItem x:Uid="MiniWindow_Background">
+                        <RadioMenuFlyoutItem x:Name="MenuItemTransparent" x:Uid="MiniWindow_BackgroundTransparent"/>
+                        <RadioMenuFlyoutItem x:Name="MenuItemFrosted" x:Uid="MiniWindow_BackgroundFrosted"/>
+                    </MenuFlyoutSubItem>
                     <MenuFlyoutSeparator/>
                     <MenuFlyoutItem x:Name="MenuItemClose" AutomationProperties.AutomationId="MiniWindowClose" Text="" Click="OnContextClose" Foreground="{ThemeResource SystemFillColorCriticalBrush}">
                         <MenuFlyoutItem.Icon>

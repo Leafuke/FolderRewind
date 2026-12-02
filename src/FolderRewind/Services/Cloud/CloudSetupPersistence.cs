@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.Services;
 
-internal sealed class CloudSetupPersistence(Action? validateProfileCommit = null) : ICloudSetupPersistence
+internal sealed class CloudSetupPersistence(Action? validateProfileCommit = null, CloudSettings? projectDraft = null) : ICloudSetupPersistence
 {
     public CloudConnectionProfile? FindProfile(string id) => ConfigService.CurrentConfig.CloudConnections.SingleOrDefault(p => p.Id == id);
     public async Task ConfirmPersistenceAsync(CancellationToken token)
@@ -36,7 +36,7 @@ internal sealed class CloudSetupPersistence(Action? validateProfileCommit = null
         }
         RequireSavedConnection();
         var draft = new ConfigSettingsDraftService(current);
-        var cloud = draft.Draft.Cloud;
+        var cloud = projectDraft ?? draft.Draft.Cloud;
         var changed = cloud.ConnectionProfileId != profile.Id || cloud.RemotePathSuffix != suffix;
         if (changed && current.Cloud.ConnectionProfileId is not null && request.ReadableEvidence.Length == 0 && request.WritableEvidence.Length == 0)
             throw new InvalidOperationException(I18n.GetString("CloudWizard_VerificationRequired"));
@@ -46,6 +46,7 @@ internal sealed class CloudSetupPersistence(Action? validateProfileCommit = null
         if (changed || cloud.BindingRevision.Length == 0) cloud.BindingRevision = Guid.NewGuid().ToString("N");
         CloudConnectionCatalog.ClearInlineConnection(cloud);
         if (changed || request.WritableEvidence.Length == 0) cloud.Enabled = false;
+        if (projectDraft is not null) return new(current.ConfigRevision);
         if (!draft.IsDirty) return new(current.ConfigRevision);
         var result = await draft.CommitAsync(token, RequireSavedConnection);
         if (!result.Success) return new(result.ProjectFailure?.ProjectRevision, result.ProjectFailure,

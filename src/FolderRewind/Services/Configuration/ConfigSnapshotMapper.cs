@@ -334,6 +334,7 @@ internal static class ConfigSnapshotMapper
         LegacyConversionRequired = value.LegacyConversionRequired,
         WritableEvidence = value.WritableEvidence,
         PublishMetadataOnly = value.PublishMetadataOnly,
+        FolderTransferDirectory = value.FolderTransferDirectory,
         ReadableEvidence = value.ReadableEvidence,
         Enabled = value.Enabled,
         VerifyAfterUpload = value.VerifyAfterUpload,

@@ -403,6 +403,17 @@ public sealed partial class HistoryPage : Page
     private void OnCreateBranchFromVersionClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.CreateBranchFromVersionCommand);
 
+    private async void OnCloudHistoryAction(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string action } || !ViewModel.TryGetCurrentConfig(out var project) || project is null) return;
+        if (action == "settings" || project.Cloud.ConnectionProfileId is null)
+        {
+            NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(project.Id, "Cloud"));
+            return;
+        }
+        await ViewModel.RunCloudHistoryAsync(action);
+    }
+
     private void OnUploadToCloudClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.UploadVersionCommand);
 

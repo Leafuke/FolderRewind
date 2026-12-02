@@ -25,7 +25,7 @@ public static partial class CloudSyncService
         return null;
     }
 
-    private static void RequireMigrationCloudPermission(BackupConfig config)
+    internal static void RequireMigrationCloudPermission(BackupConfig config)
     {
         if (CloudAdoptionCloudPermissionService.IsPending(config))
             throw new InvalidOperationException(I18n.GetString("Migration_CloudPaused"));

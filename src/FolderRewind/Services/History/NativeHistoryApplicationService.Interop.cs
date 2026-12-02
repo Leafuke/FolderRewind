@@ -20,7 +20,7 @@ namespace FolderRewind.Services;
 
 internal static partial class NativeHistoryApplicationService
 {
-    private static bool IsInteropWorld(BackupConfig config) =>
+    internal static bool IsInteropWorld(BackupConfig config) =>
         config.Kind.OwnerId == "com.folderrewind.minerewind" && config.Kind.KindId == "minecraft-saves";
 
     private static string GuardDomain() => MinecraftInteropService.Current?.DomainId ?? new Guid(

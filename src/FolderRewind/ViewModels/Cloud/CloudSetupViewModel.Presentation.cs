@@ -59,7 +59,7 @@ public sealed partial class CloudSetupViewModel
     }
     private static string JobTime(HistoryCloudJob job) => job.CompletedUtc is { } completed
         ? UserDisplayFormatter.LongDateTime(completed.LocalDateTime) : I18n.GetString("CloudStatus_TimeUnrecorded");
-    private static string JobExplanation(HistoryCloudJob job)
+    internal static string JobExplanation(HistoryCloudJob job)
     {
         if (job.Phase == CloudJobPhase.Succeeded)
             return job.MetadataOnly ? I18n.GetString("CloudPublication_CatalogPublished") : CloudPayloadEvidence(job);
@@ -73,7 +73,7 @@ public sealed partial class CloudSetupViewModel
         return CloudFailurePresentation.Message(CloudFailurePresentation.Kind("", job.Diagnostic)) + phase + "\n" + protection;
     }
 
-    private static string JobPhase(HistoryCloudJob job) => I18n.GetString(job.MetadataOnly && job.Phase == CloudJobPhase.Succeeded
+    internal static string JobPhase(HistoryCloudJob job) => I18n.GetString(job.MetadataOnly && job.Phase == CloudJobPhase.Succeeded
         ? "CloudPublication_CatalogPublished" : "CloudJob_Phase_" + job.Phase);
 
 }

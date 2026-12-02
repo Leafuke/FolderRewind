@@ -79,6 +79,10 @@
                                         Visibility="{x:Bind views:BackupTasksPage.ShowConflicts(CopyConflicts.Count), Mode=OneWay}"/>
                                 <Button x:Uid="FolderCopy_ViewFilter" Click="OnOpenCopyFilter" AutomationProperties.AutomationId="FolderCopyViewFilter"
                                         Visibility="{x:Bind CopyLockedSourcePath, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>
+                                <Button x:Uid="CloudTask_Open" Click="OnCloudJob" AutomationProperties.AutomationId="CloudTaskOpen"
+                                        Visibility="{x:Bind HasCloudJob, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button x:Uid="ManagedFolder_CancelTransfer" Click="OnCancelFolderTransfer" AutomationProperties.AutomationId="CancelFolderTransfer"
+                                        Visibility="{x:Bind CanCancelFolderTransfer, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                                 <Button x:Uid="FolderCopy_Retry" Click="OnRetryFolderCopy" AutomationProperties.AutomationId="FolderCopyRetry"
                                         Visibility="{x:Bind FolderCopyCanRetry, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                             </views:TaskCardPanel>

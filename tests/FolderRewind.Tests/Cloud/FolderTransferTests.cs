@@ -1,4 +1,10 @@
+using FolderRewind.History.Application;
+using FolderRewind.History.Domain;
+using FolderRewind.History.Storage;
+using FolderRewind.Plugin.Runtime.Artifacts;
 using FolderRewind.Services;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace FolderRewind.Tests;
 
@@ -75,6 +81,119 @@ public sealed class FolderTransferTests
             await Assert.ThrowsAsync<IOException>(() => Task.WhenAll(races));
             Assert.AreEqual(1, races.Count(t => t.IsCompletedSuccessfully));
             Assert.AreEqual("confirmed content", await File.ReadAllTextAsync(Path.Combine(racingDestination, "test.txt")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod, TestCategory("ExternalTool")]
+    public async Task OrdinaryFolderOverwritesSameNamesKeepsExtrasAndChecksReviewedDownload()
+    {
+        var exe = Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_RCLONE");
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) Assert.Inconclusive("Set FOLDERREWIND_TEST_RCLONE.");
+        var root = Directory.CreateTempSubdirectory("FR-ordinary-").FullName;
+        try
+        {
+            var conf = Path.Combine(root, "rclone.conf");
+            File.WriteAllText(conf, "[testremote]\ntype = local\n");
+            var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+            Directory.CreateDirectory(Path.Combine(source, "empty"));
+            var remote = Directory.CreateDirectory(Path.Combine(root, "cloud", "copies", "source")).FullName;
+            File.WriteAllText(Path.Combine(source, "A"), "new");
+            File.WriteAllText(Path.Combine(source, "B"), "B");
+            File.WriteAllText(Path.Combine(remote, "A"), "old");
+            File.SetLastWriteTimeUtc(Path.Combine(remote, "A"), File.GetLastWriteTimeUtc(Path.Combine(source, "A")));
+            File.WriteAllText(Path.Combine(remote, "C"), "C");
+            using var context = new RcloneExecutionContext(exe, conf, root, "testremote:cloud", Path.Combine(root, "tasks"));
+            const string relative = "copies/source";
+            await FolderTransferService.UploadOrdinaryAsync(context, source, relative, default);
+            Assert.AreEqual("new", File.ReadAllText(Path.Combine(remote, "A")));
+            Assert.AreEqual("B", File.ReadAllText(Path.Combine(remote, "B")));
+            Assert.AreEqual("C", File.ReadAllText(Path.Combine(remote, "C")));
+            Assert.IsTrue(Directory.Exists(Path.Combine(remote, "empty")));
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "cloud", "_folderrewind")));
+
+            var service = new FolderTransferService(Path.Combine(root, "jobs"));
+            var sourceId = new FolderRewind.History.Domain.SourceId(Guid.NewGuid());
+            File.WriteAllText(Path.Combine(source, "local-only"), "keep");
+            File.WriteAllText(Path.Combine(remote, "A"), "edited in cloud");
+            var reviewed = await FolderTransferService.PreviewIntoSourceAsync(context, relative, source, default);
+            Assert.AreEqual(1, reviewed.Added);
+            Assert.AreEqual(1, reviewed.Replaced);
+            Assert.AreEqual(1, reviewed.Retained);
+            File.WriteAllText(Path.Combine(source, "A"), "edited after preview");
+            try
+            {
+                await service.InstallIntoSourceAsync(context, reviewed, Guid.NewGuid(), sourceId, _ => Task.CompletedTask, default);
+                Assert.Fail("Concurrent source change must require a fresh review.");
+            }
+            catch (IOException) { }
+            Assert.AreEqual("edited after preview", File.ReadAllText(Path.Combine(source, "A")));
+            reviewed = await FolderTransferService.PreviewIntoSourceAsync(context, relative, source, default);
+            var job = Guid.NewGuid();
+            await service.InstallIntoSourceAsync(context, reviewed, job, sourceId, _ => Task.CompletedTask, default);
+            await service.InstallIntoSourceAsync(context, reviewed, job, sourceId, _ => Task.CompletedTask, default);
+            Assert.AreEqual("edited in cloud", File.ReadAllText(Path.Combine(source, "A")));
+            Assert.AreEqual("C", File.ReadAllText(Path.Combine(source, "C")));
+            Assert.AreEqual("keep", File.ReadAllText(Path.Combine(source, "local-only")));
+            Assert.IsEmpty(Directory.GetDirectories(root, ".folderrewind-transfer-*"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod, TestCategory("ExternalTool")]
+    public async Task RestartAfterFileReplacementPreservesPostInterruptionEditsAndCanUndoProvenMoves()
+    {
+        var exe = Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_RCLONE");
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) Assert.Inconclusive("Set FOLDERREWIND_TEST_RCLONE.");
+        var root = Directory.CreateTempSubdirectory("FR-overlay-restart-").FullName;
+        try
+        {
+            var config = Path.Combine(root, "rclone.conf");
+            File.WriteAllText(config, "[store]\ntype = local\n");
+            using var connection = new RcloneExecutionContext(exe, config, root, "store:cloud", Path.Combine(root, "tasks"));
+            var target = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+            var remote = Directory.CreateDirectory(Path.Combine(root, "cloud", "copy")).FullName;
+            var dest = Path.Combine(target, "save.txt");
+            File.WriteAllText(dest, "original");
+            File.WriteAllText(Path.Combine(remote, "save.txt"), "received");
+            var reviewed = await FolderTransferService.PreviewIntoSourceAsync(connection, "copy", target, default);
+
+            target = reviewed.Target;
+            dest = Path.Combine(target, "save.txt");
+            var parent = Path.GetDirectoryName(target)!;
+            // Recreate the on-disk boundary after both renames but before the commit receipt is flushed.
+            var id = Guid.NewGuid();
+            var sourceId = new SourceId(Guid.NewGuid());
+            var stage = Directory.CreateDirectory(Path.Combine(parent, ".folderrewind-transfer-" + id.ToString("N"))).FullName;
+            var incoming = Path.Combine(stage, "incoming");
+            var old = Path.Combine(stage, "original");
+            File.WriteAllText(incoming, "received");
+            RestorePlanObject ObjectAt(string path) => new(path, WindowsRestoreFileSystem.Identity(path), File.GetAttributes(path));
+            var owner = ObjectAt(stage); var local = ObjectAt(dest); var fresh = ObjectAt(incoming); var folder = ObjectAt(target);
+            var plan = new HistoryRestoreFileSystemPlan(new(id), [stage], [ObjectAt(parent), owner, local, fresh, folder],
+                [new(0, sourceId, dest, old, local.Identity, folder.Identity, owner.Identity),
+                 new(1, sourceId, incoming, dest, fresh.Identity, owner.Identity, folder.Identity)]);
+            var jobs = Path.Combine(root, "jobs");
+            HostArtifactWorkspace.CreatePrivateDirectory(jobs);
+            var record = Path.Combine(jobs, id.ToString("N") + ".install.json");
+            var proof = HistoryRestoreFileSystemPlanStore.Save(record + ".plan", plan);
+            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(incoming)));
+            var receipt = new FolderInstallReceipt(target, folder.Identity, proof, false) { Files = [new("save.txt", fresh.Identity, hash)] };
+            File.WriteAllBytes(record, JsonSerializer.SerializeToUtf8Bytes(receipt, FolderTransferManifest.Json));
+            File.Move(dest, old); File.Move(incoming, dest);
+
+            var service = new FolderTransferService(jobs);
+            Task Retry() => service.InstallIntoSourceAsync(connection, reviewed, id, sourceId, _ => Task.CompletedTask, default);
+            File.WriteAllText(dest, "edited by user");
+            await Assert.ThrowsExactlyAsync<IOException>(Retry);
+            Assert.AreEqual("edited by user", File.ReadAllText(dest));
+            Assert.AreEqual("original", File.ReadAllText(old));
+
+            File.WriteAllText(dest, "received");
+            File.WriteAllText(Path.Combine(remote, "save.txt"), "different remote version");
+            var stale = await Assert.ThrowsExactlyAsync<IOException>(Retry);
+            Assert.AreEqual("original", File.ReadAllText(dest), stale.ToString());
+            Assert.IsFalse(Directory.Exists(stage));
         }
         finally { Directory.Delete(root, true); }
     }

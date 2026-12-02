@@ -24,6 +24,7 @@
     <PackageVersion Include="NuGet.Versioning" Version="8.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
     <PackageVersion Include="ValveKeyValue" Version="0.80.0.542" />
+    <PackageVersion Include="WinUIEx" Version="2.9.1" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
   </ItemGroup>
   <!-- The historical benchmark SDKs used independently versioned components. -->

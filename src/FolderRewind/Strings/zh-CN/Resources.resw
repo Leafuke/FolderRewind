@@ -5156,6 +5156,9 @@ Pull Request：{1}</value>
   <data name="MiniWindow_CommentBox.AutomationProperties.Name" xml:space="preserve"><value>备份备注</value></data>
   <data name="MiniWindow_OpenCommentPanel" xml:space="preserve"><value>打开备份备注</value></data>
   <data name="MiniWindow_CloseCommentPanel" xml:space="preserve"><value>收起备份备注</value></data>
+  <data name="MiniWindow_Background.Text" xml:space="preserve"><value>背景</value></data>
+  <data name="MiniWindow_BackgroundTransparent.Text" xml:space="preserve"><value>透明</value></data>
+  <data name="MiniWindow_BackgroundFrosted.Text" xml:space="preserve"><value>磨砂</value></data>
   <data name="HomePage_NewConfigButton.AutomationProperties.Name" xml:space="preserve"><value>新建备份项目</value></data>
   <data name="HistoryPage_BranchCheckoutButton.AutomationProperties.Name" xml:space="preserve"><value>切换到所选分支</value></data>
   <data name="HistoryPage_BranchMoreActions.AutomationProperties.Name" xml:space="preserve"><value>更多分支操作</value></data>
@@ -8757,4 +8760,93 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="MinecraftRegionBackup_ResetTitle" xml:space="preserve"><value>Minecraft 备份选区已重置</value></data>
   <data name="MinecraftRegionBackup_ResetMessage" xml:space="preserve"><value>升级已清除「{0}」的旧选区。后续备份将使用完整范围，仍应用文件规则，可能包含更多文件。如需按区域备份，请在项目设置中启用「选定 Minecraft 区域」，再打开世界卡片的「⋯」菜单并选择「地图选择备份范围…」。</value></data>
   <data name="MinecraftRegionBackup_OpenProject" xml:space="preserve"><value>前往项目</value></data>
+  <data name="ManagedFolder_PathConflict" xml:space="preserve"><value>文件与目录冲突或名称大小写不同：{0}</value></data>
+  <data name="ManagedFolder_Changed" xml:space="preserve"><value>目标或云文件已改变，请重新核对差异。</value></data>
+  <data name="ManagedFolder_UploadMenu.Text" xml:space="preserve"><value>上传当前文件夹…</value></data>
+  <data name="ManagedFolder_DownloadMenu.Text" xml:space="preserve"><value>下载到当前文件夹…</value></data>
+  <data name="ProjectCloud_Unbound" xml:space="preserve"><value>尚未选择云位置</value></data>
+  <data name="ProjectCloud_InvalidDirectory" xml:space="preserve"><value>请输入有效的相对云目录，例如「文件夹副本」。</value></data>
+  <data name="ProjectCloud_OpenSettings.Text" xml:space="preserve"><value>云存储设置</value></data>
+  <data name="ProjectCloud_Location.Text" xml:space="preserve"><value>存储位置</value></data>
+  <data name="ProjectCloud_Choose.Content" xml:space="preserve"><value>选择位置…</value></data>
+  <data name="ProjectCloud_FolderPath.Header" xml:space="preserve"><value>文件夹副本目录</value></data>
+  <data name="ProjectCloud_FolderPath.Description" xml:space="preserve"><value>从管理页上传文件夹时，默认保存到这个目录。</value></data>
+  <data name="ProjectCloud_DirectoryInput.AutomationProperties.Name" xml:space="preserve"><value>文件夹副本目录</value></data>
+  <data name="ProjectCloud_History.Text" xml:space="preserve"><value>备份历史</value></data>
+  <data name="ProjectCloud_AfterBackup.Header" xml:space="preserve"><value>备份完成后</value></data>
+  <data name="ProjectCloud_ModeInput.AutomationProperties.Name" xml:space="preserve"><value>备份完成后的云端操作</value></data>
+  <data name="ProjectCloud_Portable.Header" xml:space="preserve"><value>随历史保存的项目设置</value></data>
+  <data name="ProjectCloud_Timeout.Header" xml:space="preserve"><value>命令超时（秒）</value></data>
+  <data name="ProjectCloud_Retries.Header" xml:space="preserve"><value>重试次数</value></data>
+  <data name="ProjectCloud_InitTitle" xml:space="preserve"><value>在此位置建立备份历史？</value></data>
+  <data name="ProjectCloud_InitCanceled" xml:space="preserve"><value>已保留更改。建立云端历史后即可启用自动上传。</value></data>
+  <data name="ProjectCloud_NewReadOnly.Content" xml:space="preserve"><value>添加只读连接…</value></data>
+  <data name="ProjectCloud_LocationDialog" xml:space="preserve"><value>选择项目的云位置</value></data>
+  <data name="ProjectCloud_CredentialHint" xml:space="preserve"><value>连接凭据保存在这台电脑上。点击项目设置的“保存”后，项目才会使用所选位置。</value></data>
+  <data name="ProjectCloud_Use" xml:space="preserve"><value>使用此位置</value></data>
+  <data name="ProjectCloud_MoreConnections" xml:space="preserve"><value>添加或编辑连接…</value></data>
+  <data name="ProjectCloud_ReadOnly" xml:space="preserve"><value>只读取此位置</value></data>
+  <data name="ManagedFolder_UploadTitle" xml:space="preserve"><value>上传当前文件夹</value></data>
+  <data name="ManagedFolder_DownloadTitle" xml:space="preserve"><value>下载文件夹</value></data>
+  <data name="ManagedFolder_Target.Header" xml:space="preserve"><value>云位置</value></data>
+  <data name="ManagedFolder_Directory.Header" xml:space="preserve"><value>云端相对目录</value></data>
+  <data name="ManagedFolder_Destination.Header" xml:space="preserve"><value>下载到</value></data>
+  <data name="ManagedFolder_Current.Content" xml:space="preserve"><value>当前文件夹</value></data>
+  <data name="ManagedFolder_New.Content" xml:space="preserve"><value>新文件夹</value></data>
+  <data name="ManagedFolder_PickParent.Content" xml:space="preserve"><value>选择上级目录…</value></data>
+  <data name="ManagedFolder_NewName.Header" xml:space="preserve"><value>新文件夹名称</value></data>
+  <data name="ProjectCloud_OpenLocation.Content" xml:space="preserve"><value>选择或验证云位置…</value></data>
+  <data name="ManagedFolder_Preview.Content" xml:space="preserve"><value>查看将要下载的文件</value></data>
+  <data name="ManagedFolder_Upload" xml:space="preserve"><value>上传</value></data>
+  <data name="ManagedFolder_Download" xml:space="preserve"><value>下载</value></data>
+  <data name="ManagedFolder_RemotePath" xml:space="preserve"><value>上传到 {0}</value></data>
+  <data name="ManagedFolder_PathPair" xml:space="preserve"><value>云端  {0}
+本机  {1}</value></data>
+  <data name="ManagedFolder_Overwrite" xml:space="preserve"><value>会上传整个文件夹。云端同名文件将被覆盖，仅在云端的文件会保留。</value></data>
+  <data name="ManagedFolder_NeedLocation" xml:space="preserve"><value>请先选择有相应读写权限的云位置。</value></data>
+  <data name="ManagedFolder_Diff" xml:space="preserve"><value>新增 {0} 个文件，覆盖 {1} 个文件，保留 {2} 个仅在本机的文件。</value></data>
+  <data name="ManagedFolder_PlainFiles" xml:space="preserve"><value>此次传输使用未加密的原始文件。</value></data>
+  <data name="ManagedFolder_Password" xml:space="preserve"><value>项目密码不正确。</value></data>
+  <data name="ManagedFolder_Working" xml:space="preserve"><value>正在处理文件…</value></data>
+  <data name="ManagedFolder_CancelTransfer.Content" xml:space="preserve"><value>取消传输</value></data>
+  <data name="ManagedFolder_Canceling" xml:space="preserve"><value>正在取消传输…</value></data>
+  <data name="ManagedFolder_Uploaded" xml:space="preserve"><value>已上传文件夹。</value></data>
+  <data name="ManagedFolder_Downloaded" xml:space="preserve"><value>已下载文件夹。</value></data>
+  <data name="HistoryCloud_Menu.Text" xml:space="preserve"><value>云端历史</value></data>
+  <data name="HistoryCloud_Pull.Text" xml:space="preserve"><value>从云端更新历史</value></data>
+  <data name="HistoryCloud_Catalog.Text" xml:space="preserve"><value>发布版本目录…</value></data>
+  <data name="HistoryCloud_TwoWay.Text" xml:space="preserve"><value>双向同步历史…</value></data>
+  <data name="HistoryCloud_Backfill.Text" xml:space="preserve"><value>补传已有备份…</value></data>
+  <data name="HistoryCloud_TwoWayConfirm" xml:space="preserve"><value>与 {0} 交换两端缺少的版本记录。当前文件夹保持原样。</value></data>
+  <data name="HistoryCloud_UploadTitle" xml:space="preserve"><value>上传备份版本</value></data>
+  <data name="HistoryCloud_Queued" xml:space="preserve"><value>已添加 {0} 个上传任务。可在“备份任务”中查看进度。</value></data>
+  <data name="CloudTask_Open.Content" xml:space="preserve"><value>查看任务</value></data>
+  <data name="CloudTask_Catalog" xml:space="preserve"><value>发布版本目录</value></data>
+  <data name="CloudTask_Backup" xml:space="preserve"><value>上传备份</value></data>
+  <data name="CloudTask_Handoff" xml:space="preserve"><value>世界交接</value></data>
+  <data name="CloudTask_Interrupted" xml:space="preserve"><value>上次传输中断</value></data>
+  <data name="CloudTask_Unreadable" xml:space="preserve"><value>无法读取本机云任务记录。</value></data>
+  <data name="CloudTask_ReviewAgain" xml:space="preserve"><value>重新确认传输</value></data>
+  <data name="CloudTask_Debug" xml:space="preserve"><value>技术详情</value></data>
+  <data name="CloudTask_Retry" xml:space="preserve"><value>重试此任务</value></data>
+  <data name="CloudTask_Abandon" xml:space="preserve"><value>放弃此任务…</value></data>
+  <data name="CloudTask_Cancel" xml:space="preserve"><value>停止此任务</value></data>
+  <data name="DeliveryTools_Title.Text" xml:space="preserve"><value>文件夹交付</value></data>
+  <data name="DeliveryTools_Hint.Text" xml:space="preserve"><value>发送独立文件夹，或把收到的文件下载到新目录。</value></data>
+  <data name="Delivery_Send.Text" xml:space="preserve"><value>发送</value></data>
+  <data name="Delivery_Receive.Text" xml:space="preserve"><value>接收</value></data>
+  <data name="CloudRecovery_Find.Text" xml:space="preserve"><value>选择云端项目</value></data>
+  <data name="CloudRecovery_GetFiles.Text" xml:space="preserve"><value>将备份还原到新目录</value></data>
+  <data name="ProjectCloud_SettingsButton.Content" xml:space="preserve"><value>项目云存储设置</value></data>
+  <data name="ManagedFolder_ExistingPassword" xml:space="preserve"><value>输入此项目已有的备份密码</value></data>
+  <data name="ConnectionLibrary_Add.Content" xml:space="preserve"><value>添加连接</value></data>
+  <data name="ConnectionLibrary_Shared.Text" xml:space="preserve"><value>共享连接</value></data>
+  <data name="ConnectionLibrary_ReadOnly.Text" xml:space="preserve"><value>只读共享连接</value></data>
+  <data name="ConnectionLibrary_Project.Text" xml:space="preserve"><value>仅供一个项目使用…</value></data>
+  <data name="ConnectionLibrary_ChooseProject" xml:space="preserve"><value>选择使用此连接的项目</value></data>
+  <data name="ProjectCloud_Writable" xml:space="preserve"><value>可上传和下载</value></data>
+  <data name="ProjectCloud_Readable" xml:space="preserve"><value>只读</value></data>
+  <data name="ProjectCloud_Unverified" xml:space="preserve"><value>需要验证</value></data>
+  <data name="ProjectCloud_Legacy.Message" xml:space="preserve"><value>此项目使用旧版自定义上传命令。请选择并验证云位置，随后保存项目设置。</value></data>
+  <data name="ProjectCloud_SaveBeforeRepair" xml:space="preserve"><value>请先保存或取消项目设置中的更改，再修复任务记录。</value></data>
 </root>

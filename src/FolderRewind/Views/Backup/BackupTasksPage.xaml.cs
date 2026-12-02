@@ -127,13 +127,16 @@ namespace FolderRewind.Views
         /// 旧实现在 Unloaded 中取消订阅，但缓存页面再次导入时构造函数不会重新执行，
         /// 导致 CollectionChanged 订阅丢失。改用 OnNavigatedTo/OnNavigatedFrom 生命周期。
         /// </summary>
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
             var target = (e.Parameter as NotificationNavigationParameter)?.Target;
-            ViewModel.SetNotificationFilter(target?.OperationId, target?.TaskId);
+            var cloud = e.Parameter as CloudSetupNavigationParameter;
+            ViewModel.SetNotificationFilter(cloud?.JobId ?? target?.OperationId, target?.TaskId, cloud?.ConfigId);
             ViewModel.Activate();
-            if (target is not null)
+            await ViewModel.RefreshCloudTasksAsync();
+            if (!ReferenceEquals(Frame?.Content, this)) return;
+            if (target is not null || cloud?.JobId is not null)
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     if (ViewModel.TasksView.Count == 0) { NotificationNavigationService.Unavailable(); return; }

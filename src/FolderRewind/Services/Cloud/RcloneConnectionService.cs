@@ -181,8 +181,16 @@ public static class RcloneConnectionService
         return new(verified, canceled, diagnostic, retained) { Failure = failure };
     }
 
-    internal static async Task<string> RunAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, string? stdin = null)
+    internal static async Task<string> RunAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, string? stdin = null,
+        Action<long, long>? progress = null)
     {
+        if (progress is not null)
+        {
+            start.ArgumentList.Add("--use-json-log");
+            start.ArgumentList.Add("--stats=1s");
+            start.ArgumentList.Add("--stats-one-line");
+            start.ArgumentList.Add("--stats-log-level=NOTICE");
+        }
         start.StandardOutputEncoding = Encoding.UTF8;
         start.StandardErrorEncoding = Encoding.UTF8;
         if (start.RedirectStandardInput) start.StandardInputEncoding = new UTF8Encoding(false);
@@ -193,7 +201,7 @@ public static class RcloneConnectionService
         if (credentials is not null) await credentials.StartingAsync(budget.Token).ConfigureAwait(false);
         if (!process.Start()) throw new IOException(I18n.GetString("CloudSync_Error_StartFailed"));
         var output = ReadBoundedAsync(process.StandardOutput, process, budget.Token);
-        var error = ReadBoundedAsync(process.StandardError, process, budget.Token);
+        var error = ReadBoundedAsync(process.StandardError, process, budget.Token, progress);
         try
         {
             if (credentials is not null) await credentials.StartedAsync(process, budget.Token).ConfigureAwait(false);
@@ -348,18 +356,72 @@ public static class RcloneConnectionService
             if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
         }
     }
-    private static async Task<string> ReadBoundedAsync(StreamReader reader, Process process, CancellationToken token)
+    private static async Task<string> ReadBoundedAsync(StreamReader reader, Process process, CancellationToken token, Action<long, long>? progress = null)
     {
-        var output = new StringBuilder(); var buffer = new char[4096]; int count;
+        var output = new StringBuilder();
+        var line = progress is null ? null : new StringBuilder();
+        var buffer = new char[4096];
+        int count;
         while ((count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
         {
-            if (output.Length + count > 256 * 1024)
+            if (line is null)
             {
-                try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-                throw new IOException(I18n.GetString("CloudSetup_OutputTruncated"));
+                Append(output, buffer.AsSpan(0, count));
+                continue;
             }
-            output.Append(buffer, 0, count);
+            for (var offset = 0; offset < count;)
+            {
+                var end = Array.IndexOf(buffer, '\n', offset, count - offset);
+                Append(line, buffer.AsSpan(offset, (end < 0 ? count : end) - offset));
+                if (end < 0) break;
+                FlushLine();
+                offset = end + 1;
+            }
         }
+        if (line?.Length > 0) FlushLine();
         return output.ToString();
+
+        void Append(StringBuilder target, ReadOnlySpan<char> value)
+        {
+            if (target.Length + value.Length <= 256 * 1024) { target.Append(value); return; }
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw new IOException(I18n.GetString("CloudSetup_OutputTruncated"));
+        }
+
+        void FlushLine()
+        {
+            var message = TransferLogMessage(line!.ToString(), progress!);
+            line.Clear();
+            if (!string.IsNullOrEmpty(message)) { Append(output, message); Append(output, "\n"); }
+        }
+    }
+
+    private static string? TransferLogMessage(string line, Action<long, long> progress)
+    {
+        try
+        {
+            using var entry = JsonDocument.Parse(line);
+            var root = entry.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return line;
+            if (root.TryGetProperty("stats", out var stats) && stats.ValueKind == JsonValueKind.Object)
+            {
+                if (TryReadCount(stats, "bytes", out var bytes) && TryReadCount(stats, "totalBytes", out var total) && total > 0)
+                    progress(bytes, total);
+                else if (TryReadCount(stats, "transfers", out var files) && TryReadCount(stats, "totalTransfers", out var totalFiles))
+                    progress(files, totalFiles);
+                return null;
+            }
+            if (root.TryGetProperty("msg", out var msg) && msg.ValueKind == JsonValueKind.String)
+                return root.TryGetProperty("object", out var file) && file.ValueKind == JsonValueKind.String
+                    ? file.GetString() + ": " + msg.GetString() : msg.GetString();
+        }
+        catch (JsonException) { /* Startup errors can be plain text. */ }
+        return line;
+    }
+
+    private static bool TryReadCount(JsonElement stats, string key, out long count)
+    {
+        count = 0;
+        return stats.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out count);
     }
 }

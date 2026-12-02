@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][int]$AppPid,
     [Parameter(Mandatory)][string]$FixtureRoot,
     [ValidateSet('Cloud','Tool','Migration','Settings','CloudTransfer','Recovery','RecoveryCancel')][string]$Phase='Cloud',
-    [ValidateSet('zh-CN','en-US')][string]$Language='zh-CN'
+    [ValidateSet('zh-CN','en-US')][string]$Language='zh-CN',
+    [string]$CandidatePath
 )
 . (Join-Path $PSScriptRoot '../common/Repository.ps1')
 $folderRewindScriptRoot = Get-FolderRewindRoot -Start $PSScriptRoot
@@ -82,7 +83,9 @@ try {
     $script:hwnd=$main[0].hwnd
     # The x64 output must be the artifact built for this acceptance run.
     $process=Get-Process -Id $AppPid
-    if($process.Path -notmatch '\\bin\\x64\\Debug\\') { throw "Unexpected app artifact: $($process.Path)" }
+    if ($CandidatePath) {
+        if (![string]::Equals([IO.Path]::GetFullPath($process.Path), [IO.Path]::GetFullPath($CandidatePath), [StringComparison]::OrdinalIgnoreCase)) { throw "Unexpected app artifact: $($process.Path)" }
+    } elseif($process.Path -notmatch '\\bin\\x64\\Debug\\') { throw "Unexpected app artifact: $($process.Path)" }
     switch($Phase) {
         'RecoveryCancel' {
             Test-UI 'Cloud discovery can be canceled without leaving loading rows' {
@@ -141,55 +144,39 @@ try {
             }
         }
         'CloudTransfer' {
-            Test-UI 'New cloud failure supersedes success and retry finishes the same task' {
-                Invoke-Name 'CloudLoadVersions'
-                function Select-Version([int]$Index) {
-                    $combo=@(Tree | Where-Object {$_.type -eq 'ComboBox'})
-                    if($combo.Count -ne 1) { throw 'Expected one version selector.' }
-                    Invoke-Name $combo[0].selector
-                    $options=@(Tree | Where-Object {$_.type -eq 'ListItem' -and $_.name -match '^source ·'})
-                    if($options.Count -le $Index) { throw "Missing version $Index in the selector." }
-                    Invoke-Name $options[$Index].selector
-                }
-                Select-Version 0
-                Invoke-Name 'CloudUploadVersion'; Invoke-Name 'PrimaryButton'
-                $succeeded=if($Language -eq 'zh-CN') {'云备份完整完成'}else{'Cloud backup complete'}
-                Ui @('wait-for','CloudLatestJobSummary','--contains','--value',$succeeded,'-t','45000') | Out-Null
-                Set-Content -LiteralPath (Join-Path $FixtureRoot 'webdav-offline') -Value 'offline' -Encoding utf8
-                try {
-                    Select-Version 1
-                    Invoke-Name 'CloudUploadVersion'; Invoke-Name 'PrimaryButton'
-                    $failed=if($Language -eq 'zh-CN') {'需要处理'}else{'Needs attention'}
-                    Ui @('wait-for','CloudLatestJobSummary','--contains','--value',$failed,'-t','45000') | Out-Null
-                    Ui @('wait-for','Title','--root','GlobalInfoBar','--contains','--value',$failed,'-t','10000') | Out-Null
-                    $notifications=Json @('inspect','GlobalInfoBar','-d','5')
-                    $message=(Elements $notifications.windows.elements | ForEach-Object {$_.name}) -join "`n"
-                    if($message -notmatch '需要处理|Needs attention') { throw "The cloud failure notification is missing: $message" }
-                    Ui @('scroll','CloudProjectPageScroll','--to','top') | Out-Null
-                    Save-Evidence 'offline-task'
-                    Invoke-Name 'ShellNotificationAction'
-                    Ui @('wait-for','CloudProjectJobs','-t','3000') | Out-Null
-                } finally { Remove-Item -LiteralPath (Join-Path $FixtureRoot 'webdav-offline') -ErrorAction SilentlyContinue }
-                Invoke-Name 'CloudRetryJobs'
-                Ui @('wait-for','CloudLatestJobSummary','--contains','--value',$succeeded,'-t','45000') | Out-Null
-                Ui @('scroll','CloudProjectPageScroll','--to','top') | Out-Null
+            Test-UI 'One failed cloud task retries from the task queue' {
+                $journals=@(Get-ChildItem -LiteralPath (Join-Path $FixtureRoot 'appdata/FolderRewind/history') -Filter cloud-jobs.json -Recurse)
+                $entries=@(foreach($journal in $journals) { $state=Get-Content -Raw -LiteralPath $journal.FullName | ConvertFrom-Json; foreach($job in $state.Jobs) { [pscustomobject]@{Path=$journal.FullName; Job=$job} } })
+                $failed=@($entries | Where-Object { $_.Job.Phase -in @(7,8,9) })
+                if($failed.Count -ne 1) { throw 'This phase requires exactly one failed history task in the fixture.' }
+                $target=$failed[0]; $before=@{}; foreach($entry in $entries) { $before[$entry.Job.JobId]=$entry.Job.Attempt }
+                Invoke-Name 'NavHome'; Invoke-Name 'NavTasks'
+                Ui @('wait-for','CloudTaskOpen','-t','10000') | Out-Null
+                $buttons=@(Tree | Where-Object { $_.automationId -eq 'CloudTaskOpen' })
+                if($buttons.Count -ne 1) { throw 'Expected one cloud task action; refusing an ambiguous retry.' }
+                Invoke-Name 'CloudTaskOpen'; Invoke-Name 'PrimaryButton'
+                $confirm=$false
+                try { Ui @('wait-for','PrimaryButton','-t','3000') | Out-Null; $confirm=$true } catch {}
+                if($confirm) { Save-Evidence 'initialize-history'; Invoke-Name 'PrimaryButton' }
+                $deadline=[DateTime]::UtcNow.AddSeconds(60)
+                do {
+                    Start-Sleep -Milliseconds 250
+                    $after=@(foreach($journal in $journals) { (Get-Content -Raw -LiteralPath $journal.FullName | ConvertFrom-Json).Jobs })
+                    $selected=@($after | Where-Object JobId -eq $target.Job.JobId)
+                } while (($selected.Count -ne 1 -or $selected[0].Phase -ne 6) -and [DateTime]::UtcNow -lt $deadline)
+                if($selected.Count -ne 1 -or $selected[0].Phase -ne 6 -or $selected[0].Attempt -le $target.Job.Attempt) { throw 'Selected task did not complete a new attempt.' }
+                foreach($other in $after | Where-Object JobId -ne $target.Job.JobId) { if($before.ContainsKey($other.JobId) -and $other.Attempt -ne $before[$other.JobId]) { throw "Unselected task changed: $($other.JobId)" } }
                 Save-Evidence 'retry-complete'
             }
         }
         'Cloud' {
-            Test-UI 'Independent cloud facts survive navigation and fit the minimum window' {
-                Invoke-Name 'NavHome'; Invoke-Name 'NavManager'; Invoke-Name 'FolderManagerConfigSettings'; Invoke-Name 'ConfigSettingsTabCloud'; Invoke-Name 'ProjectSettingsCloudSetup'
-                Ui @('wait-for','CloudCopySummary','-t','8000') | Out-Null
-                foreach($id in @('CloudConnectionCheckSummary','CloudCopySummary','CloudLatestJobSummary','CloudPendingJobSummary')) {
-                    $value=Json @('get-value',$id)
-                    if([string]::IsNullOrWhiteSpace($value.text)) { throw "Empty cloud fact: $id" }
-                }
-                $check=(Json @('get-value','CloudConnectionCheckSummary')).text
-                if($check -match '尚未检查|not been checked') { throw 'A completed connection verification was forgotten.' }
-                Save-Evidence 'facts'
-                $nodes=Tree
-                $visible=@($nodes | Where-Object {$_.automationId -match '^Cloud(ConnectionCheck|Copy|LatestJob|PendingJob)Summary$'})
-                if($visible.Count -ne 4) { throw 'Cloud facts are absent from the accessibility tree.' }
+            Test-UI 'Cloud settings and history actions remain available after navigation' {
+                Invoke-Name 'NavHome'; Invoke-Name 'NavManager'; Invoke-Name 'FolderManagerConfigSettings'; Invoke-Name 'ConfigSettingsTabCloud'
+                foreach($id in @('ProjectSettingsCloudSetup','ProjectCloudPublicationMode','ProjectCloudFolderDirectory','ProjectSettingsSave')) { Ui @('wait-for',$id,'-t','8000') | Out-Null }
+                Save-Evidence 'cloud-settings'
+                Invoke-Name 'ProjectSettingsCancel'; Invoke-Name 'NavHistory'; Invoke-Name 'AdvancedHistoryItem'; Invoke-Name 'HistoryOpenCloudSync'
+                foreach($id in @('HistoryCloudPull','HistoryCloudCatalog','HistoryCloudTwoWay','HistoryCloudBackfill','HistoryCloudSettings')) { Ui @('wait-for',$id,'-t','5000') | Out-Null }
+                Save-Evidence 'history-cloud-actions'
             }
         }
         'Tool' {

@@ -86,7 +86,7 @@ internal static class ProjectSettingsReviewService
     }
 
     internal static async Task ApplyAsync(ProjectSettingsReview review, IReadOnlyCollection<ProjectSettingsChoice> choices,
-        RcloneExecutionContext connection, CancellationToken token)
+        RcloneExecutionContext connection, CancellationToken token, BackupConfig? destinationDraft = null)
     {
         if (choices.Count == 0 || choices.Distinct().Count() != choices.Count
             || choices.Any(choice => !review.Differences.Any(diff => diff.CanApply && diff.Choice == choice)))
@@ -118,6 +118,15 @@ internal static class ProjectSettingsReviewService
                     || CloudConnectionCatalog.RemoteRoot(ConfigService.CurrentConfig, current) != review.Target.RemoteRoot
                     || !ReferenceEquals(current, ConfigService.CurrentConfig.BackupConfigs.SingleOrDefault(config => id.Matches(config.Id))))
                     throw new InvalidOperationException(I18n.GetString("CloudProjectSettings_Stale"));
+            }
+            if (destinationDraft is not null)
+            {
+                RequireTarget(review.Target, connection);
+                if (destinationDraft.Id != current.Id || destinationDraft.Cloud.ConnectionProfileId != review.Target.ProfileId
+                    || CloudConnectionCatalog.RemoteRoot(ConfigService.CurrentConfig, destinationDraft) != review.Target.RemoteRoot)
+                    throw new InvalidOperationException(I18n.GetString("CloudProjectSettings_Stale"));
+                ProjectSettingsProjection.Apply(destinationDraft, content, fields);
+                return;
             }
             RequireCurrent();
             var draft = new ConfigSettingsDraftService(current);

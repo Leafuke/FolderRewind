@@ -48,6 +48,4 @@ public sealed partial class ConfigSettingsPage
     private void OnSaveAsTemplateClick(object sender, RoutedEventArgs e)
         => TaskObserver.Observe(ShowChildAndRestoreAsync(ConfigSettingsAction.SaveAsTemplate), nameof(ConfigSettingsPage));
 
-    private void OnOpenCloudSyncClick(object sender, RoutedEventArgs e)
-        => TaskObserver.Observe(ShowChildAndRestoreAsync(ConfigSettingsAction.OpenCloudSync), nameof(ConfigSettingsPage));
 }

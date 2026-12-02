@@ -167,6 +167,22 @@ public static partial class CloudSyncService
         }
         ResumeCloudJobs(config);
     }
+    internal static async Task RetryCloudJobAsync(BackupConfig project, string id, CancellationToken token)
+    {
+        var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(project, token);
+        await using (var gate = await runtime.MutationGate.EnterAsync(token))
+        {
+            var job = runtime.CloudJobs.Read().Jobs.Single(j => j.JobId == id);
+            if (!CanRetryTask(job) || !IsFrozenTargetCurrent(job, out _))
+                throw new InvalidOperationException(I18n.GetString("CloudJob_TargetChanged"));
+            RequireMigrationCloudPermission(project);
+            CloudJobAttempt.RequestRetry(runtime.CloudJobs, job, NotificationOrigins, DateTimeOffset.UtcNow);
+        }
+        ResumeCloudJobs(project);
+    }
+    internal static bool CanRetryTask(HistoryCloudJob job) => !job.IsHandoff && job.Protection == CloudProtectionDisposition.Held
+        && job.Phase is CloudJobPhase.Paused or CloudJobPhase.NeedsAttention or CloudJobPhase.RetryableFailure or CloudJobPhase.Canceled;
+
     internal static async Task CancelCloudJobAsync(string projectId, string jobId, bool abandonProtection, CancellationToken token = default)
     {
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(projectId, token).ConfigureAwait(false);

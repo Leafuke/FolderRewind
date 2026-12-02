@@ -415,16 +415,17 @@ Case 'cloud-profile-webdav' {
     Ui @('invoke','FolderManagerConfigSettings') | Out-Null
     Ui @('invoke','ConfigSettingsTabCloud') | Out-Null
     Ui @('invoke','ProjectSettingsCloudSetup') | Out-Null
-    Ui @('wait-for','CloudProjectPageScroll','-t','10000') | Out-Null
-    $change=@(Tree | Where-Object { $_.type -eq 'Button' -and $_.name -in @('添加或更换云连接','Add or change cloud connection') })
-    if ($change.Count -ne 1) { throw 'Cloud connection action missing or ambiguous.' }
-    Ui @('invoke',$change[0].selector) | Out-Null
+    # With existing profiles the location chooser offers the embedded editor.
+    if (@(Tree | Where-Object { $_.automationId -eq 'ProjectCloudSavedConnection' }).Count) {
+        Ui @('invoke','SecondaryButton') | Out-Null
+    }
     $webdavChoice=@(Tree | Where-Object { $_.type -eq 'Button' -and $_.name -in @('连接已有 WebDAV 服务','Connect an existing WebDAV service') })
     if ($webdavChoice.Count -ne 1) { throw 'WebDAV method button missing or ambiguous.' }
     Ui @('invoke',$webdavChoice[0].selector) | Out-Null
-    Ui @('wait-for','CloudSetupExecutable','-t','5000') | Out-Null
-    Ui @('set-value','CloudSetupExecutable',$RclonePath) | Out-Null
-    Ui @('invoke','NextButton') | Out-Null
+    if (@(Tree | Where-Object { $_.automationId -eq 'CloudSetupExecutable' }).Count) {
+        Ui @('set-value','CloudSetupExecutable',$RclonePath) | Out-Null
+        Ui @('invoke','NextButton') | Out-Null
+    }
     Ui @('wait-for','CloudSetupUrl','-t','30000') | Out-Null
     Ui @('set-value','CloudSetupUrl',$script:webdavUrl) | Out-Null
     Ui @('set-value','CloudSetupUser','fixture') | Out-Null
@@ -433,7 +434,7 @@ Case 'cloud-profile-webdav' {
     if ($insecure.Count -ne 1) { throw 'HTTP loopback consent control missing or ambiguous.' }
     Ui @('invoke',$insecure[0].selector,'--action','toggle-on') | Out-Null
     Ui @('invoke','NextButton') | Out-Null
-    Ui @('wait-for','CloudSetupRemoteRoot','-t','30000') | Out-Null
+    Ui @('wait-for','CloudRelativeDirectory','-t','30000') | Out-Null
     Ui @('invoke','NextButton') | Out-Null
     Wait-Until { @(Tree | Where-Object { $_.type -eq 'Button' -and $_.automationId -eq 'NextButton' -and $_.isEnabled }).Count -eq 1 } 60
     $log=Join-Path $session 'webdav.log'

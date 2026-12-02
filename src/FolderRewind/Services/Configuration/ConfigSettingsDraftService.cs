@@ -41,6 +41,11 @@ internal sealed class ConfigSettingsDraftService
             var prior = expected.SourceFolders.FirstOrDefault(f => f.Id == folder.Id);
             if (prior is not null) folder.LastBackupTime = prior.LastBackupTime;
         }
+        // Opening History may initialize its format marker while this settings page is open.
+        // Accept only the first supported marker. Changing an established binding still conflicts.
+        bool initialized = expected.HistoryRepositoryBinding is null
+            && current.HistoryRepositoryBinding?.FormatVersion == HistoryRepositoryDescriptor.CurrentFormatVersion;
+        if (initialized) comparison.HistoryRepositoryBinding = null;
         if (!ConfigDraftComparison.OnlyRuntimeFactsChanged(_expected, Serialize(comparison))) return;
         var baseline = JsonSerializer.Deserialize(_baseline, AppJsonContext.Default.BackupConfig)!;
         foreach (var saved in current.SourceFolders)
@@ -51,6 +56,11 @@ internal sealed class ConfigSettingsDraftService
             if (baselineFolder is not null) baselineFolder.LastBackupTime = saved.LastBackupTime;
         }
         _expected = Serialize(current);
+        if (initialized)
+        {
+            Draft.HistoryRepositoryBinding = ConfigSnapshotMapper.Copy(current.HistoryRepositoryBinding);
+            baseline.HistoryRepositoryBinding = ConfigSnapshotMapper.Copy(current.HistoryRepositoryBinding);
+        }
         CopyCloudRuntime(current.Cloud, Draft.Cloud);
         CopyCloudRuntime(current.Cloud, baseline.Cloud);
         _baseline = Serialize(baseline);
@@ -188,6 +198,7 @@ internal sealed class ConfigSettingsDraftService
         }
         ConfigMutationProtection.RequireWritable(current);
         validateBeforeApply?.Invoke();
+        submitted.HistoryRepositoryBinding = ConfigSnapshotMapper.Copy(current.HistoryRepositoryBinding);
         CopyCloudRuntime(current.Cloud, submitted.Cloud);
         foreach (var source in submitted.SourceFolders)
             if (current.SourceFolders.FirstOrDefault(f => f.Id == source.Id) is { } savedSource) source.LastBackupTime = savedSource.LastBackupTime;

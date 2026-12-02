@@ -74,7 +74,6 @@ public sealed partial class HistoryPageViewModel
         ReconcileBranchCommand = new AsyncRelayCommand(ReconcileBranchCommandAsync, () => CanExecuteOperation() && CanReconcileSelectedBranch);
         RenameBranchCommand = new AsyncRelayCommand(RenameBranchCommandAsync, () => CanExecuteOperation() && CanRenameSelectedBranch);
         DeleteBranchCommand = new AsyncRelayCommand(DeleteBranchCommandAsync, () => CanExecuteOperation() && CanDeleteSelectedBranch);
-        OpenCloudSyncCommand = new AsyncRelayCommand(OpenCloudSyncCommandAsync, () => CanExecuteOperation() && CanOpenConfigCloudSync);
         ManageSafetySnapshotsCommand = new AsyncRelayCommand(ManageSafetySnapshotsCommandAsync, CanExecuteOperation);
         ClearMissingCommand = new AsyncRelayCommand(ClearMissingCommandAsync, () => CanExecuteOperation() && HasMissing);
         ScanRecoverCommand = new AsyncRelayCommand(ScanRecoverCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
@@ -117,7 +116,6 @@ public sealed partial class HistoryPageViewModel
     public IAsyncRelayCommand ReconcileBranchCommand { get; }
     public IAsyncRelayCommand RenameBranchCommand { get; }
     public IAsyncRelayCommand DeleteBranchCommand { get; }
-    public IAsyncRelayCommand OpenCloudSyncCommand { get; }
     public IAsyncRelayCommand ManageSafetySnapshotsCommand { get; }
     public IAsyncRelayCommand ClearMissingCommand { get; }
     public IAsyncRelayCommand ScanRecoverCommand { get; }
@@ -941,7 +939,7 @@ public sealed partial class HistoryPageViewModel
                 async token =>
                 {
                     token.ThrowIfCancellationRequested();
-                    await UploadToCloudAsync(item);
+                    await PublishSelectedAsync(_currentConfig!, item.VersionId, token);
                 },
                 cancellationToken);
 
@@ -952,21 +950,6 @@ public sealed partial class HistoryPageViewModel
                 "cloud download",
                 token => PrepareOfflineVersionCoreAsync(item, keep: false, token),
                 cancellationToken);
-
-    private Task OpenCloudSyncCommandAsync(CancellationToken cancellationToken)
-    {
-        var config = _currentConfig;
-        return config is null
-            ? Task.CompletedTask
-            : ExecuteOperationAsync(
-                "cloud sync",
-                async token =>
-                {
-                    await _interactions.OpenCloudSyncAsync(config.Id, token);
-                    await RefreshCurrentHistoryAsync(token);
-                },
-                cancellationToken);
-    }
 
     private Task ClearMissingCommandAsync(CancellationToken cancellationToken)
         => ExecuteOperationAsync(
@@ -1213,7 +1196,6 @@ public sealed partial class HistoryPageViewModel
         ReconcileBranchCommand.NotifyCanExecuteChanged();
         RenameBranchCommand.NotifyCanExecuteChanged();
         DeleteBranchCommand.NotifyCanExecuteChanged();
-        OpenCloudSyncCommand.NotifyCanExecuteChanged();
         ManageSafetySnapshotsCommand.NotifyCanExecuteChanged();
         ClearMissingCommand.NotifyCanExecuteChanged();
         ScanRecoverCommand.NotifyCanExecuteChanged();
@@ -1262,7 +1244,6 @@ public sealed partial class HistoryPageViewModel
         ReconcileBranchCommand.Cancel();
         RenameBranchCommand.Cancel();
         DeleteBranchCommand.Cancel();
-        OpenCloudSyncCommand.Cancel();
         ManageSafetySnapshotsCommand.Cancel();
         ClearMissingCommand.Cancel();
         ScanRecoverCommand.Cancel();

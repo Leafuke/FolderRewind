@@ -55,7 +55,8 @@ public sealed partial class CloudRecoveryPage
         var history = preview.History;
         var pending = preview.Pending;
         var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
-        panel.Children.Add(new TextBlock { Text = I18n.Format("CloudAdoption_Id", history.Repository.ConfigId), IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new Expander { Header = I18n.GetString("CloudTask_Debug"),
+            Content = new TextBlock { Text = I18n.Format("CloudAdoption_Id", history.Repository.ConfigId), IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap } });
         panel.Children.Add(new TextBlock { Text = I18n.GetString("CloudAdoption_LocalRecovery"), TextWrapping = TextWrapping.Wrap });
         var name = new TextBox { Header = I18n.GetString("HomePage_ConfigNameHeader"), Text = pending?.ProjectName ?? history.Repository.DisplayName ?? "" };
         AutomationProperties.SetAutomationId(name, "CloudAdoptionProjectName");

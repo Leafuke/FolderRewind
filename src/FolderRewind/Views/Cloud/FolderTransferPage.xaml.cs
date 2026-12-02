@@ -26,6 +26,13 @@ public sealed partial class FolderTransferPage : Page
         Connections.SelectedIndex = 0;
     }
     protected override void OnNavigatedFrom(NavigationEventArgs e) { _active?.Cancel(); base.OnNavigatedFrom(e); }
+    private void OnDirection(SelectorBar sender, SelectorBarSelectionChangedEventArgs e)
+    {
+        if (SendPanel is null || ReceivePanel is null) return;
+        var send = sender.SelectedItem == sender.Items[0];
+        SendPanel.Visibility = send ? Visibility.Visible : Visibility.Collapsed;
+        ReceivePanel.Visibility = send ? Visibility.Collapsed : Visibility.Visible;
+    }
     private void OnConnections(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("CloudConnections");
     private void OnCancel(object sender, RoutedEventArgs e) => _active?.Cancel();
     private void OnConnection(object sender, SelectionChangedEventArgs e)

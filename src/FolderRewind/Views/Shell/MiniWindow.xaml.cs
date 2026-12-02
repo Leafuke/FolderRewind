@@ -103,10 +103,7 @@ namespace FolderRewind.Views
 
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_BORDER_COLOR = 34;
-        private const int DWMWA_NCRENDERING_POLICY = 2;
-        private const int DWMNCRP_DISABLED = 2;
-        // private const int DWMWCP_DONOTROUND = 1;
-        private const int DWMWCP_ROUND = 2;
+        private const int DWMWCP_DONOTROUND = 1;
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_APPWINDOW = 0x00040000;
@@ -165,13 +162,7 @@ namespace FolderRewind.Views
         {
             ExtendsContentIntoTitleBar = false;
 
-            // Mini 窗口不使用系统 Backdrop（如 Mica/Acrylic），避免顶部出现半透明材质层
-            try
-            {
-                SystemBackdrop = null;
-                SetTitleBar(null);
-            }
-            catch { }
+            SetTitleBar(null);
 
             var appWindow = this.AppWindow;
             if (appWindow == null) return;
@@ -197,14 +188,6 @@ namespace FolderRewind.Views
             appWindow.Title = I18n.Format(
                 "MiniWindow_TitleFormat",
                 ViewModel.FolderDisplayName);
-
-            // Win11 圆角
-            try
-            {
-                int preference = DWMWCP_ROUND;
-                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
-            }
-            catch { }
 
             // 从任务栏隐藏（WS_EX_TOOLWINDOW）
             try
@@ -242,20 +225,17 @@ namespace FolderRewind.Views
             catch { }
 
             ApplyNativeChrome(hwnd);
+            SystemBackdrop = new WinUIEx.TransparentTintBackdrop();
         }
 
         private static void ApplyNativeChrome(IntPtr hwnd)
         {
-            // XAML draws the rounded ribbon. DWM rounding would clip that surface asymmetrically.
-            // int cornerPreference = DWMWCP_DONOTROUND;
-            //DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPreference, sizeof(int));
+            // XAML owns the individual card outlines, including the gap when expanded.
+            int cornerPreference = DWMWCP_DONOTROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPreference, sizeof(int));
 
             int colorNone = unchecked((int)0xFFFFFFFE);
             DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref colorNone, sizeof(int));
-
-            // Disable DWM non-client rendering, including its standard frame shadow.
-            int renderingPolicy = DWMNCRP_DISABLED;
-            DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, ref renderingPolicy, sizeof(int));
 
             // Recalculate the client area after presenter and extended-style changes.
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
@@ -292,6 +272,9 @@ namespace FolderRewind.Views
 
         private void SetupUI()
         {
+            // WinUI shares radio menu group names across windows on the same UI thread.
+            MenuItemTransparent.GroupName = MenuItemFrosted.GroupName = $"MiniBackground-{AppWindow.Id.Value}";
+            MenuItemTransparent.IsChecked = true;
             UpdateTooltip();
         }
 

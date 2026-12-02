@@ -179,16 +179,17 @@
                                     </MenuFlyout>
                                 </DropDownButton.Flyout>
                             </DropDownButton>
-                            <Button x:Uid="HistoryPage_OpenCloudSyncButton"
-                                    AutomationProperties.AutomationId="HistoryOpenCloudSync"
-                                    MinHeight="32" VerticalAlignment="Stretch"
-                                    IsEnabled="{x:Bind ViewModel.CanOpenConfigCloudSync, Mode=OneWay}"
-                                    Command="{x:Bind ViewModel.OpenCloudSyncCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <FontIcon Glyph="&#xE753;" FontSize="13"/>
-                                    <TextBlock x:Uid="HistoryPage_OpenCloudSyncText"/>
-                                </StackPanel>
-                            </Button>
+                            <DropDownButton x:Uid="HistoryPage_OpenCloudSyncButton" AutomationProperties.AutomationId="HistoryOpenCloudSync" MinHeight="32" VerticalAlignment="Stretch">
+                                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE753;" FontSize="14"/><TextBlock x:Uid="HistoryCloud_Menu"/></StackPanel>
+                                <DropDownButton.Flyout><MenuFlyout>
+                                    <MenuFlyoutItem x:Uid="HistoryCloud_Pull" Tag="pull" Icon="Download" Click="OnCloudHistoryAction" AutomationProperties.AutomationId="HistoryCloudPull"/>
+                                    <MenuFlyoutItem x:Uid="HistoryCloud_Catalog" Tag="catalog" Click="OnCloudHistoryAction" AutomationProperties.AutomationId="HistoryCloudCatalog"/>
+                                    <MenuFlyoutItem x:Uid="HistoryCloud_TwoWay" Tag="both" Click="OnCloudHistoryAction" AutomationProperties.AutomationId="HistoryCloudTwoWay"/>
+                                    <MenuFlyoutItem x:Uid="HistoryCloud_Backfill" Tag="backfill" Icon="Upload" Click="OnCloudHistoryAction" AutomationProperties.AutomationId="HistoryCloudBackfill"/>
+                                    <MenuFlyoutSeparator/>
+                                    <MenuFlyoutItem x:Uid="ProjectCloud_OpenSettings" Tag="settings" Click="OnCloudHistoryAction" AutomationProperties.AutomationId="HistoryCloudSettings"/>
+                                </MenuFlyout></DropDownButton.Flyout>
+                            </DropDownButton>
                             <DropDownButton x:Name="MaintenanceDropDownButton"
                                             x:Uid="HistoryPage_MaintenanceDropDown"
                                             AutomationProperties.AutomationId="HistoryMaintenanceDropDown"
