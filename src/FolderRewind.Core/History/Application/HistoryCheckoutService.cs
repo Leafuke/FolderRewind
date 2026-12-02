@@ -121,7 +121,10 @@ public sealed class HistoryCheckoutService
                 AssessmentDepth.Fast, cancellationToken).ConfigureAwait(false);
             if (!revalidated.CanExecute || revalidated.Update!.UpdateId != plan.Update!.UpdateId
                 || revalidated.Checkpoint!.CheckpointId != plan.Checkpoint!.CheckpointId)
+            {
+                plan = revalidated.CanExecute ? revalidated with { Readiness = HistoryCheckoutReadiness.StalePlan } : revalidated;
                 throw new InvalidOperationException("Branch selection changed during materialization.");
+            }
             foreach (var held in evidence) held.Validate();
             _restore.HoldCurrentReadProtection = evidence.Count > 0;
             _restore.UnchangedTargetSources = evidence.Count == prepared.Count ? prepared

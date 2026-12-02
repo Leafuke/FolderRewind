@@ -50,7 +50,7 @@ internal sealed class NativeHistoryRestoreOrchestrator
         await RevalidateMutationSafetyAsync(token).ConfigureAwait(false);
         if (Current is not { } operation) return;
         operation.MutationStarted = true;
-        if (MinecraftInteropService.Active.Value is { Kind: "restore" } work) work.MutationStarting();
+        if (MinecraftInteropService.Active.Value is { Kind: "restore" or "checkout" } work) work.MutationStarting();
     }
     public static bool IsCoordinatorAvailable(BackupConfig config, out string diagnostic)
     {
@@ -90,7 +90,7 @@ internal sealed class NativeHistoryRestoreOrchestrator
             return new(HistoryRestoreStatus.BlockedBeforeMutation, I18n.GetString("OperationDiagnostic_ApplicationClosing"), false, []);
         var isRestore = operationKind == WorkspaceOperationKind.Restore;
         using var localInterop = MinecraftInteropService.EnterLocal("restore", config.Id, affectedFolders);
-        var work = MinecraftInteropService.Active.Value is { Kind: "restore" } linked ? linked : null;
+        var work = MinecraftInteropService.Active.Value is { Kind: "restore" or "checkout" } linked ? linked : null;
         CurrentOperation.Value = new(work?.GuidId ?? Guid.NewGuid(), isRestore && options?.PreservePlayerData == true,
             isRestore ? options?.PreservePlayerDataOverride : null,
             isRestore ? options?.RestoreWhitelist?.ToArray() ?? [] : [],
@@ -200,7 +200,7 @@ internal sealed class NativeHistoryRestoreOrchestrator
             {
                 mutationResult = await NativeHostMutationContext.RunSuppliedContinuationAsync(
                     () => hostMutation(token)).ConfigureAwait(false);
-                if (MinecraftInteropService.Active.Value is { Kind: "restore" } work) work.MutationObserved(mutationResult);
+                if (MinecraftInteropService.Active.Value is { Kind: "restore" or "checkout" } work) work.MutationObserved(mutationResult);
             }
             finally { operation.ContinuationActive = false; }
             return mutationResult.Status == HistoryRestoreStatus.CommittedRecoveryRequired

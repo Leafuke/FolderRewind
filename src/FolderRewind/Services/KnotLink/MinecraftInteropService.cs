@@ -324,8 +324,14 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
 
     private static bool SameRoot(string a, string b) => string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
     private static string Ref(CorrelatedTargetMatch m) => m.ConfigId + "/" + m.FolderId.ToString("D");
-    private static JsonObject DescribeTarget(CorrelatedTargetMatch m) => new() { ["targetRef"] = Ref(m),
-        ["label"] = Path.GetFileName(m.PhysicalRoot), ["scope"] = m.IsContainer ? "container" : "world" };
+    private static JsonObject DescribeTarget(CorrelatedTargetMatch match)
+    {
+        var (config, folder) = Resolve(Ref(match));
+        return new() { ["targetRef"] = Ref(match), ["projectLabel"] = config.Name,
+            ["branchCheckout"] = !match.IsContainer && config.StorageMode == FolderRewind.Models.BackupStorageMode.VersionHistory
+                && NativeHistoryRestoreOrchestrator.IsCoordinatorAvailable(config, out _),
+            ["label"] = config.Name + " / " + folder!.DisplayName, ["scope"] = match.IsContainer ? "container" : "world" };
+    }
 
     private async Task<IReadOnlyList<CorrelatedTargetMatch>> MatchAsync(string path)
     {
@@ -342,13 +348,20 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
         var operation = _receipts.FindRestartedOperation(handoffId);
         if (operation is null) return false;
         var snapshot = _receipts.Get(operation);
-        if (snapshot.Required("kind") != "restore" || snapshot.Required("targetRef") != binding.Target ||
+        if (snapshot.Required("kind") is not ("restore" or "checkout") || snapshot.Required("targetRef") != binding.Target ||
             (string?)snapshot["followUp"] != "scriptStarted" || (bool?)snapshot["recoveryPending"] != false) return false;
         if ((bool?)snapshot["handoffConfirmed"] == true) return true;
         using var lease = PluginV3RuntimeService.Runtime.TryAcquire<IKnotLinkIntegrationCapability>(
             new PluginId(PluginV3OfflineUpgradeService.MineRewindId), _token);
         if (lease?.Capability is not IKnotLinkTargetResolver resolver) return false;
-        var active = await resolver.ResolveTargetAsync("BACKUP", new Dictionary<string,string> { ["current_save"]="true" }, lease.Context);
+        // Older plugins return an empty resolution for this private, read-only probe.
+        var active = await resolver.ResolveTargetAsync("VERIFY_RESTART_TARGET", new Dictionary<string,string>
+        {
+            ["configId"] = selected.ConfigId, ["folderId"] = selected.FolderId.ToString("D"),
+            ["physicalRoot"] = selected.PhysicalRoot
+        }, lease.Context);
+        if (active.Target is null && active.Diagnostics.Count == 0)
+            active = await resolver.ResolveTargetAsync("BACKUP", new Dictionary<string,string> { ["current_save"]="true" }, lease.Context);
         if (active.Target?.ConfigId != selected.ConfigId || active.Target.FolderId != selected.FolderId) return false;
         if (!MinecraftTargetGuard.TryFinishHandoff(GuardDirectory,DomainId,Guid.Parse(operation),[selected.PhysicalRoot])) return false;
         _receipts.Change(operation, s => s["handoffConfirmed"] = true);

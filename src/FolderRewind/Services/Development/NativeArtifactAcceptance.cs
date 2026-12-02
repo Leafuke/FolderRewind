@@ -34,7 +34,7 @@ internal static partial class NativeArtifactAcceptance
         bool Incremental = true, int Iterations = 1, bool Lifecycle = false, bool Benchmark = false, int PreviousVersions = 0,
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
         bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
-        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false, bool MixedRetention = false);
+        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false, bool InteropDuplicateProject = false, bool MixedRetention = false);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -172,6 +172,14 @@ internal static partial class NativeArtifactAcceptance
             {
                 config.ArtifactTransformPolicy = null;
                 config.ConsistencyIntent = PersistedConsistencyIntent.Require;
+                if (request.InteropDuplicateProject)
+                {
+                    var second = new BackupConfig { Name = "Second project", DestinationPath = Path.Combine(root, "second-backup"),
+                        Kind = config.Kind, RequiredPluginId = config.RequiredPluginId };
+                    second.SourceFolders.Add(new ManagedFolder { Path = config.SourceFolders.Single().Path, DisplayName = "world" });
+                    var saved = await ConfigService.UpdateAndSaveAsync(c => c.BackupConfigs.Add(second));
+                    if (!saved.Success) throw new IOException(saved.ErrorMessage);
+                }
                 KnotLink.MinecraftInteropService.ConfigureIsolatedFixture(Path.Combine(root,"interop"),request.InteropPorts);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
                 await KnotLink.MinecraftInteropService.StartAsync(deadline.Token);

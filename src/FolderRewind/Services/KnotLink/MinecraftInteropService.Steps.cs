@@ -19,6 +19,7 @@ internal sealed partial class MinecraftInteropService
         internal string Id => id;
         internal Guid GuidId => Guid.Parse(id);
         internal string Kind => kind;
+        internal Func<Task>? BeforeCheckoutExit { get; set; }
         internal string ConfigId => target.Split('/')[0];
         internal bool MayHaveOpened { get; private set; }
         internal bool OpenConfirmed { get; private set; }
@@ -37,6 +38,11 @@ internal sealed partial class MinecraftInteropService
         { lock (_gate) return _copyFreezeClaimed.Contains(source) && !_copyReleased.Contains(source); }
         private readonly HashSet<string> _observers = initiator is null ? [] : [initiator];
         private Binding? _exited;
+
+        internal bool CheckoutReleased
+        {
+            get { lock (_gate) return _exited is { } peer && peer.Id == actionBinding && peer.Session == initiator; }
+        }
         private string? _handoff;
         private bool _eligible;
 
@@ -117,6 +123,8 @@ internal sealed partial class MinecraftInteropService
         {
             if (GuidId != operationId || stepKind is not ("saveAndFreeze" or "thaw" or "saveAndExit" or "open"))
                 throw new InteropError("step_conflict");
+            if (stepKind == "saveAndExit" && BeforeCheckoutExit is { } recheck)
+                await recheck().ConfigureAwait(false);
             var physical = MinecraftTargetGuard.Canonical(physicalRoot);
             var peers = host._bindings.Values.Where(b => b.Target == ConfigId + "/" + folderId.ToString("D")
                 && SameRoot(MinecraftTargetGuard.Canonical(b.Root), physical)).ToArray();

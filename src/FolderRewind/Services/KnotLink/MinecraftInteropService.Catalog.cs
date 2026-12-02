@@ -16,7 +16,7 @@ namespace FolderRewind.Services.KnotLink;
 
 internal sealed partial class MinecraftInteropService
 {
-    private static readonly string[] Supported = ["backup","catalog","hotBackup","restoreIntegrated","restoreSidecar",
+    private static readonly string[] Supported = ["backup","catalog","branchCheckout","hotBackup","restoreIntegrated","restoreSidecar",
         "protect","importance","backupAll","selectedRegions","restorePreservePaths","preservePlayerData","backupOverrides","folderCopy"];
 
     private static BackupConfig[] Configs() => ConfigService.CurrentConfig?.BackupConfigs
@@ -38,8 +38,10 @@ internal sealed partial class MinecraftInteropService
 
     private async Task<JsonObject> CatalogAsync(JsonObject body)
     {
-        body.Only("view","configRef","targetRef","backupRef","cursor","limit");
         var view = body.Required("view");
+        if (view is "branches" or "branch")
+            return await BranchCatalogAsync(body, view == "branch").ConfigureAwait(false);
+        body.Only("view","configRef","targetRef","backupRef","cursor","limit");
         switch (view)
         {
             case "status": return new() { ["accepting"] = !_stop.IsCancellationRequested, ["activeOperations"] = _work.Count };

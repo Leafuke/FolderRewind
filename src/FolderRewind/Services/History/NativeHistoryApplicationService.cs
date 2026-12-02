@@ -237,13 +237,17 @@ internal static partial class NativeHistoryApplicationService
     public static async Task<HistoryRestoreResult> CheckoutAsync(
         BackupConfig config,
         BranchUpdateId selectedTipId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, long? expectedWorkspaceRevision = null,
+        string? expectedConfigSignature = null, Func<bool>? released = null)
     {
         NativeHostMutationContext.ThrowIfNestedMutation();
         var signature = NativeHistoryConfigLease.Signature(config);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
         var workspace = await RequireWorkspaceAsync(runtime, cancellationToken).ConfigureAwait(false);
         var restore = CreateRestoreService(config, runtime);
+        if (expectedWorkspaceRevision is { } revision &&
+            (workspace.StateRevision != revision || expectedConfigSignature != signature))
+            return Blocked("stale_branch");
         var update = await runtime.Query.GetBranchUpdateAsync(selectedTipId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Branch update is missing.");
         var bindings = await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken).ConfigureAwait(false);
@@ -273,7 +277,8 @@ internal static partial class NativeHistoryApplicationService
             config,
             affected,
             selectedTipId.ToString(),
-            token => CheckoutCoreAsync(config, selectedTipId, token, signature),
+            token => released is not null && !released() ? Task.FromResult(Blocked("stale_binding"))
+                : CheckoutCoreAsync(config, selectedTipId, token, signature, expectedWorkspaceRevision),
             cancellationToken,
             WorkspaceOperationKind.Checkout).ConfigureAwait(false);
     }
@@ -300,15 +305,18 @@ internal static partial class NativeHistoryApplicationService
         var workspace = await RequireWorkspaceAsync(runtime, cancellationToken).ConfigureAwait(false);
         var update = await runtime.Query.GetBranchUpdateAsync(selectedTipId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Branch update is missing.");
-        var plan = await new HistoryCheckoutPlanner(
-            runtime,
-            CreateRestoreService(config, runtime),
-            new NativeWorkingStateProbe(config)).BuildAsync(
-            selectedTipId,
-            await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken).ConfigureAwait(false),
-            workspace,
-            assessmentDepth,
-            cancellationToken).ConfigureAwait(false);
+        var bindings = await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken)
+            .ConfigureAwait(false);
+        return await PlanCheckoutAsync(config, runtime, workspace, bindings, selectedTipId, assessmentDepth, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    internal static async Task<HistoryCheckoutPlan> PlanCheckoutAsync(BackupConfig config, HistoryRuntime runtime,
+        HistoryWorkspace workspace, IReadOnlyList<HistoryRestoreSourceBinding> bindings, BranchUpdateId selectedTipId,
+        AssessmentDepth assessmentDepth, CancellationToken cancellationToken)
+    {
+        var plan = await new HistoryCheckoutPlanner(runtime, CreateRestoreService(config, runtime), new NativeWorkingStateProbe(config))
+            .BuildAsync(selectedTipId, bindings, workspace, assessmentDepth, cancellationToken).ConfigureAwait(false);
         if (plan.Readiness is not (HistoryCheckoutReadiness.Ready
             or HistoryCheckoutReadiness.ProtectionRequired
             or HistoryCheckoutReadiness.PreparationRequired)) return plan;
@@ -351,7 +359,7 @@ internal static partial class NativeHistoryApplicationService
     private static async Task<HistoryRestoreResult> CheckoutCoreAsync(
         BackupConfig config,
         BranchUpdateId selectedTipId,
-        CancellationToken cancellationToken, string expectedSignature)
+        CancellationToken cancellationToken, string expectedSignature, long? expectedWorkspaceRevision)
     {
         using var verification = new ArchiveRestoreVerificationContext(config.Archive.RestorePreflightMode);
         var expectedConfigRevision = config.ConfigRevision;
@@ -362,13 +370,15 @@ internal static partial class NativeHistoryApplicationService
         restore.ExistingOperation = operation;
         await restore.RecoverInsideConfigurationAsync(operation, cancellationToken).ConfigureAwait(false);
         var workspace = await RequireWorkspaceAsync(runtime, cancellationToken).ConfigureAwait(false);
+        if (expectedWorkspaceRevision.HasValue && workspace.StateRevision != expectedWorkspaceRevision.Value)
+            return Blocked("stale_branch");
         var update = await runtime.Query.GetBranchUpdateAsync(selectedTipId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Branch update is missing.");
         var bindings = await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken).ConfigureAwait(false);
         var result = await new HistoryCheckoutService(
             runtime,
             restore,
-            new SafetySnapshotWorkingStateProtector(config, runtime, affectedSources: [update.SourceId]),
+            new SafetySnapshotWorkingStateProtector(config, runtime, affectedSources: [update.SourceId], requireCurrentTip: expectedWorkspaceRevision.HasValue),
             null,
             async token =>
             {
@@ -610,7 +620,7 @@ internal static partial class NativeHistoryApplicationService
             ? new SourceId(id)
             : throw new InvalidDataException("ManagedFolder has no stable SourceId.");
 
-    private static async Task<HistoryRestoreSourceBinding> BindingAsync(
+    internal static async Task<HistoryRestoreSourceBinding> BindingAsync(
         BackupConfig config,
         ManagedFolder folder,
         CancellationToken cancellationToken)
@@ -660,7 +670,7 @@ internal static partial class NativeHistoryApplicationService
     private sealed class SafetySnapshotWorkingStateProtector(
         BackupConfig config,
         HistoryRuntime runtime, SafetySnapshotReason reason = SafetySnapshotReason.BeforeCheckout,
-        IReadOnlyCollection<SourceId>? affectedSources = null) : IHistoryWorkingStateProtector, IHistoryWorkingStateProtectorInsideOperation
+        IReadOnlyCollection<SourceId>? affectedSources = null, bool requireCurrentTip = false) : IHistoryWorkingStateProtector, IHistoryWorkingStateProtectorInsideOperation
     {
         public async Task<HistoryWorkspace> ProtectInsideOperationAsync(HistoryWorkspace expected,
             NativeHistoryConfigurationOperationGate.Lease operation, CancellationToken token,
@@ -669,6 +679,15 @@ internal static partial class NativeHistoryApplicationService
             operation.Require(runtime.ConfigId);
             if (!HistoryRestoreTransactionJournalStore.WorkspaceEquals(await RequireWorkspaceAsync(runtime, token).ConfigureAwait(false), expected))
                 throw new DeviceLocalStateConflictException("Workspace changed before SafetySnapshot.");
+            if (requireCurrentTip)
+            {
+                var state = expected.GetSourceState(affectedSources!.Single());
+                if (state.ActiveBranchId is not { } branch || state.ActiveBranchUpdateId is not { } update)
+                    throw new InvalidOperationException("working_state_conflict");
+                var tips = await runtime.Query.GetBranchTipsAsync(branch, token).ConfigureAwait(false);
+                if (tips.Count != 1 || tips[0].SourceId != state.SourceId || tips[0].IsDeleted || tips[0].TargetCheckpointId is null || tips[0].UpdateId != update)
+                    throw new InvalidOperationException("working_state_conflict");
+            }
             await BackupService.CreateSafetySnapshotAsync(config, reason, token, operation, affectedSources, physicalBindings).ConfigureAwait(false);
             return await RequireWorkspaceAsync(runtime, token).ConfigureAwait(false);
         }

@@ -24,7 +24,7 @@ internal sealed partial class MinecraftInteropService
     {
         var snapshot = new JsonObject { ["operationId"] = id, ["kind"] = kind, ["targetRef"] = target,
             ["rev"] = 1L, ["state"] = "queued" };
-        if (kind == "restore")
+        if (kind is "restore" or "checkout")
         {
             snapshot["disk"] = "untouched"; snapshot["reopen"] = "notRequested"; snapshot["recoveryPending"] = false;
         }
@@ -81,6 +81,17 @@ internal sealed partial class MinecraftInteropService
                             cancellationToken:_token).ConfigureAwait(false);
                         FinishBackup(w,r,protect);
                     };
+                    break;
+                case "checkout":
+                    options.Only("branchId", "updateId", "preview");
+                    if (bound is null || bound.Container || bound.Target != targetRef || folder is null)
+                        throw new InteropError("target_unverified");
+                    var branch = new BranchId(Guid.Parse(options.Uuid("branchId")));
+                    var update = new BranchUpdateId(Guid.Parse(options.Uuid("updateId")));
+                    queued["branchId"] = branch.Value.ToString("D");
+                    queued["updateId"] = update.Value.ToString("D");
+                    var preview = options.Required("preview");
+                    execute = w => ExecuteCheckoutAsync(w, bound, branch, update, preview);
                     break;
                 case "restore":
                     options.Only("explicitTarget","backupRef","mode","preservePlayerData","preservePaths","whitelist");
@@ -219,7 +230,7 @@ internal sealed partial class MinecraftInteropService
     }
     private static void Unresolved(Work w) =>
         w.Update(s => { s["state"] = "unresolved"; s["phase"] = "recovering";
-            if (w.Kind == "restore") { s["recoveryPending"] = true; s["reopen"] = "blocked"; } });
+            if (w.Kind is "restore" or "checkout") { s["recoveryPending"] = true; s["reopen"] = "blocked"; } });
 
     private static void FinishBackup(Work w,BackupService.BackupTransactionExecutionResult result,bool protect)
     {

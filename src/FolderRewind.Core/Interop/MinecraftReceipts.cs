@@ -41,7 +41,7 @@ internal sealed class MinecraftReceipts : IDisposable
                 {
                     if ((string?)s["state"] != "finished") s["state"] = "unresolved";
                     s.Remove("step");
-                    if ((string?)s["kind"] == "restore")
+                    if ((string?)s["kind"] is "restore" or "checkout")
                     {
                         s["reopen"] = "blocked";
                         if ((string?)s["state"] == "unresolved")
