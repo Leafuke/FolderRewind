@@ -108,6 +108,10 @@ public sealed class HistoryPresentationQueryService
         CancellationToken cancellationToken = default)
         => Task.Run(async () => (await QueryCoreAsync(sourceId, includeSuppressed, cancellationToken).ConfigureAwait(false)).Snapshot, cancellationToken);
 
+    internal async Task<ImmutableArray<TimelineEntrySummary>> QuerySourceCatalogAsync(SourceId source, CancellationToken token)
+        => (await QueryCoreAsync(source, false, token, byRun: false, scoped: true, referencesOnly: true)
+            .ConfigureAwait(false)).Snapshot.Timeline;
+
     // Use the same timeline/selection rules, without building unrelated Run/branch/safety views.
     internal Task<(IReadOnlyList<TimelineEntrySummary> Entries, IReadOnlyDictionary<VersionId, string> References)>
         QueryFileReferencesAsync(SourceId sourceId, CancellationToken token = default)

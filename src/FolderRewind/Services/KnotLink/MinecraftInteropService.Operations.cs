@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using FolderRewind.History.Application;
+using FolderRewind.History.Cloud;
 using FolderRewind.History.Domain;
 using FolderRewind.Interop;
 using FolderRewind.Models;
@@ -82,6 +83,50 @@ internal sealed partial class MinecraftInteropService
                         FinishBackup(w,r,protect);
                     };
                     break;
+                case "cloudUpload":
+                case "cloudHistoryPull":
+                    options.Only(kind == "cloudUpload" ? ["backupRef"] : []);
+                    var access = CloudAccess(config);
+                    if (bound is null || bound.Container || bound.Target != targetRef || !(kind == "cloudUpload" ? access.Upload : access.Pull))
+                        throw new InteropError("unsupported_option");
+                    var destination = CloudSyncService.FreezeTarget(config);
+                    VersionId? upload = kind == "cloudUpload" ? new VersionId(Guid.Parse(options.Uuid("backupRef"))) : null;
+                    execute = async w =>
+                    {
+                        var current = Resolve(targetRef);
+                        if (!destination.SameLocation(CloudSyncService.FreezeTarget(current.Config)))
+                            throw new InteropError("stale_binding");
+                        CloudSyncService.RequireMigrationCloudPermission(current.Config);
+                        if (upload is { } version)
+                        {
+                            var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(current.Config, _token).ConfigureAwait(false);
+                            var selected = await runtime.Query.GetVersionAsync(version, _token).ConfigureAwait(false);
+                            if (selected is null || selected.SourceId.Value != Guid.Parse(current.Folder!.Id)) throw new InteropError("stale_ref");
+                            var jobId = await CloudSyncService.QueueVersionClosureAsync(current.Config, version, _token, destination,
+                                registered => w.Update(s => { s["cloudJobId"] = registered; s["backupRef"] = version.Value.ToString("D"); s["phase"] = "uploading"; }))
+                                .ConfigureAwait(false);
+                            var deadline = Environment.TickCount64 + (long)TimeSpan.FromMinutes(15).TotalMilliseconds;
+                            while (Environment.TickCount64 < deadline)
+                            {
+                                var job = runtime.CloudJobs.Read().Jobs.FirstOrDefault(j => j.JobId == jobId);
+                                if (job is null) break;
+                                if (CloudResult(job, version.Value.ToString("D")) is { } result) { Finished(w, result); return; }
+                                if (job.Phase is CloudJobPhase.NeedsAttention or CloudJobPhase.Paused or CloudJobPhase.RetryableFailure) break;
+                                await Task.Delay(TimeSpan.FromSeconds(2), _token).ConfigureAwait(false);
+                            }
+                            Unresolved(w);
+                        }
+                        else
+                        {
+                            var pulled = await CloudSyncService.PullConfigurationHistoryAsync(current.Config, _token, destination).ConfigureAwait(false);
+                            var result = new JsonObject { ["outcome"] = pulled.Succeeded ? "succeeded" : "failed",
+                                ["unit"] = "packs", ["imported"] = pulled.DownloadedPacks, ["conflicts"] = pulled.DivergentBranches.Length + pulled.BranchNameCollisions.Length };
+                            if (!pulled.Succeeded) result["code"] = pulled.Status == FolderRewind.History.Cloud.HistoryMetadataSyncStatus.IntegrityConflict
+                                ? "history_conflict" : "operation_failed";
+                            Finished(w, result);
+                        }
+                    };
+                    break;
                 case "checkout":
                     options.Only("branchId", "updateId", "preview");
                     if (bound is null || bound.Container || bound.Target != targetRef || folder is null)
@@ -152,7 +197,7 @@ internal sealed partial class MinecraftInteropService
                     }
                     catch (Exception ex)
                     {
-                        if (work.MustKeepGuard || ex is OperationCanceledException)
+                        if (work.MustKeepGuard || ex is OperationCanceledException || kind == "cloudUpload" && _receipts.Get(id).ContainsKey("cloudJobId"))
                             Unresolved(work);
                         else Finished(work,new() { ["outcome"] = "failed", ["code"] = ex is InteropError ? ex.Message : "operation_failed" });
                         LogService.LogWarning($"Minecraft operation {id} ended ({ex.GetType().Name})","KnotLink");

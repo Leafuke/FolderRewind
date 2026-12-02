@@ -8,6 +8,8 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using FolderRewind.Interop;
+using FolderRewind.History.Application;
+using FolderRewind.History.Cloud;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Services.Plugins.V3;
 
@@ -287,6 +289,8 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
                 if (_work.TryGetValue(queried, out var live)) return live.Read(body["sessionId"]?.GetValue<string>());
                 var snapshot = _receipts.Get(queried);
                 snapshot.Remove("step");
+                if (snapshot.ContainsKey("cloudJobId") && snapshot.Required("state") != "finished")
+                    return ReadCloudUpload(queried, snapshot);
                 if ((string?)snapshot["state"] == "unresolved") QueueReconciliation();
                 return snapshot;
             case "sync":
@@ -323,11 +327,58 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
             ? b : throw new InteropError("stale_binding");
 
     private static bool SameRoot(string a, string b) => string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
+    private static (bool Upload, bool Pull) CloudAccess(FolderRewind.Models.BackupConfig config)
+    {
+        if (config.StorageMode != FolderRewind.Models.BackupStorageMode.VersionHistory || !CloudSyncService.CanUseManualCloudActions(config)
+            || config.Cloud.LegacyConversionRequired || config.Cloud.ConnectionProfileId is null || CloudAdoptionCloudPermissionService.IsPending(config))
+            return (false, false);
+        try
+        {
+            var settings = CloudConnectionCatalog.Resolve(config);
+            return (settings.WritableEvidence.Length != 0, true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException)
+        {
+            return (false, false);
+        }
+    }
+
+    private JsonObject ReadCloudUpload(string id, JsonObject snapshot)
+    {
+        var configId = snapshot.Required("targetRef").Split('/')[0];
+        if (!NativeHistoryCoreGateway.TryGetRuntime(new(configId), out var runtime) || runtime is null) return snapshot;
+        var job = runtime.CloudJobs.Read().Jobs.FirstOrDefault(j => j.JobId == snapshot.Required("cloudJobId"));
+        if (job is null) return snapshot;
+        var result = CloudResult(job, snapshot.Required("backupRef"));
+        if (result is null) return snapshot;
+        lock (_admission)
+        {
+            var current = _receipts.Get(id);
+            if (current.Required("state") == "finished") return current;
+            return _receipts.Change(id, s =>
+            {
+                s["state"] = "finished"; s.Remove("phase");
+                s["result"] = result;
+            });
+        }
+    }
+    private static JsonObject? CloudResult(HistoryCloudJob job, string backupRef) => job.Phase switch
+    {
+        CloudJobPhase.Succeeded => new() { ["outcome"] = "succeeded", ["backupRef"] = backupRef, ["archive"] = "uploaded",
+            ["metadata"] = "published", ["index"] = "published" },
+        CloudJobPhase.Canceled or CloudJobPhase.Aborted => new() { ["outcome"] = "cancelled", ["backupRef"] = backupRef },
+        _ => null
+    };
+
     private static string Ref(CorrelatedTargetMatch m) => m.ConfigId + "/" + m.FolderId.ToString("D");
     private static JsonObject DescribeTarget(CorrelatedTargetMatch match)
     {
         var (config, folder) = Resolve(Ref(match));
+        var cloud = match.IsContainer ? (Upload: false, Pull: false) : CloudAccess(config);
         return new() { ["targetRef"] = Ref(match), ["projectLabel"] = config.Name,
+            ["branchBackupCatalog"] = !match.IsContainer && config.StorageMode == FolderRewind.Models.BackupStorageMode.VersionHistory,
+            ["cloudUpload"] = cloud.Upload,
+            ["cloudHistoryPull"] = cloud.Pull,
             ["branchCheckout"] = !match.IsContainer && config.StorageMode == FolderRewind.Models.BackupStorageMode.VersionHistory
                 && NativeHistoryRestoreOrchestrator.IsCoordinatorAvailable(config, out _),
             ["label"] = config.Name + " / " + folder!.DisplayName, ["scope"] = match.IsContainer ? "container" : "world" };

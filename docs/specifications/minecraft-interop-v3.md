@@ -55,7 +55,8 @@ flowchart LR
 1. 固定发现目录为 Windows `%LOCALAPPDATA%/FolderRewind/interop-v3/endpoints`，macOS `~/Library/Application Support/FolderRewind/interop-v3/endpoints`，Linux 使用 OS 账户数据库所给主目录下 `.local/state/folderrewind/interop-v3/endpoints`。共同目录按账户或 OS known folder 解析，GUI、启动器及 serve 的 HOME/XDG 环境差异不得改变发现和门禁位置。相同机器/用户下的 Java、C++、C# 使用相同约定。
 2. 启用联动的后端先注册应答端，并通过其路由作有界的只读自检，核实回来的正是自己的 instanceId，再原子替换 `<instanceId>.json`。对象必含 `format:1, product, domainId, instanceId, label, protocolMajor:3`。`label` 为可展示的软件配置名，默认产品名。固定 loopback 中继、SDK appId `frmc3`、openSocketId `q.<instanceId>`、signalId `s.<instanceId>.<sessionId>`；地址不取自任意发现文件。SDK 每个应答连接只注册一个键，一个订阅连接也只能订一个键；并存时使用独立连接，不能换键挤掉旧连接。信号端的 send 成功仅为发送尝试。正常退出删除自身记录。仅在能证实该启动身份已经退出时才将其记录视为陈旧；可在详情中核对并清理。单次 HELLO 超时或畸形帧属于暂不可验证，不能据此认定只有另一个候选。已有偏好保持，首次发现可重新检测或让用户显式选一个已核验的候选。
 3. 世界启动、用户诊断、后端文件变化、订阅重连时重新发现；无任务时不轮询任务。HELLO 核实描述文件与实际 endpoint、主版本、插件状态和能力。只读 `match` 对候选提交本机世界目录及环境；后端处理符号链接、大小写、容器子世界及扫描完整性，仅在已配置范围内确定物理身份。路径只用于本地匹配，不进入信号、偏好或常规日志。
-4. 唯一确切匹配可自动选；多个候选由用户按产品和配置名选择一次。偏好按 Mod 的世界外世界身份存 `product/domainId/targetRef`；离线、插件未加载、版本不匹配均给出该产品的提示，不能改投。同名候选显示配置名及能在对应软件中对照的域短号。用户选定后先订阅，再 `bind`。两者走不同连接，不能靠调用顺序证明中继已处理订阅；bind 成功及订阅重连后立即 sync 一次。绑定须重新验证 `match` 的结论；匹配过期重新选择。游戏请求恢复若将覆盖兄弟世界，应拒绝，交由用户在软件中明确选择整个来源。
+4. 唯一确切匹配可自动选；多个候选默认在本次世界会话首次手动备份时选择，亦可按世界固定项目。旧偏好仅作为上次使用。模组在世界外保存策略及 `product/domainId/targetRef`；离线、插件未加载、版本不匹配均给出该产品的提示，不能改投。同名候选显示配置名及能在对应软件中对照的域短号。用户选定后先订阅，再 `bind`。两者走不同连接，不能靠调用顺序证明中继已处理订阅；bind 成功及订阅重连后立即 sync 一次。绑定须重新验证 `match` 的结论；匹配过期重新选择。游戏请求恢复若将覆盖兄弟世界，应拒绝，交由用户在软件中明确选择整个来源。
+   改选时先解除旧绑定并等待确认，再建立新绑定。专服重启先按原事务的域、目标和交接凭据核对实际占用的非容器世界；旧插件只能用已有的唯一占用核验。交接确认不代替新会话的备份项目选择。
 5. 软件主动任务从所选世界已有绑定取得游戏 session，发出定向提示；游戏可用 `sync` 找回待处理步骤。没有有效绑定时，不发无目标的“保存所有游戏”广播，按原有离线、Prefer、Require 或热还原规则处理。用户主动退出撤销旧动作；还原所需的标题画面/Sidecar 交接保留对原操作的观察。这种受控离开不注册成另一个世界。
 
 ## 3. 线协议
@@ -82,8 +83,8 @@ flowchart LR
 | type | 请求 | 成功响应 |
 |---|---|---|
 | `hello` | `{}` | `{product,domainId,appVersion,protocolMajor:3,pluginState,pluginVersion?,minecraftInterop,capabilities[],admissionRef,admissionTtlMs}`。pluginState 为 `active/missing/disabled/unavailable/notApplicable`。minecraftInterop 为 `ready/unavailable/upgradePlugin`，按真实联动适配能力填写。Plugin API 可以激活的旧插件也可能要升级。错误主版本只许读兼容提示。 |
-| `match` | `{sessionId,worldRoot,environment}`，environment 为 `integrated/dedicated` | `{targets:[{targetRef,label,scope}]}`，scope 为 `world/container`。不完整观察返回 `target_unverified`。无匹配可返回空数组。 |
-| `bind` / `leave` | bind 为 `{sessionId,targetRef,worldRoot,environment}`；leave 为 `{sessionId,bindingId}` | bind 返回 `{bindingId,targetRef,admissionRef,admissionTtlMs}`，同一实例/会话/目标重复绑定返回已有值；leave 返回 `{}`，重复无害，已受理任务仍归后端。 |
+| `match` | `{sessionId,worldRoot,environment}`，environment 为 `integrated/dedicated` | `{targets:[{targetRef,label,scope}]}`，scope 为 `world/container`。FolderRewind 的 label 含项目和来源名，另可提供 projectLabel。旧版标签可用只读 catalog 核实。MineBackup 检出归档目录冲突时返回 `storage_conflict`。不完整观察返回 `target_unverified`。无匹配可返回空数组。 |
+| `bind` / `leave` | bind 为 `{sessionId,targetRef,worldRoot,environment,folderCopy?}`。仅当 hello 的 capabilities 含 `folderCopy` 且客户端支持副本回执时传 `folderCopy:true`；leave 为 `{sessionId,bindingId}` | bind 返回 `{bindingId,targetRef,admissionRef,admissionTtlMs}`，同一实例/会话/目标重复绑定返回已有值；leave 返回 `{}`，重复无害，已受理任务仍归后端。 |
 | `catalog` | `{view,configRef?,targetRef?,backupRef?,cursor?,limit?}` | 目录/单项格式见下。读列表不占写操作槽。 |
 | `submit` | `{operationId,admissionRef,sessionId,bindingId?,kind,targetRef,options}` | `Snapshot`。kind 为 `backup/restore/setImportance/backupAll`。前三者作用于精确目标；backupAll 的 targetRef 为用户显式选出的配置引用。 |
 | `get` | `{operationId,sessionId?}` | `Snapshot`（包括当下有效步骤）。允许在绑定释放或后端重启后对相同域读取。找不到收据返回 `result_unknown`。 |
@@ -97,8 +98,10 @@ flowchart LR
 | view | 参数 | 条目或单项返回 |
 |---|---|---|
 | `configs / targets` | targets 需要 configRef | `{configRef,label}` / `{targetRef,label,scope}`。显示名、文件系统路径和列表序号不能代替写入引用。 |
-| `backups / latest` | targetRef | 条目 `{backupRef,label,createdAt?,completeness,local,important?}`。completeness 为 `complete/partial/unknown`。latest 返回同形单项，使用产品既有规则选取，歧义拒绝。列得出不等于预检通过。 |
+| `backups / latest` | targetRef | 条目 `{backupRef,label,createdAt?,comment?,completeness,local,important?}`。completeness 为 `complete/partial/unknown`。latest 返回同形单项，使用产品既有规则选取，歧义拒绝。 |
 | `importance / config / status` | importance 需要 targetRef、backupRef；config 需要 configRef | `{backupRef,important}` / `{configRef,label}` 加可选只读描述 / `{accepting,activeOperations}`。状态总数不决定个别任务状态。 |
+
+`comment` 是历史中的原始注释，允许为空字符串。旧后端或超出单帧预算的注释可以省略此字段。悬停及确认可用 `label` 显示完整归档名或版本名。还原使用 `backupRef`，实际可还原性由后端预检确定。
 
 游戏的“还原最新”先取 `latest` 的精确引用，确认及倒计时指向同一份备份。显式目标命令复用 submit。若没有当前世界绑定或 targetRef 与当前绑定不同，须系用户在有权限的目标命令中显式选定，`options.explicitTarget=true`。显式目标/backupAll 可在调用者自身世界未被管理时省略 bindingId，但须已选择并核实后端，持有其有效受理窗口，使用该域目录确认的目标引用；不得据此向无绑定的游戏发动作。普通当前世界提交必须提供 bindingId。软件按自身目标验证/占用策略执行，必要动作只投递到真实目标的游戏会话。普通当前世界 API 和自动化不能设置该标志。专服显式 target restore 沿用禁用边界。
 
@@ -128,7 +131,7 @@ v3 公开的写操作限上表。Mod 的按世界定时器通过普通 backup �
 
 | 字段 | 约束 |
 |---|---|
-| `result` | finished 必含。`outcome` 为 `succeeded/failed/cancelled`，失败须带 `code`。backup 成功含 `effect:created/unchanged/reused`，创建和保护复用均带精确 `backupRef`，保护成功另需 `important:true`。setImportance 成功含精确 `backupRef,important`。restore 包含实际 `backupRef`。backupAll 返回 `counts:{created,unchanged,failed,cancelled}` 和带来源引用的失败摘要，不把单源成功当父任务成功。 |
+| `result` | finished 必含。`outcome` 为 `succeeded/failed/cancelled`，失败须带 `code`。backup 成功含 `effect:created/unchanged/reused/copied`，创建和保护复用均带精确 `backupRef`，保护成功另需 `important:true`。setImportance 成功含精确 `backupRef,important`。restore 包含实际 `backupRef`。副本更新的 `copied` 无 backupRef，`updatedFiles` 为实际更新文件数。存在未完成项时返回 failed 并保留已更新数。副本项目不支持 protect、restore、setImportance 及版本查询。backupAll 返回 `counts:{created,unchanged,failed,cancelled}`，副本项目另列本轮成功更新的来源数 `updated` 和带来源引用的失败摘要，不把单源成功当父任务成功。 |
 | `disk` / `recoveryPending` | restore 从受理起必含。disk 为 `untouched/committed/rolledBack/unknown`，表示有证据的文件结果；无法说明写入状态时使用 unknown。recoveryPending 为布尔。即使已证实 committed，恢复/检出收尾仍可能未完成。 |
 | `reopen` | restore 必含，`blocked/eligible/notRequested`。eligible 是当前可请求一次重开的条件；执行前必须成功 claim 当前 open 步骤。失败、取消、超时和一份旧快照均不授予打开权。 |
 | `step` | 有相关游戏动作时包含 `{stepId,kind,sessionId,targetRef,status,remainingMs,releasesStepId?}`，kind 为 `saveAndFreeze/thaw/saveAndExit/open`，status 为 `pending/claimed`。thaw 必须提供 releasesStepId 指向原冻结步骤。每个 operation/session 只投影一个待办，批次动作按会话顺序派发；同一物理世界同时仅一个待办。get 若涉及批次多方，调用方提供 `sessionId`，只投影分配给该会话的当前步骤。 |
@@ -457,3 +460,15 @@ sequenceDiagram
 5. 一代 GUI/serve 各走真实备份与还原；二代拿精确 .frplugin 在可丢弃世界联调。八目标均跑共享协议/会话测试和构建（Forge 1.20 用 JDK 17；Fabric/NeoForge 1.21 系维护目标用 21；26.x 维护目标用 25）。真实场景至少覆盖 Fabric、Forge、NeoForge，集成服和专服；一代各 OS 单独验证占用、回放和脚本行为。沿用仓库隔离故障注入构建，禁止把探针打入正式应用。
 
 本版的实现门槛是能给每个承诺提供事实。对不具备持久关联、物理目标排斥或受控停机证据的平台/路径，规范允许返回未知、保持停机及关闭该项自动能力。不要求重写归档格式、备份/还原引擎、历史和云协议，不依赖新公共服务、配对体系、永久队列或代码生成器。
+
+## 当前世界的分支切换
+
+FolderRewind 在 hello 中声明 `branchCheckout`，match 逐目标给出同名布尔值。只读 `catalog` 视图 `branches` 和 `branch` 需要当前 sessionId、bindingId、targetRef，且来源必须是直接绑定的版本历史世界。两者沿用目录分页，合并后的首行包含项目、来源和原工作区的活动分支及更新编号。分支行包括名称、branchId、唯一 updateId、checkpointId 和状态；预览请求附带 branchId 和 updateId，并在允许提交时返回 preview。线上的 UUID 使用小写带连字符格式。
+
+`submit(kind=checkout)` 的 options 包含 branchId、updateId 和原 preview。预览关联后端绑定、配置签名及工作区修订。确认后可以准备指定版本，退出前核验绑定和唯一分支末端，写入前核验世界释放与原工作区。由原生 checkout 完成安全快照和活动分支变更。收据从排队起即携带 branchId、updateId，沿用 disk、reopen、followUp、recoveryPending 和 handoffConfirmed。成功结果的 effect 为 already_current 或 switched。旧客户端继续使用原有还原流程。能力缺失、目录容器、文件夹复制、目标过期和当前进度冲突都不能提交替代目标。
+
+### 分支目录和云任务
+
+`hello` 能力及 `match` 目标标志分别声明 `branchBackupCatalog`、`cloudUpload`、`cloudHistoryPull`。目录视图 `branchBackups` 接收绑定会话、绑定标识、目标和可选 `branchId`。省略分支时取当前活动分支。第一项给出 `activeBranch`、`activeName`、`branchId`、`name`、`divergent` 和 `revision`。其余各项为所选来源各有效末端的可达历史，按版本去重。分页游标校验查询及结果修订。备份条目的 `ready` 表示本机数据及依赖已准备。原 `backups` 查询继续返回来源级目录。
+
+`submit` 的 `cloudUpload` 只接受 `options.backupRef`，`cloudHistoryPull` 使用空选项，两者均要求当前直接世界绑定。连接由绑定项目选择。前者持久关联云任务，成功回执包括精确备份、归档、元数据和索引状态；后者只拉取项目历史，回执以 `packs` 为单位报告 `imported` 和 `conflicts`。两种任务均无游戏操作步骤。同一操作编号沿用既有回执；通过 `get` 可重新核对云上传任务的终态。

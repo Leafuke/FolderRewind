@@ -15,13 +15,19 @@ namespace FolderRewind.Services
     public static partial class CloudSyncService
     {
         public static async Task<HistoryMetadataSyncResult> PullConfigurationHistoryAsync(BackupConfig config, CancellationToken token = default)
+            => await PullConfigurationHistoryAsync(config, token, null).ConfigureAwait(false);
+
+        internal static async Task<HistoryMetadataSyncResult> PullConfigurationHistoryAsync(BackupConfig config, CancellationToken token,
+            CloudJobTarget? expectedTarget)
         {
             config = await PrepareConnectionAsync(config, token).ConfigureAwait(false);
+            if (expectedTarget is not null && !FreezeTarget(config).SameLocation(expectedTarget))
+                throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
             using var dependency = await AcquireHistoryDependencyAsync(config, token).ConfigureAwait(false);
             using var connection = CaptureConnection(config);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
             var result = await new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config)).PullAsync(token).ConfigureAwait(false);
-            if (result.Succeeded) ResumeOfflineCopies(config);
+            if (result.Succeeded && expectedTarget is null) ResumeOfflineCopies(config);
             return result;
         }
         public static async Task<(bool Success, int RecoveredCount, string Message)> DownloadConfigurationHistoryAsync(

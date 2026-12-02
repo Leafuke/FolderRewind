@@ -18,6 +18,7 @@ internal static class MinecraftBackupCatalog
             ["important"] = version.IsPinned,
             ["createdAt"] = version.CreatedAtUtc.ToString("O"),
             ["local"] = !version.IsReleased && !version.IsLocalPayloadMissing && version.LocalPath is not null,
+            ["ready"] = !version.IsReleased && version.Readiness == HistoryPresentationReadiness.Ready,
             ["completeness"] = version.CaptureScope == CaptureScope.FullSource ? "complete" : "partial",
             ["comment"] = version.Comment
         };

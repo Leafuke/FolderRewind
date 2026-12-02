@@ -38,6 +38,21 @@ public sealed class HistoryCheckpointGraph
         if (visited != _nodes.Count) throw new InvalidOperationException("Checkpoint graph contains a cycle.");
     }
 
+    public static IReadOnlySet<CheckpointId> ReachableCheckpoints(IEnumerable<SourceCheckpoint> checkpoints,
+        SourceId source, IEnumerable<CheckpointId> tips)
+    {
+        var nodes = checkpoints.Where(c => c.SourceId == source).ToDictionary(c => c.CheckpointId);
+        var visited = new HashSet<CheckpointId>();
+        var pending = new Stack<CheckpointId>(tips);
+        while (pending.TryPop(out var id))
+        {
+            if (!visited.Add(id)) continue;
+            if (!nodes.TryGetValue(id, out var node)) throw new InvalidOperationException("Missing source checkpoint.");
+            foreach (var parent in node.ParentCheckpointIds) pending.Push(parent);
+        }
+        return visited;
+    }
+
     internal long LastTraversalCount { get; private set; }
 
     public HistoryMergeBase FindBase(CheckpointId ours, CheckpointId theirs)

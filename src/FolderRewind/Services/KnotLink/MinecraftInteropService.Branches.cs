@@ -42,9 +42,47 @@ internal sealed partial class MinecraftInteropService
             Convert.ToHexString(SHA256.HashData(MinecraftWire.Utf8.GetBytes(stamp.ToJsonString()))), signature);
     }
 
+    private async Task<JsonObject> BranchBackupsAsync(JsonObject body)
+    {
+        body.Only("view", "sessionId", "bindingId", "targetRef", "branchId", "cursor", "limit");
+        var bound = RequireBinding(body);
+        if (body.Required("targetRef") != bound.Target) throw new InteropError("stale_binding");
+        var ctx = await ReadBranchContextAsync(bound).ConfigureAwait(false);
+        var active = ctx.Workspace.GetSourceState(ctx.Source).ActiveBranchId;
+        var selected = body.ContainsKey("branchId") ? new BranchId(Guid.Parse(body.Uuid("branchId"))) : active;
+        var branches = (await ctx.History.Query.GetBranchesAsync(_token).ConfigureAwait(false)).Branches
+            .Where(b => !b.IsDeleted && b.Tips.Any(t => t.SourceId == ctx.Source)).ToArray();
+        var branch = branches.SingleOrDefault(b => b.BranchId == selected);
+        if (selected is not null && branch is null) throw new InteropError("stale_branch");
+        var header = new JsonObject { ["activeBranch"] = active?.Value.ToString("D"),
+            ["activeName"] = branches.SingleOrDefault(b => b.BranchId == active)?.Tips[0].Name,
+            ["branchId"] = selected?.Value.ToString("D"), ["name"] = branch?.Tips[0].Name,
+            ["divergent"] = branch?.IsMultiTip ?? false, ["project"] = ctx.Config.Name };
+        var rows = new List<JsonObject> { header };
+        if (branch is not null)
+        {
+            var checkpoints = await ctx.History.Index.ReadSourceFactsAsync<SourceCheckpoint>(ctx.Source, _token).ConfigureAwait(false);
+            var reachable = HistoryCheckpointGraph.ReachableCheckpoints(checkpoints, ctx.Source,
+                branch.Tips.Where(t => !t.IsDeleted && t.TargetCheckpointId.HasValue).Select(t => t.TargetCheckpointId!.Value));
+            var versions = await new HistoryPresentationQueryService(ctx.History).QuerySourceCatalogAsync(ctx.Source, _token).ConfigureAwait(false);
+            rows.AddRange(versions.Where(v => v.CheckpointId is { } checkpoint && reachable.Contains(checkpoint))
+                .OrderByDescending(v => v.CreatedAtUtc).ThenBy(v => v.CheckpointId!.Value.Value)
+                .DistinctBy(v => v.VersionId).OrderBy(v => v.VersionId.Value)
+                .Select(MinecraftBackupCatalog.CreateEntry));
+        }
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(MinecraftWire.Utf8.GetBytes(ctx.Stamp));
+        if (branch is not null)
+            foreach (var tip in branch.Tips) digest.AppendData(tip.UpdateId.Value.ToByteArray());
+        foreach (var row in rows) digest.AppendData(MinecraftWire.Utf8.GetBytes(row.ToJsonString()));
+        header["revision"] = Convert.ToHexString(digest.GetHashAndReset());
+        return Page(body, rows);
+    }
+
     private async Task<JsonObject> BranchCatalogAsync(JsonObject body, bool preview)
     {
-        body.Only("view","sessionId","bindingId","targetRef","branchId","updateId","cursor","limit");
+        body.Only("view","sessionId","bindingId","targetRef","branchId","updateId","cursor","limit","browseOnly");
+        bool browseOnly = !preview && (bool?)body["browseOnly"] == true;
         var binding = RequireBinding(body);
         if (body.Required("targetRef") != binding.Target) throw new InteropError("stale_binding");
         var context = await ReadBranchContextAsync(binding).ConfigureAwait(false);
@@ -74,6 +112,7 @@ internal sealed partial class MinecraftInteropService
         }
         if (preview && rows.Count != 2) throw new InteropError("stale_branch");
         var page = Page(body, rows);
+        if (browseOnly) return page;
         HistoryRestoreSourceBinding? sourceBinding = null;
         foreach (var row in page["items"]!.AsArray().OfType<JsonObject>())
         {

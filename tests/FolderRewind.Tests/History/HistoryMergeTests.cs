@@ -104,6 +104,23 @@ public sealed class HistoryMergeTests
         parents.Length == 2 ? CheckpointCreationKind.Merge : CheckpointCreationKind.Capture);
 
     [TestMethod]
+    public void BranchCatalogUsesOnlyReachableCheckpointsAndUnionsDivergentTips()
+    {
+        var common = Checkpoint();
+        var main = Checkpoint(common.CheckpointId);
+        var experiment = Checkpoint(common.CheckpointId);
+        var unrelated = Checkpoint();
+        SourceCheckpoint[] nodes = [unrelated, common, main, experiment];
+        var source = common.SourceId;
+        CollectionAssert.AreEquivalent(new[] { common.CheckpointId, main.CheckpointId },
+            HistoryCheckpointGraph.ReachableCheckpoints(nodes, source, [main.CheckpointId]).ToArray());
+        CollectionAssert.AreEquivalent(new[] { common.CheckpointId, main.CheckpointId, experiment.CheckpointId },
+            HistoryCheckpointGraph.ReachableCheckpoints(nodes, source, [main.CheckpointId, experiment.CheckpointId]).ToArray());
+        Assert.IsEmpty(HistoryCheckpointGraph.ReachableCheckpoints(nodes, source, []));
+        Assert.ThrowsExactly<InvalidOperationException>(() => HistoryCheckpointGraph.ReachableCheckpoints([main], source, [main.CheckpointId]));
+    }
+
+    [TestMethod]
     public void GraphDistinguishesBestBaseFromControlHistoryAndRejectsBrokenParents()
     {
         var b = Checkpoint(); var o = Checkpoint(b.CheckpointId); var t = Checkpoint(b.CheckpointId);
