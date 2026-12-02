@@ -67,6 +67,11 @@
                     <FontIcon Glyph="&#xE81C;" FontSize="16"/>
                 </Button>
             </Grid>
+            <Button x:Name="Backup" x:Uid="FolderManager_RowBackup" Width="32" Height="32" Padding="0"
+                    AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerBackupFolder}"
+                    Style="{StaticResource TransparentIconButtonStyle}" Click="OnBackupFolderClick">
+                <FontIcon Glyph="&#xE898;" FontSize="16"/>
+            </Button>
             <Button x:Uid="FolderManager_MoreActions" Width="32" Height="32" Padding="0"
                     AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerMoreActions}"
                     Style="{StaticResource TransparentIconButtonStyle}" VerticalAlignment="Center">
@@ -122,7 +127,7 @@
                     Visibility="{x:Bind Folder.SourceMissing, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
             <TextBlock Text="{x:Bind Folder.Path, Mode=OneWay}" IsTextSelectionEnabled="True" TextWrapping="Wrap"/>
             <StackPanel x:Name="RepairActions" Orientation="Horizontal" Spacing="8">
-                <Button AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRetryPath}" x:Uid="BackupReceipt_RetryPath" Click="OnRetrySource"/>
+                <Button AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRetryPath}" x:Uid="BackupReceipt_RetryPath" Click="OnBackupFolderClick"/>
                 <Button AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRelocateSource}" x:Uid="BackupReceipt_Relocate" Click="OnRelocateSource"/>
             </StackPanel>
         </StackPanel>

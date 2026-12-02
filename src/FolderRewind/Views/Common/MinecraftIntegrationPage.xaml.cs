@@ -111,10 +111,6 @@ public sealed partial class MinecraftIntegrationPage : Page
 
     private Visibility ShowGameBackupSetup(bool isConnected) => isConnected ? Visibility.Collapsed : Visibility.Visible;
     public Visibility HasItems(int count) => count > 0 ? Visibility.Visible : Visibility.Collapsed;
-    private void OnMinecraftPageSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (MinecraftLayout is not null) MinecraftLayout.Width = Math.Min(960, Math.Max(0, e.NewSize.Width - 48));
-    }
     private void OnComponentCardSizeChanged(object sender, SizeChangedEventArgs e) => SettingsCardLayout.Apply(sender, e);
     private void OnSettings(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("Settings", NavigationService.SettingsMinecraftPresetTarget);
     private void OnRepair(object sender, RoutedEventArgs e)

@@ -9,37 +9,34 @@
         </Grid>
         <ProgressRing Grid.Row="1" x:Name="LoadIndicator" IsActive="True" Width="32" Height="32" VerticalAlignment="Top"/>
         <TextBlock Grid.Row="1" x:Name="Status" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-        <ScrollViewer Grid.Row="1" x:Name="DirectoryView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
-            <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition MaxWidth="1000"/></Grid.ColumnDefinitions>
-                <ItemsControl x:Name="Groups" HorizontalContentAlignment="Stretch"
-                              AutomationProperties.AutomationId="PluginToolDirectory">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="tools:PluginToolGroup">
-                            <StackPanel Margin="0,0,8,20" Spacing="8">
-                                <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2"/>
-                                <ItemsControl ItemsSource="{x:Bind Entries, Mode=OneTime}" HorizontalContentAlignment="Stretch">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="tools:PluginToolEntry">
-                                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,0,4" Padding="16,12"
-                                                    Tag="{x:Bind Mode=OneTime}" Click="OnOpen" AutomationProperties.Name="{x:Bind Name, Mode=OneTime}" AutomationProperties.HelpText="{x:Bind Description, Mode=OneTime}">
-                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                                                    <FontIcon Glyph="{x:Bind Glyph, Mode=OneTime}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
-                                                    <StackPanel Grid.Column="1" Spacing="3">
-                                                        <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
-                                                        <TextBlock Text="{x:Bind Description, Mode=OneTime}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                                    </StackPanel>
-                                                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center"/>
-                                                </Grid>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </Grid>
+        <ScrollViewer Grid.Row="1" x:Name="DirectoryView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+            <ItemsControl x:Name="Groups" HorizontalContentAlignment="Stretch"
+                          AutomationProperties.AutomationId="PluginToolDirectory">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="tools:PluginToolGroup">
+                        <StackPanel Margin="0,0,0,20" Spacing="8">
+                            <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2"/>
+                            <ItemsControl ItemsSource="{x:Bind Entries, Mode=OneTime}" HorizontalContentAlignment="Stretch">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="tools:PluginToolEntry">
+                                        <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,0,4" Padding="16,12"
+                                                Tag="{x:Bind Mode=OneTime}" Click="OnOpen" AutomationProperties.Name="{x:Bind Name, Mode=OneTime}" AutomationProperties.HelpText="{x:Bind Description, Mode=OneTime}">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                                                <FontIcon Glyph="{x:Bind Glyph, Mode=OneTime}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" Spacing="3">
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{x:Bind Description, Mode=OneTime}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </ScrollViewer>
     </Grid>
 </Page>

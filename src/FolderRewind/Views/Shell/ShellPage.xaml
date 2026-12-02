@@ -63,6 +63,7 @@
                         Background="Transparent"
                         AlwaysShowHeader="False"
                         PaneDisplayMode="Auto"
+                        CompactModeThresholdWidth="0"
                         ExpandedModeThresholdWidth="1120"
                         IsSettingsVisible="True" 
                         OpenPaneLength="{x:Bind Settings.NavPaneWidth, Mode=OneWay}"

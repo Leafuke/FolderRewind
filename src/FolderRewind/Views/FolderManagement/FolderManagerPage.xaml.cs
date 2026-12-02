@@ -27,8 +27,9 @@ namespace FolderRewind.Views
         private sealed record FolderViewportAnchor(string ConfigId, string FolderId, double Top);
         private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
         {
-            var compact = e.NewSize.Width < 840;
-            SelectionColumn.Width = new GridLength(compact ? 160 : e.NewSize.Width < 1000 ? 190 : 240);
+            var width = e.NewSize.Width;
+            var compact = width < 1040;
+            SelectionColumn.Width = new GridLength(width < 640 ? 128 : compact ? 160 : 240);
             if (_compactToolbar == compact) return;
             _compactToolbar = compact;
             var textVisibility = compact ? Visibility.Collapsed : Visibility.Visible;

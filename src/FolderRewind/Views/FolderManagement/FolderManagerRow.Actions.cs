@@ -65,7 +65,7 @@ public sealed partial class FolderManagerRow
     }
     private void OnClearMinecraftRegionClick(object sender, RoutedEventArgs e) =>
         ExecuteCommand(ViewModel.ClearMinecraftRegionSelectionCommand, GetActionFolder(sender));
-    private void OnRetrySource(object sender, RoutedEventArgs e)
+    private void OnBackupFolderClick(object sender, RoutedEventArgs e)
     {
         if (GetActionFolder(sender) is not null) ExecuteCommand(ViewModel.BackupSelectedCommand);
     }

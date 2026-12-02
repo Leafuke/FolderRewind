@@ -96,10 +96,11 @@ public sealed partial class FolderManagerRow : UserControl
     private void UpdateColumns()
     {
         if (_container is null) return;
-        bool stackStatus = ActualWidth < 480;
+        bool stackStatus = ActualWidth < 560;
         StatusColumn.Width = new GridLength(stackStatus ? 0 : ActualWidth >= 720 ? 150 : 112);
         Grid.SetRow(Status, stackStatus ? 1 : 0);
         Grid.SetColumn(Status, stackStatus ? 1 : 2);
+        Grid.SetColumnSpan(Status, stackStatus ? 3 : 1);
         BrowseSlot.Visibility = Visible(ShowBrowseShortcut);
         RepairActions.Orientation = stackStatus ? Orientation.Vertical : Orientation.Horizontal;
         UpdateActions();
@@ -123,7 +124,7 @@ public sealed partial class FolderManagerRow : UserControl
         Browse.Visibility = Visible(active && ShowBrowseShortcut);
         HistorySlot.Visibility = Visible(ViewModel.IsVersionHistory && ActualWidth >= 440);
         History.Visibility = Visible(active);
-        Browse.IsEnabled = History.IsEnabled = ViewModel.CanExecuteActions;
+        Backup.IsEnabled = Browse.IsEnabled = History.IsEnabled = ViewModel.CanExecuteActions;
         DescriptionButton.Visibility = Visible(_editor is null && (_container.IsSelected || !string.IsNullOrEmpty(Folder.Description)));
         DescriptionText.Text = string.IsNullOrEmpty(Folder.Description) ? I18n.GetString("FolderManager_AddDescriptionLabel") : Folder.Description;
         ToolTipService.SetToolTip(DescriptionButton, DescriptionText.Text);

@@ -20,10 +20,9 @@ public sealed partial class BackupSetupPage : Page
     internal MinecraftGameBackupViewModel GameBackup { get; } = new();
     private bool _active;
     private readonly CancellationTokenSource _lifetime = new();
-    private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
+    private void OnContentSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        ContentLayout.Width = Math.Min(960, Math.Max(0, e.NewSize.Width - 48));
-        var orientation = ContentLayout.Width < 600 ? Orientation.Vertical : Orientation.Horizontal;
+        var orientation = e.NewSize.Width < 600 ? Orientation.Vertical : Orientation.Horizontal;
         FooterButtons.Orientation = orientation;
         ResultButtons.Orientation = orientation;
     }

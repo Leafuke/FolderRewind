@@ -839,6 +839,8 @@
   <data name="FolderManager_AddDescriptionLabel" xml:space="preserve"><value>Add description</value></data>
   <data name="FolderManager_RowBrowse.AutomationProperties.Name" xml:space="preserve"><value>Browse source folder</value></data>
   <data name="FolderManager_RowBrowse.ToolTipService.ToolTip" xml:space="preserve"><value>Browse source folder</value></data>
+  <data name="FolderManager_RowBackup.AutomationProperties.Name" xml:space="preserve"><value>Back up this folder</value></data>
+  <data name="FolderManager_RowBackup.ToolTipService.ToolTip" xml:space="preserve"><value>Back up this folder</value></data>
   <data name="FolderManager_RowHistory.AutomationProperties.Name" xml:space="preserve"><value>Version history</value></data>
   <data name="FolderManager_RowHistory.ToolTipService.ToolTip" xml:space="preserve"><value>View this folder's version history</value></data>
   <data name="FolderManager_CurrentConfig.Text" xml:space="preserve">

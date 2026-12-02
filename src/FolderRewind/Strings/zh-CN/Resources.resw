@@ -839,6 +839,8 @@
   <data name="FolderManager_AddDescriptionLabel" xml:space="preserve"><value>添加描述</value></data>
   <data name="FolderManager_RowBrowse.AutomationProperties.Name" xml:space="preserve"><value>浏览文件夹</value></data>
   <data name="FolderManager_RowBrowse.ToolTipService.ToolTip" xml:space="preserve"><value>浏览文件夹</value></data>
+  <data name="FolderManager_RowBackup.AutomationProperties.Name" xml:space="preserve"><value>备份此文件夹</value></data>
+  <data name="FolderManager_RowBackup.ToolTipService.ToolTip" xml:space="preserve"><value>备份此文件夹</value></data>
   <data name="FolderManager_RowHistory.AutomationProperties.Name" xml:space="preserve"><value>历史记录</value></data>
   <data name="FolderManager_RowHistory.ToolTipService.ToolTip" xml:space="preserve"><value>查看此文件夹的历史记录</value></data>
   <data name="FolderManager_CurrentConfig.Text" xml:space="preserve">

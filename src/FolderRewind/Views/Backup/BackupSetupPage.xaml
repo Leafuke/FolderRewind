@@ -5,8 +5,8 @@
  xmlns:local="using:FolderRewind.Views"
  xmlns:controls="using:FolderRewind.Controls"
  xmlns:settings="using:CommunityToolkit.WinUI.Controls"
- xmlns:vm="using:FolderRewind.ViewModels" SizeChanged="OnPageSizeChanged">
- <Grid x:Name="ContentLayout" Margin="24" HorizontalAlignment="Left" RowSpacing="20">
+ xmlns:vm="using:FolderRewind.ViewModels">
+ <Grid Margin="24" RowSpacing="20" SizeChanged="OnContentSizeChanged">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel Spacing="8">
    <TextBlock Text="{x:Bind ViewModel.StageTitle, Mode=OneWay}" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>

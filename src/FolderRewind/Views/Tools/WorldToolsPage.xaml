@@ -82,7 +82,7 @@
             </Border>
         </Grid>
         <ScrollViewer Grid.Row="2" x:Name="Inputs" HorizontalContentAlignment="Stretch" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="1000"/></Grid.ColumnDefinitions>
+            <Grid>
                 <Border x:Name="MapCard" Style="{StaticResource WorldCard}" VerticalAlignment="Top" Visibility="Collapsed">
                     <StackPanel Spacing="12">
                         <TextBlock x:Uid="WorldTools_WorldFolder" Style="{StaticResource BodyStrongTextBlockStyle}"/>
