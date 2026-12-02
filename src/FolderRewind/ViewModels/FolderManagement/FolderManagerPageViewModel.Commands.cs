@@ -23,7 +23,7 @@ public sealed partial class FolderManagerPageViewModel
     public bool CanBackupSelected => CanExecuteActions && _selectedFolder is not null && _context.Contains(_selectedFolder);
     public bool IsFolderCopy => CurrentConfig?.StorageMode == BackupStorageMode.FolderCopy;
     public bool IsVersionHistory => CurrentConfig?.StorageMode == BackupStorageMode.VersionHistory;
-    internal sealed record DescriptionEdit(ManagedFolder Folder, string Text);
+    private readonly SemaphoreSlim _descriptionSave = new(1, 1);
     public IAsyncRelayCommand<ManagedFolder> RemoveFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ToggleFavoriteCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> PinFolderCommand { get; }
@@ -45,7 +45,6 @@ public sealed partial class FolderManagerPageViewModel
     public IAsyncRelayCommand HotkeyBackupCommand { get; }
     public IAsyncRelayCommand ConfigSettingsCommand { get; }
     public IAsyncRelayCommand DeleteProjectCommand { get; }
-    internal IAsyncRelayCommand<DescriptionEdit> SaveDescriptionCommand { get; }
 
     public FolderManagerPageViewModel() : this(new FolderManagerInteractionService(MainWindowService.GetXamlRoot)) { }
 
@@ -108,15 +107,24 @@ public sealed partial class FolderManagerPageViewModel
         HotkeyBackupCommand = PageCommand(HotkeyBackupCoreAsync);
         ConfigSettingsCommand = PageCommand(ConfigSettingsCoreAsync);
         DeleteProjectCommand = PageCommand(DeleteProjectCoreAsync);
-        SaveDescriptionCommand = new AsyncRelayCommand<DescriptionEdit>((edit, token) =>
-            _commands.RunAsync(async _ =>
-            {
-                if (edit is null || CurrentConfig?.SourceFolders.Contains(edit.Folder) != true || edit.Folder.Description == edit.Text) return;
-                var before = edit.Folder.Description;
-                await ConfigEditTransaction.ApplyAsync(() => edit.Folder.Description = edit.Text,
-                    () => edit.Folder.Description = before, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"));
-            }, token), edit => edit is not null && _commands.CanExecute);
-        _allCommands.Add(SaveDescriptionCommand);
+    }
+
+    internal async Task SaveFolderDescriptionAsync(BackupConfig? project, ManagedFolder folder, string text)
+    {
+        // Serialize successive edits without disabling the command the user clicked to leave the editor.
+        await _descriptionSave.WaitAsync();
+        try
+        {
+            if (project is null || !Configs.Contains(project) || !project.SourceFolders.Contains(folder) || folder.Description == text) return;
+            var before = folder.Description;
+            await ConfigEditTransaction.ApplyAsync(() => folder.Description = text, () => folder.Description = before,
+                () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"));
+        }
+        catch (Exception error)
+        {
+            if (!NotificationService.WasExceptionReported(error)) _interaction.Notify(error.Message, error: true);
+        }
+        finally { _descriptionSave.Release(); }
     }
 
     private IAsyncRelayCommand<ManagedFolder> ItemCommand(Func<ManagedFolder, CancellationToken, Task> action)

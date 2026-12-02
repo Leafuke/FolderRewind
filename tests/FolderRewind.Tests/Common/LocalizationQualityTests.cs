@@ -126,6 +126,38 @@ public sealed class LocalizationQualityTests
     }
 
     [TestMethod]
+    [DataRow("zh-CN", "Never backed up")]
+    [DataRow("en-US", "从未备份")]
+    public void SourceBackupSummaryPrefersReceiptAndLocalizesLegacyFallback(string language, string oldNeverBackedUp)
+    {
+        var culture = CultureInfo.GetCultureInfo(language);
+        var originalCulture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = culture;
+        try
+        {
+            var resources = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "FolderRewind", "Strings", language, "Resources.resw"));
+            string Text(string key) => resources.Root!.Elements("data").Single(el => (string?)el.Attribute("name") == key).Element("value")!.Value;
+            var finished = new DateTimeOffset(2026, 12, 1, 13, 34, 15, TimeSpan.Zero);
+            var summary = Text("BackupReceipt_Summary");
+
+            Assert.AreEqual(string.Format(culture, summary, Text("BackupReceipt_Completed"), finished.LocalDateTime.ToString("G", culture)),
+                UserDisplayFormatter.SourceBackupSummary("Completed", finished, oldNeverBackedUp, Text));
+            Assert.AreEqual(string.Format(culture, summary, Text("BackupReceipt_Failed"), finished.LocalDateTime.ToString("G", culture)),
+                UserDisplayFormatter.SourceBackupSummary("Failed", finished, "2026/11/28 08:00", Text));
+            Assert.AreEqual(string.Format(culture, summary, Text("BackupReceipt_Completed"), new DateTime(2026, 11, 28, 8, 0, 0).ToString("g", culture)),
+                UserDisplayFormatter.SourceBackupSummary(null, null, "2026/11/28 08:00", Text));
+            Assert.AreEqual(Text("FolderManager_NeverBackedUp"),
+                UserDisplayFormatter.SourceBackupSummary(null, null, oldNeverBackedUp, Text));
+            Assert.AreEqual(Text("FolderManager_NeverBackedUp"),
+                UserDisplayFormatter.SourceBackupSummary(null, null, null, Text));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [TestMethod]
     public void XamlDoesNotContainHardCodedChineseUiAttributes()
     {
         var repositoryRoot = FindRepositoryRoot();

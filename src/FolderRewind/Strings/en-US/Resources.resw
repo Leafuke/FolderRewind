@@ -835,6 +835,12 @@
   <data name="HistoryPage_Retry.Content" xml:space="preserve">
     <value>Retry</value>
   </data>
+  <data name="FolderManager_EditDescription.AutomationProperties.Name" xml:space="preserve"><value>Edit folder description</value></data>
+  <data name="FolderManager_AddDescriptionLabel" xml:space="preserve"><value>Add description</value></data>
+  <data name="FolderManager_RowBrowse.AutomationProperties.Name" xml:space="preserve"><value>Browse source folder</value></data>
+  <data name="FolderManager_RowBrowse.ToolTipService.ToolTip" xml:space="preserve"><value>Browse source folder</value></data>
+  <data name="FolderManager_RowHistory.AutomationProperties.Name" xml:space="preserve"><value>Version history</value></data>
+  <data name="FolderManager_RowHistory.ToolTipService.ToolTip" xml:space="preserve"><value>View this folder's version history</value></data>
   <data name="FolderManager_CurrentConfig.Text" xml:space="preserve">
     <value>Current config:</value>
   </data>

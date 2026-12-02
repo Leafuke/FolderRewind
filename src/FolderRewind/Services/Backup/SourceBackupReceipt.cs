@@ -37,7 +37,11 @@ internal sealed record SourceBackupReceipt(string Outcome, string? OperationId, 
                 source.LastResult?.CopyDestination, StringComparison.OrdinalIgnoreCase) ? source.LastResult?.LastCompleteCopyUpdate : null),
             CopySummary = copySummary
         };
-        await UiDispatcherService.RunOnUiAsync(() => source.LastResult = receipt);
+        await UiDispatcherService.RunOnUiAsync(() =>
+        {
+            source.LastResult = receipt;
+            source.StatusText = string.Empty;
+        }).ConfigureAwait(false);
         try
         {
             var path = FilePath(project, source.Id);
@@ -60,8 +64,9 @@ internal sealed record SourceBackupReceipt(string Outcome, string? OperationId, 
                 RequireLocalPath(path);
                 using var file = File.OpenRead(path);
                 return file.Length <= 32 * 1024 ? await JsonSerializer.DeserializeAsync(file, AppJsonContext.Default.SourceBackupReceipt) : null;
-            });
-            if (source.LastResult is null && result is not null) source.LastResult = result;
+            }).ConfigureAwait(false);
+            if (result is not null)
+                await UiDispatcherService.RunOnUiAsync(() => source.LastResult ??= result).ConfigureAwait(false);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
     }

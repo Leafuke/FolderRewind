@@ -121,7 +121,42 @@ try {
                     $properties = Get-UiJson @('get-property', $id, '-p', 'IsOffscreen')
                     if ($properties.properties.IsOffscreen -ne $false) { throw "Offscreen command: $id" }
                 }
+                foreach ($pair in @(@('FolderManagerAddFolder','FolderManagerBackupSelected'), @('FolderManagerBackupConfig','FolderManagerOpenHistory'))) {
+                    $upper = (Get-UiJson @('inspect', $pair[0], '-d', '0')).windows[0].elements[0]
+                    $lower = (Get-UiJson @('inspect', $pair[1], '-d', '0')).windows[0].elements[0]
+                    if ($lower.y -le $upper.y -or [Math]::Abs($upper.x - $lower.x) -gt 1 -or [Math]::Abs($upper.width - $lower.width) -gt 1) {
+                        throw "Manager toolbar columns do not align: $($pair -join ', ')."
+                    }
+                }
                 Save-Evidence 'manager-minimum'
+            }
+            Test-UI 'Card description editing preserves the backup draft and returns focus to its button' {
+                $tree = Get-UiJson @('inspect', 'FolderManagerFolderList', '-i', '-d', '5')
+                $row = Get-Elements $tree.windows.elements | Where-Object {
+                    $_.automationId -like 'FolderManagerFolder_*' -and -not $_.isOffscreen
+                } | Select-Object -First 1
+                if (!$row) { throw 'The manager fixture needs one visible source.' }
+                $folderId = $row.automationId.Substring('FolderManagerFolder_'.Length)
+                Invoke-Ui @('invoke', $row.automationId) | Out-Null
+                Invoke-Ui @('set-value', 'FolderManagerBackupComment', 'layout draft') | Out-Null
+                $editButton = "FolderManagerCardDescription_$folderId"
+                $editor = "FolderManagerDescription_$folderId"
+                Invoke-Ui @('wait-for', $editButton, '-t', '3000') | Out-Null
+                if ((Get-UiJson @('get-value', 'FolderManagerBackupComment')).text -ne 'layout draft') { throw 'The comment draft changed.' }
+                Invoke-Ui @('click', $editButton) | Out-Null
+                Invoke-Ui @('wait-for', $editor, '-t', '3000') | Out-Null
+                $before = (Get-UiJson @('get-value', $editor)).text
+                Invoke-Ui @('set-value', $editor, 'cancel this edit') | Out-Null
+                Invoke-Ui @('send-keys', 'esc', '--via', 'send-input') | Out-Null
+                Invoke-Ui @('wait-for', $editButton, '-p', 'HasKeyboardFocus', '--value', 'True', '-t', '3000') | Out-Null
+                if ((Get-UiJson @('get-focused')).element.automationId -ne $editButton) { throw 'Focus left the card edit button.' }
+                Invoke-Ui @('click', $editButton) | Out-Null
+                Invoke-Ui @('wait-for', $editor, '-t', '3000') | Out-Null
+                if ((Get-UiJson @('get-value', $editor)).text -ne $before) { throw 'Escape changed the description.' }
+                Invoke-Ui @('send-keys', 'enter', '--via', 'send-input') | Out-Null
+                Invoke-Ui @('wait-for', $editButton, '-p', 'HasKeyboardFocus', '--value', 'True', '-t', '3000') | Out-Null
+                Invoke-Ui @('set-value', 'FolderManagerBackupComment', '') | Out-Null
+                Save-Evidence 'manager-edit-focus'
             }
         }
         'Names' {

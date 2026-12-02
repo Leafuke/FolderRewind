@@ -36,18 +36,22 @@ public static class UserDisplayFormatter
 
     public static string PersistedLocalDateTime(string? value, string invariantFormat)
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        return DateTime.TryParseExact(
-            value,
-            invariantFormat,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out var parsed)
-            ? ShortDateTime(parsed)
-            : value;
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        return ParsePersistedLocalDateTime(value, invariantFormat) is { } parsed ? ShortDateTime(parsed) : value;
     }
+
+    internal static string SourceBackupSummary(string? outcome, DateTimeOffset? finished, string? lastBackupTime,
+        Func<string, string> text)
+    {
+        if (finished is { } recorded && !string.IsNullOrWhiteSpace(outcome))
+            return string.Format(CultureInfo.CurrentCulture, text("BackupReceipt_Summary"),
+                text("BackupReceipt_" + outcome), LongDateTime(recorded.LocalDateTime));
+
+        return ParsePersistedLocalDateTime(lastBackupTime, "yyyy/MM/dd HH:mm") is { } legacyTime
+            ? string.Format(CultureInfo.CurrentCulture, text("BackupReceipt_Summary"), text("BackupReceipt_Completed"), ShortDateTime(legacyTime))
+            : text("FolderManager_NeverBackedUp");
+    }
+
+    private static DateTime? ParsePersistedLocalDateTime(string? value, string invariantFormat) =>
+        DateTime.TryParseExact(value, invariantFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : null;
 }

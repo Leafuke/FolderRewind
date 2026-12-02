@@ -276,6 +276,7 @@ namespace FolderRewind.Models
                 if (SetProperty(ref _lastBackupTime, value ?? string.Empty))
                 {
                     OnPropertyChanged(nameof(LastBackupTimeDisplay));
+                    OnPropertyChanged(nameof(BackupStatusText));
                 }
             }
         }
@@ -291,21 +292,44 @@ namespace FolderRewind.Models
             set
             {
                 if (!SetProperty(ref _lastResult, value)) return;
-                OnPropertyChanged(nameof(PreviousResultText));
+                OnPropertyChanged(nameof(BackupStatusText));
+                OnPropertyChanged(nameof(BackupStatusSemantic));
                 OnPropertyChanged(nameof(SourceMissing));
             }
         }
         [JsonIgnore] public bool SourceMissing => LastResult is { Outcome: "Missing" } receipt
             && (receipt.SourcePath is null || string.Equals(receipt.SourcePath, Path, StringComparison.OrdinalIgnoreCase));
-        [JsonIgnore] public string PreviousResultText => LastResult is { } result
-            ? I18n.Format("BackupReceipt_Summary", I18n.GetString("BackupReceipt_" + result.Outcome),
-                UserDisplayFormatter.LongDateTime(result.Finished.LocalDateTime)) : string.Empty;
+        [JsonIgnore] public string BackupStatusText => string.IsNullOrWhiteSpace(_statusText)
+            ? UserDisplayFormatter.SourceBackupSummary(LastResult?.Outcome, LastResult?.Finished, LastBackupTime, I18n.GetString)
+            : _statusText;
+
+        [JsonIgnore] public SemanticStatus BackupStatusSemantic => string.IsNullOrWhiteSpace(_statusText)
+            ? LastResult?.Outcome switch
+            {
+                "Failed" or "Missing" => SemanticStatus.Error,
+                "Warning" => SemanticStatus.Warning,
+                _ => SemanticStatus.Neutral
+            }
+            : ExecutionStatus;
 
         private SemanticStatus _executionStatus = SemanticStatus.Neutral;
-        [JsonIgnore] public SemanticStatus ExecutionStatus { get => _executionStatus; set => SetProperty(ref _executionStatus, value); }
+        [JsonIgnore] public SemanticStatus ExecutionStatus
+        {
+            get => _executionStatus;
+            set { if (SetProperty(ref _executionStatus, value)) OnPropertyChanged(nameof(BackupStatusSemantic)); }
+        }
 
         [JsonIgnore]
-        public string StatusText { get => _statusText ?? I18n.Format("FolderManager_Status"); set => SetProperty(ref _statusText, value ?? string.Empty); }
+        public string StatusText
+        {
+            get => _statusText ?? I18n.Format("FolderManager_Status");
+            set
+            {
+                if (!SetProperty(ref _statusText, value ?? string.Empty)) return;
+                OnPropertyChanged(nameof(BackupStatusText));
+                OnPropertyChanged(nameof(BackupStatusSemantic));
+            }
+        }
 
         public string CoverImagePath { get => _coverImagePath; set => SetProperty(ref _coverImagePath, value ?? string.Empty); }
 

@@ -57,7 +57,7 @@ public sealed class ContrastThemeTests
         var glyphs = favorite.Descendants().Where(e => (string?)e.Attribute("Target") == "StarIcon.Glyph")
             .Select(e => e.Attribute("Value")!.Value).ToArray();
         Assert.AreEqual(2, glyphs.Distinct().Count());
-        Assert.IsTrue(Load("Views/FolderManagement/FolderManagerPage.xaml").Descendants().Any(e => e.Name.LocalName == "FavoriteStatusPresenter"));
+        Assert.IsTrue(Load("Views/FolderManagement/FolderManagerRow.xaml").Descendants().Any(e => e.Name.LocalName == "FavoriteStatusPresenter"));
         Assert.IsTrue(Load("Views/Diagnostics/LogPage.xaml").Descendants().Any(e => e.Name.LocalName == "LogLevelPresenter"));
     }
 

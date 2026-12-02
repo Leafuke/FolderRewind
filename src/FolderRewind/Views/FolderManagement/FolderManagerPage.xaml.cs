@@ -12,7 +12,6 @@ using System;
 using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
-using Windows.System;
 
 namespace FolderRewind.Views
 {
@@ -28,7 +27,8 @@ namespace FolderRewind.Views
         private sealed record FolderViewportAnchor(string ConfigId, string FolderId, double Top);
         private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
         {
-            var compact = e.NewSize.Width < 1000;
+            var compact = e.NewSize.Width < 840;
+            SelectionColumn.Width = new GridLength(compact ? 160 : e.NewSize.Width < 1000 ? 190 : 240);
             if (_compactToolbar == compact) return;
             _compactToolbar = compact;
             var textVisibility = compact ? Visibility.Collapsed : Visibility.Visible;
@@ -40,7 +40,6 @@ namespace FolderRewind.Views
             CommentIcon.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
             CommentBox.PlaceholderText = I18n.GetString(compact
                 ? "FolderManager_CompactCommentPlaceholder" : "FolderManager_CommentPlaceholder.PlaceholderText");
-            SelectionColumn.Width = new GridLength(compact ? 160 : 240);
             Grid.SetColumn(ConfigSelector, compact ? 0 : 1);
             Grid.SetColumnSpan(ConfigSelector, compact ? 2 : 1);
             Grid.SetColumn(SelectedFolderName, compact ? 1 : 2);
@@ -49,6 +48,12 @@ namespace FolderRewind.Views
                 content.Spacing = compact ? 0 : 8;
             foreach (var button in new Control[] { AddFolderButton, BackupConfigButton, BackupSelectedButton, HistoryButton, FolderCopyButton })
                 button.Padding = compact ? new Thickness(8, 4, 8, 4) : new Thickness(12, 4, 12, 4);
+        }
+
+        private void OnFolderRowLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is FolderManagerRow row && FolderList.ContainerFromItem(row.Folder) is ListViewItem container)
+                row.Attach(ViewModel, container);
         }
 
         public FolderManagerPage()
@@ -293,63 +298,6 @@ namespace FolderRewind.Views
             return null;
         }
 
-        private ManagedFolder? GetActionFolder(object sender)
-        {
-            if ((sender as FrameworkElement)?.DataContext is not ManagedFolder folder ||
-                ViewModel.CurrentConfig?.SourceFolders.Contains(folder) != true) return null;
-            ViewModel.SetSelectedFolder(folder, true);
-            return folder;
-        }
-
-        private void OnRemoveFolderClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.RemoveFolderCommand, GetActionFolder(sender));
-        private void OnFavoriteToggleClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.ToggleFavoriteCommand, GetActionFolder(sender));
-        private void OnPinToTopClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.PinFolderCommand, GetActionFolder(sender));
-        private void OnOpenFolderClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.OpenFolderCommand, GetActionFolder(sender));
-        private void OnOpenMiniWindowClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.OpenMiniWindowCommand, GetActionFolder(sender));
-        private void OnShowFolderDetailsClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.ShowDetailsCommand, GetActionFolder(sender));
-        private void OnFolderActionsOpening(object sender, object args)
-        {
-            if (sender is not MenuFlyout flyout) return;
-            var config = ViewModel.CurrentConfig;
-            var available = config is not null && Services.Plugins.V3.PluginV3SpatialPreview.CanPreview(config);
-            var canClearRegion = config is not null && MinecraftRegionBackupPolicy.AppliesTo(config)
-                && flyout.Target?.DataContext is ManagedFolder { MinecraftRegionSelection: not null };
-            foreach (var item in flyout.Items)
-                if (item is MenuFlyoutItem { Tag: "SpatialPreview" } preview)
-                    preview.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-                else if (item is MenuFlyoutItem { Tag: "SpatialScope" } scope)
-                    scope.Visibility = config is not null && Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(config, SpatialWorkspaceMode.Scope) ? Visibility.Visible : Visibility.Collapsed;
-                else if (item is MenuFlyoutItem { Tag: "ClearMinecraftRegion" } clearRegion)
-                    clearRegion.Visibility = canClearRegion ? Visibility.Visible : Visibility.Collapsed;
-                else if (item is MenuFlyoutItem { Tag: "VersionDetails" } details)
-                    details.Visibility = ViewModel.IsVersionHistory ? Visibility.Visible : Visibility.Collapsed;
-        }
-        private void OnSpatialPreviewClick(object sender, RoutedEventArgs e)
-        {
-            if (GetActionFolder(sender) is { } folder && ViewModel.CurrentConfig is { } config
-                && Guid.TryParse(folder.Id, out var id))
-                NavigationService.NavigateTo("SpatialPreview", new SpatialPreviewNavigationParameter(config.Id, id));
-        }
-        private void OnSpatialScopeClick(object sender, RoutedEventArgs e)
-        {
-            if (GetActionFolder(sender) is not { } folder || ViewModel.CurrentConfig is not { } config || !Guid.TryParse(folder.Id, out var id)) return;
-            if (!Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(config, SpatialWorkspaceMode.Scope))
-            {
-                NotificationService.ShowWarning(I18n.GetString("SpatialWorkspace_ScopeUnavailable"));
-                return;
-            }
-            NavigationService.NavigateTo("SpatialWorkspace", new SpatialWorkspaceNavigationParameter(config.Id, id, SpatialWorkspaceMode.Scope));
-        }
-        private void OnClearMinecraftRegionClick(object sender, RoutedEventArgs e) =>
-            ExecuteCommand(ViewModel.ClearMinecraftRegionSelectionCommand, GetActionFolder(sender));
-        private void OnRetrySource(object sender, RoutedEventArgs e)
-        {
-            if (GetActionFolder(sender) is not null) ExecuteCommand(ViewModel.BackupSelectedCommand);
-        }
-        private void OnRelocateSource(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.RelocateSourceCommand, GetActionFolder(sender));
-        private void OnRenameFolderClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.RenameFolderCommand, GetActionFolder(sender));
-        private void OnEditSourceScopeClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.EditSourceScopeCommand, GetActionFolder(sender));
-        private void OnChangeIconClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.ChangeIconCommand, GetActionFolder(sender));
         private void OnAddSingleFolderClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.AddSingleFolderCommand);
         private void OnAddSubFoldersClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.AddSubFoldersCommand);
         private void OnPluginDiscoverFoldersClick(object sender, RoutedEventArgs e) => ExecuteCommand(ViewModel.PluginDiscoverCommand);
@@ -369,32 +317,5 @@ namespace FolderRewind.Views
             _ = NavigationService.NavigateTo("History", param);
         }
 
-        private void OnDescriptionEditorKeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            if (sender is not TextBox { DataContext: ManagedFolder folder } input) return;
-            if (e.Key == VirtualKey.Escape)
-            {
-                e.Handled = true;
-                input.Text = folder.Description;
-                FolderList.Focus(FocusState.Programmatic);
-            }
-            else if (e.Key == VirtualKey.Enter)
-            {
-                e.Handled = true;
-                SaveDescription(input);
-                FolderList.Focus(FocusState.Programmatic);
-            }
-        }
-
-        private void OnDescriptionEditorLostFocus(object sender, RoutedEventArgs e)
-        {
-            if (sender is TextBox input) SaveDescription(input);
-        }
-
-        private void SaveDescription(TextBox input)
-        {
-            if (input.DataContext is ManagedFolder folder)
-                ExecuteCommand(ViewModel.SaveDescriptionCommand, new FolderManagerPageViewModel.DescriptionEdit(folder, input.Text));
-        }
     }
 }
