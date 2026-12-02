@@ -7092,7 +7092,11 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="CloudConnections_ProjectOwner.AutomationProperties.Name" xml:space="preserve"><value>专属连接所属项目</value></data>
   <data name="LogPage_LevelFilter.AutomationProperties.Name" xml:space="preserve"><value>日志级别</value></data>
   <data name="LogCommands_Display.Label" xml:space="preserve"><value>显示选项</value></data>
+  <data name="LogCommands_Display.ToolTipService.ToolTip" xml:space="preserve"><value>设置实时刷新和自动滚动</value></data>
+  <data name="LogCommands_Display.AutomationProperties.Name" xml:space="preserve"><value>显示选项</value></data>
   <data name="LogCommands_Copy.Label" xml:space="preserve"><value>复制</value></data>
+  <data name="LogCommands_Copy.ToolTipService.ToolTip" xml:space="preserve"><value>复制选中日志，未选中时复制当前结果</value></data>
+  <data name="LogCommands_Copy.AutomationProperties.Name" xml:space="preserve"><value>复制日志</value></data>
   <data name="LogCommands_OpenFolder.Label" xml:space="preserve"><value>打开日志文件夹</value></data>
   <data name="LogCommands_OpenFile.Label" xml:space="preserve"><value>打开当前日志文件</value></data>
   <data name="LogCommands_Clear.Label" xml:space="preserve"><value>清空当前日志…</value></data>

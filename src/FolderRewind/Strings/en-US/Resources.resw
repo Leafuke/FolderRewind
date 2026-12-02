@@ -7092,7 +7092,11 @@ Task log
   <data name="CloudConnections_ProjectOwner.AutomationProperties.Name" xml:space="preserve"><value>Project that owns this connection</value></data>
   <data name="LogPage_LevelFilter.AutomationProperties.Name" xml:space="preserve"><value>Log level</value></data>
   <data name="LogCommands_Display.Label" xml:space="preserve"><value>Display options</value></data>
+  <data name="LogCommands_Display.ToolTipService.ToolTip" xml:space="preserve"><value>Configure live refresh and auto-scroll</value></data>
+  <data name="LogCommands_Display.AutomationProperties.Name" xml:space="preserve"><value>Display options</value></data>
   <data name="LogCommands_Copy.Label" xml:space="preserve"><value>Copy</value></data>
+  <data name="LogCommands_Copy.ToolTipService.ToolTip" xml:space="preserve"><value>Copy selected entries, or all current results if none are selected</value></data>
+  <data name="LogCommands_Copy.AutomationProperties.Name" xml:space="preserve"><value>Copy logs</value></data>
   <data name="LogCommands_OpenFolder.Label" xml:space="preserve"><value>Open log folder</value></data>
   <data name="LogCommands_OpenFile.Label" xml:space="preserve"><value>Open current log file</value></data>
   <data name="LogCommands_Clear.Label" xml:space="preserve"><value>Clear current log…</value></data>

@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 
 namespace FolderRewind.Views
 {
@@ -241,12 +242,33 @@ namespace FolderRewind.Views
             finally { _clearing = false; }
         }
 
+        private void OnToolbarLoaded(object sender, RoutedEventArgs e) => FitToolbar(LogToolbar.ActualWidth);
+
         private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
         {
-            var narrow = e.NewSize.Width < 900;
-            Grid.SetRow(LogCommands, narrow ? 1 : 0);
-            Grid.SetColumn(LogCommands, narrow ? 0 : 1);
-            Grid.SetColumnSpan(LogCommands, narrow ? 2 : 1);
+            if (LogToolbar.IsLoaded && e.NewSize.Width != e.PreviousSize.Width) FitToolbar(e.NewSize.Width);
+        }
+
+        private void FitToolbar(double width)
+        {
+            if (width <= 0) return;
+            var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
+            LevelFilter.Measure(unconstrained);
+            var filterAndGaps = LevelFilter.DesiredSize.Width + LogFilters.ColumnSpacing + LogToolbar.ColumnSpacing;
+            LogCommands.DefaultLabelPosition = CommandBarDefaultLabelPosition.Right;
+            LogCommands.Measure(unconstrained);
+            var labeledWidth = LogCommands.DesiredSize.Width;
+            LogCommands.DefaultLabelPosition = CommandBarDefaultLabelPosition.Collapsed;
+            LogCommands.Measure(unconstrained);
+            var layout = LogToolbarLayout.Fit(width, filterAndGaps, labeledWidth, LogCommands.DesiredSize.Width);
+
+            LogCommands.DefaultLabelPosition = layout.ShowLabels ? CommandBarDefaultLabelPosition.Right : CommandBarDefaultLabelPosition.Collapsed;
+            Grid.SetColumnSpan(LogFilters, layout.SecondRow ? 2 : 1);
+            Grid.SetRow(LogCommands, layout.SecondRow ? 1 : 0);
+            Grid.SetColumn(LogCommands, layout.SecondRow ? 0 : 1);
+            Grid.SetColumnSpan(LogCommands, layout.SecondRow ? 2 : 1);
+            LogCommands.HorizontalAlignment = layout.SecondRow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            LogToolbar.RowSpacing = layout.SecondRow ? 6 : 0;
         }
 
         private void OnCopyClick(object sender, RoutedEventArgs e)
