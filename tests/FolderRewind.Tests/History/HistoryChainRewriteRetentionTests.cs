@@ -18,11 +18,11 @@ public sealed class HistoryChainRewriteRetentionTests
         var c = await f.AddAsync(b, p => File.Delete(Path.Combine(p, "old.bin")));
         var d = await f.AddAsync(c, p => File.WriteAllText(Path.Combine(p, "d.txt"), "D"));
         foreach (var node in f.Nodes) await f.RecordBackupAsync(node);
-        var unlimited = await f.Retention().ExecuteAsync(0, 5);
+        var unlimited = await f.Retention().ExecuteAsync(0, 5, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.IsFalse(unlimited.Committed);
-        var underLimit = await f.Retention().ExecuteAsync(10, 5);
+        var underLimit = await f.Retention().ExecuteAsync(10, 5, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.IsFalse(underLimit.Committed);
-        var result = await f.Retention().ExecuteAsync(2, 5);
+        var result = await f.Retention().ExecuteAsync(2, 5, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.IsTrue(result.Committed, result.Diagnostic);
         Assert.IsGreaterThan(0L, result.NetReleasedBytes);
         Assert.IsFalse(File.Exists(a.Entry.Locator.AbsolutePath));
@@ -31,7 +31,7 @@ public sealed class HistoryChainRewriteRetentionTests
         Assert.IsTrue((await f.History.LocalReplicaCatalogStore.LoadAsync()).Value!.Entries.All(e =>
             HistoryRewriteStoragePaths.IsWithin(e.Locator.AbsolutePath, f.BackupRoot)));
         await f.AssertRestoresAsync(c, d);
-        var again = await f.Retention().ExecuteAsync(2, 5);
+        var again = await f.Retention().ExecuteAsync(2, 5, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.IsFalse(again.Committed, again.Diagnostic);
         Assert.IsFalse((await f.History.Query.GetAnnotationProjectionAsync(new(HistoryAnnotationTargetKind.Version, a.Version.VersionId.Value))).IsSuppressed);
     }
@@ -46,7 +46,7 @@ public sealed class HistoryChainRewriteRetentionTests
         var c = await f.AddAsync(b, p => File.WriteAllText(Path.Combine(p, "c.txt"), "C"));
         foreach (var node in f.Nodes) await f.RecordBackupAsync(node);
         await f.History.Annotations.SetPinAsync(new(HistoryAnnotationTargetKind.Version, a.Version.VersionId.Value), true);
-        var result = await f.Retention().ExecuteAsync(1, 5);
+        var result = await f.Retention().ExecuteAsync(1, 5, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.IsTrue(result.Committed, result.Diagnostic);
         Assert.IsGreaterThan(0L, result.NetReleasedBytes);
         await f.AssertRestoresAsync(a, c);

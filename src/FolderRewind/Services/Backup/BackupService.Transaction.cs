@@ -525,7 +525,8 @@ public static partial class BackupService
         if (committedBatch.Run.Outcome is BackupRunOutcome.Completed or BackupRunOutcome.Partial
             && committedBatch.Run.SourceResults.Any(r => r.Outcome == BackupRunSourceOutcome.Captured))
         {
-            try { await HistoryMaintenanceService.RequestAsync(config.Id, committedBatch.Pack.PackId.ToString()).ConfigureAwait(false); }
+            try { await HistoryMaintenanceService.RequestAsync(config.Id, committedBatch.Pack.PackId.ToString(),
+                committedBatch.Run.SourceResults.Where(r => r.Outcome == BackupRunSourceOutcome.Captured).Select(r => r.SourceId.ToString()).ToHashSet()).ConfigureAwait(false); }
             catch (Exception ex)
             {
                 hasPostCommitWarnings = true;

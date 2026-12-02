@@ -65,6 +65,7 @@ internal sealed class HistoryOfflineState(HistoryRuntime history)
             Sources = prior.Sources.Remove(sourceId),
             Pins = prior.Pins.RemoveAll(pin => pin.SourceId == sourceId && !pin.Explicit)
         });
+        history.ChangeFeed.Publish(history.ConfigId, HistoryChangeKind.SourceProtectionChanged, changedProtectionSources: [sourceId]);
     }
 
     internal async Task UnpinAsync(VersionId versionId, CancellationToken token)
@@ -74,6 +75,7 @@ internal sealed class HistoryOfflineState(HistoryRuntime history)
         if (prior.Pins.SingleOrDefault(pin => pin.VersionId == versionId) is not { Explicit: true } pin) return;
         Write(prior with { Pins = prior.Sources.Contains(pin.SourceId)
             ? prior.Pins.Replace(pin, pin with { Explicit = false }) : prior.Pins.Remove(pin) });
+        history.ChangeFeed.Publish(history.ConfigId, HistoryChangeKind.SourceProtectionChanged, changedProtectionSources: [pin.SourceId]);
     }
 
     internal async Task<IDisposable> BeginPreparationAsync(SourceId sourceId, VersionId versionId, RepresentationId representationId,

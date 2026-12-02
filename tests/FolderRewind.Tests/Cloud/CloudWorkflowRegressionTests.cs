@@ -11,6 +11,31 @@ namespace FolderRewind.Tests;
 public sealed class CloudWorkflowRegressionTests
 {
     [TestMethod]
+    public async Task MetadataOnlyJobsAllowCleanupAndUnknownProtectionStopsIt()
+    {
+        await using var f = new HistoryChainRewriteFixture();
+        await f.InitializeAsync();
+        var node = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "file"), "payload"));
+        var pack = (await f.History.Repository.ReadAllPacksAsync()).Single().Pack;
+        var journal = f.History.CloudJobs;
+        var target = new CloudJobTarget("profile", "revision", "binding", "test:remote", f.Config.Value);
+        var catalog = journal.RegisterCatalogPublication(pack, target);
+        Assert.AreEqual(CloudProtectionDisposition.Held, catalog.Protection);
+        Assert.IsFalse(journal.HasHeldPayloads());
+        journal.RequireCleanupSafe();
+        int wakeups = 0;
+        journal.CleanupUnblocked += () => wakeups++;
+        var upload = journal.RegisterManual(pack, target, [node.Representation.RepresentationId]);
+        Assert.IsTrue(journal.HasHeldPayloads());
+        Assert.ThrowsExactly<InvalidOperationException>(journal.RequireCleanupSafe);
+        journal.Update(upload with { Phase = CloudJobPhase.Succeeded, Protection = CloudProtectionDisposition.Released });
+        Assert.AreEqual(1, wakeups);
+        await File.WriteAllTextAsync(journal.JournalPath + ".attention", "unknown");
+        Assert.ThrowsExactly<InvalidOperationException>(journal.RequireKnownProtection);
+        Assert.ThrowsExactly<InvalidOperationException>(journal.RequireCleanupSafe);
+    }
+
+    [TestMethod]
     public void FinishedCredentialOwnerCleanupIsNotAnUnknownSnapshot()
     {
         var root = Path.Combine(Path.GetTempPath(), "FolderRewindCredentialCleanup", Guid.NewGuid().ToString("N"));

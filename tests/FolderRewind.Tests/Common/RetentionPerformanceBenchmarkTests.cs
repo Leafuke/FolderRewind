@@ -53,8 +53,7 @@ public sealed class RetentionPerformanceBenchmarkTests
             HistoryCleanupReport? result;
             using (HistoryMaintenanceExecution.Enter())
             using (diagnostic)
-                result = await cleanup.ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "fixed-fixture",
-                    mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+                result = await cleanup.ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
             watch.Stop();
             Assert.IsNotNull(result); Assert.IsFalse(result.HasWarnings);
             Assert.AreEqual(0L, result.Sources.Sum(s => s.CreatedBytes));

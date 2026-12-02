@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,6 +14,25 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace FolderRewind.History.Retention;
+
+internal sealed record HistoryRetentionInventory(IReadOnlyList<SourceVersion> Versions, IReadOnlyList<VersionRepresentation> Representations,
+    DeviceLocalStateLoadResult<LocalReplicaCatalog> Catalog, DeviceLocalStateLoadResult<HistoryWorkspace> Workspace)
+{
+    internal Dictionary<VersionId, SourceVersion> VersionById { get; } = Versions.ToDictionary(v => v.VersionId);
+    internal Dictionary<RepresentationId, VersionRepresentation> RepresentationById { get; } = Representations.ToDictionary(r => r.RepresentationId);
+
+    internal static async Task<HistoryRetentionInventory> ReadAsync(HistoryRuntime history, CancellationToken token)
+    {
+        await history.EnsureIndexCurrentAsync(token).ConfigureAwait(false);
+        var versions = history.Query.GetAllVersionsAsync(token);
+        var representations = history.Query.GetAllRepresentationsAsync(token);
+        var catalog = history.LocalReplicaCatalogStore.LoadAsync(token);
+        var workspace = history.WorkspaceStore.LoadAsync(token);
+        await Task.WhenAll(versions, representations, catalog, workspace).ConfigureAwait(false);
+        return new(await versions.ConfigureAwait(false), await representations.ConfigureAwait(false),
+            await catalog.ConfigureAwait(false), await workspace.ConfigureAwait(false));
+    }
+}
 
 public sealed class HistoryRetentionPlanner
 {
@@ -44,28 +64,29 @@ public sealed class HistoryRetentionPlanner
         CancellationToken cancellationToken = default)
         => PlanAsync(request, ImmutableDictionary<VersionId, RepresentationId>.Empty, cancellationToken);
 
+    internal Task<HistoryRetentionPlan> PlanAsync(HistoryRetentionRequest request, HistoryRetentionInventory inventory, CancellationToken token)
+        => PlanAsync(request, ImmutableDictionary<VersionId, RepresentationId>.Empty, token, inventory);
+
     internal async Task<HistoryRetentionPlan> PlanAsync(
         HistoryRetentionRequest request,
         IReadOnlyDictionary<VersionId, RepresentationId> preferredRepresentations,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, HistoryRetentionInventory? inventory = null)
     {
+        inventory ??= await HistoryRetentionInventory.ReadAsync(_history, cancellationToken).ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(preferredRepresentations);
         // 每次规划都从 Journal 重建操作根，调用者传 Empty 也不能绕过云保护。
         var cloudRoots = _history.CloudJobs.ProtectedRoots()
             .Concat(HistoryChainRewriteJournalStore.ProtectedRepresentations(_history.Repository.Paths.LocalStateRoot,
-                (await _history.LocalReplicaCatalogStore.LoadAsync(cancellationToken).ConfigureAwait(false)).Value));
+                inventory.Catalog.Value));
         request = new HistoryRetentionRequest(request.KeepCount,
             new HistoryRetentionOperationRoots(request.ActiveOperations.Versions, request.ActiveOperations.RepresentationIds.Concat(cloudRoots)),
             request.AllowPostMigrationCleanup) { SourceScope = request.SourceScope };
-        await _history.EnsureIndexCurrentAsync(cancellationToken).ConfigureAwait(false);
 
         var checkpointsTask = _history.Query.GetAllCheckpointsAsync(cancellationToken);
         var runsTask = _history.Query.GetRunsAsync(cancellationToken);
         var branchUpdatesTask = _history.Query.GetAllBranchUpdatesAsync(cancellationToken);
         var annotationsTask = _history.Query.GetAllAnnotationUpdatesAsync(cancellationToken);
-        var versionsTask = _history.Query.GetAllVersionsAsync(cancellationToken);
-        var representationsTask = _history.Query.GetAllRepresentationsAsync(cancellationToken);
         var migrationsTask = _history.Query.GetMigrationRecordsAsync(cancellationToken);
         var safetySnapshotsTask = _history.Query.GetSafetySnapshotsAsync(cancellationToken);
         var safetyReleasesTask = _history.Query.GetSafetySnapshotReleasesAsync(null, cancellationToken);
@@ -74,8 +95,6 @@ public sealed class HistoryRetentionPlanner
             runsTask,
             branchUpdatesTask,
             annotationsTask,
-            versionsTask,
-            representationsTask,
             migrationsTask,
             safetySnapshotsTask,
             safetyReleasesTask).ConfigureAwait(false);
@@ -85,14 +104,14 @@ public sealed class HistoryRetentionPlanner
         var runs = runsTask.Result;
         var branchUpdates = branchUpdatesTask.Result;
         var annotations = annotationsTask.Result;
-        var versions = versionsTask.Result;
-        var versionMap = versions.ToDictionary(item => item.VersionId);
-        var allRepresentations = representationsTask.Result;
-        var representationMap = allRepresentations.ToDictionary(item => item.RepresentationId);
+        var versions = inventory.Versions;
+        var versionMap = inventory.VersionById;
+        var allRepresentations = inventory.Representations;
+        var representationMap = inventory.RepresentationById;
         var migrationRecords = migrationsTask.Result;
         var safetyReleases = safetyReleasesTask.Result;
-        var catalogLoad = await _history.LocalReplicaCatalogStore.LoadAsync(cancellationToken).ConfigureAwait(false);
-        var workspaceLoad = await _history.WorkspaceStore.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var catalogLoad = inventory.Catalog;
+        var workspaceLoad = inventory.Workspace;
         var blockers = new List<string>();
         var diagnostics = new List<HistoryRetentionDiagnostic>();
         bool InScope(SourceId id) => request.SourceScope is null || request.SourceScope.Contains(id);
@@ -115,11 +134,11 @@ public sealed class HistoryRetentionPlanner
 
         var policyTips = new Dictionary<VersionId, ImmutableArray<MaterializationPolicyUpdateId>>();
         var released = new HashSet<VersionId>();
-        foreach (var version in versions)
+        var updates = (await _history.Query.GetAllMaterializationPolicyUpdatesAsync(cancellationToken).ConfigureAwait(false))
+            .ToLookup(u => u.VersionId);
+        foreach (var version in versions.Where(v => InScope(v.SourceId)))
         {
-            var projection = await _history.Query.GetMaterializationPolicyProjectionAsync(
-                version.VersionId,
-                cancellationToken).ConfigureAwait(false);
+            var projection = MaterializationPolicyProjection.Project(version.VersionId, updates[version.VersionId]);
             policyTips[version.VersionId] = projection.Tips
                 .Select(item => item.UpdateId)
                 .OrderBy(item => item.ToString(), StringComparer.Ordinal)
@@ -134,6 +153,8 @@ public sealed class HistoryRetentionPlanner
         {
             foreach (var entry in catalog.Entries)
             {
+                if (request.SourceScope is not null && representationMap.TryGetValue(entry.RepresentationId, out var rep)
+                    && versionMap.TryGetValue(rep.VersionId, out var owner) && !InScope(owner.SourceId)) continue;
                 inspectionCache[entry.LocalReplicaId] = await _payloads.InspectAsync(entry, cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -146,13 +167,18 @@ public sealed class HistoryRetentionPlanner
         {
             var cacheKey = (versionId, requiredFidelity);
             if (selectionCache.TryGetValue(cacheKey, out var cached)) return cached;
-            var assessment = await _representations.AssessVersionAsync(
-                versionId,
-                allRepresentations,
-                environment,
-                AssessmentDepth.Deep,
-                requiredFidelity,
-                cancellationToken, _verification).ConfigureAwait(false);
+            VersionAssessment assessment;
+            try
+            {
+                assessment = await _representations.AssessVersionAsync(versionId, allRepresentations, environment,
+                    AssessmentDepth.Deep, requiredFidelity, cancellationToken, _verification).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                Block("AssessmentFailed", error.Message, versionId);
+                selectionCache[cacheKey] = null;
+                return null;
+            }
             var ready = assessment.Candidates
                 .Where(item => item.Readiness == HistoryReadiness.Ready
                     && Satisfies(item.Fidelity, requiredFidelity))
@@ -323,7 +349,7 @@ public sealed class HistoryRetentionPlanner
         }
 
         var operationClosure = new HashSet<RepresentationId>();
-        operationClosure.UnionWith(await _history.Offline.ProtectedAsync(allRepresentations, cancellationToken).ConfigureAwait(false));
+        var offline = await _history.Offline.ProtectedAsync(allRepresentations, cancellationToken).ConfigureAwait(false);
         foreach (var representationId in request.ActiveOperations.RepresentationIds)
         {
             if (!representationMap.TryGetValue(representationId, out var representation))
@@ -335,6 +361,8 @@ public sealed class HistoryRetentionPlanner
                 .Select(item => item.RepresentationId));
         }
 
+        var active = operationClosure.ToImmutableHashSet();
+        operationClosure.UnionWith(offline);
         var currentProtectedRepresentations = closures
             .SelectMany(item => item.DependencyFirstRepresentationIds)
             .Concat(operationClosure)
@@ -452,7 +480,7 @@ public sealed class HistoryRetentionPlanner
             compactions.ToImmutableArray(),
             deletions.ToImmutableArray(),
             deletions.Sum(item => item.EstimatedBytes),
-            blockers.Distinct(StringComparer.Ordinal).ToImmutableArray()) { Diagnostics = [.. diagnostics] };
+            blockers.Distinct(StringComparer.Ordinal).ToImmutableArray()) { Diagnostics = [.. diagnostics], OfflineRepresentations = [.. offline], ActiveRepresentations = active };
     }
 
     private static string StateVector(SourceCheckpoint checkpoint)

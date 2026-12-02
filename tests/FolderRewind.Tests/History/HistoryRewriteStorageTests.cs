@@ -115,8 +115,7 @@ public sealed class HistoryRewriteStorageTests
         await Assert.ThrowsExactlyAsync<HistoryStorageConflictException>(() => first.Executor.PrepareAsync(plan));
         await first.RecordBackupAsync(old);
         await first.RecordBackupAsync(current);
-        var report = await first.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-            mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+        var report = await first.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
         Assert.IsTrue(report!.Sources.SelectMany(s => s.Issues).Any(i => i.Code == "SharedArchiveProtected"));
         Assert.IsTrue(File.Exists(old.Entry.Locator.AbsolutePath));
         await first.AssertRestoresAsync(old, current);

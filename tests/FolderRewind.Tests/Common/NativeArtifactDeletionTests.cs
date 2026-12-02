@@ -96,7 +96,7 @@ public sealed class NativeArtifactDeletionTests
         await f.RestartAsync();
         if (keep > 0) { var retained = await f.AddAsync(); await f.RecordBackupAsync(retained); }
         bool failAck = true;
-        async Task<IReadOnlyList<NativeArtifactCollectionResult>> Collect(CancellationToken token)
+        async Task<IReadOnlyList<NativeArtifactCollectionResult>> Collect(IReadOnlySet<SourceId> excluded, CancellationToken token)
         {
             var collections = await NativeArtifactRetention.CollectAsync(f.History, f.Planner(), f.Store, keep, token, deferAcknowledgment: true);
             return collections.Select(c => c with { Acknowledge = async ct =>
@@ -108,12 +108,12 @@ public sealed class NativeArtifactDeletionTests
         var archive = new FolderRewind.Services.SevenZipArchiveProcessBackend(() => null, () => null, false, ".marker");
         var cleanup = new HistoryCleanupCoordinator(f.History, new([new CoreArchiveRepresentationHandler(new UnusedCodec())]),
             archive, f.Planner(), f.Store.Root, Collect);
-        var first = await cleanup.ExecuteAsync(keep, 0, HistoryRetentionBenefitPolicy.CountFirst, false, "test");
+        var first = await cleanup.ExecuteAsync(keep, 0, HistoryRetentionBenefitPolicy.CountFirst, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.AreEqual(1L, first!.Sources.Sum(s => s.ReclaimedBytes));
         Assert.IsTrue(first.HasWarnings);
-        var second = await cleanup.ExecuteAsync(keep, 0, HistoryRetentionBenefitPolicy.CountFirst, false, "test");
+        var second = await cleanup.ExecuteAsync(keep, 0, HistoryRetentionBenefitPolicy.CountFirst, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.AreEqual(0L, second!.Sources.Sum(s => s.ReclaimedBytes));
-        var third = await cleanup.ExecuteAsync(keep, 0, HistoryRetentionBenefitPolicy.CountFirst, false, "test");
+        var third = await cleanup.ExecuteAsync(keep, 0, HistoryRetentionBenefitPolicy.CountFirst, HistoryCleanupExecutionMode.ManualRewrite);
         Assert.AreEqual(0L, third?.Sources.Sum(s => s.ReclaimedBytes) ?? 0);
     }
 
@@ -149,7 +149,7 @@ public sealed class NativeArtifactDeletionTests
         await f.History.LocalReplicaCatalogStore.SaveAsync(new(f.History.ConfigId, catalog.CatalogRevision + 1, []), catalog.CatalogRevision);
 
         bool failAck = true;
-        async Task<IReadOnlyList<NativeArtifactCollectionResult>> Collect(CancellationToken token)
+        async Task<IReadOnlyList<NativeArtifactCollectionResult>> Collect(IReadOnlySet<SourceId> excluded, CancellationToken token)
         {
             var rows = await NativeArtifactRetention.CollectAsync(f.History, f.Planner(), f.Store, 0, token, deferAcknowledgment: true);
             return rows.Select(row => row with { Acknowledge = ct => failAck
@@ -159,7 +159,7 @@ public sealed class NativeArtifactDeletionTests
         var archive = new FolderRewind.Services.SevenZipArchiveProcessBackend(() => null, () => null, false, ".marker");
         var cleanup = new HistoryCleanupCoordinator(f.History, new([new PluginArtifactRepresentationHandler(new ReadyNativeBackend())]),
             archive, f.Planner(), f.Store.Root, Collect);
-        var first = (await cleanup.ExecuteAsync(0, 0, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test"))!;
+        var first = (await cleanup.ExecuteAsync(0, 0, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly))!;
         var unknown = legacyReport is "known" or "ledger" ? 0 : 1;
         Assert.AreEqual(unknown, first.UnknownHistoricalNativeReceipts);
         Assert.AreEqual(1L, first.Sources.Sum(row => row.ReclaimedBytes));
@@ -169,7 +169,7 @@ public sealed class NativeArtifactDeletionTests
 
         await File.WriteAllTextAsync(display, "{");
         failAck = false;
-        var retry = (await cleanup.ExecuteAsync(0, 0, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test"))!;
+        var retry = (await cleanup.ExecuteAsync(0, 0, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly))!;
         Assert.AreEqual(0L, retry.Sources.Sum(row => row.ReclaimedBytes));
         Assert.AreEqual(unknown, retry.UnknownHistoricalNativeReceipts);
         Assert.IsFalse(retry.HasWarnings);
@@ -200,6 +200,28 @@ public sealed class NativeArtifactDeletionTests
         var c = await f.AddAsync(); await f.RecordBackupAsync(c);
         var results = await NativeArtifactRetention.CollectAsync(f.History, f.Planner(), f.Store, 1, default);
         Assert.AreEqual(2, results.Sum(r => r.DeletedObjects)); Assert.IsTrue(File.Exists(f.Store.PayloadPath(c.Node)));
+    }
+
+    [TestMethod]
+    public async Task BlockedSourceAndItsSharedObjectsSurviveAnotherSourcesRetention()
+    {
+        await using var f = new Fixture();
+        await f.InitializeAsync();
+        var old = await f.AddAsync();
+        var pinnedByGroup = await f.AddAsync(old);
+        var independent = SourceId.New();
+        var unused = await f.AddAsync(sourceOverride: independent);
+        var kept = await f.AddAsync(sourceOverride: independent);
+        foreach (var item in new[] { old, pinnedByGroup, unused, kept }) await f.RecordBackupAsync(item);
+        await NativeArtifactRetention.CollectAsync(f.History, f.Planner(), f.Store, 1, default,
+            excludedSources: new HashSet<SourceId> { old.Version.SourceId });
+        var local = (await f.History.LocalReplicaCatalogStore.LoadAsync()).Value!.Entries.Select(e => e.RepresentationId).ToHashSet();
+        foreach (var item in new[] { old, pinnedByGroup, kept })
+        {
+            Assert.Contains(item.Representation.RepresentationId, local);
+            Assert.IsTrue(File.Exists(f.Store.PayloadPath(item.Node)));
+        }
+        Assert.IsFalse(File.Exists(f.Store.PayloadPath(unused.Node)));
     }
 
     [TestMethod]
@@ -236,16 +258,17 @@ public sealed class NativeArtifactDeletionTests
             await History.WorkspaceStore.SaveAsync(new(config, 0, []), -1);
             await History.LocalReplicaCatalogStore.SaveAsync(new(config, 0, []), -1);
         }
-        public async Task<Item> AddAsync(Item? dependency = null)
+        public async Task<Item> AddAsync(Item? dependency = null, SourceId? sourceOverride = null)
         {
+            var owner = sourceOverride ?? source;
             var id = new ArtifactId(Guid.NewGuid());
-            var version = new SourceVersion(VersionId.New(), config, source, [], DateTimeOffset.UtcNow, null,
+            var version = new SourceVersion(VersionId.New(), config, owner, [], DateTimeOffset.UtcNow, null,
                 CaptureScope.FullSource, CaptureOutcome.Captured, [], new("test", "isolated"), null, HistoryProvenance.Native("test"));
             var representation = new VersionRepresentation(RepresentationId.New(), version.VersionId, RepresentationKind.PluginArtifact,
                 "test-format", [], MaterializationFidelity.Exact, null, null, new Dictionary<string, string>
                 { ["nativeArtifactContractVersion"] = "2", ["incrementalEvidence"] = "2", ["artifactRootId"] = id.Value.ToString("D"), ["pluginId"] = "plugin.test" });
             var node = new ArtifactLedgerEntry(id, new(new("plugin.test"), "test-format"), 1, new(new("plugin.test"), "restore"),
-                config.Value, source.Value, "artifacts/" + id.Value.ToString("N"), new string('A', 64), 1, new string('B', 64), 1,
+                config.Value, owner.Value, "artifacts/" + id.Value.ToString("N"), new string('A', 64), 1, new string('B', 64), 1,
                 ArtifactCompleteness.Complete, CoreCaptureMode.Full, dependency is null ? [] : [dependency.Node.ArtifactId],
                 Guid.NewGuid().ToString("N"), ArtifactAvailability.Available, ArtifactAvailability.Missing);
             var ledger = await Store.Ledger.LoadAsync();
@@ -271,11 +294,11 @@ public sealed class NativeArtifactDeletionTests
         {
             var runId = RunId.New();
             var checkpoint = new SourceCheckpoint(CheckpointId.New(), config, item.Version.CreatedAtUtc, runId,
-                HistoryProvenance.Native("test"), [new CheckpointSource(source, item.Version.SourceDescriptorSnapshot,
+                HistoryProvenance.Native("test"), [new CheckpointSource(item.Version.SourceId, item.Version.SourceDescriptorSnapshot,
                     item.Version.VersionId, CheckpointSourceDisposition.Captured)]);
             var run = new BackupRun(runId, config, item.Version.CreatedAtUtc, item.Version.CreatedAtUtc,
                 BackupInvocationKind.Manual, BackupRunOutcome.Completed,
-                [new BackupRunSourceResult(source, BackupRunSourceOutcome.Captured, item.Version.VersionId, [], checkpoint.CheckpointId)], []);
+                [new BackupRunSourceResult(item.Version.SourceId, BackupRunSourceOutcome.Captured, item.Version.VersionId, [], checkpoint.CheckpointId)], []);
             var codec = new HistoryPackCodec();
             await History.Repository.CommitAsync(new(PackId.New(), HistoryTransactionId.New(), DateTimeOffset.UtcNow,
                 new object[] { checkpoint, run }.Select(o => codec.CreateObject(o))));

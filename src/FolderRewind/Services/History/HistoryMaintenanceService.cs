@@ -41,10 +41,10 @@ internal static class HistoryMaintenanceService
             var store = Store(config.Id);
             worker.Register(store);
             if (store.Read().IsExecuting) store.Update(j => j with { State = HistoryMaintenanceState.WaitingForIdle });
-            if (!store.Read().HasPending && (config.Archive.KeepCount > 0
+            if ((!store.Read().HasPending || !store.Read().GroupFaults.IsEmpty) && (config.Archive.KeepCount > 0
                 || HistoryChainRewriteJournalStore.HasPending(runtime.Repository.Paths.LocalStateRoot)
                 || System.IO.Directory.Exists(Plugin.Runtime.Artifacts.NativeArtifactStore.ForConfig(config.DestinationPath, config.Id))))
-                worker.Request(store, "startup:" + runtime.Repository.Paths.RepositoryRoot + ":" + DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                worker.Request(store, "startup:" + runtime.Repository.Paths.RepositoryRoot + ":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), recheckAll: true);
             if (store.Read().RequestedGeneration > 0) worker.PublishCurrent(config.Id);
             Attach(config, runtime);
         }
@@ -62,8 +62,10 @@ internal static class HistoryMaintenanceService
                 if (HistoryMaintenanceExecution.Current is not null) return;
                 try
                 {
-                    if (change.RetentionRelevant && change.Kind is (HistoryChangeKind.TransactionCommitted or HistoryChangeKind.CloudUnionChanged or HistoryChangeKind.PacksImported))
-                        Worker.Value.Request(Store(config.Id), "history:" + incarnation + ":" + change.Sequence);
+                    if (change.RetentionRelevant && change.Kind is (HistoryChangeKind.TransactionCommitted or HistoryChangeKind.CloudUnionChanged
+                        or HistoryChangeKind.PacksImported or HistoryChangeKind.SourceProtectionChanged))
+                        Worker.Value.Request(Store(config.Id), "history:" + incarnation + ":" + change.Sequence,
+                            change.ChangedProtectionSources.Select(s => s.ToString()).ToHashSet());
                 }
                 catch (Exception ex) { LogService.LogWarning(ex.Message, nameof(HistoryMaintenanceService)); }
             });
@@ -72,9 +74,9 @@ internal static class HistoryMaintenanceService
             Subscriptions[config.Id] = (feed, runtime.CloudJobs, wake);
         }
     }
-    internal static Task RequestAsync(string configId, string marker)
+    internal static Task RequestAsync(string configId, string marker, System.Collections.Generic.IReadOnlySet<string> sources)
     {
-        Worker.Value.Request(Store(configId), marker);
+        Worker.Value.Request(Store(configId), marker, sources);
         return Task.CompletedTask;
     }
     internal static void Start() { if (!App.IsShuttingDown && Worker.IsValueCreated) Worker.Value.Start(); }
@@ -106,7 +108,7 @@ internal static class HistoryMaintenanceService
     internal static void ReclamationPending(string id) => RequestAndStart(id, "reclamation");
     private static void RequestAndStart(string id, string reason)
     {
-        try { Worker.Value.Request(Store(id), reason + ":" + Guid.NewGuid().ToString("N")); Start(); }
+        try { Worker.Value.Request(Store(id), reason + ":" + Guid.NewGuid().ToString("N"), recheckAll: reason == "configuration"); Start(); }
         catch (Exception ex) { ReportFailure(id, ex); }
     }
     private static async Task<HistoryMaintenanceState> ExecuteAsync(HistoryMaintenanceJob job, IProgress<string> progress, CancellationToken token)
@@ -122,36 +124,45 @@ internal static class HistoryMaintenanceService
         ConfigMutationProtection.RequireWritable(config);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
         await ProjectBackupRelocationService.RecoverAsync(config, runtime, token, insideOperation: true).ConfigureAwait(false);
-        var cloud = runtime.CloudJobs.Read();
-        if (cloud.Jobs.Any(j => j.Protection == History.Cloud.CloudProtectionDisposition.Held)) return HistoryMaintenanceState.WaitingForCloud;
-        runtime.CloudJobs.RequireKnownProtection();
+        if (runtime.CloudJobs.HasHeldPayloads()) return HistoryMaintenanceState.WaitingForCloud;
         var restore = await NativeHistoryApplicationService.CreateRestoreServiceAsync(config, token).ConfigureAwait(false);
         await restore.RecoverInsideConfigurationAsync(operation, token).ConfigureAwait(false);
         progress.Report("reclaiming");
-        var pendingFiles = HistoryChainRewriteJournalStore.PendingRetiredFiles(runtime.Repository.Paths.LocalStateRoot);
+        var deferred = job.GroupFaults.Where(f => f.IsDeferred(DateTimeOffset.UtcNow)).ToDictionary(f => f.GroupId);
         var journals = new HistoryChainRewriteJournalStore(runtime);
-        await journals.RecoverAsync(token).ConfigureAwait(false);
-        if (HistoryChainRewriteJournalStore.HasPending(runtime.Repository.Paths.LocalStateRoot) && !journals.SharedStorageProtected)
-        {
-            if (HistoryChainRewriteJournalStore.PendingRetiredFiles(runtime.Repository.Paths.LocalStateRoot) >= pendingFiles)
-                throw new InvalidOperationException(journals.WitnessVerificationFailed
-                    ? I18n.GetString("Maintenance_WitnessUnavailable")
-                    : "[maintenance.reclamation-blocked] Archive reclamation could not safely make progress.");
-            return HistoryMaintenanceState.RetryPending;
-        }
-        var report = await NativeHistoryApplicationService.RunAutomaticCleanupAsync(config, progress, token).ConfigureAwait(false);
+        var recovery = await journals.RecoverMaintenanceAsync(deferred.Keys.ToHashSet(), token).ConfigureAwait(false);
+        var report = await NativeHistoryApplicationService.RunAutomaticCleanupAsync(config, progress, token, deferred, recovery.Blocked).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (report is not null && (report.Issues.Count != 0 || report.Sources.Any(s => s.Issues.Count != 0 || s.Status is "Blocked" or "Incomplete" or "CleanupPending")))
+        if (report is not null && report.Issues.Count != 0)
             throw new InvalidOperationException(string.Join("; ", report.Issues.Concat(report.Sources.SelectMany(s => s.Issues)).Select(i => i.Code + ": " + i.Detail)));
-        if (journals.SharedStorageProtected)
-            throw new InvalidOperationException(I18n.GetString("Maintenance_SharedArchiveProtected"));
-        if (report is not null && (report.NativeCollectionIds.Count > 0 || report.Sources.Any(s => s.DeletedArchives > 0)))
+        var groupState = Store(job.ConfigId).RecordGroupResults(job, report ?? new HistoryCleanupReport(),
+            DateTimeOffset.UtcNow, out var incidents);
+        foreach (var incident in incidents) NotifyGroupFault(job.ConfigId, job.JobId, incident);
+        if (recovery.MoreWork) return HistoryMaintenanceState.RetryPending;
+        if (report is not null && (report.NativeCollectionIds.Count > 0 || report.Sources.Any(s => s.DeletedArchives > 0 || s.Status == "Deferred")))
             return HistoryMaintenanceState.RetryPending;
         if (System.IO.Directory.Exists(Plugin.Runtime.Artifacts.NativeArtifactStore.ForConfig(config.DestinationPath, config.Id))
             && Plugins.V3.NativeArtifactHostService.Store(config).HasPendingCollections) return HistoryMaintenanceState.RetryPending;
+        if (!groupState.GroupFaults.IsEmpty)
+            return groupState.GroupFaults.Any(f => f.Failures < 3) ? HistoryMaintenanceState.WaitingForGroupRetry : HistoryMaintenanceState.GroupsNeedAttention;
         if (report?.Status == "NeedsCompaction") return HistoryMaintenanceState.NeedsCompaction;
         return HistoryMaintenanceState.Completed;
     }
+    private static string DescribeGroupFault(HistoryCleanupGroupFault fault, string configId)
+        => EncryptionService.SanitizeForLog(string.Join("\n", fault.Issues.Select(i => string.IsNullOrEmpty(i.Detail)
+            ? I18n.GetString("Retention_Reason_" + i.Code) : I18n.GetString("Retention_Reason_" + i.Code) + "\n" + i.Detail)), configId);
+
+    private static void NotifyGroupFault(string configId, string jobId, HistoryCleanupGroupFault fault)
+        => UiDispatcherService.Enqueue(() => NotificationService.ShowInfoBar(new InAppNotificationRequest
+        {
+            RecordId = "retention-fault:" + fault.IncidentId,
+            Target = new(NotificationTargetKind.Tasks, "retention:" + jobId, ConfigId: configId),
+            Title = I18n.Format("Maintenance_GroupFault", fault.Name),
+            Message = I18n.GetString("Maintenance_GroupFaultDetail"),
+            TechnicalDetails = DescribeGroupFault(fault, configId),
+            Severity = NotificationSeverity.Warning, Category = NotificationCategory.Attention, KeepInCenter = true, AlertOnce = true
+        }));
+
     private static void Publish(HistoryMaintenanceJob job)
     {
         UiDispatcherService.Enqueue(() =>
@@ -175,10 +186,13 @@ internal static class HistoryMaintenanceService
             task.MaintenanceState = job.State;
             task.Status = I18n.GetString("Maintenance_State_" + job.State);
             task.ErrorMessage = job.State == HistoryMaintenanceState.NeedsAttention ? EncryptionService.SanitizeForLog(job.Diagnostic, job.ConfigId) : "";
-            task.IsSuccess = job.State != HistoryMaintenanceState.NeedsAttention;
+            task.IsSuccess = job.GroupFaults.IsEmpty && job.State != HistoryMaintenanceState.NeedsAttention;
             task.IsCompleted = !job.HasPending || job.State is HistoryMaintenanceState.NeedsCompaction or HistoryMaintenanceState.NeedsAttention;
             task.IsIndeterminate = job.IsExecuting;
             task.Log = I18n.Format("Maintenance_JobDetail", job.JobId, job.RequestedGeneration, job.ProcessedGeneration);
+            foreach (var fault in job.GroupFaults)
+                task.Log += "\n" + I18n.Format("Maintenance_GroupFault", fault.Name) + "\n"
+                    + DescribeGroupFault(fault, job.ConfigId);
             if (attention)
                 NotificationService.ShowInfoBar(new InAppNotificationRequest
                 {

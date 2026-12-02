@@ -6,6 +6,29 @@ namespace FolderRewind.Tests;
 public sealed class HistoryCleanupReportTests
 {
     [TestMethod]
+    public void LegacyJobAndReportWithoutGroupProtectionFieldsRemainReadable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "retention-legacy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var jobs = new HistoryMaintenanceJobStore("test", root);
+            var initial = jobs.Request("before-upgrade", DateTimeOffset.UtcNow);
+            var path = Path.Combine(root, "maintenance-job.json");
+            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            Assert.IsTrue(json.Remove("GroupFaults"));
+            File.WriteAllText(path, json.ToJsonString());
+            Assert.AreEqual(initial.JobId, jobs.Read().JobId);
+            Assert.IsEmpty(jobs.Read().GroupFaults);
+            File.WriteAllText(Path.Combine(root, "retention-report.json"),
+                """{"Status":"Completed","Sources":[{"SourceId":"old","After":1,"ReclaimedBytes":91}]}""");
+            var row = new HistoryCleanupReportStore(root).Read()!.Sources.Single();
+            Assert.IsEmpty(row.ProtectionReasons);
+            Assert.AreEqual(91L, row.ReclaimedBytes);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
     [DataRow("Completed", false)]
     [DataRow("NoWork", false)]
     [DataRow("Incomplete", true)]

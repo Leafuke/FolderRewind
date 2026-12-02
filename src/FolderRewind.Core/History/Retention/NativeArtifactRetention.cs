@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -24,21 +25,30 @@ public sealed record NativeArtifactCollectionResult(SourceId SourceId, int Delet
 public static class NativeArtifactRetention
 {
     public static async Task<IReadOnlyList<NativeArtifactCollectionResult>> CollectAsync(HistoryRuntime history,
-        HistoryRetentionPlanner planner, NativeArtifactStore store, int keepCount, CancellationToken token, bool deferAcknowledgment = false)
+        HistoryRetentionPlanner planner, NativeArtifactStore store, int keepCount, CancellationToken token, bool deferAcknowledgment = false,
+        IReadOnlySet<SourceId>? excludedSources = null)
     {
         await using var gate = await history.MutationGate.EnterAsync(token).ConfigureAwait(false);
         if (keepCount > 0) history.CloudJobs.RequireCleanupSafe();
         var catalog = await RequireCatalogAsync(history, token).ConfigureAwait(false);
         if (keepCount > 0)
         {
-            var plan = await planner.PlanAsync(new(keepCount, HistoryRetentionOperationRoots.Empty, true), token).ConfigureAwait(false);
+            var inventory = await HistoryRetentionInventory.ReadAsync(history, token).ConfigureAwait(false);
+            var versions = inventory.VersionById;
+            var representations = inventory.Representations;
+            var groups = HistoryCleanupCoordinator.GroupSources(versions, inventory.RepresentationById, catalog);
+            var included = groups.Where(g => excludedSources == null || !g.Overlaps(excludedSources)).SelectMany(g => g).ToImmutableHashSet();
+            if (included.IsEmpty)
+                return await CollectRegisteredAsync(history, store, token, deferAcknowledgment).ConfigureAwait(false);
+            var plan = await planner.PlanAsync(new(keepCount, HistoryRetentionOperationRoots.Empty, true)
+                { SourceScope = included }, inventory, token).ConfigureAwait(false);
             if (!plan.CanExecute) throw new InvalidOperationException(string.Join("; ", plan.Blockers));
-            var representations = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
             var protectedVersions = plan.ProtectedVersions.Select(v => v.VersionId).ToHashSet();
             var protectedRepresentations = plan.ProtectedClosures.SelectMany(c => c.DependencyFirstRepresentationIds)
                 .Concat(plan.ProtectedOperationRepresentations).ToHashSet();
+            protectedRepresentations.UnionWith(history.MergeSessions.ProtectedRepresentations(representations));
             var removable = representations.Where(NativePluginArtifactBackend.IsSupported)
-                .Where(r => !protectedVersions.Contains(r.VersionId) && !protectedRepresentations.Contains(r.RepresentationId)
+                .Where(r => included.Contains(versions[r.VersionId].SourceId) && !protectedVersions.Contains(r.VersionId) && !protectedRepresentations.Contains(r.RepresentationId)
                     && !catalog.Entries.Any(entry => entry.RepresentationId == r.RepresentationId && entry.OfflineCache is not null))
                 .Select(r => r.RepresentationId).ToHashSet();
             if (history.Repository.StorageOwnership is { } ownership)

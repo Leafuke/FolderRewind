@@ -71,11 +71,12 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         return Directory.Exists(root) && Directory.EnumerateFiles(root, "*.json")
             .Select(Read).Any(journal => !journal.Complete && journal.OperationId != exceptOperation);
     }
-    internal static int PendingRetiredFiles(string localStateRoot)
+    internal static HashSet<RepresentationId> PendingRetiredRepresentations(string localStateRoot)
     {
         var root = Path.Combine(localStateRoot, "chain-rewrites");
-        return Directory.Exists(root) ? Directory.EnumerateFiles(root, "*.json").Select(Read).Where(j => !j.Complete)
-            .Sum(j => j.RetiredFiles.Count(f => File.Exists(f.Path))) : 0;
+        return !Directory.Exists(root) ? [] : Directory.EnumerateFiles(root, "*.json").Select(Read)
+            .Where(j => !j.Complete && j.StateApplied).SelectMany(j => j.RetiredFiles)
+            .SelectMany(f => f.Representations).ToHashSet();
     }
 
     internal static HashSet<string> ProtectedWitnessPaths(string localStateRoot, HistoryTransactionId? exceptOperation = null)
@@ -134,18 +135,61 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             throw new InvalidOperationException(WitnessProtected);
     }
 
-    public async Task<bool> RecoverAsync(CancellationToken token = default, bool insideMutationGate = false, bool reclaim = true)
+    public Task<bool> RecoverAsync(CancellationToken token = default, bool insideMutationGate = false, bool reclaim = true)
+        => RecoverAsync(token, insideMutationGate, reclaim, null);
+
+    internal sealed class MaintenanceRecovery(IReadOnlySet<string> deferredGroups)
+    {
+        internal IReadOnlySet<string> DeferredSources { get; } = deferredGroups.SelectMany(g => g.Split(',')).ToHashSet();
+        internal Dictionary<SourceId, HistoryCleanupIssue> Blocked { get; } = [];
+        internal bool MoreWork { get; set; }
+    }
+
+    internal async Task<MaintenanceRecovery> RecoverMaintenanceAsync(IReadOnlySet<string> deferredGroups, CancellationToken token)
+    {
+        var result = new MaintenanceRecovery(deferredGroups);
+        await RecoverAsync(token, false, true, result).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<bool> RecoverAsync(CancellationToken token, bool insideMutationGate, bool reclaim, MaintenanceRecovery? maintenance)
     {
         WitnessVerificationFailed = false;
         SharedStorageProtected = false;
         if (!Directory.Exists(Root)) return true;
         var complete = true;
+        Dictionary<RepresentationId, SourceId>? owners = null;
         foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
         {
             token.ThrowIfCancellationRequested();
             var journal = Read(path);
             if (journal.Complete) continue;
-            complete &= await FinishAsync(journal, token, insideMutationGate, reclaim).ConfigureAwait(false);
+            var sources = new HashSet<SourceId>();
+            if (maintenance != null && journal.StateApplied && journal.PackId is { } pack
+                && File.Exists(history.Repository.Paths.GetPackPath(pack)) && !journal.RetiredFiles.IsEmpty)
+            {
+                if (owners == null)
+                {
+                    var versions = (await history.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).ToDictionary(v => v.VersionId);
+                    owners = (await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false))
+                        .ToDictionary(r => r.RepresentationId, r => versions[r.VersionId].SourceId);
+                }
+                foreach (var file in journal.RetiredFiles)
+                {
+                    if (file.Representations.IsDefaultOrEmpty) { sources.Clear(); break; }
+                    foreach (var id in file.Representations) sources.Add(owners[id]);
+                }
+                if (sources.Any(s => maintenance.DeferredSources.Contains(s.ToString()))) { complete = false; continue; }
+            }
+            var before = maintenance == null ? 0 : journal.RetiredFiles.Count(f => File.Exists(f.Path));
+            if (await FinishAsync(journal, token, insideMutationGate, reclaim).ConfigureAwait(false)) continue;
+            complete = false;
+            if (maintenance == null) continue;
+            if (sources.Count == 0) throw new InvalidDataException("Cannot prove the scope of pending archive reclamation.");
+            if (journal.RetiredFiles.Count(f => File.Exists(f.Path)) < before) { maintenance.MoreWork = true; continue; }
+            var code = WitnessVerificationFailed ? "WitnessUnavailable" : SharedStorageProtected ? "SharedArchiveProtected" : "ReclamationBlocked";
+            foreach (var source in sources) maintenance.Blocked[source] = new(code);
+            WitnessVerificationFailed = SharedStorageProtected = false;
         }
         return complete;
     }

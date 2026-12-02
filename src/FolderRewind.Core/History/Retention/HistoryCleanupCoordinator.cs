@@ -8,8 +8,6 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,20 +16,22 @@ namespace FolderRewind.History.Retention;
 /// <summary>The caller owns the configuration operation lease for the complete run.</summary>
 public sealed class HistoryCleanupCoordinator(HistoryRuntime history, RepresentationRuntime engine,
     IHistoryChainRewriteArchiveBackend archive, HistoryRetentionPlanner planner, string backupRoot,
-    Func<CancellationToken, Task<IReadOnlyList<NativeArtifactCollectionResult>>>? collectArtifacts = null)
+    Func<IReadOnlySet<SourceId>, CancellationToken, Task<IReadOnlyList<NativeArtifactCollectionResult>>>? collectArtifacts = null)
 {
     public async Task<HistoryCleanupReport?> ExecuteAsync(int keepCount, int maximumDepth,
-        HistoryRetentionBenefitPolicy policy, bool automatic, string compressionSignature,
+        HistoryRetentionBenefitPolicy policy, HistoryCleanupExecutionMode mode,
         IProgress<HistoryChainRewriteProgress>? progress = null, CancellationToken token = default,
-        HistoryCleanupExecutionMode mode = HistoryCleanupExecutionMode.ManualRewrite)
+        IReadOnlyDictionary<string, HistoryCleanupGroupFault>? deferredFaults = null,
+        IReadOnlyDictionary<SourceId, HistoryCleanupIssue>? pendingRecovery = null)
     {
-        if (keepCount <= 0) return await CollectOrphansOnlyAsync(policy, automatic, token).ConfigureAwait(false);
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        bool automatic = mode == HistoryCleanupExecutionMode.AutomaticPruneOnly;
+        if (keepCount <= 0)
+            return await CollectUnlimitedAsync(policy, automatic, deferredFaults, pendingRecovery, token).ConfigureAwait(false);
         var store = new HistoryCleanupReportStore(history.Repository.Paths.LocalStateRoot);
         using var activeRun = store.BeginRun();
         store.RequireAccounting();
-        var cache = store.ReadCache();
         var report = new HistoryCleanupReport { KeepCount = keepCount, Policy = policy, Trigger = automatic ? "Automatic" : "Manual" };
-        bool evaluated = false;
         void Persist()
         {
             try { store.Save(report); }
@@ -40,118 +40,164 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
                 if (!report.Issues.Any(i => i.Code == "ReportWriteFailed")) report.Issues.Add(new("ReportWriteFailed", ex.Message));
             }
         }
+        ArchiveRestoreVerificationContext? verification = null;
         try
         {
-            await history.EnsureIndexCurrentAsync(token).ConfigureAwait(false);
-            var versions = (await history.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).ToDictionary(v => v.VersionId);
-            var graph = (await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).ToDictionary(r => r.RepresentationId);
-            var catalog = await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false);
-            var workspace = await history.WorkspaceStore.LoadAsync(token).ConfigureAwait(false);
-            if (catalog.Status != DeviceLocalStateStatus.Valid || workspace.Status != DeviceLocalStateStatus.Valid)
-                throw new InvalidDataException("Local catalog or workspace requires recovery.");
-            using var verification = mode == HistoryCleanupExecutionMode.AutomaticPruneOnly && planner.Verification is null
-                ? HistoryChainRewriteVerification.Create(catalog.Value!.Entries.Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath)
-                    .Select(e => e.Locator.AbsolutePath).Append(backupRoot), reuseRetentionWitnesses: true)
-                : null;
-            var retention = verification is null ? planner : planner.WithVerification(verification);
-            var groups = GroupSources(versions, graph, catalog.Value!);
+            HistoryRetentionInventory inventory;
+            HistoryRetentionPlan overview;
+            List<ImmutableHashSet<SourceId>> groups;
+            HistoryRetentionPlanner retention;
+            await using (var lease = await history.MutationGate.EnterAsync(token).ConfigureAwait(false))
+            {
+                inventory = await HistoryRetentionInventory.ReadAsync(history, token).ConfigureAwait(false);
+                if (inventory.Catalog.Status != DeviceLocalStateStatus.Valid || inventory.Workspace.Status != DeviceLocalStateStatus.Valid)
+                    throw new InvalidDataException("Local catalog or workspace requires recovery.");
+                groups = GroupSources(inventory.VersionById, inventory.RepresentationById, inventory.Catalog.Value!);
+                var activeSources = groups.Where(g => deferredFaults?.ContainsKey(GroupId(g)) != true && !g.Any(s => pendingRecovery?.ContainsKey(s) == true))
+                    .SelectMany(g => g).ToImmutableHashSet();
+                if (automatic && planner.Verification is null)
+                    verification = HistoryChainRewriteVerification.Create(inventory.Catalog.Value!.Entries
+                        .Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath)
+                        .Select(e => e.Locator.AbsolutePath).Append(backupRoot), reuseRetentionWitnesses: true);
+                retention = verification is null ? planner : planner.WithVerification(verification);
+                overview = await retention.PlanAsync(new(keepCount, HistoryRetentionOperationRoots.Empty, true)
+                    { SourceScope = activeSources }, inventory, token).ConfigureAwait(false);
+            }
+            var versions = inventory.VersionById;
+            var graph = inventory.RepresentationById;
+            var latestNames = inventory.Versions.GroupBy(v => v.SourceId).ToDictionary(g => g.Key,
+                g => g.MaxBy(v => v.CreatedAtUtc)!.SourceDescriptorSnapshot.DisplayName);
             foreach (var group in groups)
             {
-                string groupId = string.Join(",", group.Select(s => s.ToString()).Order(StringComparer.Ordinal));
+                string groupId = GroupId(group);
                 var rows = group.OrderBy(s => s.ToString(), StringComparer.Ordinal).Select(source => new HistoryCleanupSourceReport
                 {
                     SourceId = source.ToString(), GroupId = groupId,
-                    Name = versions.Values.Where(v => v.SourceId == source).OrderByDescending(v => v.CreatedAtUtc).First().SourceDescriptorSnapshot.DisplayName
+                    Name = latestNames[source]
                 }).ToArray();
                 report.Sources.AddRange(rows);
             }
-            if (!automatic) { evaluated = true; Persist(); }
+            if (!automatic) Persist();
             int completedSources = 0;
             int remainingArchives = Math.Max(1, HistoryMaintenanceExecution.Current?.BatchSize ?? 64);
+            if (overview.Diagnostics.Any(d => d.SourceId is null))
+                throw new InvalidDataException(string.Join(" ", overview.Diagnostics.Where(d => d.SourceId is null).Select(d => d.Detail)));
+            var entriesBySource = inventory.Catalog.Value!.Entries.ToLookup(e => versions[graph[e.RepresentationId].VersionId].SourceId);
+            var protectedVersions = overview.ProtectedVersions.Select(v => v.VersionId).ToHashSet();
+            var inUse = overview.ProtectedOperationRepresentations.ToHashSet();
+            var activeOperations = overview.ActiveRepresentations.Union(history.MergeSessions.ProtectedRepresentations(graph.Values));
+            inUse.UnionWith(activeOperations);
+            var dependencies = overview.ProtectedClosures.SelectMany(c => c.DependencyFirstRepresentationIds).ToHashSet();
+            var reportsByGroup = report.Sources.ToLookup(r => r.GroupId);
+            var protectedBySource = overview.ProtectedVersions.Where(v => versions.ContainsKey(v.VersionId)).ToLookup(v => versions[v.VersionId].SourceId);
+            var issuesBySource = overview.Diagnostics.ToLookup(d => d.SourceId);
             foreach (var group in groups)
             {
                 token.ThrowIfCancellationRequested();
-                string groupId = string.Join(",", group.Select(s => s.ToString()).Order(StringComparer.Ordinal));
-                var rows = report.Sources.Where(r => r.GroupId == groupId).ToArray();
-                if (mode == HistoryCleanupExecutionMode.AutomaticPruneOnly && remainingArchives <= 0)
+                string groupId = GroupId(group);
+                var rows = reportsByGroup[groupId].ToArray();
+                if (deferredFaults?.TryGetValue(groupId, out var fault) == true)
+                {
+                    foreach (var row in rows) { row.Status = "Blocked"; row.Issues.AddRange(fault.Issues); row.DeferredFault = true; }
+                    continue;
+                }
+                var recoveryIssues = group.Where(s => pendingRecovery?.ContainsKey(s) == true).Select(s => pendingRecovery![s]).Distinct().ToArray();
+                if (recoveryIssues.Length > 0)
+                {
+                    foreach (var row in rows) { row.Status = "Blocked"; row.Issues.AddRange(recoveryIssues); }
+                    continue;
+                }
+                if (automatic && remainingArchives <= 0)
                 { foreach (var row in rows) row.Status = "Deferred"; continue; }
                 bool stopAfterGroup = false;
-                string? fingerprint = null;
                 try
                 {
-                    fingerprint = mode == HistoryCleanupExecutionMode.AutomaticPruneOnly ? null
-                        : await FingerprintAsync(group, keepCount, maximumDepth, compressionSignature, token).ConfigureAwait(false);
-                    if (automatic && fingerprint is not null && cache.GetValueOrDefault(groupId) == fingerprint)
-                    {
-                        foreach (var row in rows) { row.Status = "NoSpaceBenefit"; row.Issues.Add(new("NoSpaceBenefitCached")); }
-                        continue;
-                    }
-                    evaluated = true;
-                    Persist();
                     progress?.Report(new("planning", completedSources, report.Sources.Count));
-                    HistoryRetentionPlan roots;
-                    string? rootsState = null;
-                    await using (var lease = await history.MutationGate.EnterAsync(token).ConfigureAwait(false))
-                    {
-                        roots = await retention.PlanAsync(new HistoryRetentionRequest(keepCount, HistoryRetentionOperationRoots.Empty, true) { SourceScope = group }, token).ConfigureAwait(false);
-                        rootsState = await HistoryChainRewritePlanner.FingerprintAsync(history, token).ConfigureAwait(false);
-                    }
+                    var issues = group.SelectMany(id => issuesBySource[id]).ToArray();
                     foreach (var row in rows)
                     {
-                        var source = group.Single(s => s.ToString() == row.SourceId);
-                        row.Before = mode == HistoryCleanupExecutionMode.AutomaticPruneOnly ? null : await CountReadyAsync(source, token).ConfigureAwait(false);
+                        var source = SourceId.Parse(row.SourceId);
+                        row.Before = automatic ? null : await CountReadyAsync(source, token).ConfigureAwait(false);
                         row.After = row.Before;
-                        var protectedForSource = roots.ProtectedVersions.Where(v => versions.TryGetValue(v.VersionId, out var version) && version.SourceId == source).ToArray();
+                        var protectedForSource = protectedBySource[source];
                         row.Recent = protectedForSource.Count(v => v.Reasons.HasFlag(HistoryProtectionReason.KeepCount));
-                        row.ExtraProtected = protectedForSource.Count(v => !v.Reasons.HasFlag(HistoryProtectionReason.KeepCount));
+                        var recent = protectedForSource.Where(v => v.Reasons.HasFlag(HistoryProtectionReason.KeepCount)).Select(v => v.VersionId).ToHashSet();
+                        var operationIds = entriesBySource[source].Where(e => inUse.Contains(e.RepresentationId)).Select(e => e.RepresentationId).Distinct().ToArray();
+                        row.ExtraProtected = protectedForSource.Select(v => v.VersionId).Concat(operationIds.Select(id => graph[id].VersionId))
+                            .Distinct().Count(id => !recent.Contains(id));
+                        if (operationIds.Any(overview.OfflineRepresentations.Contains)) row.ProtectionReasons.Add("Offline");
+                        if (operationIds.Any(activeOperations.Contains)) row.ProtectionReasons.Add("ActiveOperation");
+                        if (automatic && entriesBySource[source].Any(e => dependencies.Contains(e.RepresentationId)
+                            && !protectedVersions.Contains(graph[e.RepresentationId].VersionId)))
+                            row.ProtectionReasons.Add("ChainDependency");
                     }
-                    cache.Remove(groupId);
-                    if (!roots.CanExecute)
+                    if (issues.Length > 0)
                     {
                         foreach (var row in rows)
                         {
                             row.Status = "Blocked";
-                            row.Issues.AddRange(roots.Diagnostics.Select(d => new HistoryCleanupIssue(d.Code, d.Detail, d.VersionId?.ToString())));
+                            row.Issues.AddRange(issues.Select(d => new HistoryCleanupIssue(d.Code, d.Detail, d.VersionId?.ToString())));
                         }
                         continue;
                     }
+                    if (automatic)
+                    {
+                        var candidates = group.SelectMany(source => entriesBySource[source])
+                            .Where(e => HistoryChainRewriteRetentionService.IsEligible(e, graph, versions, protectedVersions))
+                            .Select(e => e.RepresentationId).Where(id => !inUse.Contains(id)).ToArray();
+                        if (candidates.All(dependencies.Contains))
+                        {
+                            foreach (var row in rows)
+                            {
+                                var needsChain = candidates.Any(id => versions[graph[id].VersionId].SourceId.ToString() == row.SourceId);
+                                row.Status = needsChain ? "NeedsCompaction" : "NoWork";
+                            }
+                            continue;
+                        }
+                    }
                     var result = await new HistoryChainRewriteRetentionService(history, engine, archive, retention, backupRoot)
-                        .ExecuteAsync(keepCount, maximumDepth, token, group, policy, progress, mode, roots, rootsState, remainingArchives).ConfigureAwait(false);
+                        .ExecuteAsync(keepCount, maximumDepth, mode, token, group, policy, progress, maximumArchives: remainingArchives).ConfigureAwait(false);
                     remainingArchives -= result.DeletedArchives;
-                    // Capture committed results before doing any further cancellable inspection.
+                    // Record committed totals even if later optional counts are canceled.
                     rows[0].CreatedBytes = result.CreatedBytes;
                     rows[0].ReclaimedBytes = result.ReclaimedBytes;
                     rows[0].DeletedArchives = result.DeletedArchives;
                     foreach (var row in rows)
                     {
+                        if (result.Committed) row.After = null;
                         row.Status = result.Committed ? result.CleanupPending ? "CleanupPending" : "Completed"
-                            : result.ReasonCode == "NeedsCompaction" ? "NeedsCompaction"
+                            : result.ReasonCode is "Deferred" or "NeedsCompaction" ? result.ReasonCode
                             : result.ReasonCode == "NoSpaceBenefit" ? "NoSpaceBenefit" : string.IsNullOrEmpty(result.Diagnostic) ? "NoWork" : "Blocked";
                         if (!string.IsNullOrEmpty(result.Diagnostic)) row.Issues.Add(new(
                             result.ReasonCode.Length > 0 ? result.ReasonCode : "Blocked", result.Diagnostic));
                     }
                     Persist();
-                    if (result.RecoveryRequired || mode == HistoryCleanupExecutionMode.AutomaticPruneOnly && result.CleanupPending
-                        && result.ReasonCode != "SharedArchiveProtected")
+                    if (automatic && result.CleanupPending && !result.RecoveryRequired)
+                        foreach (var row in rows)
+                        {
+                            row.Status = "Blocked";
+                            row.Issues.Clear();
+                            row.Issues.Add(new(result.ReasonCode == "SharedArchiveProtected" ? result.ReasonCode : "ReclamationBlocked"));
+                        }
+                    if (result.RecoveryRequired)
                     {
                         stopAfterGroup = true;
+                        report.Issues.Add(new("RecoveryRequired", result.Diagnostic));
                         foreach (var pending in report.Sources.Where(r => r.Status == "Pending"))
                         {
-                            pending.Status = result.RecoveryRequired ? "Blocked" : "Deferred";
-                            if (result.RecoveryRequired) pending.Issues.Add(new("RecoveryRequired"));
+                            pending.Status = "Blocked";
+                            pending.Issues.Add(new("RecoveryRequired"));
                         }
                     }
-                    if (result.ReasonCode == "NoSpaceBenefit" && fingerprint is not null) cache[groupId] = fingerprint;
                     foreach (var row in rows)
                     {
                         if (stopAfterGroup) { row.After = null; continue; }
-                        if (mode == HistoryCleanupExecutionMode.AutomaticPruneOnly) continue;
+                        if (automatic) continue;
                         row.After = null;
-                        row.After = await CountReadyAsync(group.Single(s => s.ToString() == row.SourceId), CancellationToken.None).ConfigureAwait(false);
-                        var source = group.Single(s => s.ToString() == row.SourceId);
+                        var source = SourceId.Parse(row.SourceId);
+                        if (collectArtifacts is null) row.After = await CountReadyAsync(source, token).ConfigureAwait(false);
                         var local = (await history.LocalReplicaCatalogStore.LoadAsync().ConfigureAwait(false)).Value!;
                         var currentGraph = (await history.Query.GetAllRepresentationsAsync().ConfigureAwait(false)).ToDictionary(r => r.RepresentationId);
-                        var protectedVersions = roots.ProtectedVersions.Select(v => v.VersionId).ToHashSet();
                         if (local.Entries.Any(e => currentGraph.TryGetValue(e.RepresentationId, out var r) && versions.TryGetValue(r.VersionId, out var v)
                             && v.SourceId == source && !protectedVersions.Contains(v.VersionId)
                             && (v.BoundaryConfidence != HistoricalBoundaryConfidence.Known || r.Fidelity != MaterializationFidelity.Exact
@@ -167,7 +213,6 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
-                    evaluated = true;
                     foreach (var row in rows)
                     {
                         if (row.Status is "Completed" or "CleanupPending") row.Issues.Add(new("AssessmentFailed", ex.Message));
@@ -181,27 +226,29 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
                 finally
                 {
                     completedSources += rows.Length;
-                    if (evaluated) Persist();
-                    try { store.SaveCache(cache); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { report.Issues.Add(new("CacheWriteFailed", ex.Message)); }
+                    if (!automatic) Persist();
                 }
                 if (stopAfterGroup) break;
-                if ((await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Status != DeviceLocalStateStatus.Valid)
-                    throw new InvalidDataException("Local catalog requires recovery before another group can run.");
             }
-            // Native planning and DAG collection run once for the entire configuration, including cached Core groups.
-            if (collectArtifacts is not null)
+            // Keep every registered root of a blocked group when collecting the shared Native store.
+            if (collectArtifacts is not null && report.Issues.Count == 0)
             {
-                var collections = await collectArtifacts(token).ConfigureAwait(false);
+                var excluded = report.Sources.Where(s => s.Status is "Blocked" or "Incomplete" or "Deferred" or "CleanupPending")
+                    .Select(s => SourceId.Parse(s.SourceId)).ToHashSet();
+                foreach (var group in groups)
+                    if (!group.SelectMany(id => entriesBySource[id]).Any(e => NativePluginArtifactBackend.IsSupported(graph[e.RepresentationId])
+                        && !protectedVersions.Contains(graph[e.RepresentationId].VersionId) && !inUse.Contains(e.RepresentationId)
+                        && !dependencies.Contains(e.RepresentationId)))
+                        excluded.UnionWith(group);
+                var collections = await collectArtifacts(excluded, token).ConfigureAwait(false);
                 if (collections.Count > 0)
                 {
-                    evaluated = true;
                     (report, _) = await store.AccountCollectionsAsync(report, collections).ConfigureAwait(false);
                 }
-                foreach (var row in report.Sources.Where(_ => mode != HistoryCleanupExecutionMode.AutomaticPruneOnly))
-                    if (Guid.TryParse(row.SourceId, out var source)) row.After = await CountReadyAsync(new(source), token).ConfigureAwait(false);
+                if (!automatic)
+                    foreach (var row in report.Sources)
+                        row.After = await CountReadyAsync(SourceId.Parse(row.SourceId), token).ConfigureAwait(false);
             }
-            if (automatic && !evaluated && groups.Count > 0) return null;
             report.Status = report.Sources.Any(r => r.Status is "Blocked" or "Incomplete" or "NoSpaceBenefit" or "CleanupPending")
                 ? report.Sources.Any(r => r.Status == "Completed") ? "Partial" : "Incomplete"
                 : report.Sources.Any(r => r.Status == "Deferred") ? "CleanupPending"
@@ -212,10 +259,49 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
         { report.Status = "Canceled"; }
         catch (Exception ex)
         { report.Status = "Incomplete"; report.Issues.Add(new("GlobalStateUnavailable", ex.Message)); }
+        finally { verification?.Dispose(); }
         foreach (var row in report.Sources.Where(r => r.Status == "Pending")) row.Status = report.Status == "Canceled" ? "Canceled" : "Interrupted";
         report.FinishedAtUtc = DateTimeOffset.UtcNow;
         Persist();
         return report;
+    }
+
+    private async Task<HistoryCleanupReport?> CollectUnlimitedAsync(HistoryRetentionBenefitPolicy policy, bool automatic,
+        IReadOnlyDictionary<string, HistoryCleanupGroupFault>? deferredFaults,
+        IReadOnlyDictionary<SourceId, HistoryCleanupIssue>? pendingRecovery, CancellationToken token)
+    {
+        var orphans = await CollectOrphansOnlyAsync(policy, automatic, token).ConfigureAwait(false);
+        if (pendingRecovery?.Count is not > 0 && deferredFaults?.Count is not > 0) return orphans;
+        // Unlimited retention can still have a committed reclamation to finish.
+        var outstanding = HistoryChainRewriteJournalStore.PendingRetiredRepresentations(history.Repository.Paths.LocalStateRoot);
+        var graph = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
+        var owners = (await history.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).ToDictionary(v => v.VersionId);
+        var pending = graph.Where(r => outstanding.Contains(r.RepresentationId)).Select(r => owners[r.VersionId].SourceId).ToHashSet();
+        if (pending.Count == 0) return orphans;
+        orphans ??= new() { Trigger = automatic ? "Automatic" : "Manual", Policy = policy, FinishedAtUtc = DateTimeOffset.UtcNow };
+        var catalog = (await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Value
+            ?? throw new InvalidDataException("Local catalog requires recovery.");
+        foreach (var group in GroupSources(owners, graph.ToDictionary(r => r.RepresentationId), catalog).Where(g => g.Overlaps(pending)))
+        {
+            var id = GroupId(group);
+            var issues = group.Where(s => pendingRecovery?.ContainsKey(s) == true).Select(s => pendingRecovery![s]).Distinct().ToList();
+            var deferred = deferredFaults?.TryGetValue(id, out _) == true;
+            if (deferred) issues.AddRange(deferredFaults![id].Issues);
+            if (issues.Count == 0) continue;
+            foreach (var source in group)
+            {
+                var row = orphans.Sources.FirstOrDefault(s => s.SourceId == source.ToString());
+                if (row == null)
+                {
+                    row = new() { SourceId = source.ToString(), Name = owners.Values.First(v => v.SourceId == source).SourceDescriptorSnapshot.DisplayName };
+                    orphans.Sources.Add(row);
+                }
+                row.GroupId = id; row.Status = "Blocked"; row.DeferredFault = deferred; row.Issues.AddRange(issues);
+            }
+        }
+        orphans.Status = orphans.Sources.Any(s => s.Status == "Blocked") ? "Incomplete" : "Completed";
+        new HistoryCleanupReportStore(history.Repository.Paths.LocalStateRoot).Save(orphans);
+        return orphans;
     }
 
     private async Task<HistoryCleanupReport?> CollectOrphansOnlyAsync(HistoryRetentionBenefitPolicy policy, bool automatic, CancellationToken token)
@@ -223,7 +309,7 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
         if (collectArtifacts is null) return null;
         var reports = new HistoryCleanupReportStore(history.Repository.Paths.LocalStateRoot);
         reports.RequireAccounting();
-        var collections = await collectArtifacts(token).ConfigureAwait(false);
+        var collections = await collectArtifacts(ImmutableHashSet<SourceId>.Empty, token).ConfigureAwait(false);
         if (collections.Count == 0) return null;
         var report = new HistoryCleanupReport { KeepCount = 0, Policy = policy, Trigger = automatic ? "Automatic" : "Manual",
             Status = "Completed", FinishedAtUtc = DateTimeOffset.UtcNow };
@@ -272,38 +358,7 @@ public sealed class HistoryCleanupCoordinator(HistoryRuntime history, Representa
         return count;
     }
 
-    private async Task<string?> FingerprintAsync(ImmutableHashSet<SourceId> sources, int keep, int depth, string compression, CancellationToken token)
-    {
-        try
-        {
-            // Immutable facts are identified by ID; BackupRun-only commits do not invalidate a no-benefit result.
-            var text = new StringBuilder("cleanup-v1|").Append(keep).Append('|').Append(depth).Append('|').Append(compression);
-            foreach (var run in (await history.Query.GetRunsAsync(token).ConfigureAwait(false)).Where(r => r.SourceResults.Any(s => s.Outcome == BackupRunSourceOutcome.Captured)).OrderBy(r => r.RunId.ToString(), StringComparer.Ordinal)) text.Append(run.RunId);
-            foreach (var c in (await history.Query.GetAllCheckpointsAsync(token).ConfigureAwait(false)).OrderBy(c => c.CheckpointId.ToString(), StringComparer.Ordinal)) text.Append(c.CheckpointId);
-            foreach (var a in (await history.Query.GetAllAnnotationUpdatesAsync(token).ConfigureAwait(false)).OrderBy(a => a.UpdateId.ToString(), StringComparer.Ordinal)) text.Append(a.UpdateId);
-            foreach (var b in (await history.Query.GetAllBranchUpdatesAsync(token).ConfigureAwait(false)).OrderBy(b => b.UpdateId.ToString(), StringComparer.Ordinal)) text.Append(b.UpdateId);
-            foreach (var snapshot in (await history.Query.GetSafetySnapshotsAsync(token).ConfigureAwait(false)).OrderBy(s => s.SnapshotId.ToString(), StringComparer.Ordinal)) text.Append(snapshot.SnapshotId);
-            foreach (var release in (await history.Query.GetSafetySnapshotReleasesAsync(null, token).ConfigureAwait(false)).OrderBy(s => s.SnapshotId.ToString(), StringComparer.Ordinal)) text.Append("released:").Append(release.SnapshotId);
-            var workspace = (await history.WorkspaceStore.LoadAsync(token).ConfigureAwait(false)).Value!;
-            foreach (var baseline in workspace.SourceBaselines.OrderBy(b => b.SourceId.ToString(), StringComparer.Ordinal)) text.Append(baseline);
-            var representations = await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
-            foreach (var r in representations.OrderBy(r => r.RepresentationId.ToString(), StringComparer.Ordinal)) text.Append(r.RepresentationId);
-            foreach (var r in history.MergeSessions.ProtectedRepresentations(representations).OrderBy(r => r.ToString(), StringComparer.Ordinal)) text.Append("active:").Append(r);
-            foreach (var r in (await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false)).OrderBy(r => r.ToString(), StringComparer.Ordinal))
-                text.Append("offline:").Append(r);
-            var versions = (await history.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).Where(v => sources.Contains(v.SourceId)).Select(v => v.VersionId).ToHashSet();
-            var ids = (await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).Where(r => versions.Contains(r.VersionId)).Select(r => r.RepresentationId).ToHashSet();
-            foreach (var version in versions.OrderBy(v => v.ToString(), StringComparer.Ordinal))
-                foreach (var policy in (await history.Query.GetMaterializationPolicyTipsAsync(version, token).ConfigureAwait(false)).OrderBy(p => p.UpdateId.ToString(), StringComparer.Ordinal)) text.Append(policy.UpdateId);
-            var catalog = (await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Value!;
-            foreach (var e in catalog.Entries.Where(e => ids.Contains(e.RepresentationId)).OrderBy(e => e.LocalReplicaId.ToString(), StringComparer.Ordinal))
-            {
-                if (e.Locator.Kind != LocalReplicaLocatorKind.ControlledAbsolutePath || !File.Exists(e.Locator.AbsolutePath)) return null;
-                await using var stream = new FileStream(e.Locator.AbsolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
-                text.Append(e.LocalReplicaId).Append(e.RepresentationId).Append(e.Locator.AbsolutePath).Append(new FileInfo(e.Locator.AbsolutePath).LastWriteTimeUtc.Ticks).Append(await HistoryMaintenanceExecution.HashAsync(stream, token).ConfigureAwait(false));
-            }
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
+    internal static string GroupId(IEnumerable<SourceId> group)
+        => string.Join(",", group.Select(s => s.ToString()).Order(StringComparer.Ordinal));
+
 }

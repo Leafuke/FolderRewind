@@ -391,7 +391,7 @@ internal static partial class NativeHistoryApplicationService
     {
         operation.Require(new(config.Id));
         var report = await RunCleanupInsideOperationAsync(config, HistoryRetentionBenefitPolicy.SpaceFirst,
-            true, null, cancellationToken).ConfigureAwait(false);
+            HistoryCleanupExecutionMode.AutomaticPruneOnly, null, cancellationToken).ConfigureAwait(false);
         if (report?.HasWarnings == true)
             LogService.LogWarning("[Retention] " + report.Status + "; see cleanup report.", nameof(NativeHistoryApplicationService));
         return report;

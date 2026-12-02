@@ -44,6 +44,8 @@ public sealed class HistoryCleanupSourceReport
     public string Status { get; set; } = "Pending";
     public int? Before { get; set; }
     public int? After { get; set; }
+    [JsonIgnore] public bool DeferredFault { get; set; }
+    public List<string> ProtectionReasons { get; set; } = [];
     public int? Recent { get; set; }
     public int? ExtraProtected { get; set; }
     // Shared-group byte/file totals are attached only to the first member, never double counted.
@@ -113,6 +115,7 @@ public sealed class HistoryCleanupReportStore(string localStateRoot)
     {
         if (report is null || report.Sources is null || report.NativeCollectionIds is null || report.Issues is null
             || report.Sources.Any(s => s is null || s.Issues is null)) return null;
+        foreach (var source in report.Sources) source.ProtectionReasons ??= [];
         if (report.Status == "Running" && !Active.ContainsKey(Path.GetFullPath(localStateRoot))) report.Status = "Interrupted";
         return report;
     }
@@ -181,36 +184,29 @@ public sealed class HistoryCleanupReportStore(string localStateRoot)
 
     public void Save(HistoryCleanupReport report)
     {
-        if (SaveAccounting(ReadAccounting(), report)) SaveDisplay(report);
+        if (IsDisplayResult(report) && SaveAccounting(ReadAccounting(), report)) SaveDisplay(report);
     }
 
     private bool SaveAccounting(HistoryCleanupAccounting accounting, HistoryCleanupReport report)
     {
         if (accounting.CollectionIds.Count > 4096) throw new IOException("Cleanup accounting requires pending receipts to be acknowledged.");
-        bool meaningful = report.Trigger != "Automatic" || report.UnknownHistoricalNativeReceipts > 0
-            || report.Sources.Any(s => s.ReclaimedBytes != 0 || s.CreatedBytes != 0)
-            || report.Status is not ("Running" or "NoWork" or "NeedsCompaction");
+        bool meaningful = IsDisplayResult(report);
         if (meaningful) accounting.Report = report;
         WriteAccounting(accounting);
         return meaningful;
     }
+
+    private static bool IsDisplayResult(HistoryCleanupReport report)
+        => report.Trigger != "Automatic" || report.UnknownHistoricalNativeReceipts > 0
+            || report.Sources.Any(s => s.ReclaimedBytes != 0 || s.CreatedBytes != 0)
+            || report.Status is ("NoWork" or "NeedsCompaction") && report.Sources.Any(s => s.ProtectionReasons.Count > 0)
+            || report.Status is not ("Running" or "NoWork" or "NeedsCompaction");
 
     private void WriteAccounting(HistoryCleanupAccounting accounting)
         => Write("retention-accounting.json", JsonSerializer.Serialize(accounting, CleanupJsonContext.Default.HistoryCleanupAccounting));
 
     private void SaveDisplay(HistoryCleanupReport report)
         => Write("retention-report.json", JsonSerializer.Serialize(report, CleanupJsonContext.Default.HistoryCleanupReport));
-    public Dictionary<string, string> ReadCache()
-    {
-        try
-        {
-            var path = PathFor("retention-cache.json");
-            return File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), CleanupJsonContext.Default.DictionaryStringString) ?? [] : [];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return []; }
-    }
-    public void SaveCache(Dictionary<string, string> cache) => Write("retention-cache.json",
-        JsonSerializer.Serialize(cache, CleanupJsonContext.Default.DictionaryStringString));
     private void Write(string name, string text)
     {
         FolderRewind.Services.AtomicFileService.Write(PathFor(name), stream =>
@@ -223,5 +219,4 @@ public sealed class HistoryCleanupReportStore(string localStateRoot)
 
 [JsonSerializable(typeof(HistoryCleanupReport))]
 [JsonSerializable(typeof(HistoryCleanupAccounting))]
-[JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class CleanupJsonContext : JsonSerializerContext;

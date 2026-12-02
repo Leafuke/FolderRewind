@@ -371,19 +371,22 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         foreach (var id in history.HandoffSends.ProtectedRoots().OrderBy(value => value.Value)) hash.AppendData(id.Value.ToByteArray());
         return Convert.ToHexString(hash.GetHashAndReset());
     }
+    public bool HasHeldPayloads() => ReadKnownProtection().Jobs.Any(HoldsPayloadProtection);
+
     public void RequireCleanupSafe()
+    {
+        if (HasHeldPayloads())
+            throw new InvalidOperationException("[cloud.intent-reconciliation-required] Pending cloud backups retain local payload protection.");
+    }
+    public void RequireKnownProtection() => _ = ReadKnownProtection();
+
+    private HistoryCloudJournalDocument ReadKnownProtection()
     {
         var document = Read();
         _ = history.HandoffSends.Read();
-        if (File.Exists(JournalPath + ".attention") || document.Jobs.Any(HoldsPayloadProtection))
-            throw new InvalidOperationException("[cloud.intent-reconciliation-required] Pending cloud backups retain local payload protection.");
-    }
-    public void RequireKnownProtection()
-    {
-        _ = Read();
-        _ = history.HandoffSends.Read();
         if (File.Exists(JournalPath + ".attention"))
             throw new InvalidOperationException("[cloud.intent-reconciliation-required] Cloud protection evidence needs reconciliation.");
+        return document;
     }
     public void ObserveFailure(Exception error) { _uncertain = true; Diagnostic = error.Message; }
 }

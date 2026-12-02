@@ -5,6 +5,7 @@ using FolderRewind.History.Representation;
 using System.Linq;
 using System;
 using System.Collections.Immutable;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -14,45 +15,37 @@ public sealed class HistoryChainRewriteRetentionService(HistoryRuntime history, 
     IHistoryChainRewriteArchiveBackend archive, HistoryRetentionPlanner retention, string backupRoot)
 {
     public async Task<HistoryChainRewriteResult> ExecuteAsync(int keepCount, int maximumDeltaDepth,
-        CancellationToken token = default, ImmutableHashSet<SourceId>? sourceScope = null,
+        HistoryCleanupExecutionMode mode, CancellationToken token = default, ImmutableHashSet<SourceId>? sourceScope = null,
         HistoryRetentionBenefitPolicy benefitPolicy = HistoryRetentionBenefitPolicy.SpaceFirst,
         IProgress<HistoryChainRewriteProgress>? progress = null,
-        HistoryCleanupExecutionMode mode = HistoryCleanupExecutionMode.ManualRewrite,
-        HistoryRetentionPlan? evaluatedRoots = null, string? expectedState = null, int? maximumArchives = null)
+        int? maximumArchives = null)
     {
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         if (keepCount <= 0) return new(false, false, 0, 0, 0, string.Empty);
         HistoryChainRewritePlan plan;
         var verification = mode == HistoryCleanupExecutionMode.AutomaticPruneOnly && retention.Verification is { ReuseRetentionWitnesses: true } shared
             ? shared : null;
         await using (var lease = await history.MutationGate.EnterAsync(token).ConfigureAwait(false))
         {
-            var roots = evaluatedRoots is not null && expectedState is not null
-                && expectedState == await HistoryChainRewritePlanner.FingerprintAsync(history, token).ConfigureAwait(false)
-                ? evaluatedRoots
-                : await retention.PlanAsync(new HistoryRetentionRequest(keepCount, HistoryRetentionOperationRoots.Empty, true) { SourceScope = sourceScope }, token).ConfigureAwait(false);
+            var inventory = await HistoryRetentionInventory.ReadAsync(history, token).ConfigureAwait(false);
+            var roots = await retention.PlanAsync(new HistoryRetentionRequest(keepCount, HistoryRetentionOperationRoots.Empty, true) { SourceScope = sourceScope }, inventory, token).ConfigureAwait(false);
             if (!roots.CanExecute) return new(false, false, 0, 0, 0, string.Join(" ", roots.Blockers));
-            var graph = (await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).ToDictionary(r => r.RepresentationId);
-            var versions = (await history.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).ToDictionary(v => v.VersionId);
-            var catalog = (await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Value!;
+            var graph = inventory.RepresentationById;
+            var versions = inventory.VersionById;
+            var catalog = inventory.Catalog.Value!;
             if (sourceScope is not null && HistoryCleanupCoordinator.GroupSources(versions, graph, catalog)
                 .Any(group => group.Overlaps(sourceScope) && !group.IsSubsetOf(sourceScope)))
-                throw new InvalidOperationException("Source dependencies changed; restart cleanup.");
+                return new(false, false, 0, 0, 0, string.Empty) { ReasonCode = "Deferred" };
             var protectedVersions = roots.ProtectedVersions.Select(v => v.VersionId).ToHashSet();
-            var protectedIds = roots.ProtectedOperationRepresentations.ToHashSet();
-            protectedIds.UnionWith(history.MergeSessions.ProtectedRepresentations(graph.Values.ToArray()));
-            if (mode == HistoryCleanupExecutionMode.AutomaticPruneOnly)
-                protectedIds.UnionWith(roots.ProtectedClosures.SelectMany(c => c.DependencyFirstRepresentationIds));
-            var eligible = catalog.Entries.Where(e => e.OfflineCache is null && e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
-                && graph.TryGetValue(e.RepresentationId, out var r) && (sourceScope is null || sourceScope.Contains(versions[r.VersionId].SourceId))
-                && !protectedVersions.Contains(r.VersionId) && r.Fidelity == MaterializationFidelity.Exact
-                && r.Kind is RepresentationKind.CoreFull or RepresentationKind.CoreRolling or RepresentationKind.CoreSmartDelta
-                && versions[r.VersionId].BoundaryConfidence == HistoricalBoundaryConfidence.Known).ToArray();
-            var targets = eligible.Where(e => e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
-                && !protectedIds.Contains(e.RepresentationId) && graph.TryGetValue(e.RepresentationId, out var r)
-                && (sourceScope is null || sourceScope.Contains(versions[r.VersionId].SourceId))
-                && !protectedVersions.Contains(r.VersionId) && r.Fidelity == MaterializationFidelity.Exact
-                && r.Kind is RepresentationKind.CoreFull or RepresentationKind.CoreRolling or RepresentationKind.CoreSmartDelta
-                && versions[r.VersionId].BoundaryConfidence == HistoricalBoundaryConfidence.Known).ToArray();
+            var inUse = roots.ProtectedOperationRepresentations.ToHashSet();
+            var mergeProtected = history.MergeSessions.ProtectedRepresentations(graph.Values);
+            inUse.UnionWith(mergeProtected);
+            var dependencies = roots.ProtectedClosures.SelectMany(c => c.DependencyFirstRepresentationIds).ToHashSet();
+            var eligible = catalog.Entries.Where(e => IsEligible(e, graph, versions, protectedVersions)
+                && (sourceScope is null || sourceScope.Contains(versions[graph[e.RepresentationId].VersionId].SourceId))
+                && !inUse.Contains(e.RepresentationId)).ToArray();
+            var targets = mode == HistoryCleanupExecutionMode.AutomaticPruneOnly
+                ? eligible.Where(e => !dependencies.Contains(e.RepresentationId)).ToArray() : eligible;
             if (targets.Length == 0) return new(false, false, 0, 0, 0, string.Empty)
                 { ReasonCode = mode == HistoryCleanupExecutionMode.AutomaticPruneOnly && eligible.Length > 0 ? "NeedsCompaction" : "NoWork" };
             if (mode == HistoryCleanupExecutionMode.AutomaticPruneOnly)
@@ -79,4 +72,14 @@ public sealed class HistoryChainRewriteRetentionService(HistoryRuntime history, 
         await using var prepared = await executor.PrepareAsync(plan, progress, token, verification).ConfigureAwait(false);
         return await executor.CommitAsync(prepared, token, progress).ConfigureAwait(false);
     }
+
+    internal static bool IsEligible(LocalReplicaCatalogEntry entry,
+        IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph,
+        IReadOnlyDictionary<VersionId, SourceVersion> versions,
+        IReadOnlySet<VersionId> protectedVersions)
+        => entry.OfflineCache is null && entry.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
+            && graph.TryGetValue(entry.RepresentationId, out var r) && !protectedVersions.Contains(r.VersionId)
+            && r.Fidelity == MaterializationFidelity.Exact
+            && r.Kind is RepresentationKind.CoreFull or RepresentationKind.CoreRolling or RepresentationKind.CoreSmartDelta
+            && versions[r.VersionId].BoundaryConfidence == HistoricalBoundaryConfidence.Known;
 }

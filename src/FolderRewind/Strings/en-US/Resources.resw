@@ -8217,6 +8217,16 @@ Affected projects: {1}</value></data>
   <data name="Maintenance_State_Reclaiming" xml:space="preserve"><value>Reclaiming old archives in batches</value></data>
   <data name="Maintenance_State_Paused" xml:space="preserve"><value>Paused; pending work is saved</value></data>
   <data name="Maintenance_State_NeedsCompaction" xml:space="preserve"><value>Further cleanup requires chain rebuilding; wait for a new full backup or clean up manually</value></data>
+  <data name="Retention_Reason_WitnessUnavailable" xml:space="preserve"><value>A retained archive is missing or has changed. The files awaiting reclamation were preserved.</value></data>
+  <data name="Retention_Reason_ReclamationBlocked" xml:space="preserve"><value>An old file could not be reclaimed. Check the storage location and whether the file is in use, then retry.</value></data>
+  <data name="Retention_Protection_ChainDependency" xml:space="preserve"><value>These base archives are required to restore retained versions.</value></data>
+  <data name="Retention_Protection_Offline" xml:space="preserve"><value>Archives needed for offline access on this device were retained.</value></data>
+  <data name="Retention_Protection_ActiveOperation" xml:space="preserve"><value>Archives in use by another operation were retained.</value></data>
+  <data name="Maintenance_State_WaitingForGroupRetry" xml:space="preserve"><value>Other sources checked. Waiting to retry blocked sources.</value></data>
+  <data name="Maintenance_State_GroupsNeedAttention" xml:space="preserve"><value>Some sources need attention</value></data>
+  <data name="Maintenance_GroupFault" xml:space="preserve"><value>Cleanup is blocked for {0}</value></data>
+  <data name="Maintenance_GroupFaultDetail" xml:space="preserve"><value>See task details. Cleanup continues for independent sources.</value></data>
+  <data name="Retention_NotCounted" xml:space="preserve"><value>Not counted</value></data>
   <data name="Maintenance_State_Completed" xml:space="preserve"><value>Cleanup completed or no archives can currently be reclaimed</value></data>
   <data name="Maintenance_State_NeedsAttention" xml:space="preserve"><value>Maintenance needs attention; view details</value></data>
   <data name="Maintenance_State_RetryPending" xml:space="preserve"><value>Pending work saved; waiting for the next batch or retry</value></data>

@@ -83,6 +83,7 @@ public sealed class HistoryCleanupDialogViewModel : ViewModelBase
             if (report.Sources.Count(s => s.GroupId == source.GroupId) > 1)
                 text.AppendLine(I18n.Format("Retention_SharedGroup", string.Join(", ", report.Sources.Where(s => s.GroupId == source.GroupId).Select(s => s.Name))));
             text.AppendLine(I18n.Format("Retention_Bytes", source.DeletedArchives, Bytes(source.CreatedBytes), Bytes(source.ReclaimedBytes), Bytes(source.ReclaimedBytes - source.CreatedBytes)));
+            foreach (var reason in source.ProtectionReasons) text.AppendLine(I18n.GetString("Retention_Protection_" + reason));
             if (source.NativeDeletedObjects > 0)
                 text.AppendLine(I18n.Format("Retention_NativeObjects", source.NativeDeletedObjects));
             foreach (var issue in source.Issues) AppendIssue(issue);
@@ -97,7 +98,7 @@ public sealed class HistoryCleanupDialogViewModel : ViewModelBase
             if (issue.Version is not null) text.AppendLine(I18n.Format("Retention_Version", issue.Version));
             if (!string.IsNullOrEmpty(issue.Detail)) text.AppendLine(issue.Detail);
         }
-        static string Count(int? count) => count?.ToString() ?? I18n.GetString("Retention_Unknown");
+        static string Count(int? count) => count?.ToString() ?? I18n.GetString("Retention_NotCounted");
         static string Bytes(long bytes) => $"{bytes / 1048576d:N2} MB ({bytes:N0} B)";
     }
 }

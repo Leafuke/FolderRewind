@@ -8217,6 +8217,16 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Maintenance_State_Reclaiming" xml:space="preserve"><value>正在分批回收旧归档</value></data>
   <data name="Maintenance_State_Paused" xml:space="preserve"><value>已暂停，待办已保留</value></data>
   <data name="Maintenance_State_NeedsCompaction" xml:space="preserve"><value>进一步回收需要重建增量链，可等待新全量或手动清理</value></data>
+  <data name="Retention_Reason_WitnessUnavailable" xml:space="preserve"><value>保留版本的归档缺失或内容已变化，待回收文件已保留。</value></data>
+  <data name="Retention_Reason_ReclamationBlocked" xml:space="preserve"><value>旧文件暂时无法回收，检查文件占用和存储位置后可重试。</value></data>
+  <data name="Retention_Protection_ChainDependency" xml:space="preserve"><value>还原较新的版本需要这些基础归档。</value></data>
+  <data name="Retention_Protection_Offline" xml:space="preserve"><value>本机离线保留所需的归档已保留。</value></data>
+  <data name="Retention_Protection_ActiveOperation" xml:space="preserve"><value>正在被其他操作使用的归档已保留。</value></data>
+  <data name="Maintenance_State_WaitingForGroupRetry" xml:space="preserve"><value>其他来源已检查，等待重试受阻的来源</value></data>
+  <data name="Maintenance_State_GroupsNeedAttention" xml:space="preserve"><value>部分来源需要处理</value></data>
+  <data name="Maintenance_GroupFault" xml:space="preserve"><value>无法清理备份源“{0}”</value></data>
+  <data name="Maintenance_GroupFaultDetail" xml:space="preserve"><value>请查看任务详情。其他独立来源将继续清理。</value></data>
+  <data name="Retention_NotCounted" xml:space="preserve"><value>未统计</value></data>
   <data name="Maintenance_State_Completed" xml:space="preserve"><value>回收完成或暂无可回收归档</value></data>
   <data name="Maintenance_State_NeedsAttention" xml:space="preserve"><value>维护需要处理，请查看详情</value></data>
   <data name="Maintenance_State_RetryPending" xml:space="preserve"><value>已保留待办，等待下一批或重试</value></data>

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -8,7 +9,7 @@ namespace FolderRewind.History.Retention;
 public enum HistoryMaintenanceState
 {
     WaitingForIdle, WaitingForCloud, Preparing, Committing, Reclaiming, Paused,
-    NeedsCompaction, Completed, NeedsAttention, RetryPending, WaitingForAuthorization
+    NeedsCompaction, Completed, NeedsAttention, RetryPending, WaitingForAuthorization, WaitingForGroupRetry, GroupsNeedAttention
 }
 
 public sealed record HistoryMaintenanceJob
@@ -23,6 +24,7 @@ public sealed record HistoryMaintenanceJob
     public DateTimeOffset? LastAttemptUtc { get; init; }
     public int Failures { get; init; }
     public HistoryMaintenanceState State { get; init; }
+    public ImmutableArray<HistoryCleanupGroupFault> GroupFaults { get; init; } = [];
     public string Diagnostic { get; init; } = "";
     [JsonIgnore] public bool IsExecuting => State is HistoryMaintenanceState.Preparing or HistoryMaintenanceState.Committing or HistoryMaintenanceState.Reclaiming;
     [JsonIgnore] public bool HasPending => RequestedGeneration > ProcessedGeneration;
@@ -41,9 +43,15 @@ public sealed class HistoryMaintenanceJobStore(string configId, string localStat
         {
             if (!File.Exists(PathForJob)) return new() { ConfigId = ConfigId, State = HistoryMaintenanceState.Completed };
             using var stream = new FileStream(PathForJob, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (stream.Length > 64 * 1024) throw new InvalidDataException("Maintenance scheduling evidence exceeds its bound.");
+            if (stream.Length > 16 * 1024 * 1024) throw new InvalidDataException("Maintenance scheduling evidence exceeds its bound.");
             var job = JsonSerializer.Deserialize(stream, MaintenanceJsonContext.Default.HistoryMaintenanceJob);
+            // Earlier v1 jobs have no group failures. Source-generated deserialization
+            // supplies a default ImmutableArray when the init-only field is absent.
+            if (job is { GroupFaults.IsDefault: true }) job = job with { GroupFaults = [] };
             if (job is null || job.Version != 1 || job.ConfigId != ConfigId || !Guid.TryParseExact(job.JobId, "N", out _)
+                || job.GroupFaults.Any(f => f is null || string.IsNullOrEmpty(f.GroupId) || f.Issues.IsDefaultOrEmpty
+                    || !Guid.TryParseExact(f.IncidentId, "N", out _) || f.Failures is < 0 or > 3)
+                || job.GroupFaults.Select(f => f.GroupId).Distinct(StringComparer.Ordinal).Count() != job.GroupFaults.Length
                 || job.ProcessedGeneration < 0 || job.RequestedGeneration < job.ProcessedGeneration || !Enum.IsDefined(job.State))
                 throw new InvalidDataException("Maintenance scheduling evidence requires recovery.");
             return job;
@@ -56,18 +64,63 @@ public sealed class HistoryMaintenanceJobStore(string configId, string localStat
             var current = Read();
             var job = change(current);
             if (job != current)
-                AtomicFileService.Write(PathForJob, stream => JsonSerializer.Serialize(stream, job, MaintenanceJsonContext.Default.HistoryMaintenanceJob));
+                AtomicFileService.Write(PathForJob, stream =>
+                {
+                    JsonSerializer.Serialize(stream, job, MaintenanceJsonContext.Default.HistoryMaintenanceJob);
+                    if (stream.Length > 16 * 1024 * 1024) throw new InvalidDataException("Maintenance scheduling evidence exceeds its bound.");
+                });
             return job;
         }
     }
-    public HistoryMaintenanceJob Request(string marker, DateTimeOffset now)
+    public HistoryMaintenanceJob Request(string marker, DateTimeOffset now, IReadOnlySet<string>? changedSources = null, bool recheckAll = false)
         => Update(job => marker.Length > 0 && job.LastRequestMarker == marker ? job : job with
         {
             RequestedGeneration = checked(job.RequestedGeneration + 1), LastRequestMarker = marker,
-            NotBeforeUtc = job.HasPending ? job.NotBeforeUtc : now.AddSeconds(120),
+            GroupFaults = Rearm(job.GroupFaults, changedSources, recheckAll),
+            NotBeforeUtc = !job.HasPending || job.State == HistoryMaintenanceState.WaitingForGroupRetry && job.NotBeforeUtc > now.AddSeconds(120)
+                ? now.AddSeconds(120) : job.NotBeforeUtc,
             State = job.State == HistoryMaintenanceState.Paused || job.IsExecuting ? job.State : HistoryMaintenanceState.WaitingForIdle,
             Failures = 0, Diagnostic = ""
         });
+
+    internal static ImmutableArray<HistoryCleanupGroupFault> Rearm(ImmutableArray<HistoryCleanupGroupFault> faults,
+        IReadOnlySet<string>? sources, bool all)
+        => [.. faults.Select(f => all || sources != null && f.GroupId.Split(',').Any(sources.Contains) ? f.Recheck() : f)];
+
+    internal HistoryMaintenanceJob RecordGroupResults(HistoryMaintenanceJob started, HistoryCleanupReport report,
+        DateTimeOffset now, out IReadOnlyList<HistoryCleanupGroupFault> newIncidents)
+    {
+        var alerts = new List<HistoryCleanupGroupFault>();
+        var updated = Update(current =>
+        {
+            var faults = current.GroupFaults.ToDictionary(f => f.GroupId);
+            var groups = report.Sources.GroupBy(row => row.GroupId).ToDictionary(group => group.Key);
+            foreach (var obsolete in faults.Keys.Except(groups.Keys).ToArray()) faults.Remove(obsolete);
+            foreach (var (id, rows) in groups)
+            {
+                if (rows.Any(row => row.DeferredFault || row.Status is "Deferred" or "Canceled" or "Pending" or "Interrupted")) continue;
+                var issues = rows.Where(row => row.Status is "Blocked" or "Incomplete")
+                    .SelectMany(row => row.Issues).Distinct().OrderBy(i => i.Code).ThenBy(i => i.Version).ThenBy(i => i.Detail).ToImmutableArray();
+                if (issues.IsEmpty) { faults.Remove(id); continue; }
+                faults.TryGetValue(id, out var prior);
+                var same = prior != null && prior.Issues.SequenceEqual(issues);
+                var failures = same ? Math.Min(3, prior!.Failures + 1) : 1;
+                var fault = new HistoryCleanupGroupFault(id, string.Join(", ", rows.Select(r => r.Name)), same ? prior!.IncidentId : Guid.NewGuid().ToString("N"),
+                    issues, failures, now.AddMinutes(failures == 1 ? 1 : 5));
+                if (!same) alerts.Add(fault);
+                var original = started.GroupFaults.FirstOrDefault(f => f.GroupId == id);
+                // A request may have rearmed this group while its old attempt was running.
+                if (current.RequestedGeneration > started.RequestedGeneration && prior?.Failures == 0 && original?.Failures != 0)
+                    fault = fault.Recheck();
+                faults[id] = fault;
+            }
+            var ordered = faults.Values.OrderBy(f => f.GroupId, StringComparer.Ordinal).ToImmutableArray();
+            return current.GroupFaults.SequenceEqual(ordered) ? current : current with { GroupFaults = ordered };
+        });
+        newIncidents = alerts;
+        return updated;
+    }
+
 }
 
 public readonly record struct HistoryMaintenanceActivity(TimeSpan IdleFor, double CpuPercent, double DiskQueue, bool Available = true)
@@ -105,11 +158,11 @@ public sealed class HistoryMaintenanceCoordinator(
         _disabled.TryRemove(store.ConfigId, out _);
         _stores.TryAdd(store.ConfigId, store);
     }
-    public HistoryMaintenanceJob Request(HistoryMaintenanceJobStore store, string marker)
+    public HistoryMaintenanceJob Request(HistoryMaintenanceJobStore store, string marker, IReadOnlySet<string>? changedSources = null, bool recheckAll = false)
     {
         Register(store);
         HistoryMaintenanceJob job;
-        try { job = store.Request(marker, _clock.GetUtcNow()); }
+        try { job = store.Request(marker, _clock.GetUtcNow(), changedSources, recheckAll); }
         catch (Exception ex) when (IsQueueFailure(ex))
         {
             SuspendQueue(store.ConfigId, null, ex);
@@ -137,6 +190,7 @@ public sealed class HistoryMaintenanceCoordinator(
         _queueFaults.TryGetValue(configId, out var previous);
         if (!TryUpdate(store, previous, j => j with
         {
+            GroupFaults = immediately ? HistoryMaintenanceJobStore.Rearm(j.GroupFaults, null, true) : j.GroupFaults,
             State = HistoryMaintenanceState.WaitingForIdle, NotBeforeUtc = immediately ? _clock.GetUtcNow() : j.NotBeforeUtc,
             RequestedGeneration = j.HasPending ? j.RequestedGeneration : checked(j.RequestedGeneration + 1), Failures = 0, Diagnostic = ""
         }, out var resumed)) return;
@@ -268,8 +322,10 @@ public sealed class HistoryMaintenanceCoordinator(
             {
                 State = j.State == HistoryMaintenanceState.Paused ? j.State
                     : j.RequestedGeneration > generation ? HistoryMaintenanceState.WaitingForIdle : state,
-                ProcessedGeneration = state is HistoryMaintenanceState.Completed or HistoryMaintenanceState.NeedsCompaction ? generation : j.ProcessedGeneration,
-                NotBeforeUtc = RetryDeadline(j.ConfigId, state),
+                ProcessedGeneration = state is HistoryMaintenanceState.Completed or HistoryMaintenanceState.NeedsCompaction or HistoryMaintenanceState.GroupsNeedAttention ? generation : j.ProcessedGeneration,
+                NotBeforeUtc = state == HistoryMaintenanceState.WaitingForGroupRetry && j.RequestedGeneration == generation
+                    ? j.GroupFaults.Where(f => f.Failures < 3).Select(f => f.RetryAtUtc).DefaultIfEmpty(_clock.GetUtcNow()).Min()
+                    : RetryDeadline(j.ConfigId, state),
                 Failures = 0, Diagnostic = ""
             };
         }

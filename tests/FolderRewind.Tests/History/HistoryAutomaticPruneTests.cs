@@ -12,6 +12,29 @@ namespace FolderRewind.Tests;
 public sealed class HistoryAutomaticPruneTests
 {
     [TestMethod]
+    public async Task ReopensAFileOnlyJournalWrittenBeforeNativeWitnesses()
+    {
+        await using var f = new HistoryChainRewriteFixture();
+        await f.InitializeAsync();
+        var old = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "data"), "old"));
+        var latest = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "data"), "latest"));
+        foreach (var node in f.Nodes) await f.RecordBackupAsync(node);
+        using (var held = new FileStream(old.Entry.Locator.AbsolutePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var pending = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
+            Assert.AreEqual("Blocked", pending!.Sources.Single().Status);
+        }
+        var path = Directory.GetFiles(Path.Combine(f.History.Repository.Paths.LocalStateRoot, "chain-rewrites"), "*.json").Single();
+        var journal = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        Assert.IsTrue(journal.Remove("nativeWitnesses"));
+        await File.WriteAllTextAsync(path, journal.ToJsonString());
+        await f.RestartAsync();
+        Assert.IsTrue(await new HistoryChainRewriteJournalStore(f.History).RecoverAsync());
+        Assert.IsFalse(File.Exists(old.Entry.Locator.AbsolutePath));
+        await f.AssertRestoresAsync(latest);
+    }
+
+    [TestMethod]
     public async Task AutomaticPruneKeepsTheRegisteredPathOfARetainedLegacyArchive()
     {
         await using var f = new HistoryChainRewriteFixture();
@@ -24,8 +47,7 @@ public sealed class HistoryAutomaticPruneTests
         await f.RecordBackupAsync(old);
         await f.RecordBackupAsync(latest);
 
-        var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-            mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+        var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
 
         Assert.AreEqual("Completed", report!.Status);
         Assert.AreEqual(0L, report.Sources.Sum(s => s.CreatedBytes));
@@ -120,8 +142,7 @@ public sealed class HistoryAutomaticPruneTests
 
         using var limits = HistoryMaintenanceExecution.Enter();
         using var diagnostics = HistoryOperationDiagnostics.Begin("prune-protected-archive");
-        var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-            mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+        var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
         diagnostics.Dispose();
 
         Assert.AreEqual(1, report!.Sources.Sum(s => s.DeletedArchives));
@@ -174,9 +195,10 @@ public sealed class HistoryAutomaticPruneTests
         var a = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "a"), "initial"));
         var b = await f.AddAsync(a, p => File.WriteAllText(Path.Combine(p, "a"), "latest"));
         foreach (var node in f.Nodes) await f.RecordBackupAsync(node);
-        var result = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-            mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+        var result = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
         Assert.AreEqual("NeedsCompaction", result!.Status); Assert.IsFalse(result.HasWarnings);
+        var saved = new HistoryCleanupReportStore(f.History.Repository.Paths.LocalStateRoot).Read();
+        Assert.Contains("ChainDependency", saved!.Sources.Single().ProtectionReasons);
         Assert.AreEqual(0L, result.Sources.Sum(s => s.CreatedBytes)); Assert.IsTrue(File.Exists(a.Entry.Locator.AbsolutePath));
         Assert.IsNull(result.Sources.Single().Before); await f.AssertRestoresAsync(a, b);
     }
@@ -192,8 +214,7 @@ public sealed class HistoryAutomaticPruneTests
         var d = await f.AddAsync(c, p => File.WriteAllText(Path.Combine(p, "a"), "latest"));
         foreach (var node in f.Nodes) await f.RecordBackupAsync(node);
         if (pin) await f.History.Annotations.SetPinAsync(new(HistoryAnnotationTargetKind.Version, b.Version.VersionId.Value), true);
-        var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-            mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+        var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
         Assert.AreEqual(0L, report!.Sources.Sum(s => s.CreatedBytes));
         Assert.AreEqual(pin, File.Exists(a.Entry.Locator.AbsolutePath)); Assert.AreEqual(pin, File.Exists(b.Entry.Locator.AbsolutePath));
         Assert.IsTrue(File.Exists(c.Entry.Locator.AbsolutePath)); await f.AssertRestoresAsync(d);
@@ -209,7 +230,7 @@ public sealed class HistoryAutomaticPruneTests
         foreach (var node in f.Nodes) await f.RecordBackupAsync(node);
         using (HistoryMaintenanceExecution.Enter())
         {
-            var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.CountFirst, false, "test");
+            var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.CountFirst, HistoryCleanupExecutionMode.ManualRewrite);
             Assert.AreEqual("Completed", report!.Status, string.Join(";", report.Sources.SelectMany(s => s.Issues).Select(i => i.Detail)));
             Assert.IsFalse(File.Exists(a.Entry.Locator.AbsolutePath));
         }
@@ -231,8 +252,7 @@ public sealed class HistoryAutomaticPruneTests
         {
             foreach (int expected in new[] { 2, 2, 1 })
             {
-                var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-                    mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+                var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
                 Assert.AreEqual(expected, report!.Sources.Sum(s => s.DeletedArchives));
                 Assert.AreEqual(0L, report.Sources.Sum(s => s.CreatedBytes));
                 await f.AssertRestoresAsync(latest);
@@ -254,8 +274,7 @@ public sealed class HistoryAutomaticPruneTests
             }
         using (HistoryMaintenanceExecution.Enter(new(BatchSize: 2)))
         {
-            var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-                mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+            var report = await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
             Assert.AreEqual(2, report!.Sources.Sum(s => s.DeletedArchives));
             Assert.IsTrue(report.Sources.Any(s => s.Status == "Deferred"));
         }
@@ -267,8 +286,7 @@ public sealed class HistoryAutomaticPruneTests
         await using var f = new HistoryChainRewriteFixture(); await f.InitializeAsync();
         var a = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "a"), "A"));
         var b = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "a"), "B"));
-        Assert.IsNull(await f.Cleanup().ExecuteAsync(0, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-            mode: HistoryCleanupExecutionMode.AutomaticPruneOnly));
+        Assert.IsNull(await f.Cleanup().ExecuteAsync(0, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly));
         await f.AssertRestoresAsync(a, b);
     }
 
@@ -341,8 +359,7 @@ public sealed class HistoryAutomaticPruneTests
         }
         var latest = await f.AddAsync(null, p => File.WriteAllText(Path.Combine(p, "a"), "independent full"));
         await f.RecordBackupAsync(latest);
-        await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, true, "test",
-            mode: HistoryCleanupExecutionMode.AutomaticPruneOnly);
+        await f.Cleanup().ExecuteAsync(1, 5, HistoryRetentionBenefitPolicy.SpaceFirst, HistoryCleanupExecutionMode.AutomaticPruneOnly);
         Assert.IsTrue(File.Exists(witness)); await f.AssertRestoresAsync(b, latest);
         await new HistoryChainRewriteJournalStore(f.History).RecoverAsync();
         Assert.IsFalse(File.Exists(a.Entry.Locator.AbsolutePath));
