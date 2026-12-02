@@ -18,6 +18,7 @@ namespace FolderRewind.Models
             {
                 if (!SetProperty(ref _maintenanceState, value)) return;
                 OnPropertyChanged(nameof(IsExecuting)); OnPropertyChanged(nameof(IsProgressIndeterminate));
+                OnPropertyChanged(nameof(ShowProgress));
                 OnPropertyChanged(nameof(ProgressText)); OnPropertyChanged(nameof(CanRunMaintenance));
                 OnPropertyChanged(nameof(CanPauseMaintenance)); OnPropertyChanged(nameof(MaintenancePauseLabel));
                 OnPropertyChanged(nameof(NeedsManualCleanup));
@@ -28,7 +29,7 @@ namespace FolderRewind.Models
             ? MaintenanceState is HistoryMaintenanceState.Preparing or HistoryMaintenanceState.Committing or HistoryMaintenanceState.Reclaiming
             : !IsCompleted;
         [JsonIgnore] public bool CanRunMaintenance => IsMaintenance && !IsExecuting && MaintenanceState is not (HistoryMaintenanceState.Completed or HistoryMaintenanceState.NeedsCompaction);
-        [JsonIgnore] public bool CanPauseMaintenance => IsMaintenance && MaintenanceState is not (HistoryMaintenanceState.Completed or HistoryMaintenanceState.NeedsCompaction or HistoryMaintenanceState.NeedsAttention);
+        [JsonIgnore] public bool CanPauseMaintenance => IsMaintenance && !IsCompleted && MaintenanceState is not (HistoryMaintenanceState.Completed or HistoryMaintenanceState.NeedsCompaction or HistoryMaintenanceState.NeedsAttention);
         [JsonIgnore] public bool NeedsManualCleanup => IsMaintenance && MaintenanceState == HistoryMaintenanceState.NeedsCompaction;
         [JsonIgnore] public string MaintenancePauseLabel => I18n.GetString(MaintenanceState == HistoryMaintenanceState.Paused ? "Maintenance_Resume" : "Maintenance_Pause");
         [JsonIgnore] public string TaskId { get; } = System.Guid.NewGuid().ToString("N");
@@ -58,7 +59,7 @@ namespace FolderRewind.Models
                 if (SetProperty(ref _backupRunStage, value)) OnPropertyChanged(nameof(CanCancelBackupRun));
             }
         }
-        [JsonIgnore] public bool CanCancelBackupRun => IsBackupRun && BackupRunStage == BackupRunStage.Capturing;
+        [JsonIgnore] public bool CanCancelBackupRun => IsBackupRun && !IsCompleted && BackupRunStage == BackupRunStage.Capturing;
         private bool _isCanceled;
         [JsonIgnore] public bool IsCanceled
         {
@@ -121,6 +122,10 @@ namespace FolderRewind.Models
             {
                 if (SetProperty(ref _isCompleted, value)) OnPropertyChanged(nameof(IsProgressIndeterminate));
                 OnPropertyChanged(nameof(IsExecuting));
+                OnPropertyChanged(nameof(ShowProgress));
+                OnPropertyChanged(nameof(ProgressText));
+                OnPropertyChanged(nameof(CanCancelBackupRun));
+                OnPropertyChanged(nameof(CanPauseMaintenance));
                 OnPropertyChanged(nameof(StatusSemantic));
                 OnPropertyChanged(nameof(StatusGlyph));
                 OnPropertyChanged(nameof(HasDetails));
@@ -163,10 +168,13 @@ namespace FolderRewind.Models
         public string IconGlyph { get => _iconGlyph; set => SetProperty(ref _iconGlyph, value ?? string.Empty); }
 
         [JsonIgnore]
-        public bool IsProgressIndeterminate => IsIndeterminate && IsExecuting && !IsCompleted;
+        public bool ShowProgress => IsExecuting && !IsCompleted;
 
         [JsonIgnore]
-        public string ProgressText => IsIndeterminate || !IsExecuting ? string.Empty : $"{Progress:F0}%";
+        public bool IsProgressIndeterminate => ShowProgress && IsIndeterminate;
+
+        [JsonIgnore]
+        public string ProgressText => !ShowProgress || IsIndeterminate ? string.Empty : $"{Progress:F0}%";
 
         [JsonIgnore]
         public SemanticStatus StatusSemantic => IsCompleted switch

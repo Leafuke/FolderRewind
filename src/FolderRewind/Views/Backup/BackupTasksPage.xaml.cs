@@ -20,8 +20,6 @@ namespace FolderRewind.Views
             this.InitializeComponent();
         }
 
-        private void OnOpenFolderTransfer(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("FolderTransfer");
-
         private void OnCancelBackupRun(object sender, RoutedEventArgs e)
         {
             if (sender is FrameworkElement { DataContext: BackupTask task })

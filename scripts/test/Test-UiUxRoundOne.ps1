@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][int]$AppPid,
     [Parameter(Mandatory)][string]$FixtureRoot,
-    [ValidateSet('Environment', 'Manager', 'Names', 'Scenario', 'FirstBackup', 'Export', 'Template', 'History')][string]$Phase = 'Environment',
+    [ValidateSet('Environment', 'Manager', 'TaskNavigation', 'Names', 'Scenario', 'FirstBackup', 'Export', 'Template', 'History')][string]$Phase = 'Environment',
     [string]$ExportProjectName = 'UI warning project',
     [string]$TemplateName = 'Round one manual template',
     [string]$BranchName = 'UI round one branch'
@@ -82,6 +82,33 @@ try {
     if ($main.Count -ne 1) { throw 'Expected one main application window.' }
     $script:hwnd = $main[0].hwnd
     switch ($Phase) {
+        'TaskNavigation' {
+            # Use a fixture with a maintenance task (or another task exposing details).
+            Test-UI 'Populated task cards lay out and remain interactive across navigation' {
+                $logs = Join-Path $FixtureRoot 'appdata/FolderRewind/logs'
+                function Get-LayoutCycleCount {
+                    @(Get-ChildItem -LiteralPath $logs -File -Filter '*.log' -ErrorAction Stop |
+                        Select-String -SimpleMatch 'Microsoft.UI.Xaml.LayoutCycleException').Count
+                }
+                $before = Get-LayoutCycleCount
+                foreach ($visit in 1..3) {
+                    Invoke-Ui @('invoke', 'NavTasks') | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskDetails', '-t', '5000') | Out-Null
+                    $list = Get-UiJson @('inspect', 'BackupTaskList', '-i', '-d', '6')
+                    $details = Get-Elements $list.windows.elements | Where-Object {
+                        $_.automationId -eq 'BackupTaskDetails' -and !$_.isOffscreen
+                    } | Select-Object -First 1
+                    if (!$details) { throw "No visible task details on visit $visit." }
+                    Invoke-Ui @('invoke', $details.selector) | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskDetailsText', '-t', '5000') | Out-Null
+                    Invoke-Ui @('invoke', 'CloseButton') | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskDetailsText', '--gone', '-t', '5000') | Out-Null
+                    Invoke-Ui @('invoke', 'NavHome') | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskList', '--gone', '-t', '5000') | Out-Null
+                }
+                if ((Get-LayoutCycleCount) -gt $before) { throw 'WinUI reported a layout cycle during task navigation.' }
+            }
+        }
         'Environment' {
             Test-UI 'Environment report includes every project and the tool path' {
                 Invoke-Ui @('invoke', 'SettingsItem') | Out-Null
