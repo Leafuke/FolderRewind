@@ -34,7 +34,7 @@ internal static partial class NativeArtifactAcceptance
         bool Incremental = true, int Iterations = 1, bool Lifecycle = false, bool Benchmark = false, int PreviousVersions = 0,
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
         bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
-        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false);
+        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false, bool MixedRetention = false);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -187,6 +187,7 @@ internal static partial class NativeArtifactAcceptance
             if (request.CoordinationDeadline is not null) return await RunCoordinationDeadlineAsync(config, root, request.CoordinationDeadline);
             if (request.CoordinationLifecycle) return await RunCoordinationLifecycleAsync(config, root);
 #endif
+            if (request.MixedRetention) return await RunMixedRetentionAsync(config, root, request.Phase);
             if (request.MergeUiSeed) return await SeedMergeUiAsync(config, root);
             if (request.TypedFilters) return await RunTypedFilterMergeAsync(config, root);
             if (request.ExperimentalDelivery && request.Phase == "capture") return await RunExperimentalDeliveryAsync(config, root);

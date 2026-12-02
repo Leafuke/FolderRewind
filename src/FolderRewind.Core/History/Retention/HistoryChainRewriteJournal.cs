@@ -26,7 +26,10 @@ public sealed record HistoryChainRewriteJournal(HistoryTransactionId OperationId
     ImmutableArray<HistoryRewriteMapping> Mappings,
     ImmutableArray<HistoryRewriteFileWitness> VerifiedFiles = default,
     string? BackupRoot = null,
-    Plugin.Runtime.IO.DirectoryObjectIdentity? BackupRootIdentity = null);
+    Plugin.Runtime.IO.DirectoryObjectIdentity? BackupRootIdentity = null)
+{
+    public ImmutableArray<HistoryNativeRetentionWitness> NativeWitnesses { get; init; } = [];
+}
 
 public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Action<string>? checkpoint = null, string? backupRoot = null)
 {
@@ -47,7 +50,8 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
     private string PathFor(HistoryTransactionId id) => Path.Combine(Root, id + ".json");
     public void Save(HistoryChainRewriteJournal journal)
         => AtomicFileService.Write(PathFor(journal.OperationId), stream => JsonSerializer.Serialize(stream,
-            journal with { VerifiedFiles = journal.VerifiedFiles.IsDefault ? [] : journal.VerifiedFiles }, Json));
+            journal with { VerifiedFiles = journal.VerifiedFiles.IsDefault ? [] : journal.VerifiedFiles,
+                NativeWitnesses = journal.NativeWitnesses.IsDefault ? [] : journal.NativeWitnesses }, Json));
 
     public static void RequireRecovered(string localStateRoot)
     {
@@ -90,6 +94,16 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             }
         }
         return paths;
+    }
+
+    internal static IEnumerable<Plugin.Abstractions.ArtifactId> ProtectedNativeRoots(string localStateRoot)
+    {
+        var root = Path.Combine(localStateRoot, "chain-rewrites");
+        if (!Directory.Exists(root)) yield break;
+        foreach (var journal in Directory.EnumerateFiles(root, "*.json").Select(Read))
+            if (!journal.Complete && journal.PackId is not null && !journal.NativeWitnesses.IsDefault)
+                foreach (var witness in journal.NativeWitnesses)
+                    yield return new(witness.ArtifactRoot);
     }
 
     internal static IEnumerable<string> ActiveStoragePaths(string localStateRoot)
@@ -141,7 +155,7 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
         => FinishAsync(journal, token, insideMutationGate, reclaim, null);
 
     internal async Task<bool> FinishAsync(HistoryChainRewriteJournal journal, CancellationToken token,
-        bool insideMutationGate, bool reclaim, ArchiveRestoreVerificationContext? verification)
+        bool insideMutationGate, bool reclaim, ArchiveRestoreVerificationContext? verification, NativeRetentionReadSet? preparedNative = null)
     {
         await using var protectionGate = insideMutationGate ? null : await history.MutationGate.EnterForRecoveryAsync(token).ConfigureAwait(false);
         // Recovery uses the transaction's destination, not a possibly changed current configuration.
@@ -176,11 +190,39 @@ public sealed class HistoryChainRewriteJournalStore(HistoryRuntime history, Acti
             throw new InvalidDataException("Cannot reclaim archives while Catalog requires recovery.");
         // A crash can be followed by external damage. Never reclaim the fallback bytes if a
         // previously verified retained chain has changed or disappeared since preparation.
+        using var ownedReads = preparedNative is null ? new NativeRetentionReadSet() : null;
+        var nativeReads = preparedNative ?? ownedReads!;
+        if (!journal.NativeWitnesses.IsDefaultOrEmpty)
+        {
+            var graphById = (await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).ToDictionary(r => r.RepresentationId);
+            var versions = (await history.Query.GetAllVersionsAsync(token).ConfigureAwait(false)).ToDictionary(v => v.VersionId);
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var witness in journal.NativeWitnesses)
+                {
+                    if (!graphById.TryGetValue(witness.RepresentationId, out var rep) || rep.VersionId != witness.VersionId
+                        || !versions.TryGetValue(rep.VersionId, out var version)
+                        || !catalog.Value.Entries.Any(e => e.RepresentationId == witness.RepresentationId
+                            && e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
+                            && StringComparer.OrdinalIgnoreCase.Equals(e.Locator.AbsolutePath, witness.RegisteredPath)))
+                        return DeferForUnverifiedWitness();
+                    var current = await nativeReads.BindAsync(rep, history.ConfigId, version.SourceId, witness.RegisteredPath, files, token).ConfigureAwait(false);
+                    if (current != witness) return DeferForUnverifiedWitness();
+                }
+                if (journal.VerifiedFiles.IsDefault || !files.IsSubsetOf(journal.VerifiedFiles.Select(f => f.Path)))
+                    return DeferForUnverifiedWitness();
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException
+                or KeyNotFoundException or JsonException or UnauthorizedAccessException or ArgumentException)
+            { return DeferForUnverifiedWitness(); }
+        }
         using var protectedFiles = new RetainedFileProtection();
         foreach (var witness in journal.VerifiedFiles.IsDefault ? [] : journal.VerifiedFiles)
         {
             token.ThrowIfCancellationRequested();
             if (!Path.IsPathFullyQualified(witness.Path) || !File.Exists(witness.Path)) return DeferForUnverifiedWitness();
+            if (nativeReads.Protects(witness)) continue;
             if (verification?.ProtectsRetainedArchive(witness.Path, witness.Size, witness.StorageSha256) == true) continue;
             try
             {

@@ -119,6 +119,22 @@ try {
     }
     $template = @{Workspace='';Phase='capture';Source=$sourceEvidence[-1].copy;SourceId=[guid]::NewGuid().ToString('D');
         Package=$package;PackageSha256=$packageHash;SevenZip="$repo/7za.exe";Incremental=$true;Iterations=1;Encrypted=$false;Rclone=$rclone}
+    $mixed = $template.Clone()
+    $mixed.Workspace = Join-Path $session 'mixed-retention'
+    $mixed.MixedRetention = $true
+    $mixed.Source = Join-Path $session 'mixed-input'
+    if (!(Test-Path -LiteralPath $mixed.Source)) {
+        $region = Get-ChildItem -LiteralPath $template.Source -Filter '*.mca' -Recurse -File |
+            Where-Object { $_.Directory.Name -eq 'region' -and $_.Length -gt 8192 } |
+            Sort-Object Length | Select-Object -First 1
+        if (!$region) { throw 'Mixed retention needs a populated region in the isolated source copy.' }
+        $regionDirectory = New-Item -ItemType Directory -Path (Join-Path $mixed.Source 'region') -Force
+        Copy-Item -LiteralPath (Join-Path $template.Source 'level.dat') -Destination $mixed.Source
+        Copy-Item -LiteralPath $region.FullName -Destination $regionDirectory.FullName
+    }
+    Fixture $mixed 'mixed-capture' 'mixed-capture-result.json'
+    $mixed.Phase = 'retention-recovery'
+    Fixture $mixed 'mixed-recovery' 'mixed-retention-recovery-result.json'
     $templatePath = Join-Path $session 'crash-template.json'
     Write-Json $template $templatePath
     $cloudAuthority = $template.Clone(); $cloudAuthority.Workspace = Join-Path $session 'cloud-authority'

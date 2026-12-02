@@ -30,6 +30,8 @@ public sealed class PreparedHistoryChainRewrite : IAsyncDisposable
     internal List<FileStream> Reads { get; } = [];
     internal HistoryChainRewriteJournalStore Journals { get; }
     internal ArchiveRestoreVerificationContext? Verification { get; init; }
+    internal NativeRetentionReadSet NativeReads { get; } = new();
+    internal ImmutableArray<HistoryNativeRetentionWitness> NativeWitnesses { get; set; } = [];
     internal bool CommitStarted { get; set; }
     internal bool Disposed { get; private set; }
     internal IDisposable? StorageLease { get; set; }
@@ -39,6 +41,7 @@ public sealed class PreparedHistoryChainRewrite : IAsyncDisposable
     {
         if (Disposed) return;
         Disposed = true;
+        NativeReads.Dispose();
         ReleaseReads();
         try
         {
@@ -108,6 +111,7 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
             if (prepared.CanCommit)
                 foreach (var witness in prepared.VerifiedFiles)
                 {
+                    if (prepared.NativeReads.Protects(witness)) continue;
                     if (prepared.Verification?.ProtectsRetainedArchive(witness.Path, witness.Size, witness.StorageSha256) == true) continue;
                     if (!prepared.Reads.Any(read => StringComparer.OrdinalIgnoreCase.Equals(read.Name, witness.Path)))
                         prepared.Reads.Add(new FileStream(witness.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true));
@@ -340,6 +344,8 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
         var finalRepresentations = graph.Values.ToArray();
         var verifiedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         verifiedPaths.UnionWith(mappings.Values.Select(m => m.Path));
+        var checkedDependencies = new HashSet<RepresentationId>();
+        var nativeWitnesses = new List<HistoryNativeRetentionWitness>();
         foreach (var id in plan.ProtectedVersions)
         {
             var assessment = await engine.AssessVersionAsync(id, finalRepresentations, finalEnvironment,
@@ -348,21 +354,53 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
                 throw new InvalidOperationException("A retained version would lose its Exact local restoration path.");
             foreach (var dependency in HistoryChainRewritePlanner.Closure(assessment.Selected!.RepresentationId, graph))
             {
+                if (!checkedDependencies.Add(dependency)) continue;
+                var rep = graph[dependency];
+                bool native = NativePluginArtifactBackend.IsSupported(rep);
+                string? nativePath = null;
+                if (native)
+                {
+                    var choice = dependency == assessment.Selected.RepresentationId ? assessment
+                        : await engine.AssessVersionAsync(rep.VersionId, finalRepresentations, finalEnvironment,
+                            AssessmentDepth.Deep, MaterializationFidelity.Exact, token, finalVerification).ConfigureAwait(false);
+                    nativePath = choice.Candidates.Single(a => a.RepresentationId == dependency).VerifiedNativeRootPath;
+                    if (nativePath is null || !finalEntries.Any(e => e.RepresentationId == dependency
+                        && e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath
+                        && StringComparer.OrdinalIgnoreCase.Equals(e.Locator.AbsolutePath, nativePath)))
+                        throw new InvalidDataException("The verified Native root has no matching local registration.");
+                    nativeWitnesses.Add(await prepared.NativeReads.BindAsync(rep, history.ConfigId, versions[rep.VersionId].SourceId,
+                        nativePath, verifiedPaths, token).ConfigureAwait(false));
+                }
                 var dependencyAssessment = await engine.AssessVersionAsync(graph[dependency].VersionId, finalRepresentations,
                     finalEnvironment, AssessmentDepth.Deep, MaterializationFidelity.Exact, token, finalVerification).ConfigureAwait(false);
-                verifiedPaths.Add(dependencyAssessment.Candidates.Single(a => a.RepresentationId == dependency).SelectedLocalPath
+                var candidate = dependencyAssessment.Candidates.Single(a => a.RepresentationId == dependency);
+                if (candidate.Readiness != HistoryReadiness.Ready || candidate.Fidelity != MaterializationFidelity.Exact)
+                    throw new InvalidDataException("A retained dependency failed deep verification.");
+                if (native)
+                {
+                    if (!StringComparer.OrdinalIgnoreCase.Equals(nativePath, candidate.VerifiedNativeRootPath))
+                        throw new InvalidDataException("Native verification selected a different local root.");
+                    continue;
+                }
+                verifiedPaths.Add(candidate.SelectedLocalPath
                     ?? throw new InvalidDataException("A verified dependency is no longer local."));
             }
         }
         var witnesses = new List<HistoryRewriteFileWitness>();
         foreach (var path in verifiedPaths)
         {
+            if (await prepared.NativeReads.DigestAsync(path, token).ConfigureAwait(false) is { } nativeDigest)
+            {
+                witnesses.Add(nativeDigest);
+                continue;
+            }
             var held = prepared.Verification is { } verification
                 ? await verification.ReadRetainedArchiveDigestAsync(path, token).ConfigureAwait(false) : null;
             witnesses.Add(held is { } evidence ? new(path, evidence.Length, evidence.Sha256)
                 : new(path, new FileInfo(path).Length, await HistoryChainRewriteJournalStore.HashAsync(path, token).ConfigureAwait(false)));
         }
         prepared.VerifiedFiles = [.. witnesses];
+        prepared.NativeWitnesses = [.. nativeWitnesses];
         prepared.Mappings = [.. mappings.Values];
         prepared.RetiredFiles = [.. deletions];
         if (history.Repository.StorageOwnership is { } ownership && deletions.Count > 0)
@@ -417,7 +455,7 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
         var journal = HistoryTransactionJournal.Prepared(pack.TransactionId, pack.PackId,
             [HistoryLocalStateJournalRecovery.CreateCatalogIntent(prepared.Catalog, plan.Catalog.CatalogRevision)]);
         var rewrite = new HistoryChainRewriteJournal(plan.OperationId, pack.PackId, false, false,
-            prepared.RetiredFiles, prepared.Mappings, prepared.VerifiedFiles, prepared.Journals.BackupRoot, prepared.StorageRootIdentity);
+            prepared.RetiredFiles, prepared.Mappings, prepared.VerifiedFiles, prepared.Journals.BackupRoot, prepared.StorageRootIdentity) { NativeWitnesses = prepared.NativeWitnesses };
         token.ThrowIfCancellationRequested();
         using (await HistoryArchiveStorageOwnership.EnterReferenceMutationAsync(token).ConfigureAwait(false))
             prepared.Journals.Save(rewrite);
@@ -440,7 +478,7 @@ public sealed class HistoryChainRewriteExecutor(HistoryRuntime history, Represen
             prepared.ReleaseReads();
             progress?.Report(new("reclaiming", 0, prepared.RetiredFiles.Length));
             var clean = await prepared.Journals.FinishAsync(rewrite, token, insideMutationGate: true, reclaim: true,
-                prepared.Verification).ConfigureAwait(false);
+                prepared.Verification, prepared.NativeReads).ConfigureAwait(false);
             await history.RefreshLocalStateHealthAsync(CancellationToken.None).ConfigureAwait(false);
             history.ChangeFeed.Publish(history.ConfigId, HistoryChangeKind.TransactionCommitted);
             history.ChangeFeed.Publish(history.ConfigId, HistoryChangeKind.LocalStateChanged);

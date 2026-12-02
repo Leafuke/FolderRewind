@@ -90,7 +90,7 @@ public static class NativeArtifactRetention
         registered.UnionWith(history.CloudJobs.ProtectedRoots());
         registered.UnionWith(history.MergeSessions.ProtectedRepresentations(representations));
         registered.UnionWith(await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false));
-        var roots = new HashSet<ArtifactId>();
+        var roots = HistoryChainRewriteJournalStore.ProtectedNativeRoots(history.Repository.Paths.LocalStateRoot).ToHashSet();
         foreach (var representation in representations.Where(r => registered.Contains(r.RepresentationId) && NativePluginArtifactBackend.IsSupported(r)))
         {
             if (!representation.RepresentationSpecificMetadata.TryGetValue("artifactRootId", out var text) || !Guid.TryParse(text, out var root))

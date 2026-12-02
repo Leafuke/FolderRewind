@@ -13,7 +13,7 @@ public sealed class FileArtifactLedgerStore
     private readonly string _transactionsRoot;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Action<ArtifactTransactionStage>? _observeStage;
-    private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() }
@@ -359,7 +359,13 @@ public sealed class FileArtifactLedgerStore
                 new ArtifactGraphRevision("0"),
                 Array.Empty<ArtifactLedgerEntry>());
         }
-        var document = await ReadJsonAsync<ArtifactLedgerDocument>(_ledgerPath, cancellationToken).ConfigureAwait(false)
+        await using var stream = new FileStream(_ledgerPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, true);
+        return await ReadExistingAsync(stream, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async ValueTask<ArtifactLedgerDocument> ReadExistingAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        var document = JsonSerializer.Deserialize<ArtifactLedgerDocument>(await ArtifactMetadataFile.ReadStreamAsync(stream, 16 * 1024 * 1024, cancellationToken).ConfigureAwait(false), _json)
             ?? throw new InvalidDataException("Artifact Ledger is empty.");
         ArtifactLedgerValidator.Validate(document);
         return document;

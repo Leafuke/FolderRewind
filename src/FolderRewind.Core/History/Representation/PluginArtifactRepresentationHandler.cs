@@ -122,7 +122,10 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
                 context.Depth == AssessmentDepth.Deep
                     ? ReplicaIntegrityObservation.Verified
                     : ReplicaIntegrityObservation.Unknown)],
-            []);
+            [])
+        {
+            VerifiedNativeRootPath = context.Depth == AssessmentDepth.Deep ? probe.NativeRootPath : null
+        };
     }
 
     public async ValueTask MaterializeAsync(
