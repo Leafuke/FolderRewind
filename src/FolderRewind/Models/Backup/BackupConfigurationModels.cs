@@ -253,7 +253,7 @@ namespace FolderRewind.Models
             set
             {
                 var safeValue = value ?? string.Empty;
-                SetProperty(ref _path, safeValue);
+                if (SetProperty(ref _path, safeValue)) OnPropertyChanged(nameof(DefaultCoverImagePath));
                 if (string.IsNullOrEmpty(_displayName)) DisplayName = System.IO.Path.GetFileName(safeValue);
             }
         }
@@ -330,6 +330,9 @@ namespace FolderRewind.Models
                 OnPropertyChanged(nameof(BackupStatusSemantic));
             }
         }
+
+        [JsonIgnore]
+        public string? DefaultCoverImagePath => System.IO.Path.IsPathFullyQualified(Path) ? System.IO.Path.Combine(Path, "icon.png") : null;
 
         public string CoverImagePath { get => _coverImagePath; set => SetProperty(ref _coverImagePath, value ?? string.Empty); }
 

@@ -56,6 +56,7 @@ internal static class FolderCopyPresentation
             {
                 Path = source.Path,
                 DisplayName = source.DisplayName,
+                CoverImagePath = source.CoverImagePath,
                 SourceScope = source.SourceScope,
                 BackupScopeOverride = source.BackupScopeOverride,
                 MinecraftRegionSelection = source.MinecraftRegionSelection

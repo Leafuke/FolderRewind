@@ -24,6 +24,7 @@ internal static class FolderCopyAcceptance
             var source = Path.Combine(root, "source", "Minecraft");
             var parent = Path.Combine(root, "backup");
             var target = Path.Combine(parent, "Minecraft");
+            var cover = Path.Combine(source, "icon.png");
             var note = Path.Combine(source, "options.txt");
             var output = Path.Combine(target, "options.txt");
             var settings = ConfigService.CurrentConfig;
@@ -31,6 +32,8 @@ internal static class FolderCopyAcceptance
             {
                 Directory.CreateDirectory(source);
                 await File.WriteAllTextAsync(note, "first");
+                await File.WriteAllBytesAsync(cover, Convert.FromBase64String(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
                 var config = new BackupConfig { Name = "文件夹副本验证", StorageMode = BackupStorageMode.FolderCopy, DestinationPath = parent };
                 config.SourceFolders.Add(new ManagedFolder { Path = source, DisplayName = "显示名与目录不同" });
                 await BackupSetupCoordinator.CommitAsync([config]);
@@ -45,6 +48,12 @@ internal static class FolderCopyAcceptance
                         "reject existing copy as a source of " + mode);
                 }
                 var alternate = FolderCopyPresentation.NewProjectWithSameSources(config);
+                var customCover = Path.Combine(root, "custom.png");
+                File.Copy(cover, customCover);
+                alternate.SourceFolders.Single().CoverImagePath = customCover;
+                var copy = FolderCopyPresentation.NewProjectWithSameSources(alternate);
+                Check(copy.StorageMode == BackupStorageMode.FolderCopy && copy.SourceFolders.Single().CoverImagePath == customCover,
+                    "same-source copy project inherits explicit cover");
                 alternate.Filters.Blacklist.Add(new PathFilterRule("scratch.bin", PathFilterTarget.File));
                 alternate.SourceFolders[0].SourceScope = new() { Mode = BackupSourceScopeMode.Include, IncludePatterns = { "options.txt" } };
                 var wizard = new ViewModels.BackupSetupViewModel();
@@ -53,6 +62,7 @@ internal static class FolderCopyAcceptance
                 var resumed = new ViewModels.BackupSetupViewModel();
                 resumed.Initialize(null);
                 resumed.Resume();
+                Check(resumed.Draft.SourceFolders.Single().CoverImagePath == customCover, "resumed same-source draft retains explicit cover");
                 Check(resumed.Draft.Filters.Blacklist.Any(r => r.Pattern == "scratch.bin")
                     && resumed.Draft.SourceFolders.Single().SourceScope.IncludePatterns.SequenceEqual(["options.txt"])
                     && resumed.Draft.SourceFolders.Single().SourceScope.Mode == BackupSourceScopeMode.Include, "resumed source boundaries");
@@ -61,6 +71,9 @@ internal static class FolderCopyAcceptance
             {
                 var config = settings.BackupConfigs.Single();
                 Check(config.StorageMode == BackupStorageMode.FolderCopy && config.SourceFolders.Single().CopyFolderName == "Minecraft", "persisted mode");
+                var folder = config.SourceFolders.Single();
+                Check(folder.CoverImagePath == string.Empty && folder.DefaultCoverImagePath == cover && File.Exists(folder.DefaultCoverImagePath),
+                    "saved copy project with no configured cover resolves the source icon");
                 var unchanged = await BackupService.BackupConfigAsync(config);
                 Check(unchanged.Outcome == OperationOutcome.NoChanges && unchanged.CanStopForNoChanges, "unchanged after restart");
                 await File.WriteAllTextAsync(note, "source was updated");

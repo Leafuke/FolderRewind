@@ -29,7 +29,7 @@ public sealed record BackupSetupInputRules(FilterSettings Filters, BackupScopeSe
     PersistedConsistencyIntent ConsistencyIntent, string RequiredPluginId, List<BackupSetupSourceRules> Sources,
     bool? MinecraftRegionBackupEnabled = null);
 public sealed record BackupSetupSourceRules(string Path, string DisplayName, BackupSourceScope Scope,
-    BackupScopeSettings? ScopeOverride, BackupScopeSettings? MinecraftRegionSelection = null);
+    BackupScopeSettings? ScopeOverride, BackupScopeSettings? MinecraftRegionSelection = null, string? CoverImagePath = null);
 
 // Only host-owned choices are persisted. Provider payloads, cloud settings, credentials, and previous readiness are excluded.
 public sealed class BackupSetupDraftSelection

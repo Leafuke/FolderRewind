@@ -334,7 +334,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
             StorageMode = Draft.StorageMode, CopyFolderNames = CaptureCopyFolderNames(Draft),
             InputRules = _preserveInputRules ? new(Draft.Filters, Draft.BackupScope, Draft.ConsistencyIntent, Draft.RequiredPluginId,
                 Draft.SourceFolders.Select(f => new BackupSetupSourceRules(f.Path, f.DisplayName, f.SourceScope,
-                    f.BackupScopeOverride, f.MinecraftRegionSelection)).ToList(), Draft.MinecraftRegionBackupEnabled) : null });
+                    f.BackupScopeOverride, f.MinecraftRegionSelection, f.CoverImagePath)).ToList(), Draft.MinecraftRegionBackupEnabled) : null });
         MessageSeverity = SetupMessageSeverity.Success;
         Message = I18n.GetString("Setup_DraftSavedShort");
         OnPropertyChanged(nameof(HasSavedDraft));
@@ -390,6 +390,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
             {
                 if (!rules.TryGetValue(folder.Path, out var rule)) throw new InvalidDataException(I18n.GetString("Setup_DraftInvalid"));
                 folder.DisplayName = rule.DisplayName;
+                folder.CoverImagePath = rule.CoverImagePath ?? string.Empty;
                 folder.SourceScope = rule.Scope;
                 folder.BackupScopeOverride = minecraft ? null : rule.ScopeOverride;
                 folder.MinecraftRegionSelection = minecraft ? rule.MinecraftRegionSelection : null;

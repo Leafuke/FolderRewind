@@ -18,7 +18,8 @@
                     <FontIcon Glyph="&#xE8B9;" FontSize="24" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                 </Border>
                 <!-- 封面图片 -->
-                <controls:AsyncFileImage DecodeDip="56" SourcePath="{x:Bind Folder.CoverImagePath, Mode=OneWay}" Stretch="UniformToFill"/>
+                <controls:AsyncFileImage DecodeDip="56" SourcePath="{x:Bind Folder.CoverImagePath, Mode=OneWay}"
+                                         FallbackSourcePath="{x:Bind Folder.DefaultCoverImagePath, Mode=OneWay}" Stretch="UniformToFill"/>
             </Grid>
         </Button>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
