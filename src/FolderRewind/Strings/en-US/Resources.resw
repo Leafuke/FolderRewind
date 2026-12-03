@@ -702,7 +702,7 @@
   </data>
   <data name="Terrain_Entry.Content" xml:space="preserve"><value>Merge world terrain</value></data>
   <data name="Terrain_Title.Text" xml:space="preserve"><value>Merge world terrain (experimental)</value></data>
-  <data name="Terrain_Intro.Text" xml:space="preserve"><value>Choose two Java worlds or saves folders. Exit both worlds when reviewing coverage or creating the result.</value></data>
+  <data name="Terrain_Intro.Text" xml:space="preserve"><value>Choose two Java worlds or folders containing saves. Exit both worlds when reviewing coverage or creating the result.</value></data>
   <data name="Terrain_Manage.Content" xml:space="preserve"><value>Manage plugins</value></data>
   <data name="Terrain_Source.Text" xml:space="preserve"><value>Source world</value></data>
   <data name="Terrain_Target.Text" xml:space="preserve"><value>Target base world</value></data>
@@ -723,7 +723,7 @@
   <data name="Terrain_UseSource.Content" xml:space="preserve"><value>Use source</value></data>
   <data name="Terrain_Brush.Content" xml:space="preserve"><value>Use source in overlaps when selecting chunks</value></data>
   <data name="Terrain_Output.Header" xml:space="preserve"><value>Full path for the new world</value></data>
-  <data name="Terrain_OutputHelp.Text" xml:space="preserve"><value>Source terrain replaces the entire chunk column, including underground blocks and points of interest. Ordinary entities, player data, world seed, map IDs and the in-game world name come from the target. Structures crossing a chunk boundary may have seams.</value></data>
+  <data name="Terrain_OutputHelp.Text" xml:space="preserve"><value>Source terrain replaces the entire chunk column, including underground blocks and points of interest. Ordinary entities, player data, world seed, map IDs and the in-game world name come from the target. Open the result in the target game instance with the mods and data packs the source chunks need. Missing content can cause blocks to disappear or prevent the world from loading. Chunk edges may show seams in buildings or terrain.</value></data>
   <data name="Terrain_Preview.Content" xml:space="preserve"><value>Preview changes</value></data>
   <data name="Terrain_Generate.Content" xml:space="preserve"><value>Create new world</value></data>
   <data name="Terrain_Cancel.Content" xml:space="preserve"><value>Cancel</value></data>
@@ -731,7 +731,7 @@
   <data name="Terrain_AbsolutePath" xml:space="preserve"><value>Enter the full path to the folder.</value></data>
   <data name="Terrain_InputChanged" xml:space="preserve"><value>The world's binding, contents or offline guard changed. Load the worlds again.</value></data>
   <data name="Terrain_SelectArea" xml:space="preserve"><value>Select the chunks to merge first.</value></data>
-  <data name="Terrain_Incompatible" xml:space="preserve"><value>This pair cannot generate a world. Both inputs need the same supported data version, Overworld layout and data pack configuration (1.20.4 or 26.1.2).</value></data>
+  <data name="Terrain_Incompatible" xml:space="preserve"><value>Both saves need the same data version supported by map preview and matching Overworld layouts.</value></data>
   <data name="Terrain_Protecting" xml:space="preserve"><value>Checking offline access and the selected chunks…</value></data>
   <data name="Terrain_LockFailed" xml:space="preserve"><value>Could not protect {0}. Exit the world and check that session.lock exists. {1}</value></data>
   <data name="Terrain_Capturing" xml:space="preserve"><value>Capturing selected source files and the complete target base…</value></data>
@@ -8687,7 +8687,7 @@ Effective bounds {1}</value></data>
   <data name="Terrain_ReturnInputs" xml:space="preserve"><value>Return to original maps</value></data>
   <data name="Terrain_ResetChoices.Content" xml:space="preserve"><value>Clear all selections and decisions</value></data>
   <data name="Terrain_Scale" xml:space="preserve"><value>{0} blocks</value></data>
-  <data name="Terrain_UnsupportedWorld" xml:space="preserve"><value>These worlds can be previewed but have an unsupported version, layout or world generation configuration: {0}.</value></data>
+  <data name="Terrain_UnsupportedWorld" xml:space="preserve"><value>Terrain merging is unavailable for these worlds ({0}). Check the save data version and Overworld folder layout.</value></data>
   <data name="Terrain_Previous.Content" xml:space="preserve"><value>Previous</value></data>
   <data name="Terrain_Next.Content" xml:space="preserve"><value>Next</value></data>
   <data name="Terrain_BackToInputs.Content" xml:space="preserve"><value>Return to inputs</value></data>

@@ -702,7 +702,7 @@
   </data>
   <data name="Terrain_Entry.Content" xml:space="preserve"><value>合并存档地形</value></data>
   <data name="Terrain_Title.Text" xml:space="preserve"><value>合并存档地形（实验性）</value></data>
-  <data name="Terrain_Intro.Text" xml:space="preserve"><value>选择两个 Java 版世界或 saves 目录。核对覆盖范围及生成新世界时，请退出这两个世界。</value></data>
+  <data name="Terrain_Intro.Text" xml:space="preserve"><value>分别选择两个 Java 版世界或包含存档的目录。核对覆盖范围及生成新世界时，请退出这两个世界。</value></data>
   <data name="Terrain_Manage.Content" xml:space="preserve"><value>管理插件</value></data>
   <data name="Terrain_Source.Text" xml:space="preserve"><value>源世界</value></data>
   <data name="Terrain_Target.Text" xml:space="preserve"><value>目标底本</value></data>
@@ -723,7 +723,7 @@
   <data name="Terrain_UseSource.Content" xml:space="preserve"><value>采用来源</value></data>
   <data name="Terrain_Brush.Content" xml:space="preserve"><value>点选或框选时，重叠处采用源地形</value></data>
   <data name="Terrain_Output.Header" xml:space="preserve"><value>新世界的完整目录路径</value></data>
-  <data name="Terrain_OutputHelp.Text" xml:space="preserve"><value>采用源地形会替换从地表到地下的整列区块及其兴趣点。普通实体、玩家数据、世界种子、地图编号和游戏内世界名沿用目标底本。跨区块建筑可能产生接缝。</value></data>
+  <data name="Terrain_OutputHelp.Text" xml:space="preserve"><value>采用源地形会替换从地表到地下的整列区块及其兴趣点。普通实体、玩家数据、世界种子、地图编号和游戏内世界名沿用目标底本。请用目标游戏实例打开结果，并确认源区块所需的模组和数据包已安装。缺少这些内容可能导致方块丢失或世界无法加载。跨区块建筑和不同生成设置可能产生接缝。</value></data>
   <data name="Terrain_Preview.Content" xml:space="preserve"><value>核对覆盖范围</value></data>
   <data name="Terrain_Generate.Content" xml:space="preserve"><value>生成新世界</value></data>
   <data name="Terrain_Cancel.Content" xml:space="preserve"><value>取消</value></data>
@@ -731,7 +731,7 @@
   <data name="Terrain_AbsolutePath" xml:space="preserve"><value>请输入文件夹的完整路径。</value></data>
   <data name="Terrain_InputChanged" xml:space="preserve"><value>输入世界的路径、内容或离线保护已变化，请重新读取世界。</value></data>
   <data name="Terrain_SelectArea" xml:space="preserve"><value>请先选择需要合并的区块。</value></data>
-  <data name="Terrain_Incompatible" xml:space="preserve"><value>此组合无法生成新世界。两侧需要相同的受支持数据版本、主世界布局及数据包配置（1.20.4 或 26.1.2）。</value></data>
+  <data name="Terrain_Incompatible" xml:space="preserve"><value>两份存档需要使用地图预览支持的同一数据版本，且主世界目录布局须一致。</value></data>
   <data name="Terrain_Protecting" xml:space="preserve"><value>正在核对两个世界的离线状态和所选区块…</value></data>
   <data name="Terrain_LockFailed" xml:space="preserve"><value>无法保护世界 {0}。请退出该世界并确认 session.lock 已存在。{1}</value></data>
   <data name="Terrain_Capturing" xml:space="preserve"><value>正在固定所选源文件和完整目标底本…</value></data>
@@ -8687,7 +8687,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Terrain_ReturnInputs" xml:space="preserve"><value>返回原始双图</value></data>
   <data name="Terrain_ResetChoices.Content" xml:space="preserve"><value>清除全部选区和决定</value></data>
   <data name="Terrain_Scale" xml:space="preserve"><value>{0} 方块</value></data>
-  <data name="Terrain_UnsupportedWorld" xml:space="preserve"><value>以下世界可预览，但其版本、主世界目录或生成配置超出可写入范围：{0}。</value></data>
+  <data name="Terrain_UnsupportedWorld" xml:space="preserve"><value>无法合并这些世界的地形（{0}）。请检查存档数据版本和主世界目录。</value></data>
   <data name="Terrain_Previous.Content" xml:space="preserve"><value>上一页</value></data>
   <data name="Terrain_Next.Content" xml:space="preserve"><value>下一页</value></data>
   <data name="Terrain_BackToInputs.Content" xml:space="preserve"><value>返回双图</value></data>
