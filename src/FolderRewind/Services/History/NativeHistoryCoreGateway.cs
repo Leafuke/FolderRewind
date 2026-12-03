@@ -44,6 +44,7 @@ public static class NativeHistoryCoreGateway
         IReadOnlyList<LegacyHistoryRecord>? legacy = null;
         foreach (var config in configs)
         {
+            if (config.StorageMode != BackupStorageMode.VersionHistory) continue;
             if (DataMigrationService.IsAwaitingHistory(config))
             { Failed[new HistoryConfigId(config.Id).Value] = I18n.GetString("Migration_AwaitingHistory"); continue; }
             try
@@ -51,9 +52,11 @@ public static class NativeHistoryCoreGateway
                 var runtime = await EnsureReadyAsync(config, configDirectory, legacy, cancellationToken).ConfigureAwait(false);
                 await (await NativeHistoryApplicationService.CreateRestoreServiceAsync(config, cancellationToken).ConfigureAwait(false))
                     .RecoverIncompleteAsync(cancellationToken).ConfigureAwait(false);
+                await ProjectBackupRelocationService.RecoverAsync(config, runtime, cancellationToken).ConfigureAwait(false);
                 await new LegacyTakeoverService(configDirectory, new HistoryConfigId(config.Id))
                     .ResumeAsync(runtime, MigrationSources(config), config.DestinationPath, cancellationToken).ConfigureAwait(false);
                 CloudSyncService.ResumeCloudJobs(config);
+                HistoryMaintenanceService.Initialize(config, runtime);
             }
             catch
             {
@@ -65,6 +68,7 @@ public static class NativeHistoryCoreGateway
 
     public static async Task<HistoryRuntime> EnsureReadableAsync(BackupConfig config, CancellationToken cancellationToken = default)
     {
+        RequireVersionHistory(config);
         var identity = new HistoryConfigId(config.Id);
         var directory = ConfigService.ConfigDirectory;
         var runtime = await Runtimes.GetOrCreateAsync(identity, (_, token) => Task.Run(() =>
@@ -73,8 +77,9 @@ public static class NativeHistoryCoreGateway
             // Reading an existing repository must not trigger legacy takeover or persist a binding.
             var descriptor = HistoryRepositoryDescriptor.Parse(File.ReadAllBytes(paths.DescriptorPath));
             if (descriptor.ConfigId != identity) throw new HistoryIntegrityConflictException("Repository identity differs from configuration.");
-            return new FileHistoryRepository(identity, paths);
+            return new FileHistoryRepository(identity, paths) { StorageOwnership = ProjectArchiveStorage.Ownership };
         }, token), cancellationToken).ConfigureAwait(false);
+        NativeHistoryApplicationService.AttachInteropReplay(config, runtime);
         await Task.Run(() => runtime.RefreshLocalStateHealthAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
         return runtime;
     }
@@ -122,6 +127,8 @@ public static class NativeHistoryCoreGateway
         CancellationToken cancellationToken = default)
     {
         var id = new HistoryConfigId(configId);
+        await HistoryMaintenanceService.StopForConfigAsync(configId, cancellationToken).ConfigureAwait(false);
+        await CloudSyncService.StopOfflineCopiesAsync(configId, cancellationToken).ConfigureAwait(false);
         Failed.TryRemove(id.Value, out _);
         var runtime = await Runtimes.RemoveAsync(id, cancellationToken).ConfigureAwait(false);
         if (runtime is null)
@@ -154,17 +161,6 @@ public static class NativeHistoryCoreGateway
         var runtime = await EnsureReadyAsync(configId, cancellationToken).ConfigureAwait(false);
         return await new HistoryPresentationQueryService(runtime)
             .QueryFileReferencesAsync(sourceId, cancellationToken).ConfigureAwait(false);
-    }
-
-    public static async Task<bool> SetVersionPinByFileAsync(
-        string configId,
-        SourceId sourceId,
-        string fileName,
-        bool pinned,
-        CancellationToken cancellationToken = default)
-    {
-        var entry = await FindVersionByFileAsync(configId, sourceId, fileName, cancellationToken).ConfigureAwait(false);
-        return entry is not null && await SetVersionPinAsync(configId, sourceId, entry.VersionId, pinned, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<bool> SetVersionPinAsync(string configId, SourceId sourceId, VersionId versionId,
@@ -206,24 +202,6 @@ public static class NativeHistoryCoreGateway
             .Timeline.FirstOrDefault(item => item.VersionId == versionId);
     }
 
-    public static async Task<HistoryCommitBatch> CommitBackupAsync(
-        HistoryConfigSnapshot configSnapshot,
-        IEnumerable<SourceCaptureResult> results,
-        BackupInvocationKind kind,
-        DateTimeOffset startedAtUtc,
-        string? comment = null,
-        CancellationToken cancellationToken = default,
-        HistoryCommitIntent intent = HistoryCommitIntent.AdvanceBranch,
-        HistorySafetySnapshotIntent? safetySnapshotIntent = null,
-        bool protect = false)
-    {
-        ArgumentNullException.ThrowIfNull(configSnapshot);
-        ArgumentNullException.ThrowIfNull(results);
-        var runtime = await EnsureReadyAsync(configSnapshot.ConfigId.Value, cancellationToken).ConfigureAwait(false);
-        return await CommitBackupCoreAsync(runtime, configSnapshot, results, kind, startedAtUtc, comment,
-            cancellationToken, intent, safetySnapshotIntent, protect).ConfigureAwait(false);
-    }
-
     // The orchestrator has already recovered this runtime under the configuration gate.
     // Keep the health refresh BEFORE CommitAsync enters its mutation gate: capture may have
     // exposed a new pending journal since preflight. Commit also checks health/local state itself.
@@ -232,20 +210,22 @@ public static class NativeHistoryCoreGateway
         HistoryConfigSnapshot configSnapshot, IEnumerable<SourceCaptureResult> results,
         BackupInvocationKind kind, DateTimeOffset startedAtUtc, string? comment = null,
         CancellationToken cancellationToken = default, HistoryCommitIntent intent = HistoryCommitIntent.AdvanceBranch,
-        HistorySafetySnapshotIntent? safetySnapshotIntent = null, bool protect = false)
+        HistorySafetySnapshotIntent? safetySnapshotIntent = null, bool protect = false,
+        HistoryWorkingStatePreservation? preservation = null, HistoryHandoffCaptureCommit? handoff = null)
     {
         operation.Require(runtime.ConfigId);
         if (runtime.ConfigId != configSnapshot.ConfigId) throw new InvalidOperationException("Backup runtime belongs to another configuration.");
         cancellationToken.ThrowIfCancellationRequested();
         await runtime.RefreshLocalStateHealthAsync(cancellationToken).ConfigureAwait(false);
         return await CommitBackupCoreAsync(runtime, configSnapshot, results, kind, startedAtUtc, comment,
-            cancellationToken, intent, safetySnapshotIntent, protect).ConfigureAwait(false);
+            cancellationToken, intent, safetySnapshotIntent, protect, preservation, handoff).ConfigureAwait(false);
     }
 
     private static async Task<HistoryCommitBatch> CommitBackupCoreAsync(
         HistoryRuntime runtime, HistoryConfigSnapshot configSnapshot, IEnumerable<SourceCaptureResult> results,
         BackupInvocationKind kind, DateTimeOffset startedAtUtc, string? comment, CancellationToken cancellationToken,
-        HistoryCommitIntent intent, HistorySafetySnapshotIntent? safetySnapshotIntent, bool protect)
+        HistoryCommitIntent intent, HistorySafetySnapshotIntent? safetySnapshotIntent, bool protect, HistoryWorkingStatePreservation? preservation,
+        HistoryHandoffCaptureCommit? handoff)
     {
         var workspace = (await runtime.WorkspaceStore.LoadAsync(cancellationToken).ConfigureAwait(false)).Value;
         long revision = workspace?.StateRevision ?? -1;
@@ -265,14 +245,17 @@ public static class NativeHistoryCoreGateway
                 result.Diagnostics, result.ConcurrencyFence?.PolicyTips ?? tips.Select(item => item.UpdateId).ToImmutableArray(), result.BaselineCandidate,
                 result.EffectiveSourceBoundary, result.VersionMetadataCandidates)
                 { ReservedVersionId = result.ReservedVersionId,
-                    CommitParticipant = result.CommitParticipant });
+                    CommitParticipant = result.CommitParticipant, CapturedDirectory = result.CapturedDirectory,
+                    SourceEqualityUnconfirmed = result.SourceEqualityUnconfirmed });
         }
         var committed = await runtime.Commit.CommitAsync(new HistoryCommitRequest(
             configSnapshot,
             new HistoryBackupInvocation(
-                RunId.New(), startedAtUtc, DateTimeOffset.UtcNow, kind, HistoryProvenance.Native("app"), comment ?? string.Empty),
+                intent == HistoryCommitIntent.AdvanceBranch && FolderRewind.Services.KnotLink.MinecraftInteropService.Active.Value is { Kind: "backup" or "backupAll" } work
+                    ? new RunId(work.GuidId) : RunId.New(), startedAtUtc, DateTimeOffset.UtcNow, kind, HistoryProvenance.Native("app"), comment ?? string.Empty),
             workspace,
             normalized,
+            branchCreationIntent: preservation?.Branch,
             intent: intent,
             affectedSourceIds: normalized.Select(item => item.SourceId),
             safetySnapshotIntent: safetySnapshotIntent, protect: protect,
@@ -284,7 +267,7 @@ public static class NativeHistoryCoreGateway
                 var assessment = await restore.AssessVersionAsync(id, MaterializationFidelity.Exact,
                     FolderRewind.History.Representation.AssessmentDepth.Deep, token).ConfigureAwait(false);
                 return assessment.Readiness == HistoryReadiness.Ready && assessment.Selected is not null;
-            } : null), cancellationToken).ConfigureAwait(false);
+            } : null) { WorkingStatePreservation = preservation, HandoffCapture = handoff }, cancellationToken).ConfigureAwait(false);
         foreach (var result in normalized.Where(item => item.BaselineCandidate is not null))
         {
             var version = committed.NewVersions.Single(item => item.SourceId == result.SourceId);
@@ -309,15 +292,6 @@ public static class NativeHistoryCoreGateway
             }
         }
         return committed;
-    }
-
-    public static async Task<SourceCaptureBaseline?> LoadCaptureBaselineAsync(
-        string configId,
-        SourceId sourceId,
-        CancellationToken cancellationToken = default)
-    {
-        var runtime = await EnsureReadyAsync(configId, cancellationToken).ConfigureAwait(false);
-        return await LoadCaptureBaselineCoreAsync(runtime, sourceId, cancellationToken).ConfigureAwait(false);
     }
 
     internal static Task<SourceCaptureBaseline?> LoadCaptureBaselineInsideOperationAsync(
@@ -368,25 +342,34 @@ public static class NativeHistoryCoreGateway
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(config);
+        RequireVersionHistory(config);
         var configId = new HistoryConfigId(config.Id);
+        using var recoveryScope = !Runtimes.TryGet(configId, out _) && NotificationOperationScope.Current is null
+            ? new NotificationOperationScope(new(NotificationTargetKind.History, ConfigId: config.Id), context: new("", "Recovery")) : null;
+        using var recoveryDiagnostics = recoveryScope is not null ? new BusinessOperationDiagnostics("Recovery") : null;
         try
         {
             var runtime = await Runtimes.GetOrCreateAsync(
                 configId,
                 (_, token) => OpenRepositoryAsync(config, configDirectory, legacy, token),
                 cancellationToken).ConfigureAwait(false);
+            NativeHistoryApplicationService.AttachInteropReplay(config, runtime);
             // Cached Runtime instances can acquire a pending journal after initialization.
             // Report readiness now; the caller's config-operation recovery entry owns repair.
             await runtime.RefreshLocalStateHealthAsync(cancellationToken).ConfigureAwait(false);
+            HistoryMaintenanceService.Attach(config, runtime);
             Failed.TryRemove(configId.Value, out _);
+            recoveryDiagnostics?.Complete("Ready", detail: "config=" + config.Id);
             return runtime;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            recoveryDiagnostics?.Complete("Canceled");
             throw;
         }
         catch (Exception ex)
         {
+            recoveryDiagnostics?.Complete("Failed", LogLevel.Error, "failureStage=initialization");
             Failed[configId.Value] = ex.Message;
             LogService.LogError(
                 $"Failed to initialize History Workspace for config '{configId.Value}': {ex.Message}",
@@ -421,6 +404,7 @@ public static class NativeHistoryCoreGateway
                     throw new InvalidOperationException(migration.Diagnostic);
                 }
                 migration.Repository.CloudAdmissionExpected = config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0;
+                migration.Repository.StorageOwnership = ProjectArchiveStorage.Ownership;
                 return migration.Repository;
             }
         }
@@ -431,7 +415,14 @@ public static class NativeHistoryCoreGateway
         if (!binding.IsReady || binding.Repository is null)
             throw new HistoryRepositoryBindingException(binding.Status, binding.Diagnostic);
         binding.Repository.CloudAdmissionExpected = config.Cloud.Enabled && config.Cloud.WritableEvidence.Length != 0;
+        binding.Repository.StorageOwnership = ProjectArchiveStorage.Ownership;
         return binding.Repository;
+    }
+
+    private static void RequireVersionHistory(BackupConfig config)
+    {
+        if (config.StorageMode != BackupStorageMode.VersionHistory)
+            throw new InvalidOperationException(I18n.GetString("FolderCopy_HistoryUnavailable"));
     }
 
     internal static LegacyMigrationSourceSnapshot[] MigrationSources(BackupConfig config)

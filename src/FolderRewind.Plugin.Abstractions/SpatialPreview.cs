@@ -13,9 +13,21 @@ public interface ISpatialPreviewCapability : IPluginCapability
     ValueTask CloseAsync(SpatialPreviewSource source, PluginInvocationContext context) => ValueTask.CompletedTask;
 }
 
-/// <summary>Generation identifies a browsing snapshot, not an atomic filesystem snapshot. Refresh starts a new generation.</summary>
-public sealed record SpatialPreviewSource(ConfigSnapshot Config, FolderSnapshot Folder, Guid Generation)
+/// <summary>Required for spatial preview providers from API 3.18. Updates are light-weight and never perform source I/O.</summary>
+public interface ISpatialPreviewDemandCapability : ISpatialPreviewCapability
 {
+    ValueTask UpdateDemandAsync(SpatialPreviewDemand demand, PluginInvocationContext context);
+}
+
+/// <summary>A complete, priority-ordered replacement for one view's demand. Empty Tiles releases the view.</summary>
+public sealed record SpatialPreviewDemand(SpatialPreviewSource Source, Guid ViewId, long Revision,
+    IReadOnlyList<SpatialPreviewTileRequest> Tiles);
+
+/// <summary>Generation identifies a browsing snapshot, not an atomic filesystem snapshot. Refresh starts a new generation.</summary>
+public sealed record SpatialPreviewSource(ConfigSnapshot? Config, FolderSnapshot Folder, Guid Generation)
+{
+    public ConfigKindRef? StandaloneKind { get; init; }
+    public ConfigKindRef Kind => Config?.Kind ?? StandaloneKind ?? throw new InvalidOperationException("Missing spatial preview provider.");
     public bool IsPartial { get; init; }
     public SpatialFixedInput? FixedInput { get; init; }
     public string? WorldId { get; init; }
@@ -63,12 +75,15 @@ public sealed record SpatialPreviewTarget(string Id, LocalizedText Group, Locali
 public sealed record SpatialPreviewNavigation(IReadOnlyList<SpatialPreviewTarget> Targets, string? DefaultTargetId)
 {
     public string? QuickTargetId { get; init; }
+    public IReadOnlyList<PluginDiagnostic> Diagnostics { get; init; } = [];
 }
 
 /// <summary>Square world tile: origin and units-per-pixel are in provider coordinates. PixelSize is 256.</summary>
 public sealed record SpatialPreviewTileRequest(SpatialPreviewSource Source, string LayerId,
     double OriginX, double OriginY, double UnitsPerPixel, int? MaximumHeight)
 {
+    public Guid ViewId { get; init; }
+    public long DemandRevision { get; init; }
     public string? ViewModeId { get; init; }
     public bool ShowStatusOverlay { get; init; }
 }
@@ -87,3 +102,11 @@ public sealed record SpatialPreviewPointRequest(SpatialPreviewSource Source, str
 }
 public sealed record SpatialPreviewPoint(IReadOnlyList<FolderMetadataField> Fields,
     IReadOnlyList<PluginDiagnostic> Diagnostics);
+
+/// <summary>Opt-in standalone tools for browsing a live folder and comparing two Host-owned fixed inputs.</summary>
+public interface IStandaloneSpatialInspector : IFixedSpatialPreviewCapability
+{
+    ValueTask<FolderMetadataResult> InspectFolderAsync(string worldRoot, PluginInvocationContext context);
+    ValueTask<StoppedSourceProtectionResult> ProtectComparisonInputAsync(string worldRoot, PluginInvocationContext context);
+    IReadOnlyList<string> ExcludedRuntimeFiles { get; }
+}

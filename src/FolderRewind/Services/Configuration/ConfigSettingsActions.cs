@@ -17,12 +17,11 @@ using Microsoft.UI.Xaml.Automation;
 
 namespace FolderRewind.Services;
 
-internal enum ConfigSettingsAction { Browse, OpenDestination, OpenConfigFolder, OpenConfigFile, SaveAsTemplate, BrowseCloudExecutable, BrowseCloudWorkingDirectory, OpenCloudSync, CleanNow, CleanupReport }
+internal enum ConfigSettingsAction { Browse, OpenDestination, OpenConfigFolder, OpenConfigFile, SaveAsTemplate, CleanNow, CleanupReport, InspectBackupRoot, MoveBackupRoot }
 
 internal interface IConfigSettingsActions
 {
     Task ExecuteAsync(ConfigSettingsAction action, CancellationToken token);
-    Task<bool> ConfirmDeleteAsync(CancellationToken token);
 }
 
 internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewModel, Func<XamlRoot?> root) : IConfigSettingsActions
@@ -37,10 +36,6 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
         _token = token;
         await ExecuteCoreAsync(action);
     }
-    public Task<bool> ConfirmDeleteAsync(CancellationToken token)
-        => AppDialogService.Default.ConfirmAsync(I18n.GetString("ConfigSettingsDialog_DeleteConfirmTitle"),
-            I18n.GetString("ConfigSettingsDialog_DeleteConfirmContent"), I18n.GetString("Common_Delete"), XamlRoot,
-            isDestructive: true, cancellationToken: token);
     private Task ExecuteCoreAsync(ConfigSettingsAction action) => action switch
     {
         ConfigSettingsAction.Browse => BrowseAsync(),
@@ -48,13 +43,47 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
         ConfigSettingsAction.OpenConfigFolder => OpenConfigFolderAsync(),
         ConfigSettingsAction.OpenConfigFile => OpenConfigFileAsync(),
         ConfigSettingsAction.SaveAsTemplate => SaveAsTemplateAsync(),
-        ConfigSettingsAction.BrowseCloudExecutable => BrowseCloudExecutableAsync(),
-        ConfigSettingsAction.BrowseCloudWorkingDirectory => BrowseCloudWorkingDirectoryAsync(),
-        ConfigSettingsAction.OpenCloudSync => OpenCloudSyncAsync(),
         ConfigSettingsAction.CleanNow => OpenCleanupAsync(false),
         ConfigSettingsAction.CleanupReport => OpenCleanupAsync(true),
+        ConfigSettingsAction.InspectBackupRoot => InspectBackupRootAsync(),
+        ConfigSettingsAction.MoveBackupRoot => MoveBackupRootAsync(),
         _ => Task.CompletedTask
     };
+    private async Task InspectBackupRootAsync()
+    {
+        var project = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == Config.Id);
+        var items = await ProjectArchiveStorage.InspectAsync(project, _token);
+        var lines = items.Select(item =>
+            I18n.Format("BackupStorage_InspectionSource", item.Project, item.Source, item.ArchiveSlot, item.MetadataSlot,
+                item.Versions?.ToString() ?? I18n.GetString("BackupStorage_InspectionUnknown"))
+            + Environment.NewLine + (item.OwnershipUnknown ? I18n.GetString("BackupStorage_OwnershipUnavailable")
+                : item.Conflict is { } conflict ? I18n.Format("BackupStorage_InspectionConflict", conflict) : I18n.GetString("BackupStorage_InspectionClear")));
+        await AppDialogService.Default.ShowMessageAsync(I18n.GetString("BackupStorage_Inspect.Content"),
+            items.Count == 0 ? I18n.GetString("BackupStorage_InspectionUnknown") : string.Join(Environment.NewLine + Environment.NewLine, lines),
+            XamlRoot, cancellationToken: _token);
+    }
+
+    private async Task MoveBackupRootAsync()
+    {
+        if (ViewModel.HasUnsavedChanges)
+        {
+            await AppDialogService.Default.ShowMessageAsync(I18n.GetString("BackupStorage_Move.Content"),
+                I18n.GetString("BackupStorage_MoveSaveEdits"), XamlRoot, cancellationToken: _token);
+            return;
+        }
+        var project = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == Config.Id);
+        var parent = await MainWindowService.PickFolderPathAsync("FolderRewind.ConfigSettings.MoveBackupRoot",
+            MainWindowService.SuggestedPickerLocation.ComputerFolder);
+        if (string.IsNullOrWhiteSpace(parent)) return;
+        var destination = History.Storage.ProjectBackupRootReservation.NormalizeRoot(parent);
+        if (!await AppDialogService.Default.ConfirmAsync(I18n.GetString("BackupStorage_Move.Content"),
+            I18n.Format("BackupStorage_MoveConfirmation", project.DestinationPath, destination),
+            I18n.GetString("BackupStorage_Move.Content"), XamlRoot, cancellationToken: _token)) return;
+        var installed = await ProjectBackupRelocationService.MoveAsync(project, parent, _token);
+        ViewModel.BeginDraft(project.Id);
+        await AppDialogService.Default.ShowMessageAsync(I18n.GetString("BackupStorage_Move.Content"),
+            I18n.Format("BackupStorage_MoveComplete", installed), XamlRoot, cancellationToken: _token);
+    }
     private async Task OpenCleanupAsync(bool reportOnly)
     {
         var dialog = new HistoryCleanupDialog(ViewModel, reportOnly);
@@ -64,7 +93,6 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
     private async Task BrowseAsync()
     {
         var folderPath = await MainWindowService.PickFolderPathAsync(
-            string.Empty,
             "FolderRewind.ConfigSettings.Destination",
             MainWindowService.SuggestedPickerLocation.ComputerFolder);
         if (string.IsNullOrWhiteSpace(folderPath))
@@ -166,41 +194,5 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
                 MainWindowService.GetXamlRoot() ?? XamlRoot, cancellationToken: _token);
         }
 
-    }
-    private async Task BrowseCloudExecutableAsync()
-    {
-        var filePath = await MainWindowService.PickFilePathAsync(
-            string.Empty,
-            "FolderRewind.ConfigSettings.CloudExecutable",
-            new[] { ".exe", ".cmd", ".bat", ".ps1" },
-            MainWindowService.SuggestedPickerLocation.ComputerFolder);
-        if (string.IsNullOrWhiteSpace(filePath)) return;
-
-        _token.ThrowIfCancellationRequested();
-        ViewModel.CloudExecutablePathText = filePath;
-        ViewModel.RefreshCloudUi();
-    }
-    private async Task BrowseCloudWorkingDirectoryAsync()
-    {
-        var folderPath = await MainWindowService.PickFolderPathAsync(
-            string.Empty,
-            "FolderRewind.ConfigSettings.CloudWorkingDirectory",
-            MainWindowService.SuggestedPickerLocation.ComputerFolder);
-        if (string.IsNullOrWhiteSpace(folderPath)) return;
-
-        _token.ThrowIfCancellationRequested();
-        ViewModel.CloudWorkingDirectoryText = folderPath;
-        ViewModel.RefreshCloudUi();
-    }
-    private async Task OpenCloudSyncAsync()
-    {
-
-        var dialog = new ConfigCloudSyncDialog(Config)
-        {
-            XamlRoot = MainWindowService.GetXamlRoot() ?? XamlRoot
-        };
-
-        await AppDialogService.Default.ShowCustomAsync(dialog, XamlRoot, _token);
-        ViewModel.RefreshCloudUi();
     }
 }

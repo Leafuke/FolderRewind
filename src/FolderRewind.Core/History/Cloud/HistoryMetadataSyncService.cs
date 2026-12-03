@@ -15,20 +15,23 @@ public sealed class HistoryMetadataSyncService
 {
     private readonly HistoryRuntime _history;
     private readonly IHistoryMetadataTransport _transport;
-    private readonly IHistoryLegacyCloudBridge? _legacyBridge;
     private readonly HistoryPackCodec _codec = new();
 
     public HistoryMetadataSyncService(
         HistoryRuntime history,
-        IHistoryMetadataTransport transport,
-        IHistoryLegacyCloudBridge? legacyBridge = null)
+        IHistoryMetadataTransport transport)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
-        _legacyBridge = legacyBridge;
     }
 
-    public async Task<HistoryMetadataSyncResult> SyncAsync(CancellationToken cancellationToken = default)
+    public Task<HistoryMetadataSyncResult> SyncAsync(CancellationToken cancellationToken = default)
+        => SyncCoreAsync(allowCreation: true, cancellationToken);
+
+    public Task<HistoryMetadataSyncResult> SyncExistingAsync(CancellationToken cancellationToken = default)
+        => SyncCoreAsync(allowCreation: false, cancellationToken);
+
+    private async Task<HistoryMetadataSyncResult> SyncCoreAsync(bool allowCreation, CancellationToken cancellationToken)
     {
         int downloaded = 0;
         int uploaded = 0;
@@ -36,15 +39,8 @@ public sealed class HistoryMetadataSyncService
         {
             var descriptor = await _transport.ReadDescriptorAsync(_history.ConfigId, cancellationToken)
                 .ConfigureAwait(false);
-            if (descriptor is null)
+            if (descriptor is null && allowCreation)
             {
-                var localPacks = await _history.Repository.ReadAllPacksAsync(cancellationToken).ConfigureAwait(false);
-                if (localPacks.Count == 0
-                    && _legacyBridge is not null
-                    && await _transport.LegacyHistoryExistsAsync(_history.ConfigId, cancellationToken).ConfigureAwait(false))
-                {
-                    _ = await _legacyBridge.TryBridgeAsync(cancellationToken).ConfigureAwait(false);
-                }
                 var canonical = HistoryRepositoryDescriptor.Create(_history.ConfigId).ToCanonicalBytes();
                 await _transport.CreateDescriptorOnceAsync(_history.ConfigId, canonical, cancellationToken)
                     .ConfigureAwait(false);
@@ -52,7 +48,8 @@ public sealed class HistoryMetadataSyncService
                     .ConfigureAwait(false);
             }
             if (descriptor is null)
-                return Result(HistoryMetadataSyncStatus.Failed, downloaded, uploaded, "Remote descriptor creation was not observable.");
+                return Result(HistoryMetadataSyncStatus.RemoteRepositoryIncomplete, downloaded, uploaded,
+                    "[cloud.publication-descriptor-missing] Remote history descriptor is missing.");
             var remoteDescriptor = HistoryRepositoryDescriptor.Parse(descriptor);
             if (remoteDescriptor.ConfigId != _history.ConfigId
                 || !descriptor.AsSpan().SequenceEqual(HistoryRepositoryDescriptor.Create(_history.ConfigId).ToCanonicalBytes()))
@@ -166,7 +163,10 @@ public sealed class HistoryMetadataSyncService
         var decodedIncoming = new List<HistoryPackReadResult>();
         foreach (var packId in remote.Where(id => !local.Contains(id)).OrderBy(id => id.ToString(), StringComparer.Ordinal))
         {
-            var bytes = await _transport.DownloadPackAsync(_history.ConfigId, packId, cancellationToken).ConfigureAwait(false);
+            byte[] bytes;
+            try { bytes = await _transport.DownloadPackAsync(_history.ConfigId, packId, cancellationToken).ConfigureAwait(false); }
+            catch (FileNotFoundException)
+            { return new(HistoryMetadataSyncStatus.RemoteRepositoryIncomplete, 0, "A listed remote Pack is unavailable."); }
             HistoryPackReadResult decoded;
             try
             {
@@ -218,35 +218,4 @@ public sealed class HistoryMetadataSyncService
         => new(status, downloaded, uploaded, [], [], diagnostic);
 
     private sealed record PullResult(HistoryMetadataSyncStatus Status, int Downloaded, string Diagnostic);
-}
-
-public sealed class HistoryCloudSyncCoordinator
-{
-    private readonly Func<CancellationToken, Task<HistoryMetadataSyncResult>> _sync;
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private int _pending;
-
-    public HistoryCloudSyncCoordinator(Func<CancellationToken, Task<HistoryMetadataSyncResult>> sync)
-        => _sync = sync ?? throw new ArgumentNullException(nameof(sync));
-
-    public async Task<HistoryMetadataSyncResult> RequestSyncAsync(CancellationToken cancellationToken = default)
-    {
-        Interlocked.Exchange(ref _pending, 1);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            HistoryMetadataSyncResult? result = null;
-            do
-            {
-                Interlocked.Exchange(ref _pending, 0);
-                result = await _sync(cancellationToken).ConfigureAwait(false);
-            }
-            while (Interlocked.CompareExchange(ref _pending, 0, 0) != 0);
-            return result!;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
 }

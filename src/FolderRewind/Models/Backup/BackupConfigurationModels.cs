@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 
 namespace FolderRewind.Models
 {
+    public enum BackupStorageMode { VersionHistory = 0, FolderCopy = 1 }
 
     /// <summary>
     /// 单个备份配置/任务组 (融合了 MineBackup 的 Config 和 SpecialConfig)
@@ -25,6 +26,7 @@ namespace FolderRewind.Models
         private string _id = Guid.NewGuid().ToString();
         private string _name = I18n.Format("Config_DefaultBackupName");
         private string _destinationPath = "";
+        private BackupStorageMode _storageMode;
         private string _iconGlyph = "\uE8B7"; // 默认文件夹图标
         private string _summaryText = I18n.Format("BackupConfig_DefaultSummary");
         private bool _isEncrypted = false; // 是否为加密配置
@@ -41,6 +43,8 @@ namespace FolderRewind.Models
         public string Id { get => _id; set => SetProperty(ref _id, value); }
         public string Name { get => _name; set => SetProperty(ref _name, value); }
         public string DestinationPath { get => _destinationPath; set => SetProperty(ref _destinationPath, value); }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public BackupStorageMode StorageMode { get => _storageMode; set => SetProperty(ref _storageMode, value); }
         public string ConfigRevision
         {
             get => _configRevision;
@@ -48,6 +52,9 @@ namespace FolderRewind.Models
                 ? Guid.NewGuid().ToString("N")
                 : value.Trim());
         }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CloudAdoptionPermissionId { get; set; }
 
         /// <summary>v3 配置身份；显示名称不得作为持久化身份使用。</summary>
         public ConfigKindReference Kind
@@ -126,6 +133,22 @@ namespace FolderRewind.Models
         private BackupScopeSettings _BackupScope = new();
         public BackupScopeSettings BackupScope { get => _BackupScope; set => SetProperty(ref _BackupScope, value); }
 
+        private bool? _minecraftRegionBackupEnabled;
+        // A missing value in an older Minecraft project is the migration marker.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? MinecraftRegionBackupEnabled
+        {
+            get => _minecraftRegionBackupEnabled;
+            set => SetProperty(ref _minecraftRegionBackupEnabled, value);
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DateTimeOffset? MinecraftRegionSelectionResetUtc { get; set; }
+
+        // An empty scope represents an explicit full-scope operation.
+        [JsonIgnore]
+        internal BackupScopeSettings? OperationBackupScopeOverride { get; set; }
+
         // 云上传设置（通过外部工具执行）
         public CloudSettings Cloud { get; set; } = new();
 
@@ -183,21 +206,22 @@ namespace FolderRewind.Models
         private string _id = Guid.NewGuid().ToString();
         private string _path = "";
         private string _displayName = "";
+        private string? _copyFolderName;
         private string _description = "";
-        private string _statusText;
+        private string? _statusText;
         private string _lastBackupTime;
         private bool _isFavorite;
         private string _coverImagePath = ""; // 对应封面图片路径
         private BackupSourceScope _sourceScope = new();
         private BackupScopeSettings? _backupScopeOverride;
+        private BackupScopeSettings? _minecraftRegionSelection;
 
-        public ManagedFolder() : this(I18n.Format("FolderManager_Status"), I18n.Format("FolderManager_NeverBackedUp"))
+        public ManagedFolder() : this(I18n.Format("FolderManager_NeverBackedUp"))
         {
         }
 
-        internal ManagedFolder(string statusText, string lastBackupTime)
+        internal ManagedFolder(string lastBackupTime)
         {
-            _statusText = statusText;
             _lastBackupTime = lastBackupTime;
         }
 
@@ -207,6 +231,13 @@ namespace FolderRewind.Models
         {
             get => _backupScopeOverride;
             set => SetProperty(ref _backupScopeOverride, value);
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BackupScopeSettings? MinecraftRegionSelection
+        {
+            get => _minecraftRegionSelection;
+            set => SetProperty(ref _minecraftRegionSelection, value);
         }
 
         // 核心路径
@@ -222,12 +253,16 @@ namespace FolderRewind.Models
             set
             {
                 var safeValue = value ?? string.Empty;
-                SetProperty(ref _path, safeValue);
+                if (SetProperty(ref _path, safeValue)) OnPropertyChanged(nameof(DefaultCoverImagePath));
                 if (string.IsNullOrEmpty(_displayName)) DisplayName = System.IO.Path.GetFileName(safeValue);
             }
         }
 
         public string DisplayName { get => _displayName; set => SetProperty(ref _displayName, value ?? string.Empty); }
+
+        // 副本槽位在创建时固定，来源显示名或物理路径变更不应搬动已有副本。
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CopyFolderName { get => _copyFolderName; set => SetProperty(ref _copyFolderName, value); }
 
         public string Description { get => _description; set => SetProperty(ref _description, value ?? string.Empty); }
 
@@ -241,6 +276,7 @@ namespace FolderRewind.Models
                 if (SetProperty(ref _lastBackupTime, value ?? string.Empty))
                 {
                     OnPropertyChanged(nameof(LastBackupTimeDisplay));
+                    OnPropertyChanged(nameof(BackupStatusText));
                 }
             }
         }
@@ -249,11 +285,54 @@ namespace FolderRewind.Models
         public string LastBackupTimeDisplay =>
             UserDisplayFormatter.PersistedLocalDateTime(LastBackupTime, "yyyy/MM/dd HH:mm");
 
+        private SourceBackupReceipt? _lastResult;
+        [JsonIgnore] internal SourceBackupReceipt? LastResult
+        {
+            get => _lastResult;
+            set
+            {
+                if (!SetProperty(ref _lastResult, value)) return;
+                OnPropertyChanged(nameof(BackupStatusText));
+                OnPropertyChanged(nameof(BackupStatusSemantic));
+                OnPropertyChanged(nameof(SourceMissing));
+            }
+        }
+        [JsonIgnore] public bool SourceMissing => LastResult is { Outcome: "Missing" } receipt
+            && (receipt.SourcePath is null || string.Equals(receipt.SourcePath, Path, StringComparison.OrdinalIgnoreCase));
+        [JsonIgnore] public string BackupStatusText => string.IsNullOrWhiteSpace(_statusText)
+            ? UserDisplayFormatter.SourceBackupSummary(LastResult?.Outcome, LastResult?.Finished, LastBackupTime, I18n.GetString)
+            : _statusText;
+
+        [JsonIgnore] public SemanticStatus BackupStatusSemantic => string.IsNullOrWhiteSpace(_statusText)
+            ? LastResult?.Outcome switch
+            {
+                "Failed" or "Missing" => SemanticStatus.Error,
+                "Warning" => SemanticStatus.Warning,
+                _ => SemanticStatus.Neutral
+            }
+            : ExecutionStatus;
+
         private SemanticStatus _executionStatus = SemanticStatus.Neutral;
-        [JsonIgnore] public SemanticStatus ExecutionStatus { get => _executionStatus; set => SetProperty(ref _executionStatus, value); }
+        [JsonIgnore] public SemanticStatus ExecutionStatus
+        {
+            get => _executionStatus;
+            set { if (SetProperty(ref _executionStatus, value)) OnPropertyChanged(nameof(BackupStatusSemantic)); }
+        }
 
         [JsonIgnore]
-        public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value ?? string.Empty); }
+        public string StatusText
+        {
+            get => _statusText ?? I18n.Format("FolderManager_Status");
+            set
+            {
+                if (!SetProperty(ref _statusText, value ?? string.Empty)) return;
+                OnPropertyChanged(nameof(BackupStatusText));
+                OnPropertyChanged(nameof(BackupStatusSemantic));
+            }
+        }
+
+        [JsonIgnore]
+        public string? DefaultCoverImagePath => System.IO.Path.IsPathFullyQualified(Path) ? System.IO.Path.Combine(Path, "icon.png") : null;
 
         public string CoverImagePath { get => _coverImagePath; set => SetProperty(ref _coverImagePath, value ?? string.Empty); }
 

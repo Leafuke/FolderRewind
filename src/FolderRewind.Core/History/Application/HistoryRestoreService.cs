@@ -28,9 +28,16 @@ public sealed partial class HistoryRestoreService
     private readonly Func<CancellationToken, ValueTask<IAsyncDisposable>>? _finalGuard;
     internal Func<Services.NativeHistoryConfigurationOperationGate.Lease, CancellationToken, ValueTask<IAsyncDisposable>>? FinalGuardInsideOperation { get; init; }
     internal Func<SourceVersion, CancellationToken, Task>? ValidateVersionTarget { get; init; }
+    internal Func<CancellationToken, Task>? BeforeDestinationMutation { get; init; }
+    internal Func<CancellationToken, Task>? BeforeImmediateRollback { get; init; }
+    internal Func<IReadOnlyList<HistoryRestoreSourceBinding>, HistoryRestoreTargetAdmission?>? AdmitDestination { get; init; }
+    internal HistoryStoppedRestoreRequirement? StoppedSource { get; init; }
+    internal Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? AcquireStoppedReplay { get; init; }
+    internal (VersionId Version, RepresentationId Representation)? ConfirmedRepresentation { get; init; }
     internal ArchiveRestoreVerificationContext? VerificationContext { get; set; }
     internal bool UseTargetVolumeWorkspaces { get; init; }
     internal bool AllowDirectorySwap { get; init; } = true;
+    internal bool PublishNewSourceDirectory { get; init; }
     internal bool HoldCurrentReadProtection { get; set; }
     internal Action? ValidateCurrentInputs { get; set; }
     internal IReadOnlySet<SourceId> UnchangedTargetSources { get; set; } = new HashSet<SourceId>();
@@ -73,7 +80,7 @@ public sealed partial class HistoryRestoreService
     {
         operation.Require(_history.ConfigId);
         if (ReferenceEquals(_recoveredOperation, operation)) return;
-        await _history.RecoverInsideOperationAsync(operation, _mutation, cancellationToken, RecoverNativeInsideOperation).ConfigureAwait(false);
+        await _history.RecoverInsideOperationAsync(operation, _mutation, cancellationToken, RecoverNativeInsideOperation, AcquireStoppedReplay).ConfigureAwait(false);
         _recoveredOperation = operation;
     }
 
@@ -113,7 +120,7 @@ public sealed partial class HistoryRestoreService
         using var ownedPreparation = PreparationSession is null ? TryCreatePreparationSession(mappedSources, expectedWorkspace, out preparationError) : null;
         if (preparationError is not null) return Blocked(preparationError);
         var session = PreparationSession ?? ownedPreparation;
-        using var currentInputs = RequiresCurrentInput ? EnterCurrentInputScope(mappedSources) : null;
+        using var currentInputs = RequiresCurrentInput ? EnterCurrentInputScope() : null;
         try
         {
             var chosen = new List<(SourceVersion Version, HistoryRestoreSourceBinding Binding, HistoryRestoreApplyMode Mode)>();
@@ -126,6 +133,8 @@ public sealed partial class HistoryRestoreService
                 var effectiveMode = version.CaptureScope == CaptureScope.PartialSource ? HistoryRestoreApplyMode.Overwrite : requestedMode;
                 chosen.Add((version, binding, effectiveMode));
             }
+            foreach (var (version, binding, _) in chosen)
+                currentInputs?.Protect(BindRestoreSource(version, binding, session));
             await ReservePreparationSpaceAsync(chosen.Select(s => (s.Version, s.Binding, RequiredFidelity(s.Mode))), session, cancellationToken).ConfigureAwait(false);
             foreach (var (version, binding, effectiveMode) in chosen)
             {
@@ -200,9 +209,10 @@ public sealed partial class HistoryRestoreService
         using var ownedPreparation = PreparationSession is null ? TryCreatePreparationSession([source], expectedWorkspace, out preparationError) : null;
         if (preparationError is not null) return Blocked(preparationError);
         var session = PreparationSession ?? ownedPreparation;
-        using var currentInputs = RequiresCurrentInput && ReusablePreparation is null ? EnterCurrentInputScope([source]) : null;
+        using var currentInputs = RequiresCurrentInput && ReusablePreparation is null ? EnterCurrentInputScope() : null;
         try
         {
+            currentInputs?.Protect(BindRestoreSource(version, source, session));
             var effectiveMode = version.CaptureScope == CaptureScope.PartialSource
                 ? HistoryRestoreApplyMode.Overwrite : requestedMode;
             var boundSource = session?.BindSource(source) ?? source;
@@ -255,12 +265,6 @@ public sealed partial class HistoryRestoreService
         }
     }
 
-    internal async Task<HistoryWorkingStateComparison> CompareReadOnlyAsync(SourceVersion version, HistoryRestoreSourceBinding binding, CancellationToken token)
-    {
-        using var evidence = await CompareReadOnlyWithEvidenceAsync(version, binding, token).ConfigureAwait(false);
-        return evidence.Comparison;
-    }
-
     internal async Task<HistoryWorkingStateEvidence> CompareReadOnlyWithEvidenceAsync(SourceVersion version, HistoryRestoreSourceBinding binding, CancellationToken token)
     {
         var graph = await _history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
@@ -283,6 +287,11 @@ public sealed partial class HistoryRestoreService
         }
     }
 
+    private static HistoryRestoreSourceBinding BindRestoreSource(SourceVersion version,
+        HistoryRestoreSourceBinding source, HistoryRestorePreparationSession? session)
+        // Current-input protection and plugin preparation must use the same historical boundary and physical target.
+        => (session?.BindSource(source) ?? source) with { EffectiveSourceBoundary = version.EffectiveSourceBoundary };
+
     internal async Task<PreparedRestoreSource> PrepareSourceAsync(
         SourceVersion version,
         HistoryRestoreSourceBinding source,
@@ -292,10 +301,11 @@ public sealed partial class HistoryRestoreService
         HistoryRestorePreparationSession? session = null)
     {
         using var phase = Services.HistoryOperationDiagnostics.Current?.Measure("prepare-source");
-        source = session?.BindSource(source) ?? source;
+        source = BindRestoreSource(version, source, session);
         if (applyMode == HistoryRestoreApplyMode.Clean)
             LegacyRecoveryPolicy.RequireKnownBoundary(version);
         var (allRepresentations, environment) = await GetPreparationInputsAsync(cancellationToken).ConfigureAwait(false);
+        allRepresentations = ReviewedRepresentations(version.VersionId, allRepresentations);
         bool inlineNative = session is not null && _representations.CanPrepareNativeInline(version, allRepresentations);
         var assessment = await _representations.AssessVersionAsync(
             version.VersionId,
@@ -307,6 +317,9 @@ public sealed partial class HistoryRestoreService
         if (assessment.Readiness != HistoryReadiness.Ready || assessment.Selected is null)
             throw new InvalidOperationException(HistoryQuickRestoreResolver.AssessmentDiagnostic(assessment,
                 $"Version {version.VersionId} is not Ready with {requiredFidelity} fidelity."));
+        if (ConfirmedRepresentation is { } reviewed && reviewed.Version == version.VersionId
+            && assessment.Selected.RepresentationId != reviewed.Representation)
+            throw new InvalidDataException("The prepared representation differs from the approved handoff receipt.");
 
         var staging = session?.CreateStaging(source.SourceId) ?? Path.Combine(
             _history.Repository.Paths.TransactionsRoot,
@@ -338,7 +351,7 @@ public sealed partial class HistoryRestoreService
                 completeDirectories = true;
             }
             return new PreparedRestoreSource(
-                source with { EffectiveSourceBoundary = version.EffectiveSourceBoundary },
+                source,
                 version,
                 assessment.Selected.Fidelity,
                 applyMode,
@@ -401,7 +414,8 @@ public sealed partial class HistoryRestoreService
                 { LogicalDirectory = version.SourceDescriptorSnapshot.PathHint };
             var include = FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(binding);
             if ((await Merge.MergeTreeManifest.ReadAsync(staging, include, token,
-                FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(binding, isDirectory: true)).ConfigureAwait(false)).Digest != expectedDigest)
+                FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(binding, isDirectory: true),
+                new HistoryRestoreTreeScope(binding).MayDescend).ConfigureAwait(false)).Digest != expectedDigest)
                 throw new IOException("Exact representation no longer matches the fixed Merge input.");
             return lease;
         }
@@ -419,11 +433,21 @@ public sealed partial class HistoryRestoreService
         var environment = await _environmentFactory(cancellationToken).ConfigureAwait(false);
         return await _representations.AssessVersionAsync(
             versionId,
-            allRepresentations,
+            ReviewedRepresentations(versionId, allRepresentations),
             environment,
             depth,
             requiredFidelity,
             cancellationToken, VerificationContext).ConfigureAwait(false);
+    }
+
+    private IReadOnlyList<VersionRepresentation> ReviewedRepresentations(VersionId version,
+        IReadOnlyList<VersionRepresentation> all)
+    {
+        if (ConfirmedRepresentation is not { } selected || selected.Version != version) return all;
+        var graph = all.ToDictionary(item => item.RepresentationId);
+        if (!graph.TryGetValue(selected.Representation, out var root) || root.VersionId != version || root.Fidelity != MaterializationFidelity.Exact)
+            throw new InvalidDataException("The confirmed Exact representation no longer identifies this version.");
+        return Merge.ExactReplicaPreparation.Closure(root, graph);
     }
 
     internal async Task<HistoryWorkspace> RequireExpectedWorkspaceAsync(
@@ -447,6 +471,18 @@ public sealed partial class HistoryRestoreService
         Action? beforeCommit = null,
         HistoryRestorePreparationSession? preparationSession = null)
     {
+        using var admission = AdmitDestination?.Invoke(prepared.Select(item => item.Binding).ToArray());
+        var result = await ExecuteAdmittedMutationAsync(prepared, currentWorkspace, desiredWorkspace, cancellationToken,
+            commitPack, desiredCatalog, expectedCatalogRevision, beforeCommit, preparationSession, admission).ConfigureAwait(false);
+        admission?.Observe(result);
+        return result;
+    }
+
+    private async Task<HistoryRestoreResult> ExecuteAdmittedMutationAsync(IReadOnlyList<PreparedRestoreSource> prepared,
+        HistoryWorkspace currentWorkspace, HistoryWorkspace desiredWorkspace, CancellationToken cancellationToken,
+        HistoryCommitPack? commitPack, LocalReplicaCatalog? desiredCatalog, long expectedCatalogRevision,
+        Action? beforeCommit, HistoryRestorePreparationSession? preparationSession, HistoryRestoreTargetAdmission? admission)
+    {
         using var phase = Services.HistoryOperationDiagnostics.Current?.Measure("mutation-commit-cleanup");
         foreach (var item in prepared)
         {
@@ -457,9 +493,10 @@ public sealed partial class HistoryRestoreService
         if (preparationSession is not null)
         {
             if (commitPack is not null) throw new InvalidOperationException("Merge Apply retains its existing compatibility backend.");
-            return await ExecuteTargetVolumeMutationAsync(preparationSession, prepared, currentWorkspace, desiredWorkspace, cancellationToken).ConfigureAwait(false);
+            return await ExecuteTargetVolumeMutationAsync(preparationSession, prepared, currentWorkspace, desiredWorkspace, cancellationToken, admission).ConfigureAwait(false);
         }
         var transactionId = commitPack?.TransactionId ?? HistoryTransactionId.New();
+        if (BeforeDestinationMutation is { } recheck) await recheck(cancellationToken).ConfigureAwait(false);
         var journal = new HistoryRestoreTransactionJournal(
             transactionId,
             HistoryRestoreTransactionPhase.Prepared,
@@ -467,8 +504,11 @@ public sealed partial class HistoryRestoreService
             desiredWorkspace,
             prepared.Select(item => item.StagingDirectory).ToImmutableArray(),
             [],
-            [], [], commitPack is null ? null : new HistoryPackCodec().Encode(commitPack), desiredCatalog, expectedCatalogRevision);
+            [], [], commitPack is null ? null : new HistoryPackCodec().Encode(commitPack), desiredCatalog, expectedCatalogRevision,
+            InteropGuard: admission?.Evidence);
         _journals.Save(journal);
+        admission?.Starting(transactionId);
+        ReportRestorePhase("mutation-started", transactionId);
         var snapshots = new List<HistoryRestoreRollbackSnapshot>();
         var applied = new List<SourceId>();
         var readLocks = new List<FileStream>();
@@ -481,7 +521,8 @@ public sealed partial class HistoryRestoreService
                 var tree = snapshot.HadOriginalTarget
                     ? await Merge.MergeTreeManifest.ReadAsync(snapshot.RollbackDirectory,
                         FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(item.Binding), cancellationToken,
-                        FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(item.Binding, isDirectory: true)).ConfigureAwait(false)
+                        FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(item.Binding, isDirectory: true),
+                        new HistoryRestoreTreeScope(item.Binding).MayDescend).ConfigureAwait(false)
                     : Merge.MergeTreeManifest.Empty;
                 if (tree.Digest != item.ExpectedOriginalTreeDigest) throw new IOException("Working files changed after protection and before mutation.");
             }
@@ -544,7 +585,8 @@ public sealed partial class HistoryRestoreService
                     && boundary(path);
                 if ((await Merge.MergeTreeManifest.ReadAsync(item.Binding.TargetDirectory,
                     IncludeResult, cancellationToken,
-                    FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(item.Binding, isDirectory: true)).ConfigureAwait(false)).Digest != item.ExpectedResultTreeDigest)
+                    FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(item.Binding, isDirectory: true),
+                    new HistoryRestoreTreeScope(item.Binding).MayDescend).ConfigureAwait(false)).Digest != item.ExpectedResultTreeDigest)
                     throw new IOException("Applied Merge state differs from the verified result.");
             }
             if (commitPack is not null)
@@ -604,6 +646,14 @@ public sealed partial class HistoryRestoreService
                     $"Uncommitted restore Workspace cannot be confirmed; preserve transaction data: {ex.Message}", false, applied.ToImmutableArray());
 
             bool rollbackFailed = false;
+            if (!journal.StartedSources.IsEmpty && BeforeImmediateRollback is { } recheckRollback)
+            {
+                try { await recheckRollback(CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception safety)
+                {
+                    return new(HistoryRestoreStatus.MutationFailedRecoveryRequired, safety.Message, false, applied.ToImmutableArray());
+                }
+            }
             foreach (var snapshot in snapshots.Where(s => journal.StartedSources.Contains(s.SourceId)).Reverse())
             {
                 try { await _mutation.RollbackAsync(snapshot, CancellationToken.None).ConfigureAwait(false); }

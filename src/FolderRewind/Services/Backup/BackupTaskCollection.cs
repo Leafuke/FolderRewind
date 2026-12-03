@@ -18,10 +18,10 @@ public sealed class BackupTaskCollection : ObservableCollection<BackupTask>
     protected override void InsertItem(int index, BackupTask item)
     {
         if (_states.ContainsKey(item)) return;
-        _states.Add(item, item.IsCompleted);
+        _states.Add(item, item.IsExecuting);
         item.PropertyChanged += OnTaskChanged;
         if (item.IsCompleted) _completed.AddLast(item);
-        else RunningCount++;
+        if (item.IsExecuting) RunningCount++;
         base.InsertItem(index, item);
         RunningCountChanged?.Invoke();
         Prune();
@@ -31,7 +31,7 @@ public sealed class BackupTaskCollection : ObservableCollection<BackupTask>
     {
         var item = this[index];
         item.PropertyChanged -= OnTaskChanged;
-        if (!_states[item]) RunningCount--;
+        if (_states[item]) RunningCount--;
         _states.Remove(item);
         _completed.Remove(item);
         base.RemoveItem(index);
@@ -56,11 +56,11 @@ public sealed class BackupTaskCollection : ObservableCollection<BackupTask>
 
     private void OnTaskChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (sender is not BackupTask item || args.PropertyName is not (null or "" or nameof(BackupTask.IsCompleted))) return;
-        if (!_states.TryGetValue(item, out var previous) || previous == item.IsCompleted) return;
-        _states[item] = item.IsCompleted;
-        RunningCount += item.IsCompleted ? -1 : 1;
-        if (item.IsCompleted) _completed.AddLast(item);
+        if (sender is not BackupTask item || args.PropertyName is not (null or "" or nameof(BackupTask.IsCompleted) or nameof(BackupTask.IsExecuting))) return;
+        if (!_states.TryGetValue(item, out var previous)) return;
+        _states[item] = item.IsExecuting;
+        if (previous != item.IsExecuting) RunningCount += item.IsExecuting ? 1 : -1;
+        if (item.IsCompleted) { if (!_completed.Contains(item)) _completed.AddLast(item); }
         else _completed.Remove(item);
         RunningCountChanged?.Invoke();
         Prune();

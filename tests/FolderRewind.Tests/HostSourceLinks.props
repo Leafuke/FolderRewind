@@ -14,6 +14,17 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudFailurePresentation.cs" Link="Host/Services/Cloud/CloudFailurePresentation.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudConnectionObservationStore.cs" Link="Host/Services/Cloud/CloudConnectionObservationStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDisplayService.cs" Link="Host/Services/Cloud/CloudRepositoryDisplayService.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryCache.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryCache.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudProjectShareService.cs" Link="Host/Services/Cloud/CloudProjectShareService.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/ProjectSettingsSnapshotCodec.cs" Link="Host/Services/Cloud/ProjectSettingsSnapshotCodec.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/ProjectSettingsRemote.cs" Link="Host/Services/Cloud/ProjectSettingsRemote.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/ProjectSettingsStateStore.cs" Link="Host/Services/Cloud/ProjectSettingsStateStore.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryReader.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryReader.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/CloudRepositoryDiscoveryService.cs" Link="Host/Services/Cloud/CloudRepositoryDiscoveryService.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferManifest.cs" Link="Host/Services/Cloud/FolderTransferManifest.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.cs" Link="Host/Services/Cloud/FolderTransferService.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.Managed.cs" Link="Host/Services/Cloud/FolderTransferService.Managed.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/FolderTransferService.Receive.cs" Link="Host/Services/Cloud/FolderTransferService.Receive.cs" />
     <Compile Include="../../src/FolderRewind/Services/Notifications/NotificationCorrelation.cs" Link="Host/Services/Notifications/NotificationCorrelation.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/DraftFileGeneration.cs" Link="Host/Services/Common/DraftFileGeneration.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationFailurePresentation.cs" Link="Host/Services/Migration/MigrationFailurePresentation.cs" />
@@ -38,11 +49,15 @@
     <Compile Include="../../src/FolderRewind/Services/Backup/BackupTaskCollection.cs" Link="Host/Services/Backup/BackupTaskCollection.cs" />
     <Compile Include="../../src/FolderRewind/Services/History/HistorySourceBindingRepairService.cs" Link="Host/Services/History/HistorySourceBindingRepairService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Configuration/ConfigPersistencePolicy.cs" Link="Host/Services/Configuration/ConfigPersistencePolicy.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Backup/MinecraftRegionBackupPolicy.cs" Link="Host/Services/Backup/MinecraftRegionBackupPolicy.cs" />
+    <Compile Include="../../src/FolderRewind/Models/History/SpatialScopeSelectionMetadata.cs" Link="Host/Models/History/SpatialScopeSelectionMetadata.cs" />
     <Compile Include="../../src/FolderRewind/Services/Development/UiAcceptanceCriteria.cs" Link="Host/Services/Development/UiAcceptanceCriteria.cs" />
     <Compile Include="../../src/FolderRewind/Services/History/SpatialSelectionGeometry.cs" Link="Host/Services/History/SpatialSelectionGeometry.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/NativeRestoreCoordinationPolicy.cs" Link="Host/Services/Common/NativeRestoreCoordinationPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Diagnostics/OperationDiagnosticFormatter.cs" Link="Host/Services/Diagnostics/OperationDiagnosticFormatter.cs" />
     <Compile Include="../../src/FolderRewind/Models/Backup/BackupActivityModels.cs" Link="Host/Models/Backup/BackupActivityModels.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Backup/BackupRunCancellation.cs" Link="Host/Services/Backup/BackupRunCancellation.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Backup/BackupCaptureRollback.cs" Link="Host/Services/Backup/BackupCaptureRollback.cs" />
     <Compile Include="../../src/FolderRewind/Services/History/HistoryRestoreOutcomePolicy.cs" Link="Host/Services/History/HistoryRestoreOutcomePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationWorkflowModels.cs" Link="Host/Services/Migration/MigrationWorkflowModels.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationHistoryStatusPolicy.cs" Link="Host/Services/Migration/MigrationHistoryStatusPolicy.cs" />
@@ -55,6 +70,7 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneCredentialStore.cs" Link="Host/Services/Cloud/RcloneCredentialStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/OwnedCloudDependencyProcess.cs" Link="Host/Services/Cloud/OwnedCloudDependencyProcess.cs" />
     <Compile Include="../../src/FolderRewind/Services/Updates/AppUpdatePolicy.cs" Link="Host/Services/Updates/AppUpdatePolicy.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Updates/ReleaseNotesLocalization.cs" Link="Host/Services/Updates/ReleaseNotesLocalization.cs" />
     <Compile Include="../../src/FolderRewind/Services/Updates/AppUpdatePresentation.cs" Link="Host/Services/Updates/AppUpdatePresentation.cs" />
     <Compile Include="../../src/FolderRewind/Services/Plugins/GitHubReleaseMetadata.cs" Link="Host/Services/Plugins/GitHubReleaseMetadata.cs" />
     <Compile Include="../../src/FolderRewind/Services/Localization/LocalizedTextSelector.cs" Link="Host/Services/Localization/LocalizedTextSelector.cs" />
@@ -72,6 +88,10 @@
     <Compile Include="../../src/FolderRewind/Services/Settings/ThemeSettingPolicy.cs" Link="Host/Services/Settings/ThemeSettingPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Plugins/PluginStoreOperationController.cs" Link="Host/Services/Plugins/PluginStoreOperationController.cs" />
     <Compile Include="../../src/FolderRewind/Services/Diagnostics/LogPresentationController.cs" Link="Host/Services/Diagnostics/LogPresentationController.cs" />
+    <Compile Include="../../src/FolderRewind/Views/Diagnostics/LogToolbarLayout.cs" Link="Host/Views/Diagnostics/LogToolbarLayout.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Notifications/NotificationOperationScope.cs" Link="Host/Services/Notifications/NotificationOperationScope.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Diagnostics/BusinessOperationDiagnostics.cs" Link="Host/Services/Diagnostics/BusinessOperationDiagnostics.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Diagnostics/ExternalCommandDiagnostics.cs" Link="Host/Services/Diagnostics/ExternalCommandDiagnostics.cs" />
     <Compile Include="../../src/FolderRewind/Services/Settings/PersonalizationThemePolicy.cs" Link="Host/Services/Settings/PersonalizationThemePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Models/Configuration/SponsorAppearanceModels.cs" Link="Host/Models/Configuration/SponsorAppearanceModels.cs" />
     <Compile Include="../../src/FolderRewind/Services/Settings/SponsorAppearancePolicy.cs" Link="Host/Services/Settings/SponsorAppearancePolicy.cs" />
@@ -92,7 +112,6 @@
     <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkFuncListModels.cs" Link="Host/Services/KnotLink/KnotLinkFuncListModels.cs" />
     <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkFuncListService.cs" Link="Host/Services/KnotLink/KnotLinkFuncListService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/RestoreWhitelistPreparation.cs" Link="Host/Services/Common/RestoreWhitelistPreparation.cs" />
-    <Compile Include="../../src/FolderRewind/Services/Common/RestoreModePolicy.cs" Link="Host/Services/Common/RestoreModePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/TemplateFormatPolicy.cs" Link="Host/Services/Discovery/TemplateFormatPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Models/Discovery/DiscoveryModels.cs" Link="Host/Models/Discovery/DiscoveryModels.cs" />
     <Compile Include="../../src/FolderRewind/Models/Discovery/LudusaviIndexModels.cs" Link="Host/Models/Discovery/LudusaviIndexModels.cs" />
@@ -126,6 +145,7 @@
     <Compile Include="../../src/FolderRewind/Services/Settings/SponsorBackgroundImageCachePolicy.cs" Link="Host/Services/Settings/SponsorBackgroundImageCachePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Plugins/V3/PluginV3CaptureLeaseOwner.cs" Link="Host/Services/Plugins/V3/PluginV3CaptureLeaseOwner.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneExecutionContext.cs" Link="Host/Services/Cloud/RcloneExecutionContext.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneCredentialRevisions.cs" Link="Host/Services/Cloud/RcloneCredentialRevisions.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneConnectionService.cs" Link="Host/Services/Cloud/RcloneConnectionService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneNativeHistoryTransport.cs" Link="Host/Services/Cloud/RcloneNativeHistoryTransport.cs" />
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneMigrationSnapshotTransport.cs" Link="Host/Services/Cloud/RcloneMigrationSnapshotTransport.cs" />
@@ -133,6 +153,7 @@
     <Compile Include="../../src/FolderRewind/Services/Cloud/RcloneRemotePayloadVerifier.cs" Link="Host/Services/Cloud/RcloneRemotePayloadVerifier.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/ToolExecutableVerifier.cs" Link="Host/Services/Common/ToolExecutableVerifier.cs" />
     <Compile Include="../../src/FolderRewind/Services/Onboarding/OnboardingRepairPolicy.cs" Link="Host/Services/Onboarding/OnboardingRepairPolicy.cs" />
+    <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkOnboardingWorkflow.cs" Link="Host/Services/KnotLink/KnotLinkOnboardingWorkflow.cs" />
     <Compile Include="../../src/FolderRewind/Services/Onboarding/SetupBackupPresentationPolicy.cs" Link="Host/Services/Onboarding/SetupBackupPresentationPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/MainWindowSizePolicy.cs" Link="Host/Services/Shell/MainWindowSizePolicy.cs" />
     <Compile Include="../../src/FolderRewind/AppConstants.cs" Link="Host/AppConstants.cs" />
@@ -142,6 +163,8 @@
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationBatchConfirmation.cs" Link="Host/Services/Migration/MigrationBatchConfirmation.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationRecoveryPolicy.cs" Link="Host/Services/Migration/MigrationRecoveryPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/MigrationSetupStateStore.cs" Link="Host/Services/Migration/MigrationSetupStateStore.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Migration/CloudAdoptionStateStore.cs" Link="Host/Services/Migration/CloudAdoptionStateStore.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Migration/CloudAdoptionHistoryReader.cs" Link="Host/Services/Migration/CloudAdoptionHistoryReader.cs" />
     <Compile Include="../../src/FolderRewind/Services/Configuration/ConfigImportTransactionStore.cs" Link="Host/Services/Configuration/ConfigImportTransactionStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/Migration/DataMigrationStateStore.cs" Link="Host/Services/Migration/DataMigrationStateStore.cs" />
     <Compile Include="../../src/FolderRewind/Services/History/HistoryInteractionContracts.cs" Link="Host/Services/History/HistoryInteractionContracts.cs" />
@@ -150,7 +173,6 @@
     <Compile Include="../../src/FolderRewind/Services/Settings/SettingsPresentationLifetime.cs" Link="Host/Services/Settings/SettingsPresentationLifetime.cs" />
     <Compile Include="../../src/FolderRewind/Services/FolderManagement/FolderScopeEditController.cs" Link="Host/Services/FolderManagement/FolderScopeEditController.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/StartupSequence.cs" Link="Host/Services/Shell/StartupSequence.cs" />
-    <Compile Include="../../src/FolderRewind/Services/Notifications/NotificationPresentationState.cs" Link="Host/Services/Notifications/NotificationPresentationState.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/WindowCloseController.cs" Link="Host/Services/Shell/WindowCloseController.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/MiniBackupController.cs" Link="Host/Services/Shell/MiniBackupController.cs" />
     <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkSettingsPolicy.cs" Link="Host/Services/KnotLink/KnotLinkSettingsPolicy.cs" />

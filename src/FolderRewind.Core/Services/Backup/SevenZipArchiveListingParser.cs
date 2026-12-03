@@ -6,8 +6,14 @@ using System.Text;
 
 namespace FolderRewind.Services;
 
-internal sealed record ArchiveFileListingEntry(string RelativePath, long Size);
-internal sealed record ArchiveSafeListing(IReadOnlyDictionary<string, ArchiveFileListingEntry> Files, IReadOnlyList<string> Directories);
+internal sealed record ArchiveFileListingEntry(string RelativePath, long Size)
+{
+    internal int? SolidBlock { get; init; }
+}
+internal sealed record ArchiveSafeListing(IReadOnlyDictionary<string, ArchiveFileListingEntry> Files, IReadOnlyList<string> Directories)
+{
+    internal bool? IsSolid { get; init; }
+}
 
 internal enum ArchiveListingParseFailureReason
 {
@@ -79,6 +85,10 @@ internal static class SevenZipArchiveListingParser
 
     public static bool TryParse(string? output, out IReadOnlyDictionary<string, ArchiveFileListingEntry> entries,
         out IReadOnlyList<string> directories, out ArchiveListingParseFailure? failure)
+        => TryParse(output, out entries, out directories, out failure, out _);
+
+    internal static bool TryParse(string? output, out IReadOnlyDictionary<string, ArchiveFileListingEntry> entries,
+        out IReadOnlyList<string> directories, out ArchiveListingParseFailure? failure, out bool? solid)
     {
         var parsed = new Dictionary<string, ArchiveFileListingEntry>(StringComparer.OrdinalIgnoreCase);
         var folders = new List<string>();
@@ -87,6 +97,8 @@ internal static class SevenZipArchiveListingParser
         string? path = null;
         long? size = null;
         bool? isFolder = null;
+        int? block = null;
+        bool? observedSolid = null;
         int entryIndex = 0;
 
         bool Fail(ArchiveListingParseFailureReason reason, string field, string? value, int? index = null)
@@ -101,6 +113,7 @@ internal static class SevenZipArchiveListingParser
             {
                 size = null;
                 isFolder = null;
+                block = null;
                 return true;
             }
 
@@ -111,13 +124,14 @@ internal static class SevenZipArchiveListingParser
             if (isFolder == false)
             {
                 if (!size.HasValue) return Fail(ArchiveListingParseFailureReason.InvalidSize, "Size", null);
-                parsed.Add(normalized, new ArchiveFileListingEntry(normalized, size.Value));
+                parsed.Add(normalized, new ArchiveFileListingEntry(normalized, size.Value) { SolidBlock = block });
             }
             else folders.Add(normalized);
 
             path = null;
             size = null;
             isFolder = null;
+            block = null;
             return true;
         }
 
@@ -137,6 +151,7 @@ internal static class SevenZipArchiveListingParser
             {
                 if (!inEntries)
                 {
+                    if (line is "Solid = +" or "Solid = -") observedSolid = line[^1] == '+';
                     if (line.StartsWith("----------", StringComparison.Ordinal)
                         && line.AsSpan().IndexOfAnyExcept('-') < 0) inEntries = true;
                     continue;
@@ -180,6 +195,9 @@ internal static class SevenZipArchiveListingParser
                         }
                         size = parsedSize;
                         break;
+                    case "Block" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedBlock):
+                        block = parsedBlock;
+                        break;
                     case "Folder":
                         var folderClassification = value switch
                         {
@@ -216,6 +234,7 @@ internal static class SevenZipArchiveListingParser
         entries = success ? parsed : new Dictionary<string, ArchiveFileListingEntry>(StringComparer.OrdinalIgnoreCase);
         directories = success ? folders : Array.Empty<string>();
         failure = firstFailure;
+        solid = success ? observedSolid : null;
         return success;
     }
 

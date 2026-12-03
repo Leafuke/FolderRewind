@@ -19,7 +19,15 @@ public sealed partial class FolderManagerPage
     }
     private void OnCloudSetup(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.CurrentConfig is { } config) NavigationService.NavigateTo("CloudProject", new ConfigSettingsNavigationParameter(config.Id));
+        if (ViewModel.CurrentConfig is { } config)
+            NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(config.Id, "Cloud"));
+    }
+    private void OnManagedUpload(object sender, RoutedEventArgs e) => OpenManagedFolder(true);
+    private void OnManagedDownload(object sender, RoutedEventArgs e) => OpenManagedFolder(false);
+    private void OpenManagedFolder(bool upload)
+    {
+        if (ViewModel.CurrentConfig is { } config && ViewModel.SelectedFolder is { } folder)
+            NavigationService.NavigateTo("ManagedCloudFolder", new ManagedCloudFolderRequest(config.Id, folder.Id, upload));
     }
     private void OnMinecraftIntegration(object sender, RoutedEventArgs e)
     {

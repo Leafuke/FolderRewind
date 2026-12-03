@@ -38,6 +38,7 @@ namespace FolderRewind.Services.Plugins
                 if (SetProperty(ref _isBusy, value))
                 {
                     OnPropertyChanged(nameof(CanInstall));
+                    OnPropertyChanged(nameof(CanOperate));
                 }
             }
         }
@@ -47,11 +48,38 @@ namespace FolderRewind.Services.Plugins
             get => _isOperationAllowed;
             set
             {
-                if (SetProperty(ref _isOperationAllowed, value)) OnPropertyChanged(nameof(CanInstall));
+                if (SetProperty(ref _isOperationAllowed, value))
+                {
+                    OnPropertyChanged(nameof(CanInstall));
+                    OnPropertyChanged(nameof(CanOperate));
+                }
             }
         }
 
-        public bool CanInstall => !IsBusy && IsOperationAllowed;
+        private string _displayName = "", _installedVersion = "";
+        private bool _enabled;
+        public string DisplayName => string.IsNullOrWhiteSpace(_displayName) ? Name : _displayName;
+        private bool SameVersion => string.Equals(_installedVersion, Version, StringComparison.Ordinal);
+        private bool IsUpdate => FolderRewind.Plugin.Runtime.Packaging.PluginSemanticVersion.TryComparePrecedence(Version, _installedVersion, out var comparison) && comparison > 0;
+        public string InstallLabel => I18n.GetString(!IsInstalled ? "PluginStorePage_Install.Content" : SameVersion ? "PluginStore_Reinstall" : IsUpdate ? "PluginStore_Update" : "PluginStore_Older");
+        public string VersionSummary => IsInstalled ? I18n.Format("PluginStore_Versions", _installedVersion, Version,
+            I18n.GetString(_enabled ? "PluginStore_On" : "PluginStore_Off")) + (SameVersion ? " · " + I18n.GetString("PluginStore_Current") : "")
+            : I18n.Format("PluginStore_Version", Version);
+        public void RefreshInstallation(FolderRewind.Models.InstalledPluginInfo? installed)
+        {
+            _displayName = installed?.Name ?? "";
+            _installedVersion = installed?.Version ?? "";
+            _enabled = installed?.IsEnabled == true;
+            IsInstalled = installed is not null;
+            RequiresRestart = installed?.RequiresRestart == true;
+            CanEnableNow = installed is { IsEnabled: false, RequiresRestart: false };
+            OnPropertyChanged(nameof(DisplayName));
+            OnPropertyChanged(nameof(VersionSummary));
+            OnPropertyChanged(nameof(InstallLabel));
+            OnPropertyChanged(nameof(CanInstall));
+        }
+        public bool CanOperate => !IsBusy && IsOperationAllowed;
+        public bool CanInstall => CanOperate && (!IsInstalled || SameVersion || IsUpdate);
 
         public bool IsInstalled
         {

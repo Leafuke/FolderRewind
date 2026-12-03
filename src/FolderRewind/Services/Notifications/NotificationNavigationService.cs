@@ -29,7 +29,7 @@ internal static class NotificationNavigationService
         if (target is null || target.Kind == NotificationTargetKind.None) return false;
         lock (UnavailableLock) if (UnavailableTargets.Contains(TargetKey(target))) return false;
         if (target.Kind is NotificationTargetKind.AnnouncementDetails or NotificationTargetKind.ApplicationUpdate) return true;
-        if (target.Kind == NotificationTargetKind.FolderManager) return true;
+        if (target.Kind == NotificationTargetKind.FolderManager && target.ConfigId is null) return true;
         if (target.Kind == NotificationTargetKind.Logs) return target.OperationId is not null;
         var config = ConfigService.CurrentConfig?.BackupConfigs.FirstOrDefault(c => c.Id == target.ConfigId);
         if (target.ConfigId is not null && config is null) return false;
@@ -39,7 +39,7 @@ internal static class NotificationNavigationService
                 || BackupService.ActiveTasks.Any(t => target.TaskId is { } id ? t.TaskId == id : t.OperationId == target.OperationId)
                 || config is not null && target.RunId is not null,
             NotificationTargetKind.History => config is not null && (target.FolderId is null || config.SourceFolders.Any(f => f.Id == target.FolderId)),
-            NotificationTargetKind.Configuration or NotificationTargetKind.CloudProject => config is not null,
+            NotificationTargetKind.Configuration or NotificationTargetKind.CloudProject or NotificationTargetKind.FolderManager => config is not null,
             _ => false
         };
     }
@@ -72,13 +72,15 @@ internal static class NotificationNavigationService
         if (target.Kind is NotificationTargetKind.AnnouncementDetails or NotificationTargetKind.ApplicationUpdate)
             return NavigationService.NavigateTo("Settings", new ProductSettingsNavigationParameter(
                 target.Kind == NotificationTargetKind.AnnouncementDetails ? target.ProductId : null, target.Kind == NotificationTargetKind.ApplicationUpdate));
-        if (target.Kind == NotificationTargetKind.FolderManager) return NavigationService.NavigateTo("Manager");
+        if (target.Kind == NotificationTargetKind.FolderManager && target.ConfigId is null) return NavigationService.NavigateTo("Manager");
         if (target.Kind == NotificationTargetKind.Logs)
             return target.OperationId is { } operation && NavigationService.NavigateTo("Logs", new LogNavigationParameter(operation));
 
         var config = target.ConfigId is null ? null
             : ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == target.ConfigId);
         if (target.ConfigId is not null && config is null) return Unavailable();
+        if (target.Kind == NotificationTargetKind.FolderManager && config is not null)
+            return NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(config.Id));
         if (target.Kind == NotificationTargetKind.Configuration)
             return config is null ? Unavailable() : NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(config.Id));
         if (target.Kind == NotificationTargetKind.Tasks)

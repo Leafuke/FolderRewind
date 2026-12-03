@@ -97,7 +97,7 @@ namespace FolderRewind.Views
         private void OnSettingsSelectorBarSelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
         {
             if (ViewModel is null) return;
-            if (sender.SelectedItem?.Tag is not string tag) return;
+            if (sender.SelectedItem?.Tag is not string tag || !IsSettingsGroupVisible(tag)) return;
 
             var tabName = GetTabNameFromTag(tag);
             if (tabName == null) return;
@@ -218,6 +218,7 @@ namespace FolderRewind.Views
             {
                 var selectedTag = ConfigSelectorBar.SelectedItem?.Tag as string
                     ?? (ConfigSelectorBar.Items.FirstOrDefault() as SelectorBarItem)?.Tag as string;
+                if (!IsSettingsGroupVisible(selectedTag)) selectedTag = "General";
                 if (!string.IsNullOrWhiteSpace(selectedTag))
                 {
                     LoadTabContent(selectedTag);

@@ -15,12 +15,20 @@ namespace FolderRewind.Services
     public static partial class CloudSyncService
     {
         public static async Task<HistoryMetadataSyncResult> PullConfigurationHistoryAsync(BackupConfig config, CancellationToken token = default)
+            => await PullConfigurationHistoryAsync(config, token, null).ConfigureAwait(false);
+
+        internal static async Task<HistoryMetadataSyncResult> PullConfigurationHistoryAsync(BackupConfig config, CancellationToken token,
+            CloudJobTarget? expectedTarget)
         {
             config = await PrepareConnectionAsync(config, token).ConfigureAwait(false);
+            if (expectedTarget is not null && !FreezeTarget(config).SameLocation(expectedTarget))
+                throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
             using var dependency = await AcquireHistoryDependencyAsync(config, token).ConfigureAwait(false);
             using var connection = CaptureConnection(config);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
-            return await new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config)).PullAsync(token).ConfigureAwait(false);
+            var result = await new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config)).PullAsync(token).ConfigureAwait(false);
+            if (result.Succeeded && expectedTarget is null) ResumeOfflineCopies(config);
+            return result;
         }
         public static async Task<(bool Success, int RecoveredCount, string Message)> DownloadConfigurationHistoryAsync(
             BackupConfig? config)
@@ -49,11 +57,8 @@ namespace FolderRewind.Services
                 {
                     Success = true,
                     Message = I18n.GetString("CloudHistory_AnalysisReady"),
-                    TotalRemoteEntries = remote.Count,
                     MatchedEntries = remote.Count(local.Contains),
                     ImportableEntries = remote.Count(item => !local.Contains(item)),
-                    UnmappedEntries = 0,
-                    AmbiguousEntries = 0
                 };
             }
             catch (Exception ex)
@@ -70,9 +75,6 @@ namespace FolderRewind.Services
             {
                 Success = sync.Success,
                 Message = sync.Message,
-                ImportedHistoryCount = sync.Downloaded,
-                DuplicateHistoryCount = 0,
-                RecoveredBackupCount = 0,
                 Analysis = await AnalyzeConfigurationHistoryAsync(config).ConfigureAwait(false)
             };
         }
@@ -147,7 +149,10 @@ namespace FolderRewind.Services
             BackupConfig? config,
             bool showNotifications = true)
         {
-            var sync = await SyncNativeHistoryAsync(config).ConfigureAwait(false);
+            (bool Success, int Downloaded, int Uploaded, string Message) sync;
+            await CommandSemaphore.WaitAsync().ConfigureAwait(false);
+            try { sync = await SyncNativeHistoryAsync(config).ConfigureAwait(false); }
+            finally { CommandSemaphore.Release(); }
             if (showNotifications)
             {
                 if (sync.Success) NotificationService.ShowSuccess(sync.Message);
@@ -157,8 +162,6 @@ namespace FolderRewind.Services
             {
                 Success = sync.Success,
                 Message = sync.Message,
-                UploadedEntryCount = sync.Uploaded,
-                ReplacedRemoteEntryCount = 0
             };
         }
 
@@ -167,13 +170,32 @@ namespace FolderRewind.Services
         {
             if (config is null || !CanUseManualCloudActions(config))
                 return (false, 0, 0, I18n.GetString("CloudSync_Notification_HistoryImportFailed"));
-            if (allowUploads) RequireMigrationCloudPermission(config);
+            var publicationTarget = allowUploads ? RequirePublicationTarget(config) : null;
             config = await PrepareConnectionAsync(config).ConfigureAwait(false);
             using var dependency = await AcquireHistoryDependencyAsync(config, CancellationToken.None).ConfigureAwait(false);
             using var connection = CaptureConnection(config);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config).ConfigureAwait(false);
-            var service = new HistoryMetadataSyncService(runtime, CreateHistoryTransport(config));
-            var result = allowUploads ? await service.SyncAsync().ConfigureAwait(false) : await service.PullAsync().ConfigureAwait(false);
+            var context = RcloneExecutionScope.Current ?? throw new InvalidOperationException(I18n.GetString("CloudSetup_ExplicitConfigRequired"));
+            var transport = new RcloneNativeHistoryTransport(context, config.Cloud.TimeoutSeconds);
+            var service = new HistoryMetadataSyncService(runtime, transport);
+            HistoryCloudPublicationService? publication = null;
+            IReadOnlyList<HistoryPackReadResult>? confirmed = null;
+            if (publicationTarget is not null)
+            {
+                context.TargetGuard = () => RecheckPublicationTarget(publicationTarget);
+                publication = new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav);
+                await publication.RequireExistingAsync(publicationTarget).ConfigureAwait(false);
+                transport.BeforeLocalUpload = async token =>
+                {
+                    await publication.RequireExistingAsync(publicationTarget, token).ConfigureAwait(false);
+                    transport.BeforeLocalUpload = null;
+                };
+                confirmed = await runtime.Repository.ReadAllPacksAsync().ConfigureAwait(false);
+            }
+            var result = allowUploads ? await service.SyncExistingAsync().ConfigureAwait(false) : await service.PullAsync().ConfigureAwait(false);
+            if (result.Succeeded && publication is not null && publicationTarget is not null && confirmed is not null)
+                await publication.VerifyCatalogAsync(publicationTarget, confirmed).ConfigureAwait(false);
+            if (result.Succeeded) ResumeOfflineCopies(config);
             var message = result.Succeeded
                 ? I18n.Format("CloudHistory_MetadataSynchronized", result.DownloadedPacks, result.UploadedPacks)
                 : result.Diagnostic;

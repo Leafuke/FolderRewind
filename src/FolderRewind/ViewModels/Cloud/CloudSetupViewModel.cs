@@ -1,6 +1,7 @@
 using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.Cloud;
+using FolderRewind.History.LocalState;
 using FolderRewind.History.Storage;
 using FolderRewind.History.Representation;
 using FolderRewind.Models;
@@ -21,7 +22,14 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
 {
     private readonly CloudSetupSaveSession _saveSession = new();
     private readonly CloudSetupCoordinator _saveCoordinator;
-    public CloudSetupViewModel() => _saveCoordinator = new(new CloudSetupPersistence(ValidateReauthenticationBindings));
+    public CloudSetupViewModel() : this(null) { }
+    internal CloudSetupViewModel(CloudSettings? draft)
+    {
+        IsDraftLocationPicker = draft is not null;
+        _saveCoordinator = new(new CloudSetupPersistence(ValidateReauthenticationBindings, draft));
+    }
+    internal bool IsDraftLocationPicker { get; }
+    internal bool IsPersistentConnection => _manageConnection || IsDraftLocationPicker;
     internal CloudSetupSaveResult? LastSaveResult { get; private set; }
     private BackupConfig? _config;
     private bool _manageConnection;
@@ -53,7 +61,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
     }
     private static string PathExecutable(string value) => System.IO.Path.IsPathFullyQualified(value)
         ? value : ConfigService.CurrentConfig.GlobalSettings.RcloneExecutablePath;
-    public string ConnectionName { get => _connectionName; set => SetProperty(ref _connectionName, value); }
+    public string ConnectionName { get => _connectionName; set { if (SetProperty(ref _connectionName, value)) OnPropertyChanged(nameof(LocationSummary)); } }
     public bool ShareConnection { get => _shareConnection; set => SetProperty(ref _shareConnection, value); }
     public bool DependsOnOpenList { get => _dependsOnOpenList; set { if (SetProperty(ref _dependsOnOpenList, value)) Invalidate(); } }
     public bool CanSaveConnection => _config is not null || _manageConnection;
@@ -64,8 +72,18 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         {
             var parts = new List<string>();
             if (_config?.Cloud.LegacyConversionRequired == true) parts.Add(I18n.GetString("CloudConnection_LegacyConversionRequired"));
-            if (_config is not null && !_manageConnection && RemoteRoot != _config.Cloud.RemoteBasePath)
-                parts.Add(I18n.GetString("CloudConnections_LocationChangeConfirm"));
+            if (_config is not null && !_manageConnection && _config.Cloud.ConnectionProfileId is { } priorId)
+            {
+                var previous = CloudConnectionCatalog.RemoteRoot(ConfigService.CurrentConfig, _config);
+                if (previous != RemoteRoot || priorId != _saveSession.ProfileId)
+                {
+                    var priorProfile = ConfigService.CurrentConfig.CloudConnections.FirstOrDefault(p => p.Id == priorId);
+                    var oldLocation = priorProfile is null ? I18n.GetString("CloudWizard_NoConnection")
+                        : priorProfile.DisplayName + " · " + (string.IsNullOrEmpty(_config.Cloud.RemotePathSuffix)
+                            ? I18n.GetString("CloudLocation_Root") : _config.Cloud.RemotePathSuffix);
+                    parts.Add(I18n.Format("CloudPublication_MoveNotice", oldLocation, LocationSummary));
+                }
+            }
             var profile = _editingProfile ?? _profiles.FirstOrDefault(p => p.Id == _selectedProfileId);
             if (profile is not null && (ConfigPath != profile.CredentialReference || RemoteRoot.Split(':', 2)[0] != profile.RemoteName
                 || (_writableEvidence ?? _readableEvidence) is { Length: > 64 } proof && profile.VerificationEvidence.Length > 64
@@ -73,7 +91,8 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
             {
                 var affected = ConfigService.CurrentConfig.CloudConnections.Where(p => p.Id == profile.Id
                     || CloudConnectionCatalog.SameCredentialStorage(p.CredentialReference, profile.CredentialReference)).Select(p => p.Id).ToHashSet();
-                parts.Add(I18n.Format("CloudConnections_AuthenticationImpact", ConfigService.CurrentConfig.BackupConfigs.Count(p => p.Cloud.ConnectionProfileId is { } id && affected.Contains(id))));
+                var projects = ConfigService.CurrentConfig.BackupConfigs.Where(p => p.Cloud.ConnectionProfileId is { } id && affected.Contains(id)).Select(p => p.Name).ToArray();
+                if (projects.Length > 0) parts.Add(I18n.Format("CloudConnections_AuthenticationImpact", projects.Length) + "\n" + string.Join(", ", projects));
             }
             return string.Join("\n\n", parts);
         }
@@ -107,42 +126,21 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         MessageState = state;
         OnPropertyChanged(nameof(MessageState));
-        OnPropertyChanged(nameof(MessageSeverity)); OnPropertyChanged(nameof(HasRepair));
+        OnPropertyChanged(nameof(MessageSeverity)); OnPropertyChanged(nameof(HasRepair)); OnPropertyChanged(nameof(ShowConnectionRepair));
         _diagnosticRevision = _revision;
         var context = new OnboardingRepairContext(_config?.Id ?? "", "", _config is null ? "" : NativeHistoryConfigLease.Signature(_config), DateTimeOffset.UtcNow);
         while (Diagnostics.Count >= OnboardingOperationBudgets.RecentDiagnostics) Diagnostics.RemoveAt(0);
         Diagnostics.Add(new(new(code, state, message, context.CheckedAtUtc, []), context));
     }
-    public bool IsDiagnosticCurrent(OnboardingDiagnosticItem item)
-    {
-        var current = _config is null ? null : ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == _config.Id);
-        return !_disposed && _diagnosticRevision == _revision && Diagnostics.Contains(item)
-            && (_config is null || current is not null && OnboardingRepairPolicy.IsCurrent(item.Context, current.Id, "", NativeHistoryConfigLease.Signature(current)));
-    }
     public bool IsProject => _config is not null && !_manageConnection;
     public bool IsRecovery => _config is null && !_manageConnection;
-    public ObservableCollection<string> RecoveryRepositories { get; } = [];
-    private readonly List<string> _repositoryFolders = [];
-    private int _selectedRepositoryIndex = -1;
-    public int SelectedRepositoryIndex
-    {
-        get => _selectedRepositoryIndex;
-        set
-        {
-            if (!SetProperty(ref _selectedRepositoryIndex, value)) return;
-            // 仓库选择是恢复身份的一部分；立刻撤销旧预览，等待使用者结束后再释放运行时。
-            _revision++;
-            _request?.Cancel();
-            InvalidateAnalysis();
-        }
-    }
     private readonly List<RcloneRemoteOption> _remotes = [];
     private readonly List<VersionId> _versions = [];
     public ObservableCollection<string> Remotes { get; } = [];
     public ObservableCollection<string> Directories { get; } = [];
     public ObservableCollection<string> Versions { get; } = [];
     private bool _targetUnavailable;
-    public bool IsBusy { get => _busy; private set { SetProperty(ref _busy, value); OnPropertyChanged(nameof(CanEdit)); OnPropertyChanged(nameof(CanEditConnection)); OnPropertyChanged(nameof(CanBrowseMore)); OnPropertyChanged(nameof(CanUpload)); OnPropertyChanged(nameof(CanManageCurrentConnection)); } }
+    public bool IsBusy { get => _busy; private set { SetProperty(ref _busy, value); OnPropertyChanged(nameof(CanEdit)); OnPropertyChanged(nameof(CanEditConnection)); OnPropertyChanged(nameof(CanBrowseMore)); OnPropertyChanged(nameof(CanUpload)); OnPropertyChanged(nameof(CanUploadSelected)); OnPropertyChanged(nameof(CanManageCurrentConnection)); NotifyRecoveryActions(); } }
     public bool CanEdit => !IsBusy && !_disposed && !_targetUnavailable;
     public bool CanManageCurrentConnection => CanEdit && BoundProfile() is not null;
     internal CloudConnectionProfile? BoundProfile()
@@ -151,6 +149,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         return CloudConnectionNavigationPolicy.FindProfile(ConfigService.CurrentConfig.CloudConnections, project?.Cloud.ConnectionProfileId);
     }
     public bool CanEditConnection => CanEdit && !_saveSession.PersistenceUncertain;
+    public bool CanUploadSelected => CanUpload && SelectedVersionIndex >= 0 && SelectedVersionIndex < _versions.Count;
     public bool CanUpload => IsProject && CanEdit && _saved && _config?.Cloud.WritableEvidence.Length > 0;
     public OnboardingCheckState MessageState { get; private set; } = OnboardingCheckState.Unknown;
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
@@ -159,9 +158,9 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
     public string Executable { get => _executable; set { if (SetProperty(ref _executable, value)) Invalidate(); } }
     public string ConfigPath { get => _configPath; set { if (SetProperty(ref _configPath, value)) { _inspectionEvidence = null; Invalidate(); } } }
     public string WorkingDirectory { get => _working; set { if (SetProperty(ref _working, value)) Invalidate(); } }
-    public string RemoteRoot { get => _remote; set { if (SetProperty(ref _remote, value)) Invalidate(); } }
+    public string RemoteRoot { get => _remote; set { if (SetProperty(ref _remote, value)) { Invalidate(); OnPropertyChanged(nameof(RelativeDirectory)); OnPropertyChanged(nameof(LocationSummary)); } } }
     private int _selectedVersionIndex = -1;
-    public int SelectedVersionIndex { get => _selectedVersionIndex; set => SetProperty(ref _selectedVersionIndex, value); }
+    public int SelectedVersionIndex { get => _selectedVersionIndex; set { if (SetProperty(ref _selectedVersionIndex, value)) OnPropertyChanged(nameof(CanUploadSelected)); } }
     private int _selectedRemoteIndex = -1;
     public int SelectedRemoteIndex
     {
@@ -236,15 +235,13 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
             return;
         }
         Message = I18n.GetString("CloudSetup_CredentialMigrating");
-        var originalPath = _config.Cloud.RcloneConfigPath;
+        var originalPath = ConfigService.CurrentConfig.CloudConnections.SingleOrDefault(p => p.Id == _config.Cloud.ConnectionProfileId)?.CredentialReference ?? "";
         await ConfigService.WaitForRcloneCredentialMigrationAsync(originalPath, token, allowUncertain: true);
         token.ThrowIfCancellationRequested();
         _config = ConfigService.CurrentConfig.BackupConfigs.SingleOrDefault(c => new HistoryConfigId(id).Matches(c.Id))
             ?? throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
         _executable = CloudSyncService.GetEffectiveExecutablePath(_config);
-        _configPath = _config.Cloud.RcloneConfigPath;
-        _working = _config.Cloud.WorkingDirectory;
-        _remote = _config.Cloud.RemoteBasePath;
+        _configPath = ""; _working = ""; _remote = "";
         ConnectionName = _config.Name;
         if (_profiles.FirstOrDefault(p => p.Id == _config.Cloud.ConnectionProfileId) is { } initialProfile)
         {
@@ -271,18 +268,19 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
             _saved = false;
             ReportConnectionFailure(error);
         }
-        await RefreshJobsAsync(token);
+        if (!IsDraftLocationPicker && _config.StorageMode == BackupStorageMode.VersionHistory) await RefreshJobsAsync(token);
     }
     private void Invalidate(bool cancelCurrent = true)
     {
         _flow.TargetChanged();
+        CancelLocalBindingRepair();
         ConnectionCheckSummary = I18n.GetString("CloudStatus_CheckUnknown"); OnPropertyChanged(nameof(ConnectionCheckSummary));
-        MessageState = OnboardingCheckState.Unknown; OnPropertyChanged(nameof(MessageState)); OnPropertyChanged(nameof(MessageSeverity)); OnPropertyChanged(nameof(HasRepair));
+        MessageState = OnboardingCheckState.Unknown; OnPropertyChanged(nameof(MessageState)); OnPropertyChanged(nameof(MessageSeverity)); OnPropertyChanged(nameof(HasRepair)); OnPropertyChanged(nameof(ShowConnectionRepair));
         _revision++; if (cancelCurrent) _request?.Cancel(); _saved = false;
-        OnPropertyChanged(nameof(CanUpload));
+        OnPropertyChanged(nameof(CanUpload)); OnPropertyChanged(nameof(CanUploadSelected));
         _readableEvidence = null; _writableEvidence = null;
+        ResetDiscovery();
         InvalidateAnalysis();
-        SelectedRepositoryIndex = -1; RecoveryRepositories.Clear(); _repositoryFolders.Clear();
         _nextDirectoryOffset = -1; OnPropertyChanged(nameof(CanBrowseMore));
         Directories.Clear(); OnPropertyChanged(nameof(HasDirectories)); Diagnostics.Clear();
         Message = I18n.GetString("CloudSetup_ConnectionChanged");
@@ -353,8 +351,25 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
     }
     internal void ReportConnectionFailure(Exception error)
     {
+        if (error is CloudDiscoveryIndexException local)
+        {
+            FailureKind = "LocalIndex";
+            OnPropertyChanged(nameof(FailureKind)); OnPropertyChanged(nameof(ShowConnectionRepair));
+            Message = I18n.Format("CloudRecovery_IndexFailure", local.Message);
+            RecordCheck("cloud.discovery.local-index", OnboardingCheckState.NeedsInput, Message);
+            return;
+        }
         _owned?.Preserve();
         RcloneCredentialDiagnosticReporter.Report(error, nameof(CloudSetupViewModel));
+        if (error is InvalidDataException && (error.Message.StartsWith("[cloud.publication-", StringComparison.Ordinal)
+            || error.Message.StartsWith("[cloud.history-conflict]", StringComparison.Ordinal)))
+        {
+            FailureKind = "Repository";
+            OnPropertyChanged(nameof(FailureKind)); OnPropertyChanged(nameof(ShowConnectionRepair));
+            Message = I18n.GetString("CloudPublication_HistoryMismatch");
+            RecordCheck("cloud.history-conflict", OnboardingCheckState.NeedsInput, Message);
+            return;
+        }
         var code = RcloneConnectionDiagnostics.Code(error);
         var message = CloudCommandSecurity.Redact(error.Message);
         var wizardKey = error is CloudSetupInputException input ? input.ResourceKey : error.Message switch
@@ -369,7 +384,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         if (wizardKey is not null) message = I18n.GetString(wizardKey);
         RecordCheck(code, OnboardingCheckState.NeedsInput, message);
         FailureKind = error is CloudSetupInputException ? "Input" : CloudFailurePresentation.Kind(error);
-        OnPropertyChanged(nameof(FailureKind));
+        OnPropertyChanged(nameof(FailureKind)); OnPropertyChanged(nameof(ShowConnectionRepair));
         Message = wizardKey is not null || RcloneConnectionDiagnostics.Details(error)?.Reason is not (null or CredentialFailureReason.Other)
             ? message : CloudFailurePresentation.Message(FailureKind);
     }
@@ -388,7 +403,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         var connection = await RcloneConnectionService.CreateWebDavAsync(Executable, ConfigService.RcloneConnectionsDirectory, url, user, password, allowInsecure, token);
         if (_lifetime.IsCancellationRequested) { await connection.DisposeAsync(); return; }
         try { await ValidateCandidateAsync(connection, RemoteWithPreservedSuffix(CloudRemotePath.Split(connection.RemoteRoot).Remote), token); }
-        catch { connection.Preserve(); connection.Dispose(); throw; }
+        catch { await connection.DisposeAsync(); throw; }
         if (!IsReauthenticating) BeginNewConnection();
         ReleaseOwnedCredentials(); _owned = connection;
         ConfigPath = connection.ConfigPath; RemoteRoot = RemoteWithPreservedSuffix(CloudRemotePath.Split(connection.RemoteRoot).Remote);
@@ -413,11 +428,11 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         try { result = await RcloneConnectionService.BrowseAsync(context, token, offset); }
         catch (Exception error) when (!token.IsCancellationRequested)
         { await ObserveConnectionAsync(context, false, false, CloudFailurePresentation.Kind(error)); throw; }
-        if (revision != _revision || _lifetime.IsCancellationRequested) return;
+        if (revision != _revision || token.IsCancellationRequested || _lifetime.IsCancellationRequested) return;
         _inspectionEvidence = context.RevisionEvidence;
         _readableEvidence = context.TargetRevisionEvidence + "|" + RemoteRoot;
         await ObserveConnectionAsync(context, false, true);
-        if (revision != _revision || _disposed) return;
+        if (revision != _revision || token.IsCancellationRequested || _disposed) return;
         Directories.Clear(); foreach (var name in result.Names) Directories.Add(name);
         OnPropertyChanged(nameof(HasDirectories));
         _nextDirectoryOffset = result.NextOffset; OnPropertyChanged(nameof(CanBrowseMore));
@@ -513,16 +528,16 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         if (result.ProjectBound) _config = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == _config!.Id);
         if (!result.Success)
         {
-            Message = I18n.GetString(!result.PersistenceCertain ? "CloudWizard_SaveUncertain"
-                : result.ConnectionSaved ? "CloudWizard_BindingFailed" : "CloudWizard_SaveFailed");
-            RecordCheck("cloud.save-incomplete", OnboardingCheckState.NeedsInput, CloudCommandSecurity.Redact(result.Error?.Message ?? ""));
+            Message = BindingSaveMessage(result);
+            var diagnostic = result.LocalFailure?.Kind.ToString() ?? CloudCommandSecurity.Redact(result.Error?.Message ?? "");
+            RecordCheck("cloud.save-incomplete", OnboardingCheckState.NeedsInput, diagnostic);
         }
         else
         {
             _inspectionEvidence = context.RevisionEvidence;
             Message = I18n.GetString(_manageConnection ? "CloudWizard_ConnectionSaved" : "CloudSetup_SavedNoCopy");
         }
-        OnPropertyChanged(nameof(CanUpload));
+        OnPropertyChanged(nameof(CanUpload)); OnPropertyChanged(nameof(CanUploadSelected));
     }
     private void RefreshProfiles()
     {
@@ -579,7 +594,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         RcloneCredentialStore.RegisterFresh(target, bytes);
         var candidate = new OwnedRcloneConnection(target, RemoteRoot);
         try { await ValidateCandidateAsync(candidate, RemoteRoot, token); }
-        catch { candidate.Preserve(); candidate.Dispose(); throw; }
+        catch { await candidate.DisposeAsync(); throw; }
         if (_owned is not null && CloudConnectionCatalog.SameCredentialStorage(_owned.ConfigPath, source)) _owned.Commit();
         if (!IsReauthenticating) BeginNewConnection();
         ReleaseOwnedCredentials(); _owned = candidate;
@@ -596,7 +611,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(_config, token);
         _jobSubscription ??= runtime.ChangeFeed.Subscribe(change =>
         {
-            if (change.Kind == HistoryChangeKind.CloudJobChanged && !_disposed)
+            if (change.Kind is HistoryChangeKind.CloudJobChanged or HistoryChangeKind.ProjectSettingsChanged && !_disposed)
                 EnqueueOnUiThread(() => TaskObserver.Observe(RefreshJobsAsync(_lifetime.Token), nameof(CloudSetupViewModel)));
         });
         CanInitializeMissingJournal = !File.Exists(runtime.CloudJobs.JournalPath) && File.Exists(runtime.CloudJobs.JournalPath + ".required");
@@ -605,12 +620,21 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         HasMaintenanceIssue = document.Jobs.Any(j => j.Protection == CloudProtectionDisposition.Held);
         var current = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == _config.Id);
-        var target = current is null ? null : CloudSyncService.FreezeTarget(current);
+        var target = current?.Cloud.ConnectionProfileId is null ? null : CloudSyncService.FreezeTarget(current);
         var targetJobs = document.Jobs.Where(j => target is not null && CurrentTarget(j, target)).OrderByDescending(j => j.CreatedUtc).ThenByDescending(j => j.JobId, StringComparer.Ordinal).ToArray();
-        var complete = targetJobs.Where(j => j.Phase == CloudJobPhase.Succeeded).OrderByDescending(j => j.CompletedUtc ?? DateTimeOffset.MinValue).FirstOrDefault();
+        ProjectSettingsPublicationStatus = await Task.Run(() => ReadProjectSettingsStatus(current, target, targetJobs), token);
+        if (_disposed) return;
+        var successful = targetJobs.Where(j => j.Phase == CloudJobPhase.Succeeded).OrderByDescending(j => j.CompletedUtc ?? DateTimeOffset.MinValue).ToArray();
+        var complete = successful.FirstOrDefault(j => !j.MetadataOnly);
+        PublicationCatalogSummary = successful.FirstOrDefault() is { } catalog
+            ? I18n.Format("CloudPublication_LastCatalog", JobTime(catalog)) : I18n.GetString("CloudPublication_NoCatalog");
+        var workspace = (await runtime.WorkspaceStore.LoadAsync(token)).Value;
+        LocalWorkspaceSummary = workspace is null ? I18n.GetString("CloudPublication_WorkspaceUnknown")
+            : I18n.Format("CloudPublication_WorkspaceSources", workspace.SourceBaselines.Count(state => state.Relation == WorkspaceBaselineRelation.Exact && state.BaseVersionId is not null));
+        OnPropertyChanged(nameof(PublicationCatalogSummary)); OnPropertyChanged(nameof(LocalWorkspaceSummary));
         CopySummary = complete is null ? I18n.GetString("CloudStatus_NoCopy") : complete.CompletedUtc is null
-            ? I18n.GetString("CloudStatus_LegacyCopy") : JobTime(complete);
-        LatestJobSummary = targetJobs.FirstOrDefault() is { } latest ? I18n.GetString("CloudJob_Phase_" + latest.Phase) + " · "
+            ? I18n.GetString("CloudStatus_LegacyCopy") : JobTime(complete) + "\n" + CloudPayloadEvidence(complete);
+        LatestJobSummary = targetJobs.FirstOrDefault() is { } latest ? JobPhase(latest) + " · "
             + UserDisplayFormatter.LongDateTime((latest.UpdatedUtc ?? latest.CreatedUtc).LocalDateTime) + "\n" + JobExplanation(latest) : I18n.GetString("CloudStatus_NoJobs");
         PendingJobSummary = I18n.Format("CloudStatus_Pending", document.Jobs.Count(j => j.Protection == CloudProtectionDisposition.Held));
         OnPropertyChanged(nameof(LatestJobSummary)); OnPropertyChanged(nameof(PendingJobSummary));
@@ -624,7 +648,7 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         Jobs.Clear(); SelectedJobIndex = -1;
         foreach (var job in document.Jobs.OrderByDescending(j => j.CreatedUtc).Take(100)
             .Concat(document.Jobs.Where(j => j.JobId == selected)).DistinctBy(j => j.JobId))
-            Jobs.Add(new(job.JobId, I18n.GetString("CloudJob_Phase_" + job.Phase) + " · " + (job.Phase == CloudJobPhase.Succeeded ? JobTime(job) : UserDisplayFormatter.LongDateTime((job.UpdatedUtc ?? job.CreatedUtc).LocalDateTime)),
+            Jobs.Add(new(job.JobId, JobPhase(job) + " · " + (job.Phase == CloudJobPhase.Succeeded ? JobTime(job) : UserDisplayFormatter.LongDateTime((job.UpdatedUtc ?? job.CreatedUtc).LocalDateTime)),
                 JobExplanation(job), I18n.Format("CloudJob_Detail", job.JobId, I18n.GetString(job.Protection == CloudProtectionDisposition.Held ? "CloudJob_ProtectionHeld" : "CloudJob_ProtectionReleased"), CloudCommandSecurity.Redact(job.Diagnostic), job.Attempt) + "\n" + CloudCommandSecurity.Redact(job.Target.RemoteRoot)));
         SelectedJobIndex = Jobs.ToList().FindIndex(j => j.JobId == selected);
         if (SelectedJobIndex >= 0) RequestedJobId = null;
@@ -688,36 +712,21 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
     {
         if (_config is null) return;
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(_config, token);
-        var versions = await runtime.Query.GetAllVersionsAsync(token);
-        var branches = await runtime.Query.GetAllBranchUpdatesAsync(token);
-        var checkpoints = (await runtime.Query.GetAllCheckpointsAsync(token)).ToDictionary(c => c.CheckpointId, c => c.VersionId);
+        var prior = SelectedVersionIndex >= 0 && SelectedVersionIndex < _versions.Count ? _versions[SelectedVersionIndex] : (VersionId?)null;
+        var versions = RecoveryMode ? await runtime.Query.GetAllVersionsAsync(token)
+            : await Task.Run(() => NativeHistoryApplicationService.GetUploadableVersionsAsync(_config, runtime, token), token);
+        var labels = await HistoryVersionLabels.ReadAsync(runtime, versions, token);
+        token.ThrowIfCancellationRequested();
         if (_lifetime.IsCancellationRequested) return;
         Versions.Clear(); _versions.Clear();
-        foreach (var version in versions.OrderByDescending(v => v.CreatedAtUtc))
+        foreach (var version in versions.OrderByDescending(v => v.CreatedAtUtc).ThenBy(v => v.VersionId.Value))
         {
             _versions.Add(version.VersionId);
-            var names = branches.Where(b => b.TargetCheckpointId is { } checkpoint && checkpoints.GetValueOrDefault(checkpoint) == version.VersionId).Select(b => b.Name).Distinct();
-            Versions.Add(version.SourceDescriptorSnapshot.DisplayName + " · " + string.Join(", ", names) + " · "
-                + UserDisplayFormatter.LongDateTime(version.CreatedAtUtc.LocalDateTime) + " · " + version.VersionId);
+            Versions.Add(labels[version.VersionId]);
         }
-    }
-    public async Task UploadAsync()
-    {
-        await RunCheckAsync(async token =>
-        {
-            if (!_saved || _config is null) throw new InvalidOperationException(I18n.GetString("CloudSetup_SaveFirst"));
-            if (_config.Cloud.WritableEvidence.Length == 0) throw new InvalidOperationException(I18n.GetString("CloudJob_WriteVerificationRequired"));
-            if (SelectedVersionIndex < 0 || SelectedVersionIndex >= _versions.Count) throw new InvalidOperationException(I18n.GetString("CloudSetup_SelectVersion"));
-            var key = _versions[SelectedVersionIndex] + "|" + _config.Cloud.ConnectionProfileId + "|" + _config.Cloud.BindingRevision;
-            if (!_manualJobs.TryGetValue(key, out var jobId))
-            {
-                jobId = await CloudSyncService.QueueVersionClosureAsync(_config, _versions[SelectedVersionIndex], token);
-                _manualJobs.Add(key, jobId);
-            }
-            ManualJobId = jobId;
-            Message = I18n.Format("CloudWizard_JobRegistered", jobId);
-            await RefreshJobsAsync(token);
-        });
+        var selected = prior is { } id ? _versions.IndexOf(id) : -1;
+        SelectedVersionIndex = selected >= 0 ? selected : _versions.Count == 0 ? -1 : 0;
+        if (!RecoveryMode && _versions.Count == 0) Message = I18n.GetString("CloudWizard_NoVersions.Text");
     }
     public void EnterDirectory(string name)
     {
@@ -725,92 +734,6 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         RemoteRoot = CloudRemotePath.Append(RemoteRoot, name);
     }
     public void CancelCheck() { _request?.Cancel(); _durableOperation?.Cancel(); }
-    public async Task DiscoverRepositoriesAsync(CancellationToken token)
-    {
-        using var dependency = await OpenListRuntimeService.AcquireForConnectionAsync(DependsOnOpenList, token);
-        var revision = _revision;
-        using var context = CreateContext();
-        var output = await RcloneConnectionService.RunAsync(context.CreateStartInfo(["lsf", CloudRemotePath.Append(context.RemoteRoot, "_folderrewind/history"), "--dirs-only"]), OnboardingOperationBudgets.RemoteBrowse, token);
-        if (revision != _revision || _disposed) return;
-        var folders = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(s => s.TrimEnd('/')).ToArray();
-        // 即使发现列表内容相同，也必须重新确认选定仓库及分析代次。
-        // This is an internal reset, not a user selection change that cancels the active request.
-        _selectedRepositoryIndex = -1;
-        OnPropertyChanged(nameof(SelectedRepositoryIndex));
-        _revision++; InvalidateAnalysis();
-        RecoveryRepositories.Clear(); _repositoryFolders.Clear();
-        foreach (var folder in folders.Take(OnboardingOperationBudgets.RemoteBatch))
-            if (folder.IndexOfAny(['/', '\\', ':']) < 0 && folder is not "." and not "..")
-            {
-                _repositoryFolders.Add(folder);
-                RecoveryRepositories.Add(I18n.Format("CloudRecovery_LoadingOption", folder.Length > 12 ? folder[..12] : folder));
-            }
-        var listRevision = _revision;
-        var loaded = 0;
-        try
-        {
-            for (var i = 0; i < _repositoryFolders.Count; i++)
-            {
-                token.ThrowIfCancellationRequested();
-                var folder = _repositoryFolders[i];
-                string label;
-                try
-                {
-                    using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    budget.CancelAfter(OnboardingOperationBudgets.RemoteBrowse);
-                    label = await RepositoryLabelAsync(context, folder, budget.Token);
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch (Exception error)
-                {
-                    LogService.LogWarning(CloudCommandSecurity.Redact(error.Message), nameof(CloudSetupViewModel));
-                    label = I18n.Format("CloudRecovery_UnavailableOption", folder.Length > 12 ? folder[..12] : folder);
-                }
-                if (_disposed || listRevision != _revision) return;
-                RecoveryRepositories[i] = label;
-                loaded = i + 1;
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            if (!_disposed && listRevision == _revision)
-                for (var i = loaded; i < _repositoryFolders.Count; i++)
-                {
-                    var folder = _repositoryFolders[i];
-                    RecoveryRepositories[i] = I18n.Format("CloudRecovery_UnnamedOption", folder.Length > 12 ? folder[..12] : folder);
-                }
-            throw;
-        }
-        Message = I18n.GetString(folders.Length > OnboardingOperationBudgets.RemoteBatch ? "CloudSetup_DirectoriesTruncated" : "CloudRecovery_SelectRepository");
-    }
-    public async Task AnalyzeRepositoryAsync(CancellationToken token)
-    {
-        using var dependency = await OpenListRuntimeService.AcquireForConnectionAsync(DependsOnOpenList, token);
-        if (SelectedRepositoryIndex < 0 || SelectedRepositoryIndex >= RecoveryRepositories.Count) throw new InvalidOperationException(I18n.GetString("CloudRecovery_SelectRepository"));
-        var revision = _revision;
-        using var context = CreateContext();
-        var folder = _repositoryFolders[SelectedRepositoryIndex];
-        var json = await RcloneConnectionService.RunAsync(context.CreateStartInfo(["cat", CloudRemotePath.Append(context.RemoteRoot, "_folderrewind/history", folder, "repository.json")]), OnboardingOperationBudgets.RemoteBrowse, token);
-        var descriptor = HistoryRepositoryDescriptor.Parse(System.Text.Encoding.UTF8.GetBytes(json));
-        if (HistoryRepositoryPaths.EncodeConfigPathSegment(descriptor.ConfigId) != folder) throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
-        var runtime = new HistoryRuntime(new FileHistoryRepository(descriptor.ConfigId,
-            new HistoryRepositoryPaths(System.IO.Path.Combine(ConfigService.ConfigDirectory, "onboarding", "cloud-recovery", Guid.NewGuid().ToString("N")))));
-        try
-        {
-            await runtime.InitializeAsync(token);
-            var result = await new HistoryMetadataSyncService(runtime, new RcloneNativeHistoryTransport(context)).PullAsync(token);
-            if (!result.Succeeded) throw new InvalidOperationException(CloudCommandSecurity.Redact(result.Diagnostic));
-            var versions = await runtime.Query.GetAllVersionsAsync(token);
-            if (revision != _revision || _disposed) { await runtime.DisposeAsync(); return; }
-            if (_analysis is not null) await _analysis.DisposeAsync();
-            _analysis = runtime; _analysisRevision = context.RevisionEvidence; _analysisFolder = folder;
-            Versions.Clear(); _versions.Clear();
-            foreach (var version in versions.OrderByDescending(v => v.CreatedAtUtc))
-            { _versions.Add(version.VersionId); Versions.Add(version.SourceDescriptorSnapshot.DisplayName + " · " + UserDisplayFormatter.LongDateTime(version.CreatedAtUtc.LocalDateTime)); }
-            Message = I18n.Format("CloudRecovery_HistorySummary", Versions.Count) + "\n" + descriptor.ConfigId;
-        }
-        catch { if (!ReferenceEquals(_analysis, runtime)) await runtime.DisposeAsync(); throw; }
-    }
     public sealed record RecoveryConfirmation(HistoryRecoveryPreview Preview, long Revision, string ConnectionRevision,
         HistoryConfigId ConfigId, string RepositoryFolder, string? ProjectSignature = null);
     public async Task<RecoveryConfirmation> PreviewRecoveryAsync(CancellationToken token)
@@ -834,13 +757,14 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         var runtime = _analysis;
         var folder = _analysisFolder;
         var selected = _versions[SelectedVersionIndex];
-        using var context = CreateContext();
-        if (_analysisRevision is null || !MatchesConnectionRevision(_analysisRevision, context)) throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
+        using var context = CreateDiscoveryContext();
+        if (_analysisRevision is null || !MatchesConnectionRevision(_analysisRevision, context)
+            || _discoveryTarget != CurrentDiscoveryTarget(context))
+            throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
         var preview = await CloudReadOnlyRecoveryService.PreviewAsync(runtime, selected, token);
         if (_disposed || revision != _revision || SelectedVersionIndex < 0 || SelectedVersionIndex >= _versions.Count
             || _versions[SelectedVersionIndex] != selected) throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
-        if (!ReferenceEquals(_analysis, runtime) || folder is null || SelectedRepositoryIndex < 0
-            || SelectedRepositoryIndex >= _repositoryFolders.Count || _repositoryFolders[SelectedRepositoryIndex] != folder)
+        if (!ReferenceEquals(_analysis, runtime) || folder is null || SelectedRecoveryRepository?.Folder != folder)
             throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
         return new(preview, revision, context.RevisionEvidence, runtime.ConfigId, folder);
     }
@@ -857,11 +781,20 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         return text + "\n\n" + I18n.Format("CloudRecovery_Identity", preview.Version.ConfigId.Value, preview.Version.VersionId);
     }
 
+    private string _restoreStatus = "";
+    public string RestoreStatus { get => _restoreStatus; internal set => SetProperty(ref _restoreStatus, value); }
+    private string _restoredDirectory = "";
+    public string RestoredDirectory
+    {
+        get => _restoredDirectory;
+        private set { if (SetProperty(ref _restoredDirectory, value)) OnPropertyChanged(nameof(HasRestoredDirectory)); }
+    }
+    public bool HasRestoredDirectory => RestoredDirectory.Length != 0;
     public async Task RestoreAnalyzedAsync(string destination, string? password, RecoveryConfirmation confirmation)
     {
         if (_disposed || IsBusy || !IsProject && _analysis is null || SelectedVersionIndex < 0 || SelectedVersionIndex >= _versions.Count) return;
         using var dependency = await OpenListRuntimeService.AcquireForConnectionAsync(DependsOnOpenList, _lifetime.Token);
-        using var context = CreateContext();
+        using var context = IsProject ? CreateContext() : CreateDiscoveryContext();
         if (!MatchesConnectionRevision(confirmation.ConnectionRevision, context)
             || confirmation.Revision != _revision || confirmation.Preview.Version.VersionId != _versions[SelectedVersionIndex]
             || !confirmation.Preview.CanPrepare) throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
@@ -878,13 +811,15 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
         else
         {
             if (_analysis is null || _analysisRevision is null || !MatchesConnectionRevision(_analysisRevision, context)
+                || _discoveryTarget != CurrentDiscoveryTarget(context)
                 || confirmation.ConfigId != _analysis.ConfigId || confirmation.RepositoryFolder != _analysisFolder
-                || SelectedRepositoryIndex < 0 || SelectedRepositoryIndex >= _repositoryFolders.Count
-                || _repositoryFolders[SelectedRepositoryIndex] != confirmation.RepositoryFolder)
+                || SelectedRecoveryRepository?.Folder != confirmation.RepositoryFolder)
                 throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
             runtime = _analysis;
         }
         if (_disposed || confirmation.Revision != _revision) throw new OperationCanceledException();
+        RestoredDirectory = "";
+        RestoreStatus = Message = I18n.GetString("CloudRecovery_Downloading");
         IsBusy = true; _restoring = true;
         _restoreFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _durableOperation = new();
@@ -896,13 +831,14 @@ public sealed partial class CloudSetupViewModel : ViewModelBase, IDisposable
                 destination, password, _durableOperation.Token, confirmation.Preview.Assessment.Selected!.RepresentationId,
                 (id, complete) => EnqueueOnUiThread(() =>
                 {
-                    if (!task.IsCompleted) task.Status = I18n.GetString(complete ? "CloudRecovery_Verifying" : "CloudRecovery_Downloading");
+                    if (!task.IsCompleted) RestoreStatus = task.Status = I18n.GetString(complete ? "CloudRecovery_Verifying" : "CloudRecovery_Downloading");
                 }));
             task.IsSuccess = true; task.Status = I18n.GetString("CloudRecovery_Completed");
-            Message = I18n.Format("Export_Completed", destination);
+            RestoredDirectory = destination;
+            RestoreStatus = Message = I18n.Format("Export_Completed", destination);
         }
-        catch (OperationCanceledException) { task.IsSuccess = false; task.Status = I18n.GetString("Common_Canceled"); Message = task.Status; }
-        catch (Exception ex) { task.IsSuccess = false; task.ErrorMessage = CloudCommandSecurity.Redact(ex.Message); Message = task.ErrorMessage; }
+        catch (OperationCanceledException) { task.IsSuccess = false; task.Status = I18n.GetString("Common_Canceled"); Message = task.Status; RestoreStatus = Message; }
+        catch (Exception ex) { task.IsSuccess = false; task.ErrorMessage = CloudCommandSecurity.Redact(ex.Message); RestoreStatus = Message = task.ErrorMessage; }
         finally
         {
             task.IsCompleted = true; task.IsIndeterminate = false; _restoring = false; IsBusy = false;

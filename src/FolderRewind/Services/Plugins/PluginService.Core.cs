@@ -61,7 +61,7 @@ public static partial class PluginService
 
             await PluginV3PackageService.InitializeAsync().ConfigureAwait(false);
             if (!PluginRuntimeModeService.IsSafeMode)
-                await PluginV3DiscoveryService.RunStartupAutoCreateAsync().ConfigureAwait(false);
+                await PluginV3DiscoveryService.RunStartupDiscoveryAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -150,8 +150,4 @@ public static partial class PluginService
             UseShellExecute = true
         });
     }
-
-    internal static InstalledPluginInfo? FindInstalled(string pluginId)
-        => Installed.FirstOrDefault(item =>
-            string.Equals(item.Id, pluginId, StringComparison.OrdinalIgnoreCase));
 }

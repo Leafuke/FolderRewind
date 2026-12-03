@@ -12,7 +12,27 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.ViewModels;
 
-public sealed record MergeDiffLine(string Number, string Marker, string Text);
+public sealed record MergeDiffLine(string Number, string Marker, string Text, ChangeType? Change = null)
+{
+    public string AccessibleName
+    {
+        get
+        {
+            if (Change == ChangeType.Imaginary) return I18n.GetString("MergeDiff_Placeholder");
+            if (Number.Length == 0) return Text;
+            var kind = I18n.GetString(Change switch
+            {
+                ChangeType.Inserted => "MergeDiff_Added",
+                ChangeType.Deleted => "MergeDiff_Deleted",
+                ChangeType.Modified => "MergeDiff_Modified",
+                ChangeType.Unchanged => "MergeDiff_Unchanged",
+                _ => "MergeDiff_Text"
+            });
+            return I18n.Format("MergeDiff_Line", Number, kind,
+                string.IsNullOrWhiteSpace(Text) ? I18n.GetString("MergeDiff_Blank") : Text);
+        }
+    }
+}
 public sealed partial class MergePageViewModel
 {
     private CancellationTokenSource? _preview;
@@ -163,7 +183,7 @@ public sealed partial class MergePageViewModel
                 var diff = await Task.Run(() => new SideBySideDiffBuilder(new DiffPlex.Differ()).BuildDiffModel(left.Text, right.Text, false), token);
                 token.ThrowIfCancellationRequested();
                 static MergeDiffLine Line(DiffPiece p) => new(p.Position?.ToString() ?? "", p.Type switch
-                { ChangeType.Inserted => "+", ChangeType.Deleted => "−", ChangeType.Modified => "~", _ => "" }, p.Text ?? "");
+                { ChangeType.Inserted => "+", ChangeType.Deleted => "−", ChangeType.Modified => "~", _ => "" }, p.Text ?? "", p.Type);
                 foreach (var line in diff.OldText.Lines) OursLines.Add(Line(line));
                 foreach (var line in diff.NewText.Lines) TheirsLines.Add(Line(line));
             }

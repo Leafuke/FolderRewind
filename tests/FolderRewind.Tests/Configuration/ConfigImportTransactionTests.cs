@@ -1,4 +1,5 @@
 using FolderRewind.Services;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -55,6 +56,27 @@ public sealed class ConfigImportTransactionTests
         Assert.IsFalse(store.BeginActivation(Validate));
         Assert.AreEqual(ConfigImportStatus.RolledBack, store.Result.Status);
         Assert.AreEqual("{\"name\":\"latest-old\"}", File.ReadAllText(_path));
+    }
+
+    [TestMethod] public void AdoptionCandidateCannotOverwriteAnInterveningConfigurationEdit()
+    {
+        var store = new ConfigImportTransactionStore(_path);
+        var expected = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(_path)));
+        var adoption = Guid.NewGuid().ToString("N");
+        store.Stage(Candidate, Validate, migrationWorkflowId: adoption, expectedActiveSha256: expected);
+        Assert.ThrowsExactly<InvalidOperationException>(() => store.Stage(Candidate, Validate));
+        File.WriteAllText(_path, "{\"name\":\"edited-after-adoption\"}");
+
+        Assert.IsFalse(new ConfigImportTransactionStore(_path).BeginActivation(Validate));
+
+        Assert.AreEqual(ConfigImportStatus.Failed, store.Result.Status);
+        Assert.AreEqual("{\"name\":\"edited-after-adoption\"}", File.ReadAllText(_path));
+        Assert.IsEmpty(store.SafetyCopies);
+        Assert.AreEqual(ConfigImportStatus.StagedRequiresRestart, store.Stage(Candidate, Validate, migrationWorkflowId: adoption,
+            expectedActiveSha256: Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(_path)))).Status);
+        Assert.IsTrue(store.BeginActivation(Validate));
+        store.CommitActivation();
+        CollectionAssert.AreEqual(Candidate, File.ReadAllBytes(_path));
     }
 
     [TestMethod] public void ActivationFailureAndCanceledPreparationLeaveOldConfiguration()

@@ -55,6 +55,21 @@ public sealed class CaptureVerificationReuseTests
     }
 
     [TestMethod]
+    public async Task RejectedNativeRetentionProofDoesNotKeepFilesLockedOrBecomeReusable()
+    {
+        var representation = new VersionRepresentation(RepresentationId.New(), VersionId.New(), RepresentationKind.PluginArtifact,
+            "test", [], MaterializationFidelity.Exact, null, null, new Dictionary<string, string>());
+        var path = Path.Combine(_root, "file.bin"); object owner = new(); int verifications = 0;
+        ValueTask<PayloadVerificationResult> Reject(CancellationToken token)
+        { verifications++; return ValueTask.FromResult(new PayloadVerificationResult(false, "", "rejected")); }
+        using var context = new ArchiveRestoreVerificationContext(RestoreArchivePreflightMode.Strict) { UseRestoreMaterialization = false };
+        Assert.IsFalse((await context.VerifyProtectedNativeAsync(owner, representation, "policy", "closure", [path], Reject, default)).Success);
+        File.WriteAllText(path, "unlocked");
+        Assert.IsFalse((await context.VerifyProtectedNativeAsync(owner, representation, "policy", "closure", [path], Reject, default)).Success);
+        Assert.AreEqual(2, verifications);
+    }
+
+    [TestMethod]
     public async Task NativeProofReusesOnlyProtectedInputsWithinSameOperation()
     {
         var representation = new VersionRepresentation(RepresentationId.New(), VersionId.New(), RepresentationKind.PluginArtifact,

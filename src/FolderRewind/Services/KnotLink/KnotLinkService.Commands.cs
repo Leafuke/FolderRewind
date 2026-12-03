@@ -54,6 +54,14 @@ namespace FolderRewind.Services
 
             try
             {
+                if (command is "HANDSHAKE_RESPONSE" or "WORLD_SAVED" or "WORLD_SAVE_AND_EXIT_COMPLETE" or "REJOIN_RESULT"
+                    && MinecraftInteropService.Current is not null)
+                    return KnotLinkProtocolFormatter.FormatError(context, I18n.GetString("MinecraftInterop_UpgradeRequired"));
+                if (command is "BACKUP" or "BACKUP_ALL" or "RESTORE" or "MARK_IMPORTANT" or "AUTO_BACKUP"
+                    && (request.GetBool("current_save") == true || context.Metadata.From == "minebackup.mod"
+                        || TryResolveConfig(request, out var v2Config, out _) && v2Config is not null
+                        && PluginV3ModelMapper.ToKind(v2Config).OwnerId.Value == PluginV3OfflineUpgradeService.MineRewindId))
+                    return KnotLinkProtocolFormatter.FormatError(context, I18n.GetString("MinecraftInterop_UpgradeRequired"));
                 var validation = KnotLinkCommandValidator.Validate(context);
                 if (!validation.IsValid)
                 {

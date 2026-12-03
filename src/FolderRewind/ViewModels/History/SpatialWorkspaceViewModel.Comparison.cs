@@ -27,6 +27,8 @@ public sealed partial class SpatialWorkspaceViewModel
     private bool _scanHasRequestedRows;
     private bool _scanCompleted;
     private long _rowsPublishedRevision;
+    public int OtherPending { get; private set; }
+    public string ReviewAction => OtherPending > 0 ? I18n.Format("SpatialWorkspace_OtherPendingAction", OtherPending) : I18n.GetString("SpatialWorkspace_ReturnReview.Label");
     private long _lastOverlayReadVersion;
     internal long LastOverlayReadVersion => _lastOverlayReadVersion;
     internal SpatialIndexDiagnostics? SpatialDiagnostics => _index?.Diagnostics;
@@ -133,6 +135,12 @@ public sealed partial class SpatialWorkspaceViewModel
                 CategorySummary = request.Merge ? I18n.Format("SpatialWorkspace_MergeSummary", result.MergeCounts[0], result.MergeCounts[1], result.MergeCounts[2])
                     + (result.MergeCounts[3] + result.MergeCounts[4] > 0 ? "\n" + I18n.Format("SpatialWorkspace_LockedSummary", result.MergeCounts[3] + result.MergeCounts[4]) : "")
                     : request.DefaultCategory && result.UnfilteredTotal > result.Total ? I18n.Format("SpatialWorkspace_HiddenRuntimeChanges", result.UnfilteredTotal - result.Total) : "";
+                if (request.Merge)
+                {
+                    OtherPending = result.OtherPending;
+                    OnPropertyChanged(nameof(ReviewAction));
+                    CategorySummary = I18n.Format("SpatialWorkspace_PendingSummary", result.MapPending, result.OtherPending) + "\n" + CategorySummary;
+                }
                 var progress = Volatile.Read(ref _scanProgress);
                 if (progress is not null && ReferenceEquals(progress.Scan, _scanCancellation) && !progress.Scan.IsCancellationRequested)
                 {
@@ -175,7 +183,11 @@ public sealed partial class SpatialWorkspaceViewModel
     public async Task SelectAreaAsync(SpatialPreviewBounds bounds, bool additive, bool remove)
     {
         if (World is null || Layer is null || !CanEdit) return;
-        if (IsScope) { await EditScopeAreaAsync(new(World.Id, Layer.Id, bounds), additive, remove); return; }
+        if (IsScope)
+        {
+            if (CanEditScope) await EditScopeAreaAsync(new(World.Id, Layer.Id, bounds), additive, remove);
+            return;
+        }
         if (IsMerge)
         {
             if (!CanDecide) return;

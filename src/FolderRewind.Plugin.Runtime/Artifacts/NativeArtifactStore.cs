@@ -40,6 +40,10 @@ public sealed partial class NativeArtifactStore
     private readonly Action<string>? _observe;
     private int EnvelopeConcurrency => _codec is IConcurrentArtifactEnvelopeCodec concurrent
         ? Math.Clamp(concurrent.MaximumConcurrency, 1, 4) : 1;
+    public int MaximumCollectionDeletes { get; init; } = int.MaxValue;
+    public Func<string, CancellationToken, Task<IDisposable?>>? ProtectReclamationAsync { get; init; }
+    public long MaximumHashBytesPerSecond { get; init; }
+    public bool DeferGarbageRecovery { get; init; }
     public string Root { get; }
     public FileArtifactLedgerStore Ledger { get; }
     public static string ForConfig(string destination, string configId)
@@ -56,8 +60,9 @@ public sealed partial class NativeArtifactStore
     public string CreateWorkspace(string kind)
     {
         if (kind is not ("read" or "capture" or "materialize")) throw new ArgumentException("Unknown Artifact workspace kind.", nameof(kind));
-        var parent = Path.Combine(Root, "." + kind); HostArtifactWorkspace.CreatePrivateDirectory(parent);
-        var path = Path.Combine(parent, Guid.NewGuid().ToString("N")); HostArtifactWorkspace.CreatePrivateDirectory(path);
+        using var root = IO.DirectoryPathLease.BindExistingAncestor(Root);
+        var parent = Path.Combine(Root, "." + kind); HostArtifactWorkspace.CreatePrivateDirectory(parent, Root);
+        var path = Path.Combine(parent, Guid.NewGuid().ToString("N")); HostArtifactWorkspace.CreatePrivateDirectory(path, Root);
         return path;
     }
 
@@ -134,7 +139,7 @@ public sealed partial class NativeArtifactStore
         _ = Transfers();
         await Ledger.RecoverAsync(token);
         await RecoverRepairsWithoutGateAsync(token);
-        await RecoverGarbageWithoutGateAsync(token);
+        if (!DeferGarbageRecovery) await RecoverGarbageWithoutGateAsync(token);
         // Per-operation locks preserve active transfers; stale imports/probes need no History intent.
         await using (await OwnedPluginTemporaryStorage.CreateAsync(Path.Combine(Root, "transfer-workspaces"), token)) { }
         foreach (var intent in pending)
@@ -194,6 +199,10 @@ public sealed partial class NativeArtifactStore
             staging = Ledger.CreateStagingArea(transaction, ArtifactTransformLimits.Default.MaximumFiles, ArtifactTransformLimits.Default.MaximumBytes);
             var handle = primaryInput?.Content ?? new ArtifactContentHandle(Guid.NewGuid().ToString("N"));
             var primaryRead = primaryInput?.Read ?? new HostArtifactReadService(new Dictionary<ArtifactContentHandle, string> { [handle] = primaryDirectory });
+            // A full transformer may reuse the inventory hash while streaming. Its complete input
+            // remains protected through transformation and staging sealing, regardless of entry point.
+            await using var protectedPrimary = incrementalInput is null ? await primaryRead.ProtectAsync(token).ConfigureAwait(false) : null;
+            if (protectedPrimary is not null) primaryRead = protectedPrimary;
             var primaryFiles = await primaryRead.ListFilesAsync(handle, token);
             if (incrementalInput is null && primaryFiles.Count == 0) throw new InvalidDataException("Full primary cannot be empty.");
             var primaryFacts = HostArtifactReadService.ComputeInventoryFacts(primaryFiles);
@@ -311,7 +320,7 @@ public sealed partial class NativeArtifactStore
             finally { if (!verified || verifiedDirectories is null) DeleteDirectory(verify); }
             using (var input = File.OpenRead(payload))
             {
-                var hash = Convert.ToHexString(await SHA256.HashDataAsync(input, token)).ToLowerInvariant();
+                var hash = (await HashStorageAsync(input, token)).ToLowerInvariant();
                 if (!result.TryAdd(handle, fact with { StorageSha256 = hash, StorageSize = input.Length }))
                     throw new InvalidDataException("Duplicate sealed Artifact handle.");
             }
@@ -355,7 +364,7 @@ public sealed partial class NativeArtifactStore
                     if (envelope.Version != 1) throw new InvalidDataException("[history.unsupported-experimental-format] Unsupported Native envelope version.");
                     using (var blob = File.OpenRead(PayloadPath(node)))
                         if (blob.Length != node.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(
-                            Convert.ToHexString(await SHA256.HashDataAsync(blob, token)), node.StorageSha256))
+                            await HashStorageAsync(blob, token), node.StorageSha256))
                         {
                             await RecordCorruptionAsync(node, token);
                             throw new InvalidDataException("Artifact ciphertext/storage hash mismatch.");

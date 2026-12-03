@@ -55,10 +55,6 @@ internal static partial class NativeArtifactAcceptance
             throw new InvalidDataException("Manual checkpoint leaked into the next invocation.");
 
         var versionsBefore = (await history.Query.GetAllVersionsAsync()).Count;
-        config.Archive.Mode = BackupMode.Rolling;
-        if ((await BackupService.CreateSemanticCheckpointAsync(config, default)).CreatedNewArchive)
-            throw new InvalidDataException("Rolling checkpoint was accepted.");
-        config.Archive.Mode = BackupMode.Smart;
         try { await BackupService.CreateSemanticCheckpointAsync(config, new CancellationToken(true)); throw new InvalidDataException("Canceled checkpoint ran."); }
         catch (OperationCanceledException) { }
         if ((await history.Query.GetAllVersionsAsync()).Count != versionsBefore) throw new InvalidDataException("Rejected checkpoint advanced History.");
@@ -109,7 +105,7 @@ internal static partial class NativeArtifactAcceptance
             Success = true, DevelopmentOverrideUsed = false, ManualCheckpointWithNoChanges = true, SelfContained = true,
             NoStickyCheckpoint = true, ExactCheckpointAndFallbackRestore = true, RequireTransform = true,
             CoreFallbackWithWarnings = true, CheckpointNeverFallsBack = true, DisableCreatesCoreFull = true,
-            MissingPluginBlocked = true, CanceledAndRollingBlocked = true, UiAutomated = false
+            MissingPluginBlocked = true, CanceledCheckpointBlocked = true, UiAutomated = false
         }, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
 

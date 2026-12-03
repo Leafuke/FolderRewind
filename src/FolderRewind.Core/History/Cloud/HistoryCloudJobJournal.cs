@@ -18,10 +18,19 @@ namespace FolderRewind.History.Cloud;
 public enum CloudJobPhase { Prepared, Pending, Resolving, Uploading, Verifying, SyncingMetadata, Succeeded, RetryableFailure, Paused, NeedsAttention, Canceled, Aborted, Checking }
 public enum CloudProtectionDisposition { Held, Released, Abandoned }
 public sealed record CloudJobTarget(string ProfileId, string ProfileRevision, string BindingRevision, string RemoteRoot, string ConfigId,
-    string CredentialTargetRevision = "", string DescriptorSha256 = "", string CredentialRevision = "", string ExecutionWorkingDirectory = "");
+    string CredentialTargetRevision = "", string DescriptorSha256 = "", string CredentialRevision = "", string ExecutionWorkingDirectory = "")
+{
+    internal bool SameLocation(CloudJobTarget other) => this with { CredentialRevision = other.CredentialRevision } == other;
+    internal (string ConfigId, string Root, string TargetRevision, string Descriptor, string WorkingDirectory) PublicationRepositoryIdentity(
+        bool independentOfWorkingDirectory = false) =>
+        (ConfigId, RemoteRoot, CredentialTargetRevision, DescriptorSha256, independentOfWorkingDirectory ? "" : ExecutionWorkingDirectory);
+}
+public sealed record HistoryCloudPublicationAnchor(PackId PackId, string Sha256);
+public sealed record HistoryCloudPublicationTarget(CloudJobTarget Target, HistoryCloudPublicationAnchor? Anchor);
 public sealed record CloudAdmissionInterval(string Id, CloudJobTarget Target, ImmutableArray<string> BaselineTransactions,
-    ImmutableArray<string>? EndTransactions);
+    ImmutableArray<string>? EndTransactions, bool MetadataOnly = false);
 public sealed record CloudUploadIntent(RepresentationId RepresentationId, ReplicaId ReplicaId, HistoryReplicaManifest? Manifest);
+public sealed record CloudPublishedRepresentationEvidence(RepresentationId RepresentationId, ReplicaId ReplicaId, HistoryReplicaCheckKind Check);
 public sealed record HistoryCloudJob(string JobId, string ProjectId, string AdmissionId, PackId PackId, HistoryTransactionId TransactionId,
     CloudJobTarget Target, ImmutableArray<RepresentationId> Representations, ImmutableArray<CloudUploadIntent> UploadIntents,
     CloudJobPhase Phase, CloudProtectionDisposition Protection, int Attempt, DateTimeOffset NextEligibleUtc, string Diagnostic,
@@ -29,9 +38,17 @@ public sealed record HistoryCloudJob(string JobId, string ProjectId, string Admi
 {
     public DateTimeOffset? UpdatedUtc { get; init; }
     public DateTimeOffset? CompletedUtc { get; init; }
+    public bool MetadataOnly { get; init; }
+    internal bool IsHandoff => AdmissionId == "handoff";
+    public int? PublishedPacks { get; init; }
+    public ImmutableArray<CloudPublishedRepresentationEvidence> PublishedRepresentations { get; init; } = [];
+    public CloudJobPhase? FailedPhase { get; init; }
 }
 public sealed record HistoryCloudJournalDocument(int Version, long Revision, ImmutableArray<CloudAdmissionInterval> Admissions,
-    ImmutableArray<HistoryCloudJob> Jobs, bool UnknownProtectionAbandoned = false);
+    ImmutableArray<HistoryCloudJob> Jobs, bool UnknownProtectionAbandoned = false)
+{
+    public ImmutableArray<HistoryCloudPublicationTarget> PublicationTargets { get; init; } = [];
+}
 
 // 本机辅助证据，不进入 Commit Pack/导出。所有保护增减与本地删除共用 History MutationGate。
 public sealed class HistoryCloudJobJournal(HistoryRuntime history)
@@ -41,6 +58,7 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
     private readonly object _fileGate = new();
     public string? Diagnostic { get; private set; }
     public Action<string>? Checkpoint { get; set; }
+    internal event Action? CleanupUnblocked;
     public HistoryCloudJournalDocument Read()
     {
         lock (_fileGate) return ReadSnapshot();
@@ -77,12 +95,23 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
                     Admissions = [.. document.Admissions.Select(a => !string.IsNullOrWhiteSpace(a.Target.ConfigId)
                         ? a with { Target = a.Target with { ConfigId = new HistoryConfigId(a.Target.ConfigId).Value } } : a)]
                 };
-            if (document.Version != 1 || document.Revision < 0 || document.Jobs.IsDefault || document.Admissions.IsDefault
-                || document.Jobs.Length > 10000 || document.Admissions.Length > 1000
+            if (document.Version is not (1 or 2) || document.Revision < 0 || document.Jobs.IsDefault || document.Admissions.IsDefault
+                || document.Jobs.Length > 10000 || document.Admissions.Length > 1000 || document.PublicationTargets.IsDefault
+                || document.PublicationTargets.Length > 1000
+                || document.PublicationTargets.Any(p => p is null || p.Target is null || p.Target.ConfigId != history.ConfigId.Value
+                    || p.Anchor is { } anchor && (anchor.PackId.Value == Guid.Empty
+                        || anchor.Sha256 is not { Length: 64 } sha || !sha.All(Uri.IsHexDigit)))
+                || document.PublicationTargets.Select(p => p.Target.PublicationRepositoryIdentity()).Distinct().Count() != document.PublicationTargets.Length
                 || document.Jobs.Any(j => j is null || j.Target is null || !Guid.TryParseExact(j.JobId, "N", out _)
                     || j.ProjectId != history.ConfigId.Value || j.Target.ConfigId != history.ConfigId.Value
                     || !Enum.IsDefined(j.Phase) || !Enum.IsDefined(j.Protection) || j.Representations.IsDefault || j.UploadIntents.IsDefault
                     || j.Representations.Length > 1000 || j.UploadIntents.Length > 1000
+                    || j.PublishedPacks < 0 || j.PublishedRepresentations.IsDefault || j.PublishedRepresentations.Length > 1000
+                    || j.FailedPhase is { } failedPhase && !Enum.IsDefined(failedPhase)
+                    || j.PublishedRepresentations.Any(i => i is null || i.RepresentationId.Value == Guid.Empty
+                        || i.ReplicaId.Value == Guid.Empty || !Enum.IsDefined(i.Check))
+                    || j.PublishedRepresentations.Select(i => i.RepresentationId).Distinct().Count() != j.PublishedRepresentations.Length
+                    || j.MetadataOnly && (!j.Representations.IsEmpty || !j.UploadIntents.IsEmpty || !j.PublishedRepresentations.IsEmpty)
                     || j.Representations.Any(r => r.Value == Guid.Empty) || j.Representations.Distinct().Count() != j.Representations.Length
                     || j.UploadIntents.Any(i => i is null || i.RepresentationId.Value == Guid.Empty || i.ReplicaId.Value == Guid.Empty
                         || i.Manifest is { } m && (m.RepresentationId != i.RepresentationId || m.ReplicaId != i.ReplicaId
@@ -106,7 +135,12 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
     {
         try
         {
-            if (document.Jobs.Length > 10000 || document.Admissions.Length > 1000) throw new InvalidDataException("Cloud journal capacity requires attention.");
+            if (document.Jobs.Length > 10000 || document.Admissions.Length > 1000 || document.PublicationTargets.Length > 1000)
+                throw new InvalidDataException("Cloud journal capacity requires attention.");
+            // 老客户端无法正确解释目录发布、目标锚和只读/写入的证据边界。
+            if (document.Jobs.Any(job => job.MetadataOnly || job.PublishedPacks.HasValue || job.FailedPhase.HasValue)
+                || document.Admissions.Any(admission => admission.MetadataOnly)
+                || !document.PublicationTargets.IsEmpty) document = document with { Version = 2 };
             var bytes = JsonSerializer.SerializeToUtf8Bytes(document with { Revision = checked(document.Revision + 1) }, CloudJobJsonContext.Default.HistoryCloudJournalDocument);
             if (bytes.Length > 16 * 1024 * 1024) throw new InvalidDataException("Cloud journal exceeds its metadata budget.");
             // 独立存在标记先于首次登记；Journal 丢失绝不能被误读成空队列，包括手动任务。
@@ -126,24 +160,37 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
     private ImmutableArray<string> LocalTransactions() => [.. history.Repository.Journals.EnumerateJournalPaths()
         .Select(p => history.Repository.Journals.Load(p).TransactionId.ToString()).Order(StringComparer.Ordinal)];
 
-    public void ConfigureAdmission(CloudJobTarget? target)
+    internal void RecordPublicationTarget(CloudJobTarget target, HistoryCloudPublicationAnchor? anchor, bool independentOfWorkingDirectory)
+    {
+        var document = Read();
+        var identity = target.PublicationRepositoryIdentity(independentOfWorkingDirectory);
+        var prior = document.PublicationTargets.SingleOrDefault(item => item.Target.PublicationRepositoryIdentity(independentOfWorkingDirectory) == identity);
+        if (prior?.Anchor is { } known && known != anchor)
+            throw new InvalidDataException("[cloud.publication-anchor-changed] Known cloud Pack anchor changed.");
+        if (prior is not null && prior.Anchor == anchor) return;
+        var updated = new HistoryCloudPublicationTarget(independentOfWorkingDirectory ? target with { ExecutionWorkingDirectory = "" } : target, anchor);
+        Save(document with { PublicationTargets = prior is null ? document.PublicationTargets.Add(updated)
+            : document.PublicationTargets.Replace(prior, updated) });
+    }
+
+    public void ConfigureAdmission(CloudJobTarget? target, bool metadataOnly = false)
     {
         var document = Read(); var open = document.Admissions.LastOrDefault(a => a.EndTransactions is null);
-        if (open?.Target == target || open is not null && target is not null
+        if (open is null && target is null || open is not null && target is not null && open.MetadataOnly == metadataOnly
             && open.Target with { CredentialRevision = target.CredentialRevision } == target) return;
         var transactions = LocalTransactions();
         if (open is not null)
             document = document with { Admissions = document.Admissions.Replace(open, open with { EndTransactions = transactions }) };
         if (target is not null)
-            document = document with { Admissions = document.Admissions.Add(new(Guid.NewGuid().ToString("N"), target, transactions, null)) };
+            document = document with { Admissions = document.Admissions.Add(new(Guid.NewGuid().ToString("N"), target, transactions, null, metadataOnly)) };
         Save(document);
     }
-    public void InitializeMissingAdmissionFromNow(CloudJobTarget target)
+    public void InitializeMissingAdmissionFromNow(CloudJobTarget target, bool metadataOnly = false)
     {
         if (File.Exists(JournalPath)) throw new InvalidOperationException("Existing cloud evidence must be recovered, not replaced.");
         // 用户明确放弃未知旧保护之后，新的基线与处置记录必须在同一原子文件中落盘。
         var document = new HistoryCloudJournalDocument(1, 0,
-            [new(Guid.NewGuid().ToString("N"), target, LocalTransactions(), null)], [], UnknownProtectionAbandoned: true);
+            [new(Guid.NewGuid().ToString("N"), target, LocalTransactions(), null, metadataOnly)], [], UnknownProtectionAbandoned: true);
         Save(document); _uncertain = false; Diagnostic = null;
         File.Delete(JournalPath + ".attention");
     }
@@ -155,7 +202,7 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         var selected = Select(batch.Run, graph, batch.UpdatedLocalReplicaCatalog?.Entries.Select(e => e.RepresentationId).ToHashSet());
         if (selected.Length == 0 && !batch.Run.SourceResults.Any(r => r.Outcome is BackupRunSourceOutcome.Captured or BackupRunSourceOutcome.Reused)) return;
         Checkpoint?.Invoke("before-prepared");
-        Add(document, admission.Id, batch.Pack, admission.Target, selected, CloudJobPhase.Prepared, automatic: true);
+        Add(document, admission.Id, batch.Pack, admission.Target, selected, CloudJobPhase.Prepared, automatic: true, admission.MetadataOnly);
         Checkpoint?.Invoke("prepared");
     }
     private static ImmutableArray<RepresentationId> Select(BackupRun run, IReadOnlyList<VersionRepresentation> graph, HashSet<RepresentationId>? local)
@@ -170,19 +217,45 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         return [.. result.Distinct()];
     }
     private void Add(HistoryCloudJournalDocument document, string admission, HistoryCommitPack pack, CloudJobTarget target,
-        ImmutableArray<RepresentationId> representations, CloudJobPhase phase, bool automatic)
+        ImmutableArray<RepresentationId> representations, CloudJobPhase phase, bool automatic, bool metadataOnly = false)
     {
-        if (document.Jobs.Any(j => j.PackId == pack.PackId && j.Target == target && j.Automatic == automatic
+        if (metadataOnly) representations = [];
+        if (document.Jobs.Any(j => j.PackId == pack.PackId && j.Target == target && j.Automatic == automatic && j.MetadataOnly == metadataOnly
             && (automatic || j.Protection == CloudProtectionDisposition.Held && j.Representations.SequenceEqual(representations)))) return;
+        var missing = !metadataOnly && representations.IsEmpty;
         var job = new HistoryCloudJob(Guid.NewGuid().ToString("N"), history.ConfigId.Value, admission, pack.PackId,
-            pack.TransactionId, target, representations, [], representations.IsEmpty ? CloudJobPhase.NeedsAttention : phase,
-            CloudProtectionDisposition.Held, 0, DateTimeOffset.UtcNow, representations.IsEmpty ? "cloud.payload-missing" : "", DateTimeOffset.UtcNow, automatic);
+            pack.TransactionId, target, representations, [], missing ? CloudJobPhase.NeedsAttention : phase,
+            CloudProtectionDisposition.Held, 0, DateTimeOffset.UtcNow, missing ? "cloud.payload-missing" : "", DateTimeOffset.UtcNow, automatic)
+            { MetadataOnly = metadataOnly };
         Save(document with { Jobs = document.Jobs.Add(job) });
     }
     public HistoryCloudJob RegisterManual(HistoryCommitPack pack, CloudJobTarget target, ImmutableArray<RepresentationId> selected)
     {
         Add(Read(), "manual", pack, target, selected, CloudJobPhase.Pending, false);
-        return Read().Jobs.Last(j => j.PackId == pack.PackId && j.Target == target && !j.Automatic && j.Representations.SequenceEqual(selected));
+        return Read().Jobs.Last(j => j.PackId == pack.PackId && j.Target == target && !j.Automatic && !j.MetadataOnly && j.Representations.SequenceEqual(selected));
+    }
+    internal HistoryCloudJob RegisterHandoff(HistoryCommitPack pack, CloudJobTarget target, RepresentationId selected, Guid receiptId)
+    {
+        var document = Read();
+        var id = receiptId.ToString("N");
+        var prior = document.Jobs.SingleOrDefault(job => job.JobId == id);
+        if (prior is not null)
+        {
+            if (prior.PackId != pack.PackId || prior.TransactionId != pack.TransactionId || prior.Target != target
+                || !prior.IsHandoff || prior.Automatic || prior.MetadataOnly || !prior.Representations.SequenceEqual([selected]))
+                throw new InvalidDataException("The durable handoff upload does not match its selection.");
+            return prior;
+        }
+        var now = DateTimeOffset.UtcNow;
+        var job = new HistoryCloudJob(id, history.ConfigId.Value, "handoff", pack.PackId, pack.TransactionId,
+            target, [selected], [], CloudJobPhase.Pending, CloudProtectionDisposition.Held, 0, now, "", now, false);
+        Save(document with { Jobs = document.Jobs.Add(job) });
+        return job;
+    }
+    public HistoryCloudJob RegisterCatalogPublication(HistoryCommitPack pack, CloudJobTarget target)
+    {
+        Add(Read(), "manual", pack, target, [], CloudJobPhase.Pending, false, metadataOnly: true);
+        return Read().Jobs.Last(j => j.PackId == pack.PackId && j.Target == target && !j.Automatic && j.MetadataOnly);
     }
     public void Activate(PackId pack)
     {
@@ -227,7 +300,7 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
                 foreach (var run in runs.Where(r => r.Invocation is not (BackupInvocationKind.Migration or BackupInvocationKind.Recovery or BackupInvocationKind.Internal)
                     && r.SourceResults.Any(s => s.Outcome is BackupRunSourceOutcome.Captured or BackupRunSourceOutcome.Reused)))
                 {
-                    Add(Read(), admission.Id, persisted.Pack, admission.Target, Select(run, graph, null), CloudJobPhase.Pending, true);
+                    Add(Read(), admission.Id, persisted.Pack, admission.Target, Select(run, graph, null), CloudJobPhase.Pending, true, admission.MetadataOnly);
                 }
             }
         }
@@ -246,12 +319,14 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         Save(document with { Jobs = jobs });
         Checkpoint?.Invoke("reconciled");
         File.Delete(JournalPath + ".attention"); Diagnostic = null;
+        NotifyCleanupUnblocked(document.Jobs, jobs);
     }
     public void Update(HistoryCloudJob job)
     {
         var document = Read(); var previous = document.Jobs.Single(j => j.JobId == job.JobId);
         if (previous.Target != job.Target || previous.PackId != job.PackId || previous.TransactionId != job.TransactionId
             || previous.ProjectId != job.ProjectId || previous.AdmissionId != job.AdmissionId || previous.Automatic != job.Automatic
+            || previous.MetadataOnly != job.MetadataOnly
             || previous.CreatedUtc != job.CreatedUtc || !previous.Representations.SequenceEqual(job.Representations))
             throw new InvalidOperationException("Cloud intent target cannot be changed.");
         if (job.Attempt < previous.Attempt || previous.Protection != CloudProtectionDisposition.Held
@@ -270,22 +345,48 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         var now = DateTimeOffset.UtcNow;
         job = job with { UpdatedUtc = now, CompletedUtc = previous.CompletedUtc
             ?? (job.Phase == CloudJobPhase.Succeeded ? now : null) };
-        Save(document with { Jobs = document.Jobs.Replace(previous, job) });
+        var jobs = document.Jobs.Replace(previous, job);
+        Save(document with { Jobs = jobs });
+        if (previous.Protection != job.Protection) NotifyCleanupUnblocked(document.Jobs, jobs);
+    }
+
+    private void NotifyCleanupUnblocked(ImmutableArray<HistoryCloudJob> before, ImmutableArray<HistoryCloudJob> after)
+    {
+        if (before.Any(HoldsPayloadProtection)
+            && !after.Any(HoldsPayloadProtection)
+            && !File.Exists(JournalPath + ".attention"))
+        {
+            // The cloud decision is already durable. Consumers of this advisory
+            // signal can always recover it through their scheduled recheck.
+            try { CleanupUnblocked?.Invoke(); } catch { }
+        }
     }
     public ImmutableArray<RepresentationId> ProtectedRoots()
-        => [.. Read().Jobs.Where(j => j.Protection == CloudProtectionDisposition.Held).SelectMany(j => j.Representations).Distinct()];
-    public string ProtectionFingerprint() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(Read(), CloudJobJsonContext.Default.HistoryCloudJournalDocument)));
+        => [.. Read().Jobs.Where(HoldsPayloadProtection).SelectMany(j => j.Representations).Concat(history.HandoffSends.ProtectedRoots()).Distinct()];
+    private static bool HoldsPayloadProtection(HistoryCloudJob job) => !job.MetadataOnly && job.Protection == CloudProtectionDisposition.Held;
+    public string ProtectionFingerprint()
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(Read(), CloudJobJsonContext.Default.HistoryCloudJournalDocument));
+        foreach (var id in history.HandoffSends.ProtectedRoots().OrderBy(value => value.Value)) hash.AppendData(id.Value.ToByteArray());
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+    public bool HasHeldPayloads() => ReadKnownProtection().Jobs.Any(HoldsPayloadProtection);
+
     public void RequireCleanupSafe()
     {
-        var document = Read();
-        if (File.Exists(JournalPath + ".attention") || document.Jobs.Any(j => j.Protection == CloudProtectionDisposition.Held))
+        if (HasHeldPayloads())
             throw new InvalidOperationException("[cloud.intent-reconciliation-required] Pending cloud backups retain local payload protection.");
     }
-    public void RequireKnownProtection()
+    public void RequireKnownProtection() => _ = ReadKnownProtection();
+
+    private HistoryCloudJournalDocument ReadKnownProtection()
     {
-        _ = Read();
+        var document = Read();
+        _ = history.HandoffSends.Read();
         if (File.Exists(JournalPath + ".attention"))
             throw new InvalidOperationException("[cloud.intent-reconciliation-required] Cloud protection evidence needs reconciliation.");
+        return document;
     }
     public void ObserveFailure(Exception error) { _uncertain = true; Diagnostic = error.Message; }
 }

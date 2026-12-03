@@ -368,6 +368,7 @@ FodyWeavers.xsd
 /.vs
 /.vscode
 /.claude
+/.agents
 /FolderRewind-Site/
 /FolderRewind-Plugin-Minecraft/
 /FolderRewind-Plugin-Catalog/
@@ -389,7 +390,7 @@ FodyWeavers.xsd
 !/src/FolderRewind/Assets/PluginPresets/*
 /src/FolderRewind/obj
 /src/FolderRewind/Properties
-/Reference
+/References
 /docs/*
 !/docs/README.md
 !/docs/domain.md

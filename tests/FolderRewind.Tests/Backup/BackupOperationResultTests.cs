@@ -44,6 +44,21 @@ public sealed class BackupOperationResultTests
     }
 
     [TestMethod]
+    public void CopyChangesDoNotCountAsArchiveOrUnchangedBackup()
+    {
+        var copied = new BackupOperationResult(OperationOutcome.Success, false) { CopyChanged = true, UpdatedCopyFiles = 2 };
+        Assert.AreEqual("copied", copied.ProtocolResult);
+        Assert.AreEqual("false", copied.ToProtocolFields()["created"]);
+        Assert.AreEqual(0, copied.NextNoChangeCount(4));
+        Assert.IsFalse(copied.CanStopForNoChanges);
+
+        var partial = copied with { Outcome = OperationOutcome.Failed };
+        Assert.AreEqual(4, partial.NextNoChangeCount(4));
+        Assert.IsFalse(partial.IsSuccessful);
+        Assert.AreEqual("failed", partial.ProtocolResult);
+    }
+
+    [TestMethod]
     public void RecoveryAndUncertainNoChangePreserveAutomationState()
     {
         var recovery = new BackupOperationResult(OperationOutcome.SuccessWithWarnings, true, true);

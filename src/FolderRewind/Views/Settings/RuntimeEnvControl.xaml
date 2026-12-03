@@ -84,19 +84,6 @@
 
                         <toolkit:SettingsCard>
                             <toolkit:SettingsCard.Header>
-                                <TextBlock x:Name="AutoDownloadCloudBackupsLabel" x:Uid="SettingsPage_AutoDownloadMissingCloudBackupsBeforeRestore" Style="{StaticResource SettingsHeaderTextStyle}" />
-                            </toolkit:SettingsCard.Header>
-                            <toolkit:SettingsCard.Description>
-                                <TextBlock x:Uid="SettingsPage_AutoDownloadMissingCloudBackupsBeforeRestoreDesc" Style="{StaticResource SettingsDescriptionStyle}" />
-                            </toolkit:SettingsCard.Description>
-                            <ToggleSwitch AutomationProperties.AutomationId="SettingsAutoDownloadMissingCloudBackups"
-                                          AutomationProperties.LabeledBy="{x:Bind AutoDownloadCloudBackupsLabel, Mode=OneTime}"
-                                          IsOn="{x:Bind ViewModel.AutoDownloadMissingCloudBackupsBeforeRestore, Mode=OneWay}"
-                                          Toggled="OnAutoDownloadMissingCloudBackupsBeforeRestoreToggled" />
-                        </toolkit:SettingsCard>
-
-                        <toolkit:SettingsCard>
-                            <toolkit:SettingsCard.Header>
                                 <TextBlock x:Name="AppUpdateSourceLabel" x:Uid="SettingsPage_AppUpdateSource" Style="{StaticResource SettingsHeaderTextStyle}" />
                             </toolkit:SettingsCard.Header>
                             <toolkit:SettingsCard.Description>

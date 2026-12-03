@@ -1,5 +1,7 @@
 using FolderRewind.Services;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Windows.Graphics;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
@@ -19,11 +21,23 @@ public sealed partial class RecoveryCenterWindow : Window
         RefreshRecoveryCopies();
     }
 
+    internal void ApplyInitialBounds()
+    {
+        var scale = MainWindowService.GetWindowScale(this);
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var width = Math.Min(area.Width, (int)Math.Round(900 * scale));
+        var height = Math.Min(area.Height, (int)Math.Round(680 * scale));
+        if (width <= 0 || height <= 0) return;
+        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+    }
+
     private void ApplyLocalizedText()
     {
         TitleText.Text = I18n.GetString("RecoveryCenter_Title");
         RestrictedText.Text = I18n.GetString("RecoveryCenter_Restricted");
-        DiagnosticHeaderText.Text = I18n.GetString("RecoveryCenter_DiagnosticHeader");
+        DiagnosticExpander.Header = I18n.GetString("RecoveryCenter_DiagnosticHeader");
+        NoCopiesText.Text = I18n.GetString("RecoveryCenter_NoCopies");
+        RestartButton.Content = I18n.GetString("RecoveryCenter_Restart");
         ConfigPathHeaderText.Text = I18n.GetString("RecoveryCenter_ConfigPathHeader");
         OpenFolderButton.Content = I18n.GetString("RecoveryCenter_OpenFolder");
         RecoveryCopiesHeaderText.Text = I18n.GetString("RecoveryCenter_RecoveryCopiesHeader");
@@ -53,7 +67,11 @@ public sealed partial class RecoveryCenterWindow : Window
         RecoveryCopyComboBox.ItemsSource = copies;
         RecoveryCopyComboBox.SelectedItem = copies.FirstOrDefault(path =>
             string.Equals(path, selected, StringComparison.OrdinalIgnoreCase)) ?? copies.FirstOrDefault();
-        RestoreCopyButton.IsEnabled = copies.Count > 0;
+        var found = copies.Count > 0;
+        RestoreCopyButton.Visibility = RecoveryCopyComboBox.Visibility =
+            RecoveryCopiesDescriptionText.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
+        NoCopiesText.Visibility = found ? Visibility.Collapsed : Visibility.Visible;
+        RetryButton.Style = found ? null : (Style)Application.Current.Resources["AccentButtonStyle"];
     }
 
     private void OnOpenFolderClick(object sender, RoutedEventArgs e)
@@ -74,7 +92,6 @@ public sealed partial class RecoveryCenterWindow : Window
     private async void OnExportClick(object sender, RoutedEventArgs e)
     {
         var path = await MainWindowService.PickSaveFilePathAsync(
-            I18n.GetString("RecoveryCenter_ExportPickerTitle"),
             "RecoveryCenterExport",
             new Dictionary<string, IReadOnlyList<string>>
             {
@@ -107,7 +124,7 @@ public sealed partial class RecoveryCenterWindow : Window
             return;
         }
 
-        CompleteRecoveryAction(ConfigService.ResetFromRecovery());
+        CompleteRecoveryAction(ConfigService.ResetFromRecovery(), reset: true);
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
@@ -122,21 +139,38 @@ public sealed partial class RecoveryCenterWindow : Window
             isDestructive: true);
     }
 
-    private void CompleteRecoveryAction(bool success)
+    private void CompleteRecoveryAction(bool success, bool reset = false)
     {
         if (success)
         {
-            RetryButton.IsEnabled = false;
-            RestoreCopyButton.IsEnabled = false;
-            ResetButton.IsEnabled = false;
-            ExportButton.IsEnabled = false;
-            ShowStatus(true, "RecoveryCenter_ActionSuccessRestart", "RecoveryCenter_ActionFailed");
+            TitleText.Text = I18n.GetString(reset ? "RecoveryCenter_ResetRestartTitle" : "RecoveryCenter_RestartTitle");
+            RestrictedText.Text = I18n.GetString("RecoveryCenter_RestartRestricted");
+            RecoveryIcon.Visibility = Visibility.Collapsed;
+            RecoveredIcon.Visibility = Visibility.Visible;
+            CopiesCard.Visibility = RecoveryActions.Visibility = ResetButton.Visibility = Visibility.Collapsed;
+            DiagnosticExpander.IsExpanded = false;
+            StatusInfoBar.IsOpen = false;
+            RestartButton.Visibility = Visibility.Visible;
+            RestartButton.Focus(FocusState.Programmatic);
         }
         else
         {
             LoadDiagnostic();
             RefreshRecoveryCopies();
             ShowStatus(false, "RecoveryCenter_ActionSuccessRestart", "RecoveryCenter_ActionFailed");
+        }
+    }
+
+    private async void OnRestartClick(object sender, RoutedEventArgs e)
+    {
+        RestartButton.IsEnabled = false;
+        Program.RestartOnExit = true;
+        try { await App.ExitApplicationAsync(); }
+        catch (Exception)
+        {
+            Program.RestartOnExit = false;
+            RestartButton.IsEnabled = true;
+            ShowStatus(false, "RecoveryCenter_ActionSuccessRestart", "RecoveryCenter_RestartFailed");
         }
     }
 

@@ -25,11 +25,12 @@ internal static class HistoryCommandCommitter
         IEnumerable<object> facts,
         HistoryWorkspace? currentWorkspace,
         HistoryWorkspace? updatedWorkspace,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IEnumerable<SourceId>? changedProtectionSources = null)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(codec);
-        var objects = (facts ?? throw new ArgumentNullException(nameof(facts)))
+        var commandFacts = (facts ?? throw new ArgumentNullException(nameof(facts))).ToArray();
+        var objects = commandFacts
             .Select(fact => codec.CreateObject(fact))
             .OrderBy(item => item.Kind, StringComparer.Ordinal)
             .ThenBy(item => item.Id, StringComparer.Ordinal)
@@ -86,7 +87,8 @@ internal static class HistoryCommandCommitter
             runtime.ChangeFeed.Publish(
                 runtime.ConfigId,
                 HistoryChangeKind.TransactionCommitted,
-                objects.Select(item => item.Id));
+                objects.Select(item => item.Id), changedProtectionSources: commandFacts.OfType<BranchUpdate>()
+                    .Select(b => b.SourceId).Concat(changedProtectionSources ?? []));
             if (updatedWorkspace is not null)
             {
                 runtime.ChangeFeed.Publish(runtime.ConfigId, HistoryChangeKind.LocalStateChanged);

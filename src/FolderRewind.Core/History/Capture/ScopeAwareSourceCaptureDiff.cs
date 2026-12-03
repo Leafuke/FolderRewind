@@ -15,7 +15,7 @@ public sealed record ScopeAwareSourceCaptureDiff(
     public static ScopeAwareSourceCaptureDiff Compute(
         IReadOnlyDictionary<string, SourceCaptureFileState> exactParent,
         IReadOnlyDictionary<string, SourceCaptureFileState> currentWithinScope,
-        Func<string, bool> isWithinCapturedScope)
+        Func<string, bool> isWithinCapturedScope, IReadOnlySet<string>? recapture = null)
     {
         ArgumentNullException.ThrowIfNull(exactParent);
         ArgumentNullException.ThrowIfNull(currentWithinScope);
@@ -29,7 +29,7 @@ public sealed record ScopeAwareSourceCaptureDiff(
             .ToImmutableArray();
         var modified = currentWithinScope
             .Where(pair => parentWithinScope.TryGetValue(pair.Key, out var previous)
-                && previous != pair.Value)
+                && (previous != pair.Value || recapture?.Contains(pair.Key) == true))
             .Select(pair => pair.Key)
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToImmutableArray();

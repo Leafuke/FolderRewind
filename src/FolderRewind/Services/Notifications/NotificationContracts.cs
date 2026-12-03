@@ -32,8 +32,6 @@ public sealed class InAppNotificationRequest
     public string? Details { get; set; }
     public string? ResultKey { get; set; }
     public bool AlertOnce { get; set; }
-    // Kept for source compatibility; channel choice now belongs to NotificationPolicy.
-    public bool ToastOnlyInBackground { get; set; }
     public bool? CompletionSoundSuccess { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
@@ -54,6 +52,10 @@ internal sealed record NotificationEvent(
     NotificationContent? Content = null, ProductMessageReference? Product = null,
     bool SuppressAlert = false, bool? RestoreReadState = null, string TechnicalDetails = "")
 {
+    private const int MessageMaxLength = 2048;
+    private const int SummaryMaxLength = 512;
+    private const char TruncationMarker = '…';
+
     public string GroupKey => Correlation?.Group ?? Id;
     public bool IsPersistent => AutoCloseMs <= 0;
     public bool IsFailure => Importance >= NotificationImportance.Important;
@@ -62,7 +64,7 @@ internal sealed record NotificationEvent(
         TimeProvider clock, Func<string, string> redact, NotificationTarget? context = null,
         IDictionary<string, string>? arguments = null, Uri? logo = null, string? group = null, bool systemOnly = false, string? recordIdOverride = null)
     {
-        string Normalize(string? value, int max) { var text = redact(value ?? ""); return text.Length <= max ? text : text[..max] + "…"; }
+        string Normalize(string? value, int max) { var text = redact(value ?? ""); return text.Length <= max ? text : text[..max] + TruncationMarker; }
         static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
         var level = importance ?? (request.Severity == NotificationSeverity.Error ? NotificationImportance.Error
             : request.KeepInCenter && request.Severity == NotificationSeverity.Warning ? NotificationImportance.Important : NotificationImportance.Info);
@@ -75,11 +77,11 @@ internal sealed record NotificationEvent(
         var id = request.RecordId ?? recordIdOverride ?? (target?.OperationId is { } operation ? "operation:" + operation : Guid.NewGuid().ToString("N"));
         if (keep && request.Product is null) target = (target ?? new(NotificationTargetKind.None)) with { OperationId = target?.OperationId ?? id };
         var title = Normalize(request.Title, 512);
-        var message = Normalize(request.Message, 2048);
+        var message = Normalize(request.Message, MessageMaxLength);
         var details = Normalize(string.IsNullOrWhiteSpace(request.Details) ? request.Message : request.Details, 8192);
         var technical = Normalize(request.TechnicalDetails, 16384);
         var content = request.Content is { } supplied ? supplied with
-        { ProjectName = Normalize(supplied.ProjectName, 256), ObjectName = Normalize(supplied.ObjectName, 256), Summary = Normalize(supplied.Summary, 512) } : null;
+        { ProjectName = Normalize(supplied.ProjectName, 256), ObjectName = Normalize(supplied.ObjectName, 256), Summary = Normalize(supplied.Summary, SummaryMaxLength) } : null;
         var key = Hash($"{category}|{request.Severity}|{level}|{content}|{technical}|" + (request.ResultKey ?? title + "\n" + message + "\n" + details));
         var failure = $"{request.Source ?? category.ToString()}|{target?.ConfigId ?? "global"}|"
             + (request.FailureCode ?? Hash(details));
@@ -90,6 +92,15 @@ internal sealed record NotificationEvent(
             request.Action, new ReadOnlyDictionary<string, string>(arguments?.ToDictionary(p => p.Key, p => p.Value)
                 ?? new Dictionary<string, string>()), logo, group, systemOnly, content, request.Product,
             request.SuppressAlert, request.RestoreReadState, technical);
+    }
+
+    public static bool IsTruncatedSummaryOf(string summary, string details)
+    {
+        var prefixLength = summary.Length - 1;
+        return (prefixLength is MessageMaxLength or SummaryMaxLength)
+            && summary[^1] == TruncationMarker
+            && details.Length > prefixLength
+            && details.AsSpan(0, prefixLength).SequenceEqual(summary.AsSpan(0, prefixLength));
     }
 
     public static int DefaultDuration(NotificationSeverity severity) => severity switch

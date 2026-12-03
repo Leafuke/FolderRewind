@@ -118,7 +118,7 @@ namespace FolderRewind.Services
             return false;
         }
 
-        private static bool TryCreateBackupOperationConfig(KnotLinkCommandRequest request, BackupConfig source,
+        internal static bool TryCreateBackupOperationConfig(KnotLinkCommandRequest request, BackupConfig source,
             out BackupConfig effectiveConfig, out string error)
         {
             if (!KnotLinkBackupOverrideService.TryCreateEffectiveConfig(request, source, out effectiveConfig, out error)) return false;
@@ -180,19 +180,23 @@ namespace FolderRewind.Services
                 }
             }
 
+            var minecraft = MinecraftRegionBackupPolicy.AppliesTo(clone);
+            var scope = minecraft ? clone.OperationBackupScopeOverride : clone.BackupScope;
             if (!string.IsNullOrWhiteSpace(backupScopeId))
             {
-                clone.BackupScope.ScopeId = IsFullScopeAlias(backupScopeId)
+                scope ??= new BackupScopeSettings();
+                scope.ScopeId = IsFullScopeAlias(backupScopeId)
                     ? string.Empty
                     : backupScopeId.Trim();
-                clone.BackupScope.OwnerId = string.IsNullOrWhiteSpace(clone.BackupScope.ScopeId)
+                scope.OwnerId = string.IsNullOrWhiteSpace(scope.ScopeId)
                     ? string.Empty
                     : clone.Kind.OwnerId;
+                if (minecraft) clone.OperationBackupScopeOverride = scope;
             }
 
-            if (backupScopeParameters != null && backupScopeParameters.Count > 0)
+            if (scope is not null && backupScopeParameters != null && backupScopeParameters.Count > 0)
             {
-                clone.BackupScope.Parameters ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                scope.Parameters ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var pair in backupScopeParameters)
                 {
                     if (string.IsNullOrWhiteSpace(pair.Key))
@@ -200,7 +204,7 @@ namespace FolderRewind.Services
                         continue;
                     }
 
-                    clone.BackupScope.Parameters[pair.Key] = pair.Value ?? string.Empty;
+                    scope.Parameters[pair.Key] = pair.Value ?? string.Empty;
                 }
             }
 

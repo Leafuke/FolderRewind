@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,7 +26,7 @@ public static partial class ConfigService
             if (chosen.Length != ids.Count) throw new InvalidOperationException("Migration project selection changed.");
             portable.BackupConfigs.Clear(); foreach (var project in chosen) portable.BackupConfigs.Add(project);
             FilterMigrationCloudConnections(portable);
-            RemoveOnboardingMachineBindings(portable); NormalizeConfig(portable); PrepareSchemaOnePersistence(portable);
+            RemoveOnboardingMachineBindings(portable); NormalizeConfig(portable); PrepareCurrentSchemaPersistence(portable);
             return Task.FromResult(new MigrationConfigurationExport(original, SerializeConfig(portable),
                 JsonSerializer.Serialize(CurrentConfig, AppJsonContext.Default.AppConfig)));
         });
@@ -89,10 +90,47 @@ public static partial class ConfigService
             foreach (var project in chosen)
                 if (project.Cloud.ConnectionProfileId is { } previousId && remappedIds.TryGetValue(previousId, out var replacement))
                     project.Cloud.ConnectionProfileId = replacement;
-            NormalizeConfig(merged); PrepareSchemaOnePersistence(merged);
+            NormalizeConfig(merged); PrepareCurrentSchemaPersistence(merged);
             return Task.FromResult(ImportStore.Stage(SerializeConfig(merged), ValidateHostPayload, chosen.Select(c => c.Id).ToArray(), mode,
                 preserveOtherProjectSetup: true, migrationWorkflowId: migrationWorkflowId));
         }).ConfigureAwait(false);
+    }
+
+    internal static Task<ConfigImportResult> StageCloudAdoptionAsync(CloudAdoptionIntent intent, BackupConfig project, CancellationToken token)
+        => UiDispatcherService.RunOnUiAsync(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (IsRecoveryMode) throw new InvalidOperationException(I18n.GetString("Migration_RecoveryPending"));
+            CloudAdoptionService.ValidateLocalIdentities(CurrentConfig.BackupConfigs, intent.ConfigId, project.Name, intent.Sources);
+            CloudAdoptionService.ValidatePendingConfiguration(project, intent);
+            if (intent.Target.ProfileId is { } profileId && !CurrentConfig.CloudConnections.Any(profile => profile.Id == profileId
+                && profile.ProfileRevision == intent.Target.ProfileRevision))
+                throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
+            var existing = ImportStore.ImportForWorkflow(intent.Token, out _);
+            if (existing?.Status == ConfigImportStatus.StagedRequiresRestart) return Task.FromResult(existing);
+            if (ImportStore.Result.Status is ConfigImportStatus.StagedRequiresRestart or ConfigImportStatus.Activating)
+                throw new InvalidOperationException(I18n.GetString("CloudAdoption_ActivationBusy"));
+            var merged = ConfigSnapshotMapper.Copy(CurrentConfig);
+            merged.BackupConfigs.Add(project);
+            PrepareCurrentSchemaPersistence(merged, repairSourceIdentities: false);
+            var priorDiskBytes = File.Exists(ConfigFilePath) ? File.ReadAllBytes(ConfigFilePath) : [];
+            return Task.FromResult(ImportStore.Stage(SerializeConfig(merged), ValidateHostPayload, [project.Id],
+                ConfigImportMode.LocalRestore, preserveOtherProjectSetup: true, migrationWorkflowId: intent.Token,
+                expectedActiveSha256: Convert.ToHexString(SHA256.HashData(priorDiskBytes))));
+        });
+
+    private static string? ValidateMigrationActivationPayload(byte[] bytes)
+    {
+        if (ValidateHostPayload(bytes) is { } diagnostic) return diagnostic;
+        foreach (var config in DeserializeConfig(bytes).BackupConfigs)
+        {
+            if (config.CloudAdoptionPermissionId is not { } token
+                || !ImportStore.ProjectsForWorkflow(token).Any(id => new HistoryConfigId(id).Matches(config.Id))) continue;
+            var intent = CloudAdoptionStateStore.Load(ConfigDirectory, new(config.Id))
+                ?? throw new InvalidDataException("Cloud adoption activation is missing its confirmed intent.");
+            CloudAdoptionService.ValidatePendingConfiguration(config, intent);
+        }
+        return null;
     }
 
     // Only detached migration snapshots enter this method; target profiles are never pruned.
@@ -110,7 +148,12 @@ public static partial class ConfigService
                 || !(profile.Scope == CloudConnectionScope.Shared || profile.Scope == CloudConnectionScope.Project
                     && MigrationRecoveryPolicy.SameId(project.Id, profile.OwnerProjectId ?? "")))
             {
-                project.Cloud = new();
+                // A missing binding does not erase project strategy, unknown fields or
+                // the legacy Custom conversion notice. Machine secrets are scrubbed separately.
+                project.Cloud.Enabled = false;
+                project.Cloud.ConnectionProfileId = null;
+                project.Cloud.BindingRevision = "";
+                project.Cloud.ReadableEvidence = project.Cloud.WritableEvidence = "";
                 continue;
             }
             required.Add(id);

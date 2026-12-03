@@ -172,6 +172,73 @@ public sealed class HistoryBranchService
         return _runtime.Commit.CommitAsync(request, cancellationToken);
     }
 
+    internal async Task<bool> HasAdvancedFromWorkspaceAsync(WorkspaceSourceBaseline baseline, CancellationToken token)
+    {
+        if (baseline.ActiveBranchId is not { } branch || baseline.ActiveBranchUpdateId is not { } update) return false;
+        var tips = await _runtime.Query.GetBranchTipsAsync(branch, token).ConfigureAwait(false);
+        return tips.All(tip => tip.UpdateId != update);
+    }
+
+    internal async Task<HistoryWorkingStatePreservationPlan?> PlanWorkingStatePreservationAsync(
+        HistoryConfigSourceSnapshot source, CancellationToken token)
+    {
+        await _runtime.EnsureIndexCurrentAsync(token).ConfigureAwait(false);
+        var workspace = await LoadWorkspaceAsync(token).ConfigureAwait(false);
+        if (workspace is null || !await HasAdvancedFromWorkspaceAsync(workspace.GetSourceState(source.SourceId), token).ConfigureAwait(false))
+            return null;
+        return await ReadWorkingStatePreservationAsync(source, workspace, token).ConfigureAwait(false);
+    }
+
+    internal static HistoryWorkingStatePreservation CreateWorkingStatePreservation(
+        HistoryWorkingStatePreservationPlan plan, string name, Func<CancellationToken, ValueTask>? revalidateStoppedSource = null)
+        => new(plan, new HistoryBranchCreationIntent(BranchId.New(), NormalizeName(name)), revalidateStoppedSource);
+
+    internal async Task<BranchUpdate> ValidateWorkingStatePreservationAsync(HistoryWorkingStatePreservationPlan expected,
+        HistoryConfigSnapshot snapshot, HistoryWorkspace? workspace, CancellationToken token)
+    {
+        var source = snapshot.Sources.SingleOrDefault(item => item.SourceId == expected.SourceId);
+        if (workspace is null || source is null || snapshot.ConfigId != _runtime.ConfigId
+            || !HistoryWorkspace.StateEquals(workspace, expected.Workspace))
+            throw new HistoryCommitConflictException("Workspace or Source changed after preservation was reviewed.");
+
+        var actual = await ReadWorkingStatePreservationAsync(source, workspace, token).ConfigureAwait(false);
+        if (actual.Anchor.UpdateId != expected.Anchor.UpdateId || actual.BoundaryFingerprint != expected.BoundaryFingerprint
+            || !actual.Directory.Matches(expected.Directory) || !actual.ObservedTips.SequenceEqual(expected.ObservedTips))
+            throw new HistoryCommitConflictException("Branch tips or Source binding changed after preservation was reviewed.");
+        return actual.Anchor;
+    }
+
+    private async Task<HistoryWorkingStatePreservationPlan> ReadWorkingStatePreservationAsync(
+        HistoryConfigSourceSnapshot source, HistoryWorkspace workspace, CancellationToken token)
+    {
+        var state = workspace.GetSourceState(source.SourceId);
+        if (workspace.ConfigId != _runtime.ConfigId || state.Relation != WorkspaceBaselineRelation.Exact || state.RequiresFullCapture
+            || state.BaseVersionId is not { } version || state.CheckpointAncestryAnchorId is not { } checkpointId
+            || state.ActiveBranchId is not { } branchId || state.ActiveBranchUpdateId is not { } updateId
+            || state.ExactDirectory is not { } directory || !directory.Matches(WorkspaceSourceDirectory.TryRead(source.Descriptor.PathHint)))
+            throw new HistoryCommitConflictException("An Exact Workspace anchor and the original physical Source directory are required.");
+
+        var updates = (await _runtime.Query.GetAllBranchUpdatesAsync(token).ConfigureAwait(false))
+            .Where(update => update.SourceId == source.SourceId).ToArray();
+        var anchor = updates.SingleOrDefault(update => update.UpdateId == updateId);
+        if (anchor is null || anchor.IsDeleted || anchor.BranchId != branchId || anchor.TargetCheckpointId != checkpointId)
+            throw new HistoryCommitConflictException("The Workspace Branch update no longer proves its original checkpoint.");
+
+        var tips = HistoryBranchProjection.FindLocalTips(updates).Where(tip => tip.BranchId == branchId).ToArray();
+        if (tips.Length == 0 || tips.Any(tip => tip.IsDeleted || tip.UpdateId == updateId
+            || !HistoryBranchProjection.IsGlobalAncestor(updateId, tip.UpdateId, updates)))
+            throw new HistoryCommitConflictException("The current Branch tips are not all continuations of the original update.");
+
+        var checkpoint = await _runtime.Query.GetCheckpointAsync(checkpointId, token).ConfigureAwait(false);
+        if (checkpoint is null || checkpoint.ConfigId != workspace.ConfigId || checkpoint.SourceId != source.SourceId
+            || checkpoint.VersionId != version || checkpoint.EffectiveSourceBoundaryFingerprint != source.Boundary.Fingerprint
+            || !(await _admission.EvaluateAsync(checkpoint, cancellationToken: token).ConfigureAwait(false)).IsReady)
+            throw new HistoryCommitConflictException("Original checkpoint, version, and current Source boundary could not be verified.");
+
+        return new(workspace, source.SourceId, anchor,
+            [.. tips.Select(tip => tip.UpdateId).OrderBy(id => id.Value)], source.Boundary.Fingerprint, directory);
+    }
+
     public async Task<HistoryBranchCommandResult> RenameAsync(
         BranchId branchId,
         string newName,

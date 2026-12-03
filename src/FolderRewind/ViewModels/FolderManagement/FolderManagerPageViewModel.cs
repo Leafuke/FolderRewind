@@ -23,19 +23,6 @@ namespace FolderRewind.ViewModels
             Invalid
         }
 
-        public sealed class BatchAddFoldersResult
-        {
-            public bool Success { get; set; } = true;
-
-            public string ErrorMessage { get; set; } = string.Empty;
-
-            public List<ManagedFolder> AddedFolders { get; } = new();
-
-            public List<string> DuplicateDisplayNames { get; } = new();
-
-            public List<string> UnsafePaths { get; } = new();
-        }
-
         public sealed class PluginDiscoverCandidatesResult
         {
             public List<ManagedFolder> ToAdd { get; } = new();
@@ -94,6 +81,9 @@ namespace FolderRewind.ViewModels
 
                 _currentConfig = value;
                 _context.SwitchProject(value);
+                if (value is not null)
+                    foreach (var source in value.SourceFolders)
+                        TaskObserver.Observe(SourceBackupReceipt.LoadAsync(value.Id, source), nameof(FolderManagerPageViewModel));
                 BackupComment = string.Empty;
 
                 OnPropertyChanged(nameof(CurrentConfig));
@@ -206,11 +196,6 @@ namespace FolderRewind.ViewModels
             _context.RequestSelection(path);
         }
 
-        public void ClearPendingFolderPath()
-        {
-            _context.InvalidatePending();
-        }
-
         public BackupConfig? FindConfigById(string? configId)
         {
             if (string.IsNullOrWhiteSpace(configId))
@@ -231,18 +216,6 @@ namespace FolderRewind.ViewModels
             return Configs.FirstOrDefault(c => c.SourceFolders.Any(f =>
                 !string.IsNullOrWhiteSpace(f.Path) &&
                 string.Equals(f.Path, folderPath, StringComparison.OrdinalIgnoreCase)));
-        }
-
-        public ManagedFolder? FindFolderInCurrentConfig(string? folderPath)
-        {
-            if (string.IsNullOrWhiteSpace(folderPath) || CurrentConfig?.SourceFolders == null)
-            {
-                return null;
-            }
-
-            return CurrentConfig.SourceFolders.FirstOrDefault(f =>
-                !string.IsNullOrWhiteSpace(f.Path) &&
-                string.Equals(f.Path, folderPath, StringComparison.OrdinalIgnoreCase));
         }
 
         public void SetSelectedFolder(ManagedFolder? folder, bool persistSelection)
@@ -296,20 +269,17 @@ namespace FolderRewind.ViewModels
             TaskObserver.Observe(TaskObserver.SaveConfigAsync(), nameof(FolderManagerPageViewModel));
         }
 
-        public AddFolderResult AddFolder(string path, string? name, out ManagedFolder? addedFolder)
-        {
-            return AddFolderInternal(path, name, null, null, out addedFolder);
-        }
 
 
-
-        public PluginDiscoverCandidatesResult BuildPluginDiscoverCandidates(IEnumerable<ManagedFolder> discovered)
+        public PluginDiscoverCandidatesResult BuildPluginDiscoverCandidates(IEnumerable<ManagedFolder> discovered, bool distinguishNames = false)
         {
             var result = new PluginDiscoverCandidatesResult();
             if (CurrentConfig == null)
             {
                 return result;
             }
+
+            distinguishNames |= IsFolderCopy;
 
             var knownPaths = new HashSet<string>(
                 CurrentConfig.SourceFolders.Select(f => f.Path ?? string.Empty),
@@ -330,8 +300,14 @@ namespace FolderRewind.ViewModels
 
                 if (knownDisplayNames.Contains(candidateName))
                 {
-                    result.DuplicateDisplayNames.Add(candidateName);
-                    continue;
+                    if (!distinguishNames)
+                    {
+                        result.DuplicateDisplayNames.Add(candidateName);
+                        continue;
+                    }
+                    var originalName = candidateName;
+                    var suffix = 2;
+                    do { candidateName = $"{originalName} ({suffix++})"; } while (knownDisplayNames.Contains(candidateName));
                 }
 
                 if (!IsSourceStorageSafe(candidatePath, candidateName))
@@ -478,33 +454,6 @@ namespace FolderRewind.ViewModels
             // Persisted by the owning asynchronous command.
         }
 
-
-
-        public async Task BackupCurrentConfigAsync(BackupInvocationOptions? invocationOptions = null)
-        {
-            if (CurrentConfig == null)
-            {
-                return;
-            }
-
-            await BackupService.BackupConfigAsync(
-                CurrentConfig,
-                invocationOptions ?? BackupInvocationOptions.ForManual(BackupComment.Trim()));
-        }
-
-        public async Task BackupSelectedFolderAsync(BackupInvocationOptions? invocationOptions = null)
-        {
-            if (CurrentConfig == null || _selectedFolder == null)
-            {
-                return;
-            }
-
-            await BackupService.BackupFolderAsync(
-                CurrentConfig,
-                _selectedFolder,
-                invocationOptions ?? BackupInvocationOptions.ForManual(BackupComment.Trim()));
-        }
-
         private AddFolderResult AddFolderInternal(
             string path,
             string? name,
@@ -554,6 +503,9 @@ namespace FolderRewind.ViewModels
 
         private bool IsSourceStorageSafe(string path, string displayName)
         {
+            if (CurrentConfig is { StorageMode: BackupStorageMode.FolderCopy } project)
+                return Path.IsPathFullyQualified(path) && Path.IsPathFullyQualified(project.DestinationPath)
+                    && BackupPathOverlapPolicy.Validate(path, Path.Combine(project.DestinationPath, FolderCopySession.ControlDirectoryName)).IsSafe;
             if (CurrentConfig == null
                 || !BackupStoragePathService.TryResolveBackupStoragePaths(
                     CurrentConfig.DestinationPath,

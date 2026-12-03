@@ -50,7 +50,7 @@ public static class NativeArtifactBackupSizeReader
             var path = store.PayloadPath(item);
             await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
             if (input.Length != item.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(item.StorageSha256,
-                Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false))))
+                await Retention.HistoryMaintenanceExecution.HashAsync(input, token).ConfigureAwait(false)))
                 return BackupSizeStatistics.Unknown;
             stored = checked(stored + input.Length + new FileInfo(Path.Combine(Path.GetDirectoryName(path)!, "envelope.json")).Length);
         }

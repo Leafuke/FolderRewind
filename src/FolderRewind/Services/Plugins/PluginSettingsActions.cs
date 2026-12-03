@@ -39,6 +39,7 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
             case PluginSettingsAction.PluginSettings: await PluginSettingsAsync((InstalledPluginInfo)request.Parameter!); break;
             case PluginSettingsAction.KnotLinkRestart: await KnotLinkRestartAsync(); break;
             case PluginSettingsAction.KnotLinkTest: await KnotLinkTestAsync(); break;
+            case PluginSettingsAction.MinecraftInteropStatus: await MinecraftInteropStatusAsync(); break;
             case PluginSettingsAction.KnotLinkSendCustom: await KnotLinkSendCustomAsync(); break;
             case PluginSettingsAction.KnotLinkStartServer: await KnotLinkStartServerAsync(); break;
             case PluginSettingsAction.KnotLinkCheckServerUpdate: await KnotLinkCheckServerUpdateAsync(); break;
@@ -81,7 +82,6 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
         var rl = ResourceLoader.GetForViewIndependentUse();
 
         var filePath = await MainWindowService.PickFilePathAsync(
-            string.Empty,
             "FolderRewind.Settings.Plugins.ManualInstall",
             new[] { ".frplugin" },
             MainWindowService.SuggestedPickerLocation.Downloads,
@@ -266,10 +266,17 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
                 "Plugins_DeleteDataPreview",
                 preview.SettingsCount,
                 preview.ProviderStateLocationCount,
-                preview.DataPath,
-                preview.AffectedArtifactIds.Count),
+                preview.DataPath),
             TextWrapping = TextWrapping.Wrap
         });
+        if (preview.AffectedArtifactIds.Count > 0)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = I18n.Format("Plugins_UninstallHistoryWarning", preview.AffectedArtifactIds.Count),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
         content.Children.Add(confirmation);
         var dialog = new ContentDialog
         {
@@ -311,14 +318,24 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
 
         try
         {
-            await PluginService.CheckAllPluginUpdatesAsync(respectAutoCheckSetting: false);
+            var result = await PluginService.RefreshPluginUpdateStatusAsync(_token);
+            if (result is null)
+            {
+                await ShowMessageAsync(rl.GetString("PluginService_CheckUpdatesTitle"),
+                    rl.GetString("PluginService_UpdateCheckUnavailable"));
+                return;
+            }
 
-            var hasUpdates = ViewModel.InstalledPlugins.Any(p => p.HasUpdate && !string.IsNullOrWhiteSpace(p.UpdateDownloadUrl));
-            await ShowMessageAsync(
-                rl.GetString("Common_Done"),
-                hasUpdates
-                    ? rl.GetString("PluginService_UpdatesAvailable")
-                    : rl.GetString("PluginService_NoUpdatesAvailable"));
+            var message = rl.GetString(result switch
+            {
+                { Compared: 0 } => "PluginService_NoComparablePlugins",
+                { Updates: > 0 } => "PluginService_UpdatesAvailable",
+                _ => "PluginService_NoUpdatesAvailable"
+            });
+            if (result.FromCache)
+                message = I18n.Format("PluginService_UpdateCheckFromCache", message);
+
+            await ShowMessageAsync(rl.GetString("PluginService_CheckUpdatesTitle"), message);
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { throw; }
         catch (Exception ex)
@@ -385,6 +402,58 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
             initialized
                 ? I18n.GetString("SettingsPage_KnotLink_RestartSuccess")
                 : I18n.GetString("SettingsPage_KnotLink_RestartFailed"));
+    }
+
+    private async Task MinecraftInteropStatusAsync()
+    {
+        string title = I18n.GetString("Interop_StatusTitle");
+        var prefix = await AppDialogService.Default.RequestTextAsync(title, I18n.GetString("Interop_StatusInput"),
+            placeholderText: I18n.GetString("Interop_StatusPlaceholder"), primaryButtonText: I18n.GetString("Common_Confirm"),
+            xamlRoot: XamlRoot, cancellationToken: _token);
+        if (prefix is null) return;
+        try
+        {
+            var text = await Task.Run(() =>
+            {
+                var rows = FolderRewind.Interop.MinecraftReceiptQuery.Read(
+                    System.IO.Path.Combine(ConfigService.ConfigDirectory, "minecraft-interop-v3"), prefix);
+                var lines = new List<string>
+                {
+                    I18n.GetString(KnotLink.MinecraftInteropService.Current is null ? "Interop_EndpointOffline" : "Interop_EndpointReady")
+                };
+                if (rows.Count == 0) lines.Add(I18n.GetString("Interop_NoReceipt"));
+                foreach (var row in rows)
+                {
+                    var id = row["operationId"]?.GetValue<string>() ?? "";
+                    var kind = (string?)row["kind"];
+                    string key;
+                    if ((string?)row["state"] == "unresolved" || (bool?)row["recoveryPending"] == true)
+                        key = kind == "restore" ? "Interop_TargetRecoveryBlocked" : "Interop_ResultUnknown";
+                    else if ((string?)row["state"] == "queued") key = "Interop_Queued";
+                    else if ((string?)row["state"] == "running") key = "Interop_Running";
+                    else if ((string?)row["followUp"] == "scriptStarted") key = "Interop_ScriptStarted";
+                    else if ((string?)row["disk"] == "committed" && (string?)row["followUp"] is "openFailed" or "unconfirmed")
+                        key = "Interop_RestoredRejoinUnknown";
+                    else if ((string?)row["disk"] == "rolledBack") key = "Interop_RolledBack";
+                    else key = (string?)row["result"]?["outcome"] switch
+                    {
+                        "succeeded" => "Interop_Succeeded", "failed" => "Interop_Failed",
+                        "cancelled" => "Interop_Cancelled", _ => "Interop_ResultUnknown"
+                    };
+                    var label = I18n.GetString(kind switch
+                    {
+                        "backup" or "backupAll" => "Interop_KindBackup",
+                        "restore" => "Interop_KindRestore", _ => "Interop_KindOperation"
+                    });
+                    lines.Add($"{label} · {id[..Math.Min(8, id.Length)]} — {I18n.GetString(key)}");
+                }
+                return string.Join(Environment.NewLine + Environment.NewLine, lines);
+            }, _token);
+            await ShowMessageAsync(title, text);
+        }
+        catch (ArgumentException) { await ShowMessageAsync(title, I18n.GetString("Interop_InvalidOperationId")); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { await ShowMessageAsync(title, I18n.GetString("Interop_StatusUnavailable")); }
     }
 
     private async Task KnotLinkTestAsync()
@@ -537,8 +606,6 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
             else
                 NotificationService.ShowSuccess(I18n.GetString("Plugins_SettingsSaved"));
             PluginService.RefreshInstalledList();
-            await FolderRewind.Services.Plugins.V3.PluginV3DiscoveryService
-                .RunAutoCreateAsync(pluginId);
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { throw; }
         catch (Exception ex)

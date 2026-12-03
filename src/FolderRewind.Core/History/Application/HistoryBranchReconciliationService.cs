@@ -3,6 +3,7 @@ using FolderRewind.History.LocalState;
 using FolderRewind.History.Storage;
 using System;
 using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
@@ -110,10 +111,15 @@ public sealed class HistoryBranchReconciliationService
             updatedWorkspace = workspace.WithSourceStates([workspace.GetSourceState(winner.SourceId) with { ActiveBranchUpdateId = reconciliation.UpdateId }]);
         }
 
+        // Branch-tip retention sees the displaced checkpoints and their merge bases in the
+        // same durable Pack that moves the original branch. There is no unprotected interval.
+        var facts = equivalent ? new List<BranchUpdate>()
+            : await CreatePreservationBranchesAsync(actualTips, cancellationToken).ConfigureAwait(false);
+        facts.Add(reconciliation);
         var committed = await HistoryCommandCommitter.CommitInsideGateAsync(
             _runtime,
             _codec,
-            [reconciliation],
+            facts,
             updatedWorkspace is null ? null : workspace,
             updatedWorkspace,
             cancellationToken).ConfigureAwait(false);
@@ -123,6 +129,45 @@ public sealed class HistoryBranchReconciliationService
             null,
             updatedWorkspace is not null,
             committed.IndexRefreshSucceeded);
+    }
+
+    private async Task<List<BranchUpdate>> CreatePreservationBranchesAsync(
+        ImmutableArray<BranchUpdate> tips, CancellationToken token)
+    {
+        var source = tips[0].SourceId;
+        if (tips.Any(tip => tip.SourceId != source))
+            throw new HistoryBranchCommandException("Conflicting updates belong to different Sources.");
+        var checkpoints = (await _runtime.Query.GetAllCheckpointsAsync(token).ConfigureAwait(false))
+            .Where(item => item.SourceId == source).ToDictionary(item => item.CheckpointId);
+        var graph = new HistoryCheckpointGraph(checkpoints.Values, _runtime.ConfigId);
+        var ends = tips.Where(tip => tip.TargetCheckpointId.HasValue)
+            .Select(tip => tip.TargetCheckpointId!.Value).Distinct().ToArray();
+        var keep = ends.ToHashSet();
+        for (var i = 0; i < ends.Length; i++)
+            for (var j = i + 1; j < ends.Length; j++)
+            {
+                token.ThrowIfCancellationRequested();
+                keep.UnionWith(graph.FindPreservationBases(ends[i], ends[j]));
+            }
+
+        var versions = await _runtime.Query.GetAllVersionsAsync(token).ConfigureAwait(false);
+        var representations = await _runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
+        var admission = new HistoryExactCheckpointAdmission.EvaluationContext(
+            versions.ToDictionary(item => item.VersionId), representations.ToDictionary(item => item.RepresentationId), token);
+        var review = string.Join(",", tips.Select(tip => tip.UpdateId));
+        var created = tips.Max(tip => tip.CreatedAtUtc);
+        var result = new List<BranchUpdate>();
+        foreach (var id in keep.OrderBy(id => id.ToString(), StringComparer.Ordinal))
+        {
+            if (!checkpoints.TryGetValue(id, out var checkpoint) || !admission.Evaluate(checkpoint, token).IsReady)
+                throw new HistoryBranchCommandException($"A complete Exact checkpoint is required to preserve {id}.");
+            var branch = BranchId.FromGuid(DeterministicHistoryId.Create("folderrewind/preserved-branch/v1",
+                [_runtime.ConfigId.Value, source.ToString(), review, id.ToString()]));
+            var update = BranchUpdateId.FromGuid(DeterministicHistoryId.Create("folderrewind/preserved-update/v1", [branch.ToString()]));
+            result.Add(new(update, branch, [], $"{tips[0].Name} ({id.ToString()[..12]})", id, false,
+                created, BranchUpdateReason.Created, source));
+        }
+        return result;
     }
 
     private static bool EquivalentState(BranchUpdate left, BranchUpdate right)

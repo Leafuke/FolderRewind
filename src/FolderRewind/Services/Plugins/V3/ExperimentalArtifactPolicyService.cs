@@ -11,9 +11,8 @@ internal static class ExperimentalArtifactPolicyService
 {
     internal const string UnavailableDiagnostic = "plugin.experimental_artifact_unavailable";
     internal static bool SupportsConfiguration(BackupConfig config)
-        => NativeHistoryArtifactTransformPolicy.SupportsCapture(config.Archive.Mode switch
-            { BackupMode.Full => CoreCaptureMode.Full, BackupMode.Smart => CoreCaptureMode.Smart, _ => CoreCaptureMode.Rolling },
-            config.SourceFolders.Count, config.SourceFolders.Any(f => (f.BackupScopeOverride ?? config.BackupScope)?.IsPluginScopeEnabled == true), config.SourceFolders.Any(f => f.SourceScope.IsPartial));
+        => NativeHistoryArtifactTransformPolicy.SupportsCapture(config.Archive.Mode,
+            config.SourceFolders.Count, config.SourceFolders.Any(f => MinecraftRegionBackupPolicy.HasPluginRestriction(config, f)), config.SourceFolders.Any(f => f.SourceScope.IsPartial));
 
     internal static ArtifactTransformerId? FindProvider(BackupConfig config)
     {

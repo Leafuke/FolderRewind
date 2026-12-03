@@ -31,12 +31,16 @@ public sealed class SafetySnapshotService
         await using var lease = await _history.MutationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
         await _history.EnsureIndexCurrentAsync(cancellationToken).ConfigureAwait(false);
         var snapshots = await _history.Query.GetSafetySnapshotsAsync(cancellationToken).ConfigureAwait(false);
-        if (snapshots.All(item => item.SnapshotId != snapshotId))
-            throw new InvalidOperationException("SafetySnapshot does not exist.");
+        var snapshot = snapshots.SingleOrDefault(item => item.SnapshotId == snapshotId)
+            ?? throw new InvalidOperationException("SafetySnapshot does not exist.");
         var releases = await _history.Query.GetSafetySnapshotReleasesAsync(snapshotId, cancellationToken)
             .ConfigureAwait(false);
         if (releases.Count > 0) return false;
 
+        var sources = new HashSet<SourceId>();
+        foreach (var id in snapshot.CheckpointIds)
+            if (await _history.Query.GetCheckpointAsync(id, cancellationToken).ConfigureAwait(false) is { } checkpoint)
+                sources.Add(checkpoint.SourceId);
         _ = await HistoryCommandCommitter.CommitInsideGateAsync(
             _history,
             _codec,
@@ -46,7 +50,7 @@ public sealed class SafetySnapshotService
                 DateTimeOffset.UtcNow)],
             currentWorkspace: null,
             updatedWorkspace: null,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, changedProtectionSources: sources).ConfigureAwait(false);
         return true;
     }
 }

@@ -24,36 +24,34 @@ public static partial class PluginService
             && !ConfigService.CurrentConfig.GlobalSettings.Plugins.AutoCheckUpdates)
             return;
 
-        var catalog = await PluginStoreService.GetOfficialCatalogAsync(ct).ConfigureAwait(false);
-        if (!string.IsNullOrWhiteSpace(catalog.ErrorMessage)) return;
+        await RefreshPluginUpdateStatusAsync(ct).ConfigureAwait(false);
+    }
 
+    internal sealed record PluginUpdateCheck(bool FromCache, int Compared, int Updates);
+
+    internal static async Task<PluginUpdateCheck?> RefreshPluginUpdateStatusAsync(CancellationToken ct)
+    {
+        var catalog = await PluginStoreService.GetOfficialCatalogAsync(ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(catalog.ErrorMessage)) return null;
+
+        var compared = 0;
+        var updates = 0;
         InstalledPluginInfo[] plugins = [];
         await UiDispatcherService.RunOnUiAsync(() => plugins = Installed.ToArray()).ConfigureAwait(false);
         foreach (var plugin in plugins)
         {
             var item = catalog.Items.FirstOrDefault(candidate =>
                 string.Equals(candidate.PluginId, plugin.Id, StringComparison.OrdinalIgnoreCase));
-            await UiDispatcherService.RunOnUiAsync(() => ApplyCatalogUpdate(plugin, item)).ConfigureAwait(false);
-        }
-    }
-
-    public static async Task CheckPluginUpdateAsync(
-        InstalledPluginInfo plugin,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(plugin);
-        var catalog = await PluginStoreService.GetOfficialCatalogAsync(ct).ConfigureAwait(false);
-        if (!string.IsNullOrWhiteSpace(catalog.ErrorMessage))
-        {
-            LogService.LogWarning(
-                I18n.Format("PluginService_CheckUpdateFailed", plugin.Id, catalog.ErrorMessage),
-                nameof(PluginService));
-            return;
+            await UiDispatcherService.RunOnUiAsync(() =>
+            {
+                if (item is not null && PluginSemanticVersion.TryComparePrecedence(item.Version, plugin.Version, out _))
+                    compared++;
+                ApplyCatalogUpdate(plugin, item);
+                if (plugin.HasUpdate) updates++;
+            }).ConfigureAwait(false);
         }
 
-        var item = catalog.Items.FirstOrDefault(candidate =>
-            string.Equals(candidate.PluginId, plugin.Id, StringComparison.OrdinalIgnoreCase));
-        await UiDispatcherService.RunOnUiAsync(() => ApplyCatalogUpdate(plugin, item)).ConfigureAwait(false);
+        return new(catalog.FromCache, compared, updates);
     }
 
     public static async Task<PluginStoreInstallResult> UpdatePluginFromUrlAsync(

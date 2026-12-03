@@ -124,14 +124,43 @@ namespace FolderRewind.Views
             else if (args.SelectedItemContainer?.Tag is string tag) NavigateTo(tag);
         }
 
+        private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+        {
+            if (args.InvokedItemContainer is NavigationViewItem { Tag: "Tools" }
+                && IsToolDetail())
+            {
+                NavigateTo("Tools");
+                return;
+            }
+            if (args.InvokedItemContainer is NavigationViewItem { Tag: "Manager" }
+                && ContentFrame.Content is ConfigSettingsPage settings)
+            {
+                NavigateTo("Manager", FolderRewind.Models.ManagerNavigationParameter.ForConfig(settings.Config.Id));
+                return;
+            }
+            OnNotificationItemInvoked(sender, args);
+        }
+
         // 公开方法：允许外部强制跳转，并同步选中项
         public bool NavigateTo(string pageTag, object? parameter = null)
         {
+            if (pageTag == "CloudProject")
+            {
+                var old = parameter as FolderRewind.Models.CloudSetupNavigationParameter;
+                string id = old?.ConfigId ?? (parameter as FolderRewind.Models.ConfigSettingsNavigationParameter)?.ConfigId ?? "";
+                pageTag = old?.JobId is null ? "ConfigSettings" : "Tasks";
+                parameter = old?.JobId is null ? new FolderRewind.Models.ConfigSettingsNavigationParameter(id, "Cloud") : old;
+            }
             Type? pageType = pageTag switch
             {
                 "Home" => typeof(HomePage),
+                "Tools" => typeof(PluginToolsPage),
+                "TerrainTransfer" => typeof(TerrainTransferPage),
+                "WorldTools" => typeof(WorldToolsPage),
+                "PluginCommandTool" => typeof(PluginCommandToolPage),
                 "Manager" => typeof(FolderManagerPage),
                 "Tasks" => typeof(BackupTasksPage),
+                "FolderTransfer" => typeof(FolderTransferPage),
                 "History" => typeof(HistoryPage),
                 "Merge" => typeof(MergePage),
                 "Logs" => typeof(LogPage),
@@ -140,7 +169,7 @@ namespace FolderRewind.Views
                 "BackupSetup" => typeof(BackupSetupPage),
                 "ConfigSettings" => typeof(ConfigSettingsPage),
                 "CloudSetup" => typeof(CloudSetupPage),
-                "CloudProject" => typeof(CloudProjectPage),
+                "ManagedCloudFolder" => typeof(ManagedCloudFolderPage),
                 "CloudRecovery" => typeof(CloudRecoveryPage),
                 "CloudConnections" => typeof(CloudConnectionsPage),
                 "MinecraftIntegration" => typeof(MinecraftIntegrationPage),
@@ -152,18 +181,24 @@ namespace FolderRewind.Views
 
             if (pageType != null)
             {
+                if (pageType == typeof(PluginToolsPage) && ContentFrame.BackStack.LastOrDefault()?.SourcePageType == pageType
+                    && IsToolDetail())
+                {
+                    ContentFrame.GoBack(NavigationAnimationService.CreateTransition(isBack: true));
+                    return true;
+                }
                 if (ContentFrame.SourcePageType == pageType && ContentFrame.Content is SettingsPage settingsPage
                     && parameter is FolderRewind.Models.ProductSettingsNavigationParameter productTarget)
                 {
                     settingsPage.ShowProductTarget(productTarget);
-                    UpdateNavSelection(pageTag); UpdatePageHeader(pageTag);
+                    UpdateNavSelection(pageTag);
                     return true;
                 }
                 if (ContentFrame.SourcePageType == pageType && parameter == null)
                 {
                     // 同页重复点击时不重建页面，只纠正导航栏选中态和标题。
                     UpdateNavSelection(pageTag);
-                    UpdatePageHeader(pageTag);
+
                     return true;
                 }
 
@@ -183,20 +218,29 @@ namespace FolderRewind.Views
                 UpdateNavSelection(pageTag);
 
                 // 3. 同步页面标题区状态。
-                UpdatePageHeader(pageTag);
+
                 return true;
             }
             return false;
         }
 
-        private void UpdatePageHeader(string pageTag)
+        internal void ShowExitStatus(bool failed)
         {
-            // 当前版本统一不显示页头，保留方法便于后续恢复定制标题策略。
-            NavView.Header = null;
+            ExitStatusBar.Message = I18n.GetString(failed ? "CloseDialog_ExitStillRunning" : "CloseDialog_Waiting");
+            ExitStatusBar.Severity = failed ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            ExitStatusBar.IsClosable = failed;
+            ExitStatusBar.IsOpen = true;
         }
+
+        private bool IsToolDetail() => ContentFrame.Content is FolderTransferPage or TerrainTransferPage or PluginCommandToolPage or WorldToolsPage
+            || ContentFrame.Content is SpatialPreviewPage { IsStandalone: true } or SpatialWorkspacePage { IsStandalone: true };
 
         private void UpdateNavSelection(string pageTag)
         {
+            if (pageTag is "TerrainTransfer" or "PluginCommandTool" or "WorldTools" || IsToolDetail()) pageTag = "Tools";
+            if (pageTag is "ConfigSettings" or "ManagedCloudFolder") pageTag = "Manager";
+            if (pageTag == "CloudConnections") pageTag = "Settings";
+            if (pageTag == "CloudRecovery") pageTag = "Home";
             if (pageTag == "Migration") pageTag = "Settings";
             if (pageTag == "Merge") pageTag = "History";
             object? targetItem = pageTag == "Settings"
@@ -323,7 +367,7 @@ namespace FolderRewind.Views
             if (pageTag != null)
             {
                 UpdateNavSelection(pageTag);
-                UpdatePageHeader(pageTag);
+
             }
         }
 
@@ -331,8 +375,13 @@ namespace FolderRewind.Views
         {
             if (sourcePageType == typeof(MigrationWizardPage)) return "Migration";
             if (sourcePageType == typeof(HomePage)) return "Home";
+            if (sourcePageType == typeof(PluginToolsPage)) return "Tools";
+            if (sourcePageType == typeof(TerrainTransferPage)) return "TerrainTransfer";
+            if (sourcePageType == typeof(WorldToolsPage)) return "WorldTools";
+            if (sourcePageType == typeof(PluginCommandToolPage)) return "PluginCommandTool";
             if (sourcePageType == typeof(FolderManagerPage)) return "Manager";
             if (sourcePageType == typeof(BackupTasksPage)) return "Tasks";
+            if (sourcePageType == typeof(FolderTransferPage)) return "FolderTransfer";
             if (sourcePageType == typeof(HistoryPage)) return "History";
             if (sourcePageType == typeof(MergePage)) return "Merge";
             if (sourcePageType == typeof(LogPage)) return "Logs";
@@ -341,7 +390,7 @@ namespace FolderRewind.Views
             if (sourcePageType == typeof(BackupSetupPage)) return "BackupSetup";
             if (sourcePageType == typeof(ConfigSettingsPage)) return "ConfigSettings";
             if (sourcePageType == typeof(CloudSetupPage)) return "CloudSetup";
-            if (sourcePageType == typeof(CloudProjectPage)) return "CloudProject";
+            if (sourcePageType == typeof(ManagedCloudFolderPage)) return "Manager";
             if (sourcePageType == typeof(CloudRecoveryPage)) return "CloudRecovery";
             if (sourcePageType == typeof(CloudConnectionsPage)) return "CloudConnections";
             if (sourcePageType == typeof(MinecraftIntegrationPage)) return "MinecraftIntegration";

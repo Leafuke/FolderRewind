@@ -1,4 +1,5 @@
 using FolderRewind.Models;
+using FolderRewind.History.Storage;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using System;
@@ -11,12 +12,13 @@ using System.Collections.Generic;
 
 namespace FolderRewind.ViewModels;
 
-public sealed class BackupSetupViewModel : ViewModelBase
+public sealed partial class BackupSetupViewModel : ViewModelBase
 {
     public BackupConfig Draft { get; private set; } = new();
     private readonly List<BackupConfig> _projects = [];
     private readonly Dictionary<string, SetupBackupResult> _results = [];
     private readonly Dictionary<string, string> _errors = [];
+    private readonly Dictionary<string, HashSet<string>> _pendingSources = [];
     private readonly Dictionary<string, string> _confirmedSignatures = [];
     private bool _created;
     private bool _backupAttempted;
@@ -46,11 +48,14 @@ public sealed class BackupSetupViewModel : ViewModelBase
     public bool ShowBack => IsLocation || IsReview;
     public bool CanSaveDraft => !IsChoosingScenario && !IsResult;
     public bool ShowResultSourcePicker => IsResult && HasMultipleSources && HasVersions;
+    public bool ShowMinecraftGameBackup =>
+        IsResult && CreatedConfigId is not null && MinecraftOnboardingService.IsMinecraftProject(Draft);
     public bool HasSources => SourceRows.Count > 0;
     public bool HasSavedDraft => BackupSetupSessionStore.HasDraft;
     public bool CanStartBackup => IsResult && !_backupAttempted;
     public bool CanRetry => IsResult && (_errors.Count > 0 || _results.Values.Any(r => r.Sources.Any(s => s.Outcome is SetupSourceOutcome.Failed or SetupSourceOutcome.Canceled or SetupSourceOutcome.NotExecuted)));
     public bool HasVersions => BackupResult?.Sources.Any(s => s.VersionId is not null) == true;
+    public bool HasCopyRun => IsFolderCopy && BackupResult?.RunId is not null;
     public string KindDisplay => _selectedKind >= 0 && _selectedKind < KindNames.Count ? KindNames[_selectedKind] : string.Empty;
     public string EncryptionDisplay => I18n.GetString(Draft.IsEncrypted ? "Setup_Encrypted" : "Setup_NotEncrypted");
     public string StepDisplay => IsChoosingScenario ? I18n.GetString("Setup_SelectScenario") : IsResult ? string.Empty : I18n.Format("Setup_StepNumber", (int)Stage + 1);
@@ -80,7 +85,20 @@ public sealed class BackupSetupViewModel : ViewModelBase
     public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
     public void ShowError(string message) { MessageSeverity = SetupMessageSeverity.Error; Message = message; }
     public string Name { get => Draft.Name; set { if (Draft.Name == value) return; Draft.Name = value; if (_selectedProject < ProjectNames.Count) ProjectNames[_selectedProject] = value; OnPropertyChanged(); Refresh(); } }
-    public string Destination { get => Draft.DestinationPath; set { if (Draft.DestinationPath == value) return; Draft.DestinationPath = value; OnPropertyChanged(); } }
+    public string Destination
+    {
+        get => Draft.DestinationPath;
+        set
+        {
+            if (Draft.DestinationPath == value) return;
+            Draft.DestinationPath = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PlannedDestination));
+            foreach (var slot in CopySlots) slot.RefreshTargetPath();
+        }
+    }
+    public string PlannedDestination => _created || IsFolderCopy ? Destination : Path.IsPathFullyQualified(Destination)
+        ? ProjectBackupRootReservation.NormalizeRoot(Destination) : "";
     public IReadOnlyList<string> IconOptions => IconCatalog.ConfigIconGlyphs;
     // SelectedItem must use the collection's string instance. Restored JSON creates a
     // different instance; echoing the same glyph back into x:Bind can recurse in WinUI.
@@ -98,17 +116,20 @@ public sealed class BackupSetupViewModel : ViewModelBase
     public string? CreatedConfigId => _created ? Draft.Id : null;
     public SetupBackupResult? BackupResult => _results.GetValueOrDefault(Draft.Id);
     private string _presetId = string.Empty;
+    private bool _preserveInputRules;
     private string? _draftGeneration;
     private GameDiscoveryNavigationParameter? _discoveryReentry;
+    private PluginConfigKindOption[] _availableKinds = [];
     private PluginConfigKindOption[] _kinds = [];
-    public ObservableCollection<string> KindNames { get; } = [];
+    private bool _updatingKinds;
+    public IReadOnlyList<string> KindNames { get; private set; } = [];
     private int _selectedKind = -1;
     public int SelectedKindIndex
     {
         get => _selectedKind;
         set
         {
-            if (!SetProperty(ref _selectedKind, value) || value < 0 || value >= _kinds.Length) return;
+            if (_updatingKinds || !SetProperty(ref _selectedKind, value) || value < 0 || value >= _kinds.Length) return;
             PluginService.ApplyConfigKind(Draft, _kinds[value]);
             Refresh();
         }
@@ -116,7 +137,9 @@ public sealed class BackupSetupViewModel : ViewModelBase
     public void Initialize(BackupSetupNavigationParameter? input)
     {
         _draftGeneration = input?.DraftGeneration;
-        _projects.Clear(); _results.Clear(); _errors.Clear(); _confirmedSignatures.Clear(); _created = false; _selectedProject = 0;
+        _preserveInputRules = input?.PreserveInputRules == true;
+        _sourceValidationRequested = false;
+        _projects.Clear(); _results.Clear(); _errors.Clear(); _pendingSources.Clear(); _confirmedSignatures.Clear(); _created = false; _selectedProject = 0;
         _projects.AddRange(input?.Drafts is { Count: > 0 } drafts ? drafts : [input?.Draft ?? new BackupConfig { Name = string.Empty }]);
         Draft = _projects[0];
         _backupAttempted = false;
@@ -128,9 +151,13 @@ public sealed class BackupSetupViewModel : ViewModelBase
         _presetId = input?.PresetShareId ?? string.Empty;
         _discoveryReentry = input?.DiscoveryReentry;
         // 新建不会因模板附带开关而自动注册周期任务或上传。已有项目不经过本入口。
-        foreach (var project in _projects) { project.Automation.AutoBackupEnabled = false; project.Cloud.Enabled = false; }
-        _kinds = PluginService.GetAllSupportedConfigKinds(includeEncrypted: true).ToArray();
-        KindNames.Clear(); foreach (var kind in _kinds) KindNames.Add(kind.DisplayName);
+        foreach (var project in _projects)
+        {
+            project.Automation.AutoBackupEnabled = false;
+            project.Cloud.Enabled = false;
+            if (project.StorageMode == BackupStorageMode.FolderCopy) project.IsEncrypted = false;
+        }
+        _availableKinds = PluginService.GetAllSupportedConfigKinds(includeEncrypted: true).ToArray();
         RefreshSelectedDraft();
         OnPropertyChanged(nameof(IsBatch)); OnPropertyChanged(nameof(SelectedProjectIndex));
         Stage = _projects.All(p => p.SourceFolders.Count > 0) ? BackupSetupStage.Location : BackupSetupStage.Content;
@@ -140,18 +167,30 @@ public sealed class BackupSetupViewModel : ViewModelBase
     private void RefreshSelectedDraft()
     {
         SourcePaths.Clear(); foreach (var source in Draft.SourceFolders) SourcePaths.Add(source.Path);
-        _selectedKind = Array.FindIndex(_kinds, k => k.Kind.OwnerId == Draft.Kind.OwnerId && k.Kind.KindId == Draft.Kind.KindId && k.IsEncrypted == Draft.IsEncrypted);
-        OnPropertyChanged(nameof(SelectedKindIndex)); OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Destination));
+        RefreshKindChoices();
+        RefreshCopySlots();
+        NotifyStorageMode();
+        OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Destination)); OnPropertyChanged(nameof(PlannedDestination));
         OnPropertyChanged(nameof(IconGlyph));
         Refresh();
+    }
+    private bool _sourceValidationRequested;
+    private void UpdateSourceValidation()
+    {
+        if (!_sourceValidationRequested) return;
+        var missing = I18n.GetString("Setup_NoSources");
+        if (SourcePaths.Count == 0 && (Message.Length == 0 || Message == missing)) ShowError(missing);
+        else if (SourcePaths.Count != 0 && Message == missing) Message = string.Empty;
     }
     public void AddSource(string path)
     {
         if (SourcePaths.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         Draft.SourceFolders.Add(new ManagedFolder { Path = path, DisplayName = Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) });
         SourcePaths.Add(path);
+        UpdateSourceValidation();
         if (string.IsNullOrWhiteSpace(Name)) Name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         if (string.IsNullOrWhiteSpace(Destination)) Destination = ConfigService.BuildDefaultDestinationPath(Name);
+        RefreshCopySlots();
         Refresh();
     }
     public void RemoveSource(string path)
@@ -159,21 +198,29 @@ public sealed class BackupSetupViewModel : ViewModelBase
         SourcePaths.Remove(path);
         var source = Draft.SourceFolders.FirstOrDefault(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase));
         if (source is not null) Draft.SourceFolders.Remove(source);
+        UpdateSourceValidation();
+        RefreshCopySlots();
         Refresh();
     }
-    public void Next()
+    public async Task NextAsync()
     {
         if (IsBusy) return;
-        if (IsContent && SourcePaths.Count == 0) { ShowError(I18n.GetString("Setup_NoSources")); return; }
+        if (IsContent && SourcePaths.Count == 0) { _sourceValidationRequested = true; ShowError(I18n.GetString("Setup_NoSources")); return; }
         if (IsLocation)
         {
-            var error = BackupSetupCoordinator.ValidateNewProjects(_projects);
-            if (error.Length != 0) { ShowError(error); return; }
+            IsBusy = true;
+            try
+            {
+                var error = await BackupSetupCoordinator.ValidateNewProjectsAsync(_projects);
+                if (error.Length != 0) { ShowError(error); return; }
+            }
+            catch (Exception ex) { ShowError(ex.Message); return; }
+            finally { IsBusy = false; }
         }
         if (IsContent || IsLocation) Stage++;
         Message = string.Empty;
     }
-    public void Back() { if (!IsBusy && Stage is BackupSetupStage.Location or BackupSetupStage.Review) Stage--; }
+    public void Back() { if (!IsBusy && Stage is BackupSetupStage.Location or BackupSetupStage.Review) { Stage--; Message = string.Empty; } }
     public void SelectScenario(BackupSetupScenario scenario) { _scenario = scenario; Refresh(); }
     public void RefreshSavedDraft() => OnPropertyChanged(nameof(ShowDraftActions));
 
@@ -184,7 +231,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
         var passwords = new Dictionary<string, string>();
         try
         {
-            foreach (var project in _projects.Where(p => p.IsEncrypted))
+            foreach (var project in _projects.Where(p => p.StorageMode == BackupStorageMode.VersionHistory && p.IsEncrypted))
             {
                 Message = I18n.Format("Setup_PasswordForProject", project.Name);
                 var password = await requestPassword();
@@ -216,15 +263,21 @@ public sealed class BackupSetupViewModel : ViewModelBase
     }
     private async Task RunBackupsAsync(bool retry)
     {
+        var runs = _projects.Select(project => (
+            Project: project, Previous: _results.GetValueOrDefault(project.Id),
+            SourceIds: retry ? _results.GetValueOrDefault(project.Id)?.Sources
+                .Where(s => s.Outcome is SetupSourceOutcome.Failed or SetupSourceOutcome.Canceled or SetupSourceOutcome.NotExecuted)
+                .Select(s => s.SourceId).ToArray() : null))
+            .Where(run => run.SourceIds is not { Length: 0 }).ToArray();
+        foreach (var run in runs)
+            _pendingSources[run.Project.Id] = (run.SourceIds ?? run.Project.SourceFolders.Select(s => s.Id))
+                .ToHashSet(StringComparer.Ordinal);
         _backupAttempted = true;
         MessageSeverity = SetupMessageSeverity.Informational;
         Message = I18n.GetString("Setup_BackupRunning");
         Refresh();
-        foreach (var project in _projects)
+        foreach (var (project, previous, sourceIds) in runs)
         {
-            var previous = _results.GetValueOrDefault(project.Id);
-            var sourceIds = retry ? previous?.Sources.Where(s => s.Outcome is SetupSourceOutcome.Failed or SetupSourceOutcome.Canceled or SetupSourceOutcome.NotExecuted).Select(s => s.SourceId).ToArray() : null;
-            if (sourceIds is { Length: 0 }) continue;
             try
             {
                 RequireCreatedContextCurrent(project);
@@ -234,6 +287,11 @@ public sealed class BackupSetupViewModel : ViewModelBase
                 _results[project.Id] = result; _errors.Remove(project.Id);
             }
             catch (Exception ex) { _errors[project.Id] = ex.Message; }
+            finally
+            {
+                _pendingSources.Remove(project.Id);
+                Refresh();
+            }
         }
         MessageSeverity = ResultState switch
         {
@@ -261,16 +319,22 @@ public sealed class BackupSetupViewModel : ViewModelBase
             var selections = _projects.Select(p => new BackupSetupDraftSelection
             {
                 Identity = new() { ProviderId = p.DiscoveryOrigin?.Identity.ProviderId ?? "", DefinitionId = p.DiscoveryOrigin?.Identity.DefinitionId ?? "", SetId = p.DiscoveryOrigin?.Identity.SetId ?? "" },
-                Name = p.Name, DestinationPath = p.DestinationPath, Kind = new() { OwnerId = p.Kind.OwnerId, KindId = p.Kind.KindId }, IsEncrypted = p.IsEncrypted, IconGlyph = p.IconGlyph
+                ConfigId = p.Id,
+                Name = p.Name, DestinationPath = p.DestinationPath, Kind = new() { OwnerId = p.Kind.OwnerId, KindId = p.Kind.KindId }, IsEncrypted = p.IsEncrypted, IconGlyph = p.IconGlyph,
+                StorageMode = p.StorageMode, CopyFolderNames = CaptureCopyFolderNames(p)
             }).ToList();
             _draftGeneration = await BackupSetupSessionStore.SaveWithGenerationAsync(new() { DiscoveryReentry = _discoveryReentry, Selections = selections });
             Message = I18n.GetString("Setup_DiscoveryDraftSaved");
             return;
         }
         // 有复杂预设的草稿由预设重建；此处只保存用户选择，不存 provider state/秘密。
-        _draftGeneration = await BackupSetupSessionStore.SaveWithGenerationAsync(new() { Name = Name, DestinationPath = Destination,
+        _draftGeneration = await BackupSetupSessionStore.SaveWithGenerationAsync(new() { ConfigId = Draft.Id, Name = Name, DestinationPath = Destination,
             Stage = Stage, SourcePaths = SourcePaths.ToList(), PresetShareId = _presetId,
-            Kind = new() { OwnerId = Draft.Kind.OwnerId, KindId = Draft.Kind.KindId }, IsEncrypted = Draft.IsEncrypted, IconGlyph = Draft.IconGlyph });
+            Kind = new() { OwnerId = Draft.Kind.OwnerId, KindId = Draft.Kind.KindId }, IsEncrypted = Draft.IsEncrypted, IconGlyph = Draft.IconGlyph,
+            StorageMode = Draft.StorageMode, CopyFolderNames = CaptureCopyFolderNames(Draft),
+            InputRules = _preserveInputRules ? new(Draft.Filters, Draft.BackupScope, Draft.ConsistencyIntent, Draft.RequiredPluginId,
+                Draft.SourceFolders.Select(f => new BackupSetupSourceRules(f.Path, f.DisplayName, f.SourceScope,
+                    f.BackupScopeOverride, f.MinecraftRegionSelection, f.CoverImagePath)).ToList(), Draft.MinecraftRegionBackupEnabled) : null });
         MessageSeverity = SetupMessageSeverity.Success;
         Message = I18n.GetString("Setup_DraftSavedShort");
         OnPropertyChanged(nameof(HasSavedDraft));
@@ -286,7 +350,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
                 Mode = request.Mode, PresetShareId = request.PresetShareId, RequestedConfigName = request.RequestedConfigName,
                 PluginId = request.PluginId, ConfigKind = request.ConfigKind, UserRoot = request.UserRoot,
                 IncludeKnownLocations = request.IncludeKnownLocations,
-                ReturnDraftToSetup = true, ResumingSelections = session.Selections, DraftGeneration = _draftGeneration
+                ReturnDraftToSetup = true, SetupStorageMode = request.SetupStorageMode, ResumingSelections = session.Selections, DraftGeneration = _draftGeneration
             });
             return;
         }
@@ -294,7 +358,7 @@ public sealed class BackupSetupViewModel : ViewModelBase
         {
             var preset = BackupPresetService.GetTemplates().SingleOrDefault(p => p.ShareId == session.PresetShareId)
                 ?? throw new InvalidOperationException(I18n.GetString("Setup_ResumePreset"));
-            var kind = _kinds.SingleOrDefault(k => k.Kind.OwnerId == session.Kind.OwnerId && k.Kind.KindId == session.Kind.KindId && k.IsEncrypted == session.IsEncrypted);
+            var kind = _availableKinds.SingleOrDefault(k => k.Kind.OwnerId == session.Kind.OwnerId && k.Kind.KindId == session.Kind.KindId && k.IsEncrypted == session.IsEncrypted);
             if (kind is null) throw new InvalidOperationException(I18n.GetString("Setup_PluginUnavailable"));
             var rebuilt = BackupPresetService.CreateConfigFromTemplate(preset, session.Name, kind);
             Draft = rebuilt.Success && rebuilt.Config is not null ? rebuilt.Config : throw new InvalidOperationException(rebuilt.Message);
@@ -302,6 +366,9 @@ public sealed class BackupSetupViewModel : ViewModelBase
         }
         else Draft = new BackupConfig { Name = session.Name, DestinationPath = session.DestinationPath, Kind = session.Kind,
             IsEncrypted = session.IsEncrypted, IconGlyph = session.IconGlyph };
+        Draft.StorageMode = session.StorageMode;
+        if (Draft.StorageMode == BackupStorageMode.FolderCopy) Draft.IsEncrypted = false;
+        if (Guid.TryParse(session.ConfigId, out var draftId) && draftId != Guid.Empty) Draft.Id = draftId.ToString("D");
         _presetId = session.PresetShareId;
         Draft.Automation.AutoBackupEnabled = false; Draft.Cloud.Enabled = false;
         _projects.Clear(); _projects.Add(Draft); _selectedProject = 0;
@@ -309,15 +376,36 @@ public sealed class BackupSetupViewModel : ViewModelBase
         ProjectNames.Clear(); ProjectNames.Add(Draft.Name);
         SourcePaths.Clear();
         foreach (var path in session.SourcePaths) AddSource(path);
+        _preserveInputRules = session.InputRules is not null;
+        if (session.InputRules is { } saved)
+        {
+            Draft.Filters = saved.Filters;
+            var minecraft = MinecraftRegionBackupPolicy.AppliesTo(Draft);
+            Draft.BackupScope = minecraft ? new() : saved.Scope;
+            if (minecraft) Draft.MinecraftRegionBackupEnabled = saved.MinecraftRegionBackupEnabled ?? false;
+            Draft.ConsistencyIntent = saved.ConsistencyIntent;
+            Draft.RequiredPluginId = saved.RequiredPluginId;
+            var rules = saved.Sources.ToDictionary(row => row.Path, StringComparer.OrdinalIgnoreCase);
+            foreach (var folder in Draft.SourceFolders)
+            {
+                if (!rules.TryGetValue(folder.Path, out var rule)) throw new InvalidDataException(I18n.GetString("Setup_DraftInvalid"));
+                folder.DisplayName = rule.DisplayName;
+                folder.CoverImagePath = rule.CoverImagePath ?? string.Empty;
+                folder.SourceScope = rule.Scope;
+                folder.BackupScopeOverride = minecraft ? null : rule.ScopeOverride;
+                folder.MinecraftRegionSelection = minecraft ? rule.MinecraftRegionSelection : null;
+            }
+        }
+        foreach (var source in Draft.SourceFolders)
+            if (session.CopyFolderNames?.TryGetValue(source.Path, out var name) == true)
+                source.CopyFolderName = name;
         Stage = BackupSetupStage.Content; // 不信任上次检查/就绪；不重放执行。
-        _selectedKind = Array.FindIndex(_kinds, k => k.Kind.OwnerId == Draft.Kind.OwnerId && k.Kind.KindId == Draft.Kind.KindId && k.IsEncrypted == Draft.IsEncrypted);
-        OnPropertyChanged(nameof(SelectedKindIndex));
-        OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Destination));
         OnPropertyChanged(nameof(IsBatch)); OnPropertyChanged(nameof(SelectedProjectIndex));
         RefreshSelectedDraft();
     }
     private void Refresh()
     {
+        NotifyStorageModeVisibility();
         SourceRows.Clear();
         foreach (var source in Draft.SourceFolders) SourceRows.Add(new(source.DisplayName, source.Path));
         ResultRows.Clear();
@@ -325,20 +413,39 @@ public sealed class BackupSetupViewModel : ViewModelBase
             foreach (var source in project.SourceFolders)
             {
                 var result = _results.GetValueOrDefault(project.Id)?.Sources.FirstOrDefault(s => s.SourceId == source.Id);
+                var pending = _pendingSources.TryGetValue(project.Id, out var sourceIds) && sourceIds.Contains(source.Id);
+                var name = IsBatch ? project.Name + " · " + source.DisplayName : source.DisplayName;
+                if (pending)
+                {
+                    ResultRows.Add(new(name, source.Path, string.Empty, string.Empty, string.Empty, string.Empty));
+                    continue;
+                }
+
                 var outcome = result?.Outcome;
                 var status = !_backupAttempted ? "Setup_ResultWaiting" : outcome is null ? "Setup_OutcomeFailed" : "Setup_Outcome" + outcome;
                 var warnings = result is null ? string.Empty : OperationDiagnosticFormatter.Summary(result.WarningDiagnostics);
-                if (result?.Outcome == SetupSourceOutcome.Captured && result.WarningDiagnostics.Count > 0) status = "Setup_OutcomeCapturedWithWarnings";
+                if (result is { Outcome: SetupSourceOutcome.NeedsRecovery }
+                    && result.WarningDiagnostics.Any(warning => warning is
+                        { Owner: "folderrewind.core", Capability: "Backup", Code: "backup.history_recovery_required" }))
+                {
+                    status = "Setup_OutcomeCommittedNeedsRecovery";
+                }
+                else if (result is { Outcome: SetupSourceOutcome.Captured } && result.WarningDiagnostics.Count > 0)
+                {
+                    status = "Setup_OutcomeCapturedWithWarnings";
+                }
                 var details = result is null ? _errors.GetValueOrDefault(project.Id, string.Empty)
                     : string.Join(Environment.NewLine + Environment.NewLine, new[]
                     {
                         string.Join(Environment.NewLine, result.Diagnostics),
                         OperationDiagnosticFormatter.Details(result.WarningDiagnostics)
                     }.Where(s => !string.IsNullOrWhiteSpace(s)));
-                ResultRows.Add(new(IsBatch ? project.Name + " · " + source.DisplayName : source.DisplayName, source.Path,
-                    I18n.GetString(status), warnings, result?.IsPartial == true ? I18n.GetString("Setup_PartialResult") : string.Empty, details));
+                var scope = result?.IsPartial == true ? I18n.GetString("Setup_PartialResult") : string.Empty;
+                ResultRows.Add(new(name, source.Path, I18n.GetString(status), warnings,
+                    string.Join(Environment.NewLine, new[] { result?.CopySummary, scope }.Where(line => !string.IsNullOrEmpty(line))), details));
             }
-        foreach (var property in new[] { nameof(IsContent), nameof(IsLocation), nameof(IsReview), nameof(IsResult), nameof(HasMultipleSources), nameof(StageTitle), nameof(IsChoosingScenario), nameof(IsFolderContent), nameof(IsManualContent), nameof(IsMinecraftContent), nameof(IsOtherGameContent), nameof(ShowDraftActions), nameof(ShowBack), nameof(CanSaveDraft), nameof(ShowResultSourcePicker), nameof(HasSources), nameof(HasSavedDraft), nameof(CanStartBackup), nameof(CanRetry), nameof(HasVersions), nameof(KindDisplay), nameof(EncryptionDisplay), nameof(StepDisplay), nameof(ResultTitle) }) OnPropertyChanged(property);
+        OnPropertyChanged(nameof(ShowMinecraftGameBackup));
+        foreach (var property in new[] { nameof(IsContent), nameof(IsLocation), nameof(IsReview), nameof(IsResult), nameof(HasMultipleSources), nameof(StageTitle), nameof(IsChoosingScenario), nameof(IsFolderContent), nameof(IsManualContent), nameof(IsMinecraftContent), nameof(IsOtherGameContent), nameof(ShowDraftActions), nameof(ShowBack), nameof(CanSaveDraft), nameof(ShowResultSourcePicker), nameof(HasSources), nameof(HasSavedDraft), nameof(CanStartBackup), nameof(CanRetry), nameof(HasVersions), nameof(HasCopyRun), nameof(KindDisplay), nameof(EncryptionDisplay), nameof(StepDisplay), nameof(ResultTitle) }) OnPropertyChanged(property);
     }
 }
 

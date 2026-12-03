@@ -108,6 +108,10 @@ public sealed class HistoryPresentationQueryService
         CancellationToken cancellationToken = default)
         => Task.Run(async () => (await QueryCoreAsync(sourceId, includeSuppressed, cancellationToken).ConfigureAwait(false)).Snapshot, cancellationToken);
 
+    internal async Task<ImmutableArray<TimelineEntrySummary>> QuerySourceCatalogAsync(SourceId source, CancellationToken token)
+        => (await QueryCoreAsync(source, false, token, byRun: false, scoped: true, referencesOnly: true)
+            .ConfigureAwait(false)).Snapshot.Timeline;
+
     // Use the same timeline/selection rules, without building unrelated Run/branch/safety views.
     internal Task<(IReadOnlyList<TimelineEntrySummary> Entries, IReadOnlyDictionary<VersionId, string> References)>
         QueryFileReferencesAsync(SourceId sourceId, CancellationToken token = default)
@@ -301,7 +305,8 @@ public sealed class HistoryPresentationQueryService
             var target = new HistoryAnnotationTarget(HistoryAnnotationTargetKind.Checkpoint, checkpoint.CheckpointId.Value);
             var projection = HistoryAnnotationProjection.Project(target, annotationGroups.GetValueOrDefault(target) ?? []);
             checkpointSummaries.Add(new(checkpoint.CheckpointId, checkpoint.CreatedAtUtc, checkpoint.IsStructurallyComplete,
-                projection.IsPinned, checkpoint.Sources));
+                projection.IsPinned, [new(checkpoint.SourceId, checkpoint.SourceDescriptorSnapshot, checkpoint.VersionId,
+                    CheckpointSourceDisposition.CarriedForward, checkpoint.EffectiveSourceBoundary)]));
         }
         var historicalBranchNames = branchUpdates.ToDictionary(u => u.UpdateId, u => u.Name);
         var branchableIds = byRun == false ? new HashSet<CheckpointId>()
@@ -465,7 +470,10 @@ public sealed record HistoryPageRequest(SourceId? SourceId, bool ByRun, bool Adv
     string Keyword, int PageSize = 100, HistoryPageCursor? Cursor = null,
     IReadOnlyDictionary<BackupRunOutcome, string>? OutcomeNames = null);
 public sealed record HistoryPresentationPage(HistoryPresentationSnapshot Snapshot, HistoryPageCursor? Next,
-    int TotalCount, int MissingCount, long Revision, bool CursorInvalidated);
+    int TotalCount, int MissingCount, long Revision, bool CursorInvalidated)
+{
+    public bool HasHistoryInScope { get; init; }
+}
 
 public static class HistoryPresentationPager
 {
@@ -489,7 +497,7 @@ public static class HistoryPresentationPager
             var rows = all.Where(r => After(r.CompletedAtUtc, r.RunId.ToString())).Take(size + 1).ToArray();
             var page = rows.Take(size).ToImmutableArray();
             var next = rows.Length > size ? new HistoryPageCursor(revision, key, page[^1].CompletedAtUtc, page[^1].RunId.ToString()) : null;
-            return new(snapshot with { Timeline = [], Runs = page }, next, all.Length, 0, revision, invalid);
+            return new(snapshot with { Timeline = [], Runs = page }, next, all.Length, 0, revision, invalid) { HasHistoryInScope = !snapshot.Runs.IsEmpty };
         }
         string Id(TimelineEntrySummary item) => item.CheckpointId?.ToString() ?? item.VersionId.ToString();
         var names = snapshot.Branches.ToDictionary(b => b.BranchId, b => b.Name);
@@ -501,6 +509,7 @@ public static class HistoryPresentationPager
         var entries = selected.Take(size).ToImmutableArray();
         var continuation = selected.Length > size ? new HistoryPageCursor(revision, key, entries[^1].CreatedAtUtc, Id(entries[^1])) : null;
         return new(snapshot with { Timeline = entries, Runs = [] }, continuation, versions.Length,
-            versions.Count(v => v.IsLocalPayloadMissing), revision, invalid);
+            versions.Count(v => v.IsLocalPayloadMissing), revision, invalid)
+        { HasHistoryInScope = versions.Length > 0 || snapshot.Timeline.Any(v => branch is null || v.BranchIds.Contains(branch.Value)) };
     }
 }

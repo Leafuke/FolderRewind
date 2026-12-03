@@ -187,6 +187,9 @@ public sealed partial class PluginsKnotLinkControl : UserControl
         Execute(PluginSettingsAction.KnotLinkTest);
     }
 
+    private void OnMinecraftInteropStatusClick(object sender, RoutedEventArgs e)
+        => Execute(PluginSettingsAction.MinecraftInteropStatus);
+
     private void OnKnotLinkSendCustomClick(object sender, RoutedEventArgs e)
     {
         Execute(PluginSettingsAction.KnotLinkSendCustom);

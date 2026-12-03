@@ -93,6 +93,8 @@ public sealed partial class MergePageViewModel : ViewModelBase
     public string Direction => State.Session is { } s ? $"{s.Plan.Theirs.Name} → {s.Plan.Ours.Name}" : $"{SelectedBranch?.Name ?? "—"} → {_targetName}";
     public string OursLabel => State.Session?.Plan.Ours.Name ?? _targetName;
     public string TheirsLabel => State.Session?.Plan.Theirs.Name ?? SelectedBranch?.Name ?? "—";
+    public string OursComparisonName => I18n.Format("MergeDiff_CurrentBranch", OursLabel);
+    public string TheirsComparisonName => I18n.Format("MergeDiff_SourceBranch", TheirsLabel);
     public string Status => IsBusy ? State.Progress is { } progress ? MergeProgressPresentation.Text(progress) : I18n.GetString("MergeWorkspace_Stage_" + State.Stage)
         : State.Result is { } result ? I18n.GetString("Merge_Result_" + result.Status)
         : State.Notice is { } notice ? I18n.GetString(notice)
@@ -142,7 +144,9 @@ public sealed partial class MergePageViewModel : ViewModelBase
             _search = ViewState.Search; _filter = ViewState.Filter;
             _restoreSelection = true;
         }
+        if (parameter.FocusRemaining) { _search = ""; _filter = "Unresolved"; _restoreSelection = false; }
         await ReloadChangesAsync(); RefreshSessions(); Notify();
+        if (parameter.FocusRemaining) await NextAsync();
     }
     public void Detach()
     {

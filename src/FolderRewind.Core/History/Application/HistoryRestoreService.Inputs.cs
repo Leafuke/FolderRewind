@@ -51,33 +51,33 @@ public sealed partial class HistoryRestoreService
     internal ArtifactSpaceBudget SpaceBudget { get; init; } = ArtifactSpaceBudget.Shared;
     internal IReadOnlyDictionary<SourceId, HistoryWorkingTreeReadLease> CurrentInputs { get; private set; }
         = new Dictionary<SourceId, HistoryWorkingTreeReadLease>();
-    private IDisposable EnterCurrentInputScope(IEnumerable<HistoryRestoreSourceBinding> bindings) => new CurrentInputScope(this, bindings);
+    private CurrentInputScope EnterCurrentInputScope() => new(this);
     private sealed class CurrentInputScope : IDisposable
     {
         private readonly HistoryRestoreService _restore;
-        private readonly List<HistoryWorkingTreeReadLease> _leases = [];
+        private readonly Dictionary<SourceId, HistoryWorkingTreeReadLease> _inputs = [];
         private readonly bool _previousProtection;
         private readonly Action? _previousValidation;
         private readonly IReadOnlyDictionary<SourceId, HistoryWorkingTreeReadLease> _previousInputs;
-        internal CurrentInputScope(HistoryRestoreService restore, IEnumerable<HistoryRestoreSourceBinding> bindings)
+        internal CurrentInputScope(HistoryRestoreService restore)
         {
             _restore = restore; _previousProtection = restore.HoldCurrentReadProtection; _previousValidation = restore.ValidateCurrentInputs;
             _previousInputs = restore.CurrentInputs;
-            try
-            {
-                var inputs = new Dictionary<SourceId, HistoryWorkingTreeReadLease>();
-                foreach (var binding in bindings) { var read = new HistoryWorkingTreeReadLease(binding); _leases.Add(read); inputs.Add(binding.SourceId, read); }
-                restore.CurrentInputs = inputs;
-                restore.HoldCurrentReadProtection = true;
-                restore.ValidateCurrentInputs = () => { _previousValidation?.Invoke(); foreach (var lease in _leases) lease.Validate(); };
-            }
-            catch { Dispose(); throw; }
+            restore.CurrentInputs = _inputs;
+            restore.HoldCurrentReadProtection = true;
+            restore.ValidateCurrentInputs = () => { _previousValidation?.Invoke(); foreach (var lease in _inputs.Values) lease.Validate(); };
+        }
+        internal void Protect(HistoryRestoreSourceBinding binding)
+        {
+            var read = new HistoryWorkingTreeReadLease(binding);
+            try { _inputs.Add(binding.SourceId, read); }
+            catch { read.Dispose(); throw; }
         }
         public void Dispose()
         {
             _restore.HoldCurrentReadProtection = _previousProtection; _restore.ValidateCurrentInputs = _previousValidation;
             _restore.CurrentInputs = _previousInputs;
-            foreach (var lease in _leases) lease.Dispose(); _leases.Clear();
+            foreach (var lease in _inputs.Values) lease.Dispose(); _inputs.Clear();
         }
     }
     internal IDisposable? EnterInputScope()
@@ -103,13 +103,14 @@ public sealed partial class HistoryRestoreService
         var (graph, environment) = await GetPreparationInputsAsync(token).ConfigureAwait(false);
         foreach (var selection in selections)
         {
-            var assessment = await _representations.AssessVersionAsync(selection.Version.VersionId, graph, environment,
-                _representations.CanPrepareNativeInline(selection.Version, graph) ? AssessmentDepth.Fast : AssessmentDepth.Deep,
+            var reviewed = ReviewedRepresentations(selection.Version.VersionId, graph);
+            var assessment = await _representations.AssessVersionAsync(selection.Version.VersionId, reviewed, environment,
+                _representations.CanPrepareNativeInline(selection.Version, reviewed) ? AssessmentDepth.Fast : AssessmentDepth.Deep,
                 selection.Fidelity, token, context).ConfigureAwait(false);
             if (assessment.Readiness != HistoryReadiness.Ready || assessment.Selected is null)
                 throw new IOException(HistoryQuickRestoreResolver.AssessmentDiagnostic(assessment, "Restore input is unavailable."));
             var staging = Path.Combine(session.Journal.Workspaces.Single(w => w.Location.SourceId == selection.Binding.SourceId).Location.Container, "staging");
-            context.ReserveMaterializationSpace(assessment.Selected.RepresentationId, graph, staging, SpaceBudget);
+            context.ReserveMaterializationSpace(assessment.Selected.RepresentationId, reviewed, staging, SpaceBudget);
         }
     }
 }

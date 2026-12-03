@@ -54,7 +54,15 @@ public sealed class ContractTests
         Assert.IsTrue(new PluginApiVersion(3, 0).IsSatisfiedBy(new PluginApiVersion(3, 2)));
         Assert.IsFalse(new PluginApiVersion(3, 2).IsSatisfiedBy(new PluginApiVersion(3, 1)));
         Assert.IsFalse(new PluginApiVersion(2, 9).IsSatisfiedBy(new PluginApiVersion(3, 9)));
-        Assert.AreEqual(new PluginApiVersion(3, 17), PluginApiVersion.HostVersion);
+        Assert.AreEqual(new PluginApiVersion(3, 25), PluginApiVersion.HostVersion);
+    }
+
+    [TestMethod]
+    public void ExistingInvocationsDefaultToUncorrelatedAndNewTargetMatchingIsAnOptionalExtension()
+    {
+        var invocation = new PluginInvocationContext(new PluginId("test.plugin"), null!, default, default);
+        Assert.IsNull(invocation.CorrelatedSteps);
+        Assert.IsFalse(typeof(IPluginCapability).IsAssignableFrom(typeof(ICorrelatedTargetMatcher)));
     }
 
     [TestMethod]
@@ -187,6 +195,8 @@ public sealed class ContractTests
         IBackupConsistencyCapability provider = new LegacyConsistencyProvider();
         Assert.IsFalse(provider.SupportsCoordinationOnly);
         Assert.IsFalse(new BackupConsistencyRequest(null!, null!, ConsistencyIntent.Prefer).CoordinationOnly);
+        Assert.IsFalse(((IConsistencyLease)new LegacyConsistencyLease()).CaptureCancellation.CanBeCanceled);
+        Assert.IsFalse(((IConsistencyLease)new LegacyConsistencyLease()).LiveReadDeadline.CanBeCanceled);
     }
     private sealed class LegacyConsistencyProvider : IBackupConsistencyCapability
     {

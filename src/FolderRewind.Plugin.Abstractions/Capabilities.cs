@@ -14,7 +14,14 @@ public sealed record DiscoveryRequest(IReadOnlyList<string> UserRoots)
     public bool IncludeKnownLocations { get; init; }
 }
 public sealed record DiscoveryResult(IReadOnlyList<DiscoveryCandidate> Candidates, IReadOnlyList<PluginDiagnostic> Diagnostics);
-public sealed record DiscoveryCandidate(string CandidateId, string DisplayName, IReadOnlyList<ConfigDraft> ConfigDrafts);
+public sealed record DiscoveryCandidate(string CandidateId, string DisplayName, IReadOnlyList<ConfigDraft> ConfigDrafts)
+{
+    public string? InstanceRoot { get; init; }
+    public string? CollectionRoot { get; init; }
+}
+
+/// <summary>Opt in to interactive browsing of all discovery candidates, including managed ones.</summary>
+public interface IBrowsableDiscoveryCatalog : IDiscoveryDefinitionCatalog { }
 
 /// <summary>
 /// Optional metadata extension implemented by an <see cref="IDiscoveryCapability" />
@@ -86,7 +93,10 @@ public sealed record ConfigDraft(
 public sealed record FolderDraft(
     string Path,
     string DisplayName,
-    IReadOnlyDictionary<StateOwnerId, ProviderStateDraft> ProviderStates);
+    IReadOnlyDictionary<StateOwnerId, ProviderStateDraft> ProviderStates)
+{
+    public bool IsAuxiliary { get; init; }
+}
 public sealed record ProviderStateDraft(StateOwnerId StateOwnerId, int SchemaVersion, JsonElement Data);
 
 public interface IFilePolicyCapability : IPluginCapability
@@ -129,11 +139,17 @@ public sealed record BackupConsistencyRequest(ConfigSnapshot Config, FolderSnaps
     public BackupSourceViewLimits? SourceViewLimits { get; init; }
     /// <summary>Coordinate the source only. SourcePath must remain the requested folder; do not copy it.</summary>
     public bool CoordinationOnly { get; init; }
+    /// <summary>Local Host admission only; never evidence that a remote peer accepted this request.</summary>
+    public bool RunChannelAdmitted { get; init; }
 }
 public interface IConsistencyLease : IAsyncDisposable
 {
     string SourcePath { get; }
     bool IsStableSourceView => false;
+    /// <summary>Cancellation for this Source's live capture only; never use it for History commit. Ordinary/offline inputs use None.</summary>
+    CancellationToken CaptureCancellation => CancellationToken.None;
+    /// <summary>Expires at the original live-read cutoff, including for Prefer. Use it for bounded retries and checks, not for publication.</summary>
+    CancellationToken LiveReadDeadline => CaptureCancellation;
     IReadOnlyList<PluginDiagnostic> Diagnostics { get; }
 }
 
@@ -200,6 +216,7 @@ public interface IRestoreCoordinatorCapability : IPluginCapability
 }
 
 public delegate ValueTask<OperationOutcome> RestoreMutationContinuation(CancellationToken cancellationToken);
+public delegate ValueTask<IReadOnlyList<PluginDiagnostic>> RestoreMutationSafetyCheck(CancellationToken cancellationToken);
 public enum WorkspaceOperationKind { Restore = 0, Checkout = 1, Merge = 2 }
 
 public sealed record RestoreCoordinatorRequest(
@@ -208,7 +225,13 @@ public sealed record RestoreCoordinatorRequest(
     string TargetIdentity,
     Guid OperationId,
     WorkspaceOperationKind OperationKind,
-    RestoreMutationContinuation ContinueMutationAsync);
+    RestoreMutationContinuation ContinueMutationAsync)
+{
+    /// <summary>Admit the Host channel before acquiring provider protocol locks. No remote request is sent; the Host owns release.</summary>
+    public Func<CancellationToken, ValueTask>? AdmitKnotLinkChannelAsync { get; init; }
+    /// <summary>Register one read-only check before invoking the continuation. The Host rechecks after preparation, before its first destination change. Never send protocol requests from this check.</summary>
+    public Action<RestoreMutationSafetyCheck>? RegisterMutationSafetyCheck { get; init; }
+}
 public sealed record RestoreCoordinatorResult(OperationOutcome Outcome, IReadOnlyList<PluginDiagnostic> Diagnostics);
 
 /// <summary>Ordinary Restore only. Inputs are stable read-only views; proposals never name live paths.</summary>
@@ -246,7 +269,12 @@ public sealed record PluginCommandDescriptor(PluginCommandId Id, string DisplayN
 {
     public string? DefaultHotkey { get; init; }
     public bool IsGlobalHotkey { get; init; }
+
+    /// <summary>Opt in to the Tools directory. The command must accept an empty argument object without a project or folder.</summary>
+    public PluginToolPresentation? Tool { get; init; }
 }
+
+public sealed record PluginToolPresentation(LocalizedText Name, LocalizedText Description);
 public sealed record PluginCommandRequest(PluginCommandId Id, IReadOnlyDictionary<string, JsonElement> Arguments);
 public sealed record PluginCommandResult(OperationOutcome Outcome, IReadOnlyDictionary<string, JsonElement> Values, IReadOnlyList<PluginDiagnostic> Diagnostics);
 

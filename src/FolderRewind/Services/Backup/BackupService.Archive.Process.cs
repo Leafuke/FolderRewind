@@ -83,7 +83,7 @@ namespace FolderRewind.Services
 
             Log($"[CMD] {Path.GetFileName(sevenZipExe)} {logArguments}", LogLevel.Debug);
 
-            string? lastErrorLine = null;
+            var errors = new Queue<string>();
 
             try
             {
@@ -117,7 +117,8 @@ namespace FolderRewind.Services
                 {
                     if (string.IsNullOrWhiteSpace(e.Data)) return;
                     Log($"[7z Err] {e.Data}", LogLevel.Error);
-                    lastErrorLine = e.Data; // 保留最后一条错误信息用于显示
+                    if (errors.Count == 12) errors.Dequeue();
+                    errors.Enqueue(e.Data.Length <= 512 ? e.Data : e.Data[..512]);
                 };
 
                 p.Start();
@@ -133,13 +134,15 @@ namespace FolderRewind.Services
                 HistoryOperationDiagnostics.ObserveNativeProcess(processHandle);
 
                 // 7z 返回非零退出码且有 stderr 输出时，将错误信息写入任务
-                if (p.ExitCode != 0 && taskToUpdate != null && !string.IsNullOrWhiteSpace(lastErrorLine))
+                if (p.ExitCode != 0 && taskToUpdate is not null && errors.Count > 0)
                 {
-                    UiDispatcherService.Enqueue(() =>
-                    {
-                        if (string.IsNullOrEmpty(taskToUpdate.ErrorMessage))
-                            taskToUpdate.ErrorMessage = lastErrorLine;
-                    });
+                    var diagnostic = string.Join(Environment.NewLine, errors);
+                    bool ReportsWindowsError(int code) => diagnostic.Contains(new System.ComponentModel.Win32Exception(code).Message.TrimEnd('.'),
+                        StringComparison.CurrentCultureIgnoreCase);
+                    var key = ReportsWindowsError(32) || ReportsWindowsError(33) ? "BackupReceipt_Locked"
+                        : ReportsWindowsError(5) ? "BackupReceipt_Access" : "BackupReceipt_ArchiveRead";
+                    var message = I18n.GetString(key) + Environment.NewLine + diagnostic;
+                    await RunOnUIAsync(() => { if (string.IsNullOrWhiteSpace(taskToUpdate.ErrorMessage)) taskToUpdate.ErrorMessage = message; });
                 }
 
                 return p.ExitCode == 0;

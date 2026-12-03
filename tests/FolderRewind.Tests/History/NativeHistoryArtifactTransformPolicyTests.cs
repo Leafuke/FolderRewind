@@ -1,7 +1,6 @@
 using FolderRewind.Models;
 using FolderRewind.Services.Plugins.V3;
 using System.Text.Json;
-using FolderRewind.Plugin.Abstractions;
 
 namespace FolderRewind.Tests;
 
@@ -27,13 +26,13 @@ public sealed class NativeHistoryArtifactTransformPolicyTests
     }
 
     [TestMethod]
-    public void RollingAndPartialSourcesCannotEnableSemanticCapture()
+    public void OnlySupportedModesAndCompleteSourcesEnableSemanticCapture()
     {
-        Assert.IsTrue(NativeHistoryArtifactTransformPolicy.SupportsCapture(CoreCaptureMode.Smart, 1, false, false));
-        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture(CoreCaptureMode.Rolling, 1, false, false));
-        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture(CoreCaptureMode.Full, 1, false, true));
-        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture(CoreCaptureMode.Full, 1, true, false));
-        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture(CoreCaptureMode.Full, 0, false, false));
+        Assert.IsTrue(NativeHistoryArtifactTransformPolicy.SupportsCapture(BackupMode.Smart, 1, false, false));
+        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture((BackupMode)99, 1, false, false));
+        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture(BackupMode.Full, 1, false, true));
+        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture(BackupMode.Full, 1, true, false));
+        Assert.IsFalse(NativeHistoryArtifactTransformPolicy.SupportsCapture(BackupMode.Full, 0, false, false));
     }
     [TestMethod]
     public void LegacyPolicyCannotBypassExplicitOptIn()

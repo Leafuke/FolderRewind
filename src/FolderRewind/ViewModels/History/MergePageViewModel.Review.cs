@@ -31,9 +31,14 @@ public sealed partial class MergePageViewModel
     public bool HasProviderDiagnostics => ShowReview && ProviderDiagnostics.Length != 0;
     public string ProtectionText => I18n.GetString(Operations?.Review?.NeedsProtection == true ? "MergeWorkspace_ProtectionRequired" : "MergeWorkspace_ProtectionNotRequired");
     public string ReviewSummary => Operations?.Review is { } r
-        ? string.Format(I18n.GetString("MergeWorkspace_ReviewSummary"), r.BranchChanges.Length, r.WorkingChanges.Length) : "";
+        ? I18n.Format("MergeReview_Counts", r.MapDecisions, r.WorkingChanges.Length,
+            r.WorkingChanges.Count(c => c.Kind == MergeChangeKind.Deleted), r.WorkingChanges.Count(c => c.Kind == MergeChangeKind.Added),
+            r.WorkingChanges.Count(c => c.Kind is MergeChangeKind.Modified or MergeChangeKind.Structure), r.BranchChanges.Length, r.OtherDecisions) : "";
     public IEnumerable<MergeReviewLine> BranchChanges => Operations?.Review?.BranchChanges.Select(c => new MergeReviewLine(c.Path + (c.IsDirectory ? "/" : ""), I18n.GetString("MergeWorkspace_Change_" + c.Kind))) ?? [];
-    public IEnumerable<MergeReviewLine> WorkingChanges => Operations?.Review?.WorkingChanges.Select(c => new MergeReviewLine(c.Path + (c.IsDirectory ? "/" : ""), I18n.GetString("MergeWorkspace_Change_" + c.Kind))) ?? [];
+    public bool HasDeletedPaths => Operations?.Review?.WorkingChanges.Any(c => c.Kind == MergeChangeKind.Deleted) == true;
+    public IEnumerable<MergeReviewLine> DeletedPaths => Operations?.Review?.WorkingChanges.Where(c => c.Kind == MergeChangeKind.Deleted)
+        .Select(c => new MergeReviewLine(c.Path + (c.IsDirectory ? "/" : ""), I18n.GetString(c.ExplicitlyDeleted ? "MergeReview_ChosenDeletion" : "MergeReview_UnconfirmedDeletion"))) ?? [];
+    public IEnumerable<MergeReviewLine> WorkingChanges => Operations?.Review?.WorkingChanges.Where(c => c.Kind != MergeChangeKind.Deleted).Select(c => new MergeReviewLine(c.Path + (c.IsDirectory ? "/" : ""), I18n.GetString("MergeWorkspace_Change_" + c.Kind))) ?? [];
     public Task GenerateAsync() => Operations is null ? Task.CompletedTask : ExecuteAsync(Operations.GenerateReviewAsync);
     public Task ApplyReviewAsync() => Operations is null ? Task.CompletedTask : ExecuteAsync(Operations.ApplyReviewedAsync);
     public void EditDecisions() { Operations?.DismissReview(); Notify(); }

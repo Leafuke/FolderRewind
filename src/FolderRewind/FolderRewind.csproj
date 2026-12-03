@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>FolderRewind</RootNamespace>
-    <Version>1.10.1.0</Version>
+    <Version>1.11.0.0</Version>
     <ApplicationIcon>Assets\MsiApp.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
@@ -18,12 +18,10 @@
     <StartupObject>FolderRewind.Program</StartupObject>
     <TieredPGO>true</TieredPGO>
     <!--
-      Keep the Windows App SDK version and the 2.3.1 XAML performance opt-ins
-      overridable for the local A/B benchmark. Normal builds use 2.6.5 with
-      all four validated optional changes enabled on SDK 2.3.1 and later.
+      Keep the 2.3.1 XAML performance opt-ins overridable for the local A/B
+      benchmark. Directory.Build.props supplies the default Windows App SDK.
       Keep the historical Xaml231 property names for benchmark compatibility.
     -->
-    <FolderRewindWindowsAppSdkVersion Condition="'$(FolderRewindWindowsAppSdkVersion)'==''">2.6.5</FolderRewindWindowsAppSdkVersion>
     <FolderRewindEnableXaml231Optimizations Condition="'$(FolderRewindEnableXaml231Optimizations)'==''">true</FolderRewindEnableXaml231Optimizations>
     <FolderRewindXaml231OptionalChanges>DeferContextFlyoutInit,IconNoGridOptimization,DefaultStyleOptimizations,OptimizeApplyStyles</FolderRewindXaml231OptionalChanges>
     <EnabledXamlOptionalChanges Condition="'$(EnabledXamlOptionalChanges)'=='' and '$(FolderRewindEnableXaml231Optimizations)'=='true' and $([MSBuild]::VersionGreaterThanOrEquals('$(FolderRewindWindowsAppSdkVersion)', '2.3.1'))">$(FolderRewindXaml231OptionalChanges)</EnabledXamlOptionalChanges>
@@ -78,6 +76,20 @@
     <DebugType>None</DebugType>
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(MinecraftCoordinationUiAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);MINECRAFT_COORDINATION_UI_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateMinecraftCoordinationUiAcceptance" BeforeTargets="PrepareForBuild"
+          Condition="'$(MinecraftCoordinationUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+    <Error Text="Minecraft coordination UI acceptance requires isolated fault-injection and Native acceptance output." />
+  </Target>
+  <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(MinecraftRealUiAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);MINECRAFT_REAL_UI_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateMinecraftRealUiAcceptance" BeforeTargets="PrepareForBuild"
+          Condition="'$(MinecraftRealUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+    <Error Text="Minecraft real UI acceptance requires isolated fault-injection and Native acceptance output." />
+  </Target>
 
   <!-- dotnet CLI 默认 Platform=AnyCPU，但打包 WinUI3 不允许中性架构；这里将 AnyCPU 映射为 x64。 -->
   <PropertyGroup Condition="'$(Platform)'=='' Or '$(Platform)'=='AnyCPU'">
@@ -201,7 +213,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.AI" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.ML" ExcludeAssets="all" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Search" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Search" ExcludeAssets="all" PrivateAssets="all" Condition="'$(FolderRewindHistoricalWindowsAppSdk)' != 'true'" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Windows.AI.MachineLearning" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
@@ -209,6 +221,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="H.NotifyIcon.WinUI" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
+    <PackageReference Include="WinUIEx" ExcludeAssets="analyzers" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="ValveKeyValue" />

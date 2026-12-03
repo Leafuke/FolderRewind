@@ -31,7 +31,7 @@ internal static class MigrationBatchRecoveryService
         || !string.IsNullOrWhiteSpace(config.Cloud.ConnectionProfileId) || !string.IsNullOrWhiteSpace(config.Cloud.RcloneConfigPath);
 
     internal static bool NeedsCloudPermission(BackupConfig config) => HasCloudConfiguration(config)
-        && MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, config.Id);
+        && CloudAdoptionCloudPermissionService.IsPending(config);
 
     internal static Task<BackupConfig[]> CaptureAsync() => UiDispatcherService.RunOnUiAsync(() =>
         Task.FromResult(ConfigService.CurrentConfig.BackupConfigs.Select(ConfigSnapshotMapper.Copy).ToArray()));
@@ -51,8 +51,8 @@ internal static class MigrationBatchRecoveryService
     internal static Task<MigrationProjectAssessment> CheckProjectAsync(BackupConfig snapshot, CancellationToken token = default)
         => Task.Run(async () =>
         {
-            var backupPending = MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, snapshot.Id);
-            var cloudPending = MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, snapshot.Id);
+            var backupPending = MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, snapshot.Id, snapshot.CloudAdoptionPermissionId);
+            var cloudPending = CloudAdoptionCloudPermissionService.IsPending(snapshot);
             var isMigrated = backupPending || cloudPending || MigrationSetupStateStore.HasRequirement(ConfigService.ConfigDirectory, snapshot.Id);
             if (!isMigrated) return new MigrationProjectAssessment(snapshot, "", MigrationCapabilityStatus.Released,
                 MigrationCapabilityStatus.Released, "", "", false);
@@ -60,6 +60,8 @@ internal static class MigrationBatchRecoveryService
             var stamp = new StringBuilder(JsonSerializer.Serialize(snapshot, AppJsonContext.Default.BackupConfig));
             try
             {
+                if (snapshot.CloudAdoptionPermissionId is { } adoptionToken)
+                    _ = CloudAdoptionStateStore.RequiredToken(ConfigService.ConfigDirectory, new(snapshot.Id), adoptionToken);
                 MigrationSetupStateStore.Validate(ConfigService.ConfigDirectory, snapshot.Id);
                 backupErrors.AddRange(MigrationProjectSetupService.Check(snapshot));
                 var paths = HistoryRepositoryPaths.ForConfigDirectory(ConfigService.ConfigDirectory, new(snapshot.Id));
@@ -112,6 +114,8 @@ internal static class MigrationBatchRecoveryService
                 if (cloudError is not null) cloudErrors.Add(cloudError);
                 else if (HasCloudConfiguration(snapshot))
                 {
+                    if (snapshot.CloudAdoptionPermissionId is not null && cloudPending)
+                        _ = CloudAdoptionCloudPermissionService.Capture(snapshot);
                     var connection = CloudConnectionCatalog.Resolve(snapshot);
                     stamp.Append(JsonSerializer.Serialize(connection, AppJsonContext.Default.CloudSettings));
                     ReadEvidence(connection.RcloneConfigPath, stamp);
@@ -134,17 +138,54 @@ internal static class MigrationBatchRecoveryService
         stamp.Append(path).Append(':').Append(Convert.ToHexString(SHA256.HashData(bytes))).Append(';');
         return bytes;
     }
-    internal static Task GrantIfUnchangedAsync(BackupConfig expected, bool backup, bool cloud)
-        => UiDispatcherService.RunOnUiAsync(() =>
+    internal static async Task GrantIfUnchangedAsync(BackupConfig expected, bool backup, bool cloud,
+        CloudAdoptionCloudPermission? cloudApproval = null)
+    {
+        var directory = ConfigService.ConfigDirectory;
+        var id = new HistoryConfigId(expected.Id);
+        var adoptedTips = await Task.Run(() =>
+        {
+            if (!(backup || cloud) || expected.CloudAdoptionPermissionId is not { } token
+                || !MigrationSetupStateStore.IsBackupPending(directory, expected.Id, token)) return null;
+            _ = CloudAdoptionStateStore.RequiredToken(directory, id, token);
+            var intent = CloudAdoptionStateStore.Load(directory, id) ?? throw new InvalidDataException(I18n.GetString("Migration_RecoveryPending"));
+            var state = DataMigrationStateStore.Load(directory, id) ?? throw new InvalidDataException(I18n.GetString("Migration_RecoveryPending"));
+            return CloudAdoptionLocalEvidence.ReadConfirmedTips(directory, intent, state);
+        }).ConfigureAwait(false);
+        await UiDispatcherService.RunOnUiAsync(() =>
         {
             var live = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == expected.Id);
             if (JsonSerializer.Serialize(live, AppJsonContext.Default.BackupConfig) != JsonSerializer.Serialize(expected, AppJsonContext.Default.BackupConfig))
                 throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
+            if ((backup || cloud) && live.CloudAdoptionPermissionId is { } adoptionToken)
+            {
+                _ = CloudAdoptionStateStore.RequiredToken(ConfigService.ConfigDirectory, id, adoptionToken);
+                var adoption = CloudAdoptionStateStore.Load(ConfigService.ConfigDirectory, id);
+                var recovery = DataMigrationStateStore.Load(ConfigService.ConfigDirectory, id);
+                var backupAlreadyApproved = !backup && !MigrationSetupStateStore.IsBackupPending(directory, live.Id, adoptionToken);
+                if (adoption is not { Phase: CloudAdoptionPhase.Active } || recovery is not { RecoveryCompleted: true }
+                    || !DataMigrationStateStore.IsActive(ConfigService.ConfigDirectory, recovery)
+                    || !backupAlreadyApproved && recovery.CompletedConfigSignature != NativeHistoryConfigLease.Signature(live))
+                    throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
+                if (adoptedTips is not null)
+                {
+                    var path = Path.Combine(HistoryRepositoryPaths.ForConfigDirectory(directory, id).LocalStateRoot, "workspace.json");
+                    using var workspace = new HistoryWorkspaceStore(id, path);
+                    var current = workspace.LoadAsync().GetAwaiter().GetResult();
+                    if (current is not { Status: DeviceLocalStateStatus.Valid, Value: { } value }
+                        || recovery.CloudAdoptionWorkspaceSha256 != CloudAdoptionLocalEvidence.WorkspaceFingerprint(value, adoptedTips))
+                        throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
+                }
+                if (cloud && (cloudApproval is null || CloudAdoptionCloudPermissionService.Capture(live) != cloudApproval))
+                    throw new InvalidOperationException(I18n.GetString("CloudSetup_ConnectionChanged"));
+            }
             // The tiny atomic permission record and final comparison share one dispatcher turn.
-            MigrationSetupStateStore.Grant(ConfigService.ConfigDirectory, expected.Id, backup, cloud);
+            MigrationSetupStateStore.Grant(ConfigService.ConfigDirectory, expected.Id, backup, cloud, cloudApproval);
+            if (backup) HistoryMaintenanceService.BackupAuthorized(expected.Id);
             ConfigService.PublishSaved();
             return Task.CompletedTask;
-        });
+        }).ConfigureAwait(false);
+    }
     internal static Task<IReadOnlyList<MigrationResumeResult>> ResumeAsync(IEnumerable<MigrationResumeRequest> requests, CancellationToken token = default)
         => MigrationBatchConfirmation.RunAsync(requests, request => request.Assessment.Snapshot.Id, async (request, cancellation) =>
         {
@@ -157,16 +198,18 @@ internal static class MigrationBatchRecoveryService
             var backup = request.Backup && fresh.CanConfirmBackup;
             var cloud = request.Cloud && fresh.CanConfirmCloud;
             if (!backup && !cloud) return new MigrationResumeResult(id, false, false, "");
-            if (backup || MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, id))
+            var cloudApproval = cloud && live.CloudAdoptionPermissionId is not null
+                ? await CloudAdoptionCloudPermissionService.VerifyAsync(live, cancellation).ConfigureAwait(false) : null;
+            if (backup || MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, id, live.CloudAdoptionPermissionId))
                 await MigrationProjectSetupService.CompleteAsync(live, live, releaseBackup: backup, releaseCloud: cloud,
-                    expectedEvidence: fresh.Evidence, cancellationToken: cancellation).ConfigureAwait(false);
+                    expectedEvidence: fresh.Evidence, cancellationToken: cancellation, cloudApproval: cloudApproval).ConfigureAwait(false);
             else
             {
                 await using var lease = await NativeHistoryConfigurationOperationGate.EnterHistoryAsync(new(id), cancellation).ConfigureAwait(false);
                 var checkedAgain = await CheckProjectAsync((await CaptureAsync().ConfigureAwait(false)).Single(c => c.Id == id), cancellation).ConfigureAwait(false);
                 if (checkedAgain.Evidence != fresh.Evidence) throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
                 cancellation.ThrowIfCancellationRequested();
-                await GrantIfUnchangedAsync(checkedAgain.Snapshot, backup, cloud).ConfigureAwait(false);
+                await GrantIfUnchangedAsync(checkedAgain.Snapshot, backup, cloud, cloudApproval).ConfigureAwait(false);
             }
             return new MigrationResumeResult(id, backup, cloud, "");
         }, error =>

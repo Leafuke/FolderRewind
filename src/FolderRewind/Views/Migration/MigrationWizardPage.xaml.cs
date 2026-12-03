@@ -19,9 +19,9 @@ public sealed partial class MigrationWizardPage : Page
     {
         InitializeComponent();
         ViewModel.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(ViewModel.ShowPendingRestart)) UpdateRecoveryLayout(); };
-        ViewModel.PickPackage += extensions => MainWindowService.PickFilePathAsync("", "FolderRewind.Migration.Wizard.Import", extensions,
+        ViewModel.PickPackage += extensions => MainWindowService.PickFilePathAsync("FolderRewind.Migration.Wizard.Import", extensions,
             MainWindowService.SuggestedPickerLocation.DocumentsLibrary);
-        ViewModel.PickExport += extension => MainWindowService.PickSaveFilePathAsync("", "FolderRewind.Migration.Wizard.Export",
+        ViewModel.PickExport += extension => MainWindowService.PickSaveFilePathAsync("FolderRewind.Migration.Wizard.Export",
             new Dictionary<string, IReadOnlyList<string>> { ["FolderRewind"] = [extension] }, extension == ".json" ? "FolderRewind_config" : "FolderRewind_migration",
             MainWindowService.SuggestedPickerLocation.DocumentsLibrary);
         ViewModel.Restart += async () => { Program.RestartOnExit = true; try { await App.ExitApplicationAsync(); } catch { Program.RestartOnExit = false; throw; } };
@@ -65,7 +65,7 @@ public sealed partial class MigrationWizardPage : Page
     private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e)
     {
         var narrow = e.NewSize.Width < 640;
-        Grid.SetRow(WizardPrimary, narrow ? 1 : 0);
+        Grid.SetRow(WizardPrimary, narrow ? 2 : 1);
         Grid.SetColumn(WizardPrimary, narrow ? 0 : 3);
         Grid.SetColumnSpan(WizardPrimary, narrow ? 4 : 1);
     }
@@ -94,7 +94,7 @@ public sealed partial class MigrationWizardPage : Page
     { var path = await PickDirectoryAsync(); if (path is not null) ViewModel.SelectedBackupRoot = path; }
     private static async Task<string?> PickDirectoryAsync()
     {
-        try { return await MainWindowService.PickFolderPathAsync("", "FolderRewind.Migration.Wizard.Path"); }
+        try { return await MainWindowService.PickFolderPathAsync("FolderRewind.Migration.Wizard.Path"); }
         catch (Exception error) { NotificationService.ShowError(I18n.GetString("MigrationWizard_ActionFailed")); LogService.LogError("Could not select migration directory.", nameof(MigrationWizardPage), error); return null; }
     }
     private void OnApplyMapping(object sender, RoutedEventArgs e) => ViewModel.ApplyRootMapping();
@@ -109,7 +109,10 @@ public sealed partial class MigrationWizardPage : Page
         if (config is null) { NotificationService.ShowError(I18n.GetString("SettingsProject_Stale")); return; }
         var resume = ViewModel.ResumeRequest;
         var frame = Frame;
-        if (!NavigationService.NavigateTo("CloudRecovery", new CloudSetupNavigationParameter(config.Id, Intent: CloudSetupIntent.Recover)) || resume is null || frame is null) return;
+        var adopted = config.CloudAdoptionPermissionId is not null;
+        if (!NavigationService.NavigateTo(adopted ? "CloudSetup" : "CloudRecovery",
+                new CloudSetupNavigationParameter(config.Id, Intent: adopted ? CloudSetupIntent.Connect : CloudSetupIntent.Recover))
+            || resume is null || frame is null) return;
         // Returning from connection setup must resume the persisted workflow, including a newly imported one.
         var last = frame.BackStack.Count - 1;
         if (last >= 0 && frame.BackStack[last].SourcePageType == typeof(MigrationWizardPage))

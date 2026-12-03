@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.History.Storage;
 
-public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
+public sealed class FileHistoryRepository : IDisposable
 {
     private readonly HistoryPackCodec _codec;
     private readonly HistoryRepositoryValidator _validator;
@@ -19,6 +19,7 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
     private readonly SemaphoreSlim _gate;
     private bool _disposed;
     internal bool CloudAdmissionExpected { get; set; }
+    internal HistoryArchiveStorageOwnership? StorageOwnership { get; set; }
 
     public FileHistoryRepository(
         HistoryConfigId configId,
@@ -103,6 +104,7 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
 
         if (journal is not null)
         {
+            using var references = await HistoryArchiveStorageOwnership.EnterReferenceMutationAsync(cancellationToken).ConfigureAwait(false);
             _journals.Save(journal with { Phase = HistoryTransactionPhase.Prepared });
         }
 

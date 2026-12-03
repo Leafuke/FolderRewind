@@ -21,24 +21,30 @@ public sealed partial class FolderManagerPageViewModel
     public bool CanExecuteActions => HasCurrentConfig && _commands.CanExecute;
     public bool CanBackupConfig => CanExecuteActions && HasFolders;
     public bool CanBackupSelected => CanExecuteActions && _selectedFolder is not null && _context.Contains(_selectedFolder);
-    internal sealed record DescriptionEdit(ManagedFolder Folder, string Text);
+    public bool IsFolderCopy => CurrentConfig?.StorageMode == BackupStorageMode.FolderCopy;
+    public bool IsVersionHistory => CurrentConfig?.StorageMode == BackupStorageMode.VersionHistory;
+    private readonly SemaphoreSlim _descriptionSave = new(1, 1);
     public IAsyncRelayCommand<ManagedFolder> RemoveFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ToggleFavoriteCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> PinFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> OpenFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> OpenMiniWindowCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ShowDetailsCommand { get; }
+    public IAsyncRelayCommand<ManagedFolder> RelocateSourceCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> RenameFolderCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> EditSourceScopeCommand { get; }
+    public IAsyncRelayCommand<ManagedFolder> ClearMinecraftRegionSelectionCommand { get; }
     public IAsyncRelayCommand<ManagedFolder> ChangeIconCommand { get; }
     public IAsyncRelayCommand AddSingleFolderCommand { get; }
     public IAsyncRelayCommand AddSubFoldersCommand { get; }
     public IAsyncRelayCommand PluginDiscoverCommand { get; }
     public IAsyncRelayCommand BackupConfigCommand { get; }
     public IAsyncRelayCommand BackupSelectedCommand { get; }
+    public IAsyncRelayCommand OpenSelectedCopyCommand { get; }
+    public IAsyncRelayCommand VerifySelectedCopyCommand { get; }
     public IAsyncRelayCommand HotkeyBackupCommand { get; }
     public IAsyncRelayCommand ConfigSettingsCommand { get; }
-    internal IAsyncRelayCommand<DescriptionEdit> SaveDescriptionCommand { get; }
+    public IAsyncRelayCommand DeleteProjectCommand { get; }
 
     public FolderManagerPageViewModel() : this(new FolderManagerInteractionService(MainWindowService.GetXamlRoot)) { }
 
@@ -48,7 +54,7 @@ public sealed partial class FolderManagerPageViewModel
         _commands = new(ex =>
         {
             LogService.LogError("Folder operation failed.", nameof(FolderManagerPageViewModel), ex);
-            _interaction.Notify(ex.Message, error: true);
+            if (!NotificationService.WasExceptionReported(ex)) _interaction.Notify(ex.Message, error: true);
         });
         _commands.StateChanged += () =>
         {
@@ -61,8 +67,21 @@ public sealed partial class FolderManagerPageViewModel
         OpenFolderCommand = ItemCommand(OpenFolderCoreAsync);
         OpenMiniWindowCommand = ItemCommand(OpenMiniWindowCoreAsync);
         ShowDetailsCommand = ItemCommand(ShowDetailsCoreAsync);
+        RelocateSourceCommand = ItemCommand(async (folder, token) =>
+        {
+            var current = CurrentConfig!;
+            var draft = new ConfigSettingsDraftService(current);
+            var destination = await PickFolderAsync("Relocate", token);
+            if (string.IsNullOrEmpty(destination) || !ReferenceEquals(current, CurrentConfig)) return;
+            if (!await _interaction.ConfirmAsync(I18n.GetString("BackupReceipt_Relocate.Content"),
+                folder.Path + Environment.NewLine + "→ " + destination, token)) return;
+            draft.Draft.SourceFolders.Single(f => f.Id == folder.Id).Path = destination;
+            var saved = await draft.CommitAsync(token);
+            if (!saved.Success) _interaction.Notify(saved.ErrorMessage, error: true);
+        });
         RenameFolderCommand = ItemCommand(RenameFolderCoreAsync);
         EditSourceScopeCommand = ItemCommand(EditSourceScopeCoreAsync);
+        ClearMinecraftRegionSelectionCommand = ItemCommand(ClearMinecraftRegionSelectionAsync);
         ChangeIconCommand = ItemCommand(ChangeIconCoreAsync);
         AddSingleFolderCommand = PageCommand(AddSingleFolderCoreAsync);
         AddSubFoldersCommand = PageCommand(AddSubFoldersCoreAsync);
@@ -72,17 +91,40 @@ public sealed partial class FolderManagerPageViewModel
         BackupSelectedCommand = new AsyncRelayCommand(token => RunBackupAsync(
             _selectedFolder is { } folder ? _context.CaptureBackup(folder, BackupComment) : null, token), () => CanBackupSelected);
         _allCommands.Add(BackupSelectedCommand);
+        OpenSelectedCopyCommand = new AsyncRelayCommand(token => _commands.RunAsync(inner =>
+            CurrentConfig is { StorageMode: BackupStorageMode.FolderCopy } project && _selectedFolder is { } folder
+                ? FolderCopyPresentation.OpenAsync(project, folder, inner) : Task.CompletedTask, token), () => IsFolderCopy && CanBackupSelected);
+        _allCommands.Add(OpenSelectedCopyCommand);
+        VerifySelectedCopyCommand = new AsyncRelayCommand(async token =>
+        {
+            if (!IsFolderCopy || CurrentConfig is not { } project || _selectedFolder is not { } folder) return;
+            try { await BackupService.VerifyFolderCopyAsync(project, folder, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (NotificationService.WasExceptionReported(error)) { }
+            catch (Exception error) { _interaction.Notify(error.Message, error: true); }
+        }, () => IsFolderCopy && CanBackupSelected);
+        _allCommands.Add(VerifySelectedCopyCommand);
         HotkeyBackupCommand = PageCommand(HotkeyBackupCoreAsync);
         ConfigSettingsCommand = PageCommand(ConfigSettingsCoreAsync);
-        SaveDescriptionCommand = new AsyncRelayCommand<DescriptionEdit>((edit, token) =>
-            _commands.RunAsync(async _ =>
-            {
-                if (edit is null || CurrentConfig?.SourceFolders.Contains(edit.Folder) != true || edit.Folder.Description == edit.Text) return;
-                var before = edit.Folder.Description;
-                await ConfigEditTransaction.ApplyAsync(() => edit.Folder.Description = edit.Text,
-                    () => edit.Folder.Description = before, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"));
-            }, token), edit => edit is not null && _commands.CanExecute);
-        _allCommands.Add(SaveDescriptionCommand);
+        DeleteProjectCommand = PageCommand(DeleteProjectCoreAsync);
+    }
+
+    internal async Task SaveFolderDescriptionAsync(BackupConfig? project, ManagedFolder folder, string text)
+    {
+        // Serialize successive edits without disabling the command the user clicked to leave the editor.
+        await _descriptionSave.WaitAsync();
+        try
+        {
+            if (project is null || !Configs.Contains(project) || !project.SourceFolders.Contains(folder) || folder.Description == text) return;
+            var before = folder.Description;
+            await ConfigEditTransaction.ApplyAsync(() => folder.Description = text, () => folder.Description = before,
+                () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"));
+        }
+        catch (Exception error)
+        {
+            if (!NotificationService.WasExceptionReported(error)) _interaction.Notify(error.Message, error: true);
+        }
+        finally { _descriptionSave.Release(); }
     }
 
     private IAsyncRelayCommand<ManagedFolder> ItemCommand(Func<ManagedFolder, CancellationToken, Task> action)
@@ -147,6 +189,15 @@ public sealed partial class FolderManagerPageViewModel
     private Task ShowDetailsCoreAsync(ManagedFolder folder, CancellationToken token)
         => _interaction.ShowDetailsAsync(CurrentConfig!, folder, token);
 
+    private async Task DeleteProjectCoreAsync(CancellationToken token)
+    {
+        var project = CurrentConfig!;
+        if (!await _interaction.ConfirmAsync(I18n.GetString("ConfigSettingsDialog_DeleteConfirmTitle"),
+                I18n.Format(IsFolderCopy ? "FolderCopy_DeleteProjectConfirmation" : "ProjectMenu_DeleteConfirmation", project.Name), token, destructive: true)) return;
+        if (!ReferenceEquals(CurrentConfig, project)) return;
+        await BackupProjectDeletionService.DeleteAsync(project, token);
+    }
+
     private Task ConfigSettingsCoreAsync(CancellationToken token)
         => _interaction.ShowConfigSettingsAsync(CurrentConfig!, token);
 
@@ -179,6 +230,17 @@ public sealed partial class FolderManagerPageViewModel
             value => folder.SourceScope = value, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"), token);
     }
 
+    private async Task ClearMinecraftRegionSelectionAsync(ManagedFolder folder, CancellationToken token)
+    {
+        if (CurrentConfig is not { } project || !MinecraftRegionBackupPolicy.AppliesTo(project)
+            || folder.MinecraftRegionSelection is null) return;
+        var draft = new ConfigSettingsDraftService(project);
+        if (!await ConfirmAsync("MinecraftRegionBackup_ClearTitle", "MinecraftRegionBackup_ClearMessage", token, destructive: true)) return;
+        draft.Draft.SourceFolders.Single(source => source.Id == folder.Id).MinecraftRegionSelection = null;
+        var result = await draft.CommitAsync(token);
+        if (!result.Success) _interaction.Notify(result.ErrorMessage, error: true);
+    }
+
     private async Task ChangeIconCoreAsync(ManagedFolder folder, CancellationToken token)
     {
         var source = await _interaction.PickIconAsync(token);
@@ -187,6 +249,14 @@ public sealed partial class FolderManagerPageViewModel
         var destination = Path.Combine(folder.Path, "icon.png");
         var bytes = await File.ReadAllBytesAsync(source, token);
         var original = File.Exists(destination) ? await File.ReadAllBytesAsync(destination, token) : null;
+        if (original is not null && !await _interaction.ConfirmAsync(
+            I18n.GetString("FolderManager_ReplaceCover_Title"),
+            I18n.Format("FolderManager_ReplaceCover_Content", destination), token, destructive: true,
+            primaryButtonText: I18n.GetString("FolderManager_ReplaceCover_Button")))
+        {
+            return;
+        }
+
         var previousPath = folder.CoverImagePath;
         token.ThrowIfCancellationRequested();
         try
@@ -210,7 +280,7 @@ public sealed partial class FolderManagerPageViewModel
     {
         var config = CurrentConfig!;
         var signature = NativeHistoryConfigLease.Signature(config);
-        var path = await PickFolderAsync("FolderManager_AddSingleFolderPickerTitle", "AddSingle", token);
+        var path = await PickFolderAsync("AddSingle", token);
         if (string.IsNullOrWhiteSpace(path)) return;
         var candidates = BuildPluginDiscoverCandidates([new ManagedFolder { Path = path, DisplayName = FolderNameConflictService.ResolveDisplayName(null, path) }]);
         await ImportCandidatesAsync(candidates, token, config, signature);
@@ -220,7 +290,7 @@ public sealed partial class FolderManagerPageViewModel
     {
         var config = CurrentConfig!;
         var signature = NativeHistoryConfigLease.Signature(config);
-        var path = await PickFolderAsync("FolderManager_AddSubFoldersPickerTitle", "AddSubFolders", token);
+        var path = await PickFolderAsync("AddSubFolders", token);
         if (string.IsNullOrWhiteSpace(path)) return;
         // Directory enumeration can block on removable/network volumes.
         var paths = await Task.Run(() => Directory.GetDirectories(path), token);
@@ -234,7 +304,7 @@ public sealed partial class FolderManagerPageViewModel
         var config = CurrentConfig!;
         var signature = NativeHistoryConfigLease.Signature(config);
         PluginService.Initialize();
-        var path = await PickFolderAsync("FolderManager_PluginDiscoverPickerTitle", "PluginDiscover", token);
+        var path = await PickFolderAsync("PluginDiscover", token);
         if (string.IsNullOrWhiteSpace(path)) return;
         var discovered = await FolderRewind.Services.Plugins.V3.PluginV3DiscoveryService.DiscoverFoldersAsync(config, path);
         token.ThrowIfCancellationRequested();
@@ -243,10 +313,14 @@ public sealed partial class FolderManagerPageViewModel
             await MessageAsync("FolderManager_PluginDiscover_NoResultTitle", "FolderManager_PluginDiscover_NoResultContent", token);
             return;
         }
-        var candidates = BuildPluginDiscoverCandidates(discovered);
-        if (candidates.ToAdd.Count > 0 && !await _interaction.ConfirmAsync(
-            I18n.GetString("FolderManager_PluginDiscover_ConfirmTitle"),
-            I18n.Format("FolderManager_PluginDiscover_ConfirmContent", candidates.ToAdd.Count), token)) return;
+        var candidates = BuildPluginDiscoverCandidates(discovered, distinguishNames: true);
+        if (candidates.ToAdd.Count > 0)
+        {
+            var existing = discovered.Where(item => config.SourceFolders.Any(source => string.Equals(source.Path, item.Path, StringComparison.OrdinalIgnoreCase))).ToArray();
+            var selected = await _interaction.ChooseDiscoveredAsync(candidates.ToAdd, existing, token);
+            if (selected is null) return;
+            candidates.ToAdd.RemoveAll(item => !selected.Contains(item));
+        }
         token.ThrowIfCancellationRequested();
         if (candidates.ToAdd.Count == 0 && candidates.UnsafePaths.Count == 0 && candidates.DuplicateDisplayNames.Count == 0)
             await MessageAsync("FolderManager_PluginDiscover_NoNewTitle", "FolderManager_PluginDiscover_NoNewContent", token);
@@ -257,7 +331,11 @@ public sealed partial class FolderManagerPageViewModel
         BackupConfig config, string signature)
     {
         if (candidates.ToAdd.Count > 0)
+        {
+            if (config.StorageMode == BackupStorageMode.FolderCopy &&
+                !await ChooseCopySlotsAsync(config, candidates.ToAdd, token)) return;
             await BackupSetupCoordinator.AddSourcesAsync(config, signature, candidates.ToAdd, token);
+        }
         token.ThrowIfCancellationRequested();
         await SuggestPluginAsync(candidates.ToAdd, token);
         if (candidates.DuplicateDisplayNames.Count > 0)
@@ -265,6 +343,31 @@ public sealed partial class FolderManagerPageViewModel
                 I18n.Format("FolderManager_DuplicateDisplayName_BatchContent", CurrentConfig?.Name ?? string.Empty,
                     string.Join(Environment.NewLine, candidates.DuplicateDisplayNames.Distinct().Order().Select(n => $"- {n}"))), token);
         await ShowUnsafeAsync(candidates.UnsafePaths, token);
+    }
+
+    private async Task<bool> ChooseCopySlotsAsync(BackupConfig project, IReadOnlyList<ManagedFolder> candidates, CancellationToken token)
+    {
+        var usedSlots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in project.SourceFolders)
+            if (BackupSetupCoordinator.TryGetCopySlot(source, out var existing)) usedSlots.Add(existing);
+        foreach (var source in candidates)
+        {
+            var valid = BackupSetupCoordinator.TryGetCopySlot(source, out var slot);
+            var occupied = valid && await Task.Run(() => SlotHasFiles(Path.Combine(project.DestinationPath, slot)), token);
+            while (!valid || occupied || usedSlots.Contains(slot))
+            {
+                var choice = await _interaction.RequestCopySlotNameAsync(source, project.DestinationPath, slot, token);
+                if (choice is null) return false;
+                source.CopyFolderName = choice;
+                valid = BackupSetupCoordinator.TryGetCopySlot(source, out slot);
+                occupied = valid && await Task.Run(() => SlotHasFiles(Path.Combine(project.DestinationPath, slot)), token);
+            }
+            source.CopyFolderName = slot;
+            usedSlots.Add(slot);
+        }
+        return true;
+
+        static bool SlotHasFiles(string path) => File.Exists(path) || Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any();
     }
 
     private async Task SuggestPluginAsync(IEnumerable<ManagedFolder> folders, CancellationToken token)
@@ -279,9 +382,9 @@ public sealed partial class FolderManagerPageViewModel
             I18n.Format("FolderManager_SourceDestinationOverlap_Content", string.Join(Environment.NewLine, paths.Distinct().Select(p => $"- {p}"))), token)
             : Task.CompletedTask;
 
-    private async Task<string?> PickFolderAsync(string title, string key, CancellationToken token)
+    private async Task<string?> PickFolderAsync(string key, CancellationToken token)
     {
-        var path = await _interaction.PickFolderAsync(I18n.GetString(title), "FolderRewind.FolderManager." + key, token);
+        var path = await _interaction.PickFolderAsync("FolderRewind.FolderManager." + key, token);
         token.ThrowIfCancellationRequested();
         return path;
     }
@@ -293,6 +396,8 @@ public sealed partial class FolderManagerPageViewModel
 
     private void NotifyActionState()
     {
+        OnPropertyChanged(nameof(IsFolderCopy));
+        OnPropertyChanged(nameof(IsVersionHistory));
         OnPropertyChanged(nameof(CanExecuteActions));
         OnPropertyChanged(nameof(CanBackupConfig));
         OnPropertyChanged(nameof(CanBackupSelected));

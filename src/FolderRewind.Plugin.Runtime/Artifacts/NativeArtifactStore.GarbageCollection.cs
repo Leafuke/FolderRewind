@@ -5,13 +5,27 @@ using FolderRewind.Plugin.Abstractions;
 namespace FolderRewind.Plugin.Runtime.Artifacts;
 
 public sealed record NativeArtifactReclaimedObject(ArtifactId ArtifactId, Guid FolderId, long PhysicalBytes);
-public sealed record NativeArtifactCollectionReceipt(string Id, IReadOnlyList<NativeArtifactReclaimedObject> Objects);
+public sealed record NativeArtifactCollectionReceipt(string Id, IReadOnlyList<NativeArtifactReclaimedObject> Objects)
+{
+    public bool LegacyAccounting { get; init; }
+}
 
 public sealed partial class NativeArtifactStore
 {
     private sealed record GarbageEntry(ArtifactLedgerEntry Node, long PhysicalBytes);
-    private sealed record GarbageIntent(int Version, string Id, string RootHash, IReadOnlyList<GarbageEntry> Entries, bool Complete);
+    // Completed intents written by older versions omit the accounting marker.
+    private sealed record GarbageIntent(int Version, string Id, string RootHash, IReadOnlyList<GarbageEntry> Entries, bool Complete,
+        bool HasAccountingReceipt = false);
     private string GarbageRoot => Path.Combine(Root, "gc");
+    private int _collectionRemaining = int.MaxValue;
+    public bool HasPendingCollections => ReadGarbageIntents().Any(i => !i.Complete);
+    public IReadOnlyList<NativeArtifactCollectionReceipt> PendingCollectionReceipts()
+        => CompletedReceipts(ReadGarbageIntents());
+
+    private static NativeArtifactCollectionReceipt[] CompletedReceipts(IEnumerable<GarbageIntent> intents)
+        => intents.Where(i => i.Complete).Select(i => new NativeArtifactCollectionReceipt(i.Id,
+            i.Entries.Select(e => new NativeArtifactReclaimedObject(e.Node.ArtifactId, e.Node.FolderId, e.PhysicalBytes)).ToArray())
+            { LegacyAccounting = !i.HasAccountingReceipt }).ToArray();
     private string GarbageRootHash => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         OperatingSystem.IsWindows() ? Root.ToUpperInvariant() : Root)));
 
@@ -53,37 +67,66 @@ public sealed partial class NativeArtifactStore
         foreach (var intent in intents.Where(i => !i.Complete))
         {
             var retired = intent.Entries.Where(e => !currentIds.Contains(e.Node.ArtifactId)).ToArray();
+            var deferred = false;
             foreach (var entry in retired)
             {
                 token.ThrowIfCancellationRequested();
                 if (currentPaths.Contains(entry.Node.ContentRelativePath))
                     throw new InvalidDataException("Native collection path was adopted by another live node.");
-                HostArtifactWorkspace.DeleteOwnedDirectory(ArtifactPathRules.ResolveUnderRoot(Root, entry.Node.ContentRelativePath));
+                var directory = ArtifactPathRules.ResolveUnderRoot(Root, entry.Node.ContentRelativePath);
+                if (!Directory.Exists(directory)) continue;
+                using var ownership = ProtectReclamationAsync is { } protect ? await protect(directory, token) : null;
+                if (ProtectReclamationAsync is not null && ownership is null) { deferred = true; continue; }
+                if (_collectionRemaining-- <= 0) return;
+                HostArtifactWorkspace.DeleteOwnedDirectory(directory);
                 _observe?.Invoke("GcPhysicalDelete:after");
             }
+            if (deferred) continue;
             if (retired.Length == 0) File.Delete(Path.Combine(GarbageRoot, intent.Id + ".json"));
-            else await WriteAsync(Path.Combine(GarbageRoot, intent.Id + ".json"), intent with { Entries = retired, Complete = true }, token);
+            else await WriteAsync(Path.Combine(GarbageRoot, intent.Id + ".json"),
+                intent with { Entries = retired, Complete = true, HasAccountingReceipt = true }, token);
         }
     }
 
-    public async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedAsync(IEnumerable<ArtifactId> roots, CancellationToken token)
+    public async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedAsync(IEnumerable<ArtifactId> roots, CancellationToken token,
+        IReadOnlySet<ArtifactId>? eligible = null)
     {
         using var held = await EnterAsync(token);
-        return await CollectDetailedWithoutGateAsync(roots, token);
+        _collectionRemaining = Math.Max(1, MaximumCollectionDeletes);
+        return await CollectDetailedWithoutGateAsync(roots, token, eligible);
     }
 
-    private async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedWithoutGateAsync(IEnumerable<ArtifactId> roots, CancellationToken token)
+    private async Task<IReadOnlyList<NativeArtifactCollectionReceipt>> CollectDetailedWithoutGateAsync(IEnumerable<ArtifactId> roots, CancellationToken token,
+        IReadOnlySet<ArtifactId>? eligible = null)
     {
-        await RecoverGarbageWithoutGateAsync(token);
         var ledger = await Ledger.LoadAsync(token);
         var ids = ledger.Artifacts.Select(a => a.ArtifactId).ToHashSet();
-        var pending = Pending();
-        var transferRoots = Transfers().Where(t => !t.Complete).Select(t => t.Root).ToArray();
         var explicitRoots = roots.Distinct().ToArray();
         if (explicitRoots.Any(root => !ids.Contains(root)))
             throw new InvalidDataException("A protected Native root is absent; collection safety cannot be proved.");
-        var protectedRoots = explicitRoots.Concat(pending.Select(p => p.Root)).Concat(transferRoots).Where(ids.Contains).Distinct().ToArray();
+        await RecoverGarbageWithoutGateAsync(token);
+        if (_collectionRemaining <= 0)
+            return PendingCollectionReceipts();
+        var pending = Pending();
+        var transferRoots = Transfers().Where(t => !t.Complete).Select(t => t.Root).ToArray();
+        var protectedRoots = explicitRoots.Concat(pending.Select(p => p.Root)).Concat(transferRoots)
+            .Concat(eligible is null ? [] : ids.Except(eligible)).Where(ids.Contains).Distinct().ToArray();
         var garbage = (await Ledger.GarbageCollectUnreachableAsync(protectedRoots, dryRun: true, cancellationToken: token)).ToHashSet();
+        if (ProtectReclamationAsync is { } protect && garbage.Count > 0)
+        {
+            var retained = new List<ArtifactId>();
+            foreach (var node in ledger.Artifacts.Where(a => garbage.Contains(a.ArtifactId)))
+            {
+                var directory = ArtifactPathRules.ResolveUnderRoot(Root, node.ContentRelativePath);
+                using var ownership = await protect(directory, token);
+                if (ownership is null) retained.Add(node.ArtifactId);
+            }
+            if (retained.Count > 0)
+            {
+                protectedRoots = protectedRoots.Concat(retained).ToArray();
+                garbage = (await Ledger.GarbageCollectUnreachableAsync(protectedRoots, dryRun: true, cancellationToken: token)).ToHashSet();
+            }
+        }
         if (garbage.Count > 0)
         {
             var entries = ledger.Artifacts.Where(a => garbage.Contains(a.ArtifactId)).Select(node =>
@@ -101,9 +144,7 @@ public sealed partial class NativeArtifactStore
             if (previous.Sum(i => i.Entries.Count) + entries.Length > 4096
                 || metadataSize + (Directory.Exists(GarbageRoot) ? Directory.EnumerateFiles(GarbageRoot, "*.json").Sum(p => new FileInfo(p).Length) : 0) > 16 * 1024 * 1024)
             {
-                if (previous.Any(i => i.Complete))
-                    return previous.Where(i => i.Complete).Select(i => new NativeArtifactCollectionReceipt(i.Id,
-                        i.Entries.Select(e => new NativeArtifactReclaimedObject(e.Node.ArtifactId, e.Node.FolderId, e.PhysicalBytes)).ToArray())).ToArray();
+                if (previous.Any(i => i.Complete)) return CompletedReceipts(previous);
                 throw new InvalidDataException("Native collection metadata must fit its bounded recovery budget.");
             }
             await WriteAsync(Path.Combine(GarbageRoot, intent.Id + ".json"), intent, token);
@@ -112,8 +153,7 @@ public sealed partial class NativeArtifactStore
             _observe?.Invoke("GcGraphCommitted:after");
             await RecoverGarbageWithoutGateAsync(token);
         }
-        return ReadGarbageIntents().Where(i => i.Complete).Select(i => new NativeArtifactCollectionReceipt(i.Id,
-            i.Entries.Select(e => new NativeArtifactReclaimedObject(e.Node.ArtifactId, e.Node.FolderId, e.PhysicalBytes)).ToArray())).ToArray();
+        return PendingCollectionReceipts();
     }
 
     // The prepared capture still owns the store gate; preserve every node that preceded this attempt.

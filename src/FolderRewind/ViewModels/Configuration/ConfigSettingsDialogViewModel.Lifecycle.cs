@@ -1,4 +1,4 @@
-﻿using FolderRewind.Models;
+using FolderRewind.Models;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using System;
@@ -108,8 +108,18 @@ namespace FolderRewind.ViewModels
             switch (e.PropertyName)
             {
                 case nameof(BackupConfig.Name):
+                    RaiseCloudUiProperties();
+                    break;
                 case nameof(BackupConfig.DestinationPath):
                     RaiseCloudUiProperties();
+                    RefreshCopySources();
+                    break;
+                case nameof(BackupConfig.Kind):
+                case nameof(BackupConfig.RequiredPluginId):
+                    RefreshCopySources();
+                    break;
+                case nameof(BackupConfig.StorageMode):
+                    RaiseCopyModeProperties();
                     break;
             }
         }
@@ -139,6 +149,7 @@ namespace FolderRewind.ViewModels
             }
 
             RefreshAutomationFolderOptions();
+            RefreshCopySources();
         }
 
         private void OnSourceFolderPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -149,6 +160,7 @@ namespace FolderRewind.ViewModels
                 e.PropertyName == nameof(ManagedFolder.DisplayName))
             {
                 RefreshAutomationFolderOptions();
+                RefreshCopySources();
             }
         }
 
@@ -230,13 +242,14 @@ namespace FolderRewind.ViewModels
             OnPropertyChanged(nameof(IsBackupBlacklistMode));
             OnPropertyChanged(nameof(IsBackupWhitelistMode));
             OnPropertyChanged(nameof(BackupWhitelistCleanWarningText));
+            OnPropertyChanged(nameof(LockedFileHint));
         }
 
         private BackupScopeOption? SelectedBackupScopeOption
         {
             get
             {
-                var scopeId = _config.BackupScope?.ScopeId ?? string.Empty;
+                var scopeId = SelectedBackupScopeId;
                 return _backupScopeOptions.FirstOrDefault(option =>
                            string.Equals(option.Id, scopeId, StringComparison.OrdinalIgnoreCase))
                        ?? _backupScopeOptions.FirstOrDefault();
@@ -274,6 +287,7 @@ namespace FolderRewind.ViewModels
             OnPropertyChanged(nameof(BackupScopeSelectedIndex));
             OnPropertyChanged(nameof(HasPluginBackupScopeOptions));
             OnPropertyChanged(nameof(IsPluginBackupScopeSelected));
+            OnPropertyChanged(nameof(IsMinecraftRegionModeSelected));
             OnPropertyChanged(nameof(BackupScopeDescription));
             OnPropertyChanged(nameof(SelectedBackupScopeParameters));
         }
@@ -299,16 +313,16 @@ namespace FolderRewind.ViewModels
 
         private void RaiseCloudUiProperties()
         {
+            OnPropertyChanged(nameof(PublicationMode));
+            OnPropertyChanged(nameof(CloudLocationDescription));
+            OnPropertyChanged(nameof(HasWritableCloud));
+            OnPropertyChanged(nameof(HasReadableCloud));
+            OnPropertyChanged(nameof(FolderTransferDirectory));
             OnPropertyChanged(nameof(AutoUploadEnabled));
             OnPropertyChanged(nameof(CloudVerifyAfterUpload));
             OnPropertyChanged(nameof(ShowCloudUploadAdvancedSettings));
             OnPropertyChanged(nameof(CanUseManualCloudActions));
             OnPropertyChanged(nameof(IsLegacyCustomCommandMode));
-            OnPropertyChanged(nameof(ShowCloudTemplateOptions));
-            OnPropertyChanged(nameof(EffectiveCloudExecutablePath));
-            OnPropertyChanged(nameof(CloudExecutablePathText));
-            OnPropertyChanged(nameof(CloudExecutableDescription));
-            OnPropertyChanged(nameof(CloudWorkingDirectoryText));
             OnPropertyChanged(nameof(CloudRemoteBasePathText));
             OnPropertyChanged(nameof(CloudTimeoutSeconds));
             OnPropertyChanged(nameof(CloudRetryCount));

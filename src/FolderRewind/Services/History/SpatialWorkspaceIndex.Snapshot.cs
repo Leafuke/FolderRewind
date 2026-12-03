@@ -8,7 +8,7 @@ namespace FolderRewind.Services;
 
 internal sealed record SpatialWorkspacePresentation(
     IReadOnlyList<SpatialWorkspaceRow> Rows, int Total, (int Total, int Selected, int NonSpatial) Global,
-    IReadOnlyDictionary<string, int> Categories, int WholeDomain, int UnfilteredTotal, int[] MergeCounts, long IndexVersion = 0);
+    IReadOnlyDictionary<string, int> Categories, int WholeDomain, int UnfilteredTotal, int[] MergeCounts, long IndexVersion = 0, int MapPending = 0, int OtherPending = 0);
 
 internal sealed partial class SpatialWorkspaceIndex
 {
@@ -46,7 +46,16 @@ internal sealed partial class SpatialWorkspaceIndex
                 using (Measure("presentation.merge-counts")) mergeCounts = merge ? new[] { "Automatic", "Resolved", "Unresolved", "Locked", "Blocked" }
                     .Select(status => { token.ThrowIfCancellationRequested(); return Count(query with { Status = status }); }).ToArray() : [];
                 token.ThrowIfCancellationRequested();
-                return new(rows, total, global, categories, wholeDomain, unfilteredTotal, mergeCounts, _mutationVersion);
+                int mapPending = 0, otherPending = 0;
+                if (merge)
+                {
+                    using var pending = Command("SELECT EXISTS(SELECT 1 FROM locations l WHERE l.id=r.id) AND selectable, COUNT(*) "
+                        + "FROM rows r WHERE status IN ('Unresolved','Blocked') GROUP BY 1");
+                    using var reader = Executed(pending).ExecuteReader();
+                    while (reader.Read())
+                        if (reader.GetBoolean(0)) mapPending = reader.GetInt32(1); else otherPending = reader.GetInt32(1);
+                }
+                return new(rows, total, global, categories, wholeDomain, unfilteredTotal, mergeCounts, _mutationVersion, mapPending, otherPending);
             }
             catch (SqliteException error) when (error.SqliteErrorCode == 9 && token.IsCancellationRequested)
             {

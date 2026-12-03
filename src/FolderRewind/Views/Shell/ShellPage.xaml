@@ -61,15 +61,16 @@
 
         <NavigationView x:Name="NavView" Grid.Row="1"
                         Background="Transparent"
-                        x:Uid="ShellPage_Header"
+                        AlwaysShowHeader="False"
                         PaneDisplayMode="Auto"
+                        CompactModeThresholdWidth="0"
                         ExpandedModeThresholdWidth="1120"
                         IsSettingsVisible="True" 
                         OpenPaneLength="{x:Bind Settings.NavPaneWidth, Mode=OneWay}"
                         IsBackButtonVisible="Visible"
                         DisplayModeChanged="NavView_DisplayModeChanged"
                         SelectionChanged="NavView_SelectionChanged"
-                        ItemInvoked="OnNotificationItemInvoked"
+                        ItemInvoked="NavView_ItemInvoked"
                         Loaded="NavView_Loaded"
                         PaneOpened="NavView_PaneOpened"
                         PaneClosed="NavView_PaneClosed"
@@ -109,6 +110,7 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
+                <NavigationViewItem x:Uid="ShellPage_NavTools" Tag="Tools" AutomationProperties.AutomationId="NavTools" Icon="AllApps"/>
                 <NavigationViewItem x:Uid="ShellPage_NavLogs" Tag="Logs"
                                     AutomationProperties.AutomationId="NavLogs">
                     <NavigationViewItem.Icon>
@@ -148,11 +150,14 @@
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
-            <Grid RowDefinitions="Auto,*">
-                <InfoBar x:Name="GlobalInfoBar" IsOpen="False" IsClosable="True" Margin="12,0,12,8" Closed="GlobalInfoBar_Closed"
+            <Grid RowDefinitions="Auto,Auto,*">
+                <InfoBar x:Name="ExitStatusBar" IsOpen="False" IsClosable="False" Margin="12,0,12,8"
+                         Visibility="{x:Bind ExitStatusBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"
+                         AutomationProperties.AutomationId="ShellExitStatus" AutomationProperties.LiveSetting="Polite"/>
+                <InfoBar Grid.Row="1" x:Name="GlobalInfoBar" IsOpen="False" IsClosable="True" Margin="12,0,12,8" Closed="GlobalInfoBar_Closed"
                          Visibility="{x:Bind GlobalInfoBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"
                          PointerEntered="GlobalInfoBar_PointerEntered" PointerExited="GlobalInfoBar_PointerExited"/>
-                <Frame x:Name="ContentFrame" Grid.Row="1" CacheSize="2" />
+                <Frame x:Name="ContentFrame" Grid.Row="2" CacheSize="2" />
             </Grid>
         </NavigationView>
         <controls:NotificationToastControl x:Name="NotificationToast" Grid.Row="1" Width="380" Margin="16"

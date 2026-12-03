@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Input;
 using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
+using FolderRewind.History.LocalState;
 using FolderRewind.History.Representation;
 using FolderRewind.Models;
 using FolderRewind.Services;
@@ -45,6 +46,10 @@ public sealed partial class HistoryPageViewModel
         CreateBranchFromVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(CreateBranchFromVersionCommandAsync, CanExecuteItemOperation);
         UploadVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(UploadVersionCommandAsync, CanExecuteItemOperation);
         DownloadVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(DownloadVersionCommandAsync, CanExecuteItemOperation);
+        ManageOfflineVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(ManageOfflineVersionCommandAsync, CanExecuteItemOperation);
+        SetOfflineSourceCommand = new AsyncRelayCommand(SetOfflineSourceCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
+        ReleaseOfflineCacheCommand = new AsyncRelayCommand(ReleaseOfflineCacheCommandAsync, () => CanExecuteOperation() && _currentConfig is not null);
+        ShareProjectCommand = new AsyncRelayCommand(ShareProjectCommandAsync, () => CanExecuteOperation() && _currentConfig is not null);
         RestoreVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>(RestoreVersionCommandAsync, CanExecuteItemOperation);
         ExportVersionCommand = new AsyncRelayCommand<NativeHistoryVersionViewItem>((item, token) => item is null ? Task.CompletedTask
             : ExecuteOperationAsync("version export", ct => ExportVersionCoreAsync(item, ct), token), CanExecuteItemOperation);
@@ -63,10 +68,12 @@ public sealed partial class HistoryPageViewModel
         MergeBranchCommand = new AsyncRelayCommand(MergeBranchCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
         CompareWorkingStateCommand = new AsyncRelayCommand(CompareWorkingStateAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
         CheckoutBranchCommand = new AsyncRelayCommand(CheckoutBranchCommandAsync, () => CanExecuteOperation() && CanStartCheckoutSelectedBranch);
+        PreserveWorkingStateCommand = new AsyncRelayCommand(PreserveWorkingStateCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
+        ReceiveHandoffCommand = new AsyncRelayCommand(ReceiveHandoffCommandAsync,
+            () => CanExecuteOperation() && CanUsePerSourceActions && CanUseCloudHistoryActions);
         ReconcileBranchCommand = new AsyncRelayCommand(ReconcileBranchCommandAsync, () => CanExecuteOperation() && CanReconcileSelectedBranch);
         RenameBranchCommand = new AsyncRelayCommand(RenameBranchCommandAsync, () => CanExecuteOperation() && CanRenameSelectedBranch);
         DeleteBranchCommand = new AsyncRelayCommand(DeleteBranchCommandAsync, () => CanExecuteOperation() && CanDeleteSelectedBranch);
-        OpenCloudSyncCommand = new AsyncRelayCommand(OpenCloudSyncCommandAsync, () => CanExecuteOperation() && CanOpenConfigCloudSync);
         ManageSafetySnapshotsCommand = new AsyncRelayCommand(ManageSafetySnapshotsCommandAsync, CanExecuteOperation);
         ClearMissingCommand = new AsyncRelayCommand(ClearMissingCommandAsync, () => CanExecuteOperation() && HasMissing);
         ScanRecoverCommand = new AsyncRelayCommand(ScanRecoverCommandAsync, () => CanExecuteOperation() && CanUsePerSourceActions);
@@ -88,6 +95,10 @@ public sealed partial class HistoryPageViewModel
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> CreateBranchFromVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> UploadVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> DownloadVersionCommand { get; }
+    public IAsyncRelayCommand<NativeHistoryVersionViewItem> ManageOfflineVersionCommand { get; }
+    public IAsyncRelayCommand SetOfflineSourceCommand { get; }
+    public IAsyncRelayCommand ReleaseOfflineCacheCommand { get; }
+    public IAsyncRelayCommand ShareProjectCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> RestoreVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> ExportVersionCommand { get; }
     public IAsyncRelayCommand<NativeHistoryVersionViewItem> DeleteVersionCommand { get; }
@@ -105,7 +116,6 @@ public sealed partial class HistoryPageViewModel
     public IAsyncRelayCommand ReconcileBranchCommand { get; }
     public IAsyncRelayCommand RenameBranchCommand { get; }
     public IAsyncRelayCommand DeleteBranchCommand { get; }
-    public IAsyncRelayCommand OpenCloudSyncCommand { get; }
     public IAsyncRelayCommand ManageSafetySnapshotsCommand { get; }
     public IAsyncRelayCommand ClearMissingCommand { get; }
     public IAsyncRelayCommand ScanRecoverCommand { get; }
@@ -341,13 +351,19 @@ public sealed partial class HistoryPageViewModel
                         new(I18n.GetString("History_Checkout_CurrentBranch"), Branches.FirstOrDefault(b => b.IsActive)?.Name ?? I18n.GetString("History_Branch_CurrentNotEstablished")),
                         new(I18n.GetString("History_Checkout_TargetBranch"), targetName)
                     };
+                    var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(_currentConfig!, cancellationToken);
+                    var versions = await runtime.Query.GetAllVersionsAsync(cancellationToken);
+                    var labels = await HistoryVersionLabels.ReadAsync(runtime, versions, cancellationToken);
                     foreach (var source in plan.Sources)
                     {
                         if (source.Binding is not { } binding) continue;
                         review.Add(new(I18n.GetString(source.Action == HistoryCheckoutSourceAction.Restore
                             ? "History_Checkout_RestoreDirectory" : "History_Checkout_PreserveDirectory"), binding.TargetDirectory));
                         if (source.Action == HistoryCheckoutSourceAction.Restore && source.VersionId is { } version)
-                            review.Add(new(I18n.GetString("History_Checkout_TargetVersion"), version.ToString()));
+                            {
+                            review.Add(new(I18n.GetString("History_Checkout_TargetVersion"), labels.GetValueOrDefault(version, version.ToString())));
+                            review.Add(new(I18n.GetString("HistoryVersion_Identity"), version.ToString(), InDetails: true));
+                        }
                     }
                     var decision = await _interactions.ChooseAsync(new HistoryChoiceRequest(
                         I18n.GetString("History_Branch_CheckoutTitle"),
@@ -363,6 +379,11 @@ public sealed partial class HistoryPageViewModel
                     if (restore?.Succeeded == true)
                     {
                         await RefreshCurrentHistoryAsync(cancellationToken);
+                        return;
+                    }
+                    if (restore?.CheckoutPlan is { Readiness: HistoryCheckoutReadiness.WorkingStatePreservationRequired } preservation)
+                    {
+                        await OfferWorkingStatePreservationAsync(preservation, cancellationToken);
                         return;
                     }
                     ShowInteractionWarning(restore?.Diagnostic ?? plan.Diagnostic);
@@ -501,7 +522,7 @@ public sealed partial class HistoryPageViewModel
                     var result = await _interactions.ChooseAsync(
                         new HistoryChoiceRequest(
                             I18n.GetString("History_Branch_SelectTipTitle"),
-                            string.Empty,
+                            I18n.GetString("History_Branch_PreserveTips"),
                             branch.Tips
                                 .Select(tip => new HistoryChoiceOption(tip.UpdateId.ToString(), I18n.Format("History_BranchTipName", tip.Name, UserDisplayFormatter.LongDateTime(tip.CreatedAtUtc.ToLocalTime()))))
                                 .ToArray(),
@@ -564,18 +585,39 @@ public sealed partial class HistoryPageViewModel
     {
         var config = _currentConfig;
         var folder = _currentFolder;
-        if (config is null || folder is null || !await VerifyPasswordIfRequiredAsync(config, token)) return;
-        var assessment = await NativeHistoryApplicationService.PreviewExportAsync(config, item.VersionId, token);
+        if (config is null || folder is null) return;
+        await ExportVersionAtNewLocationAsync(config, folder, item.VersionId, item.AutomationIdentity,
+            item.DateDisplay + " " + item.TimeDisplay, item.Comment, item.IsPartialBackup, token);
+    }
+
+    private async Task ExportVersionAtNewLocationAsync(BackupConfig config, ManagedFolder folder, VersionId version,
+        string identity, string versionDisplay, string comment, bool partial, CancellationToken token)
+    {
+        if (!await VerifyPasswordIfRequiredAsync(config, token)) return;
+        var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(config, token);
+        var assessment = await NativeHistoryApplicationService.PreviewExportAsync(config, version, token);
+        if (assessment.Selected is not { } selected)
+        {
+            _interactions.Notify(HistoryNotificationKind.Warning, GetReadinessMessage(assessment.Readiness));
+            return;
+        }
+        using var held = await runtime.Offline.HoldAsync(selected.RepresentationId, token);
         if (assessment.Readiness == HistoryReadiness.PreparationRequired)
         {
-            var preparation = await CloudSyncService.PreviewVersionForExportPreparationAsync(config, folder, item.VersionId, token);
-            var text = CloudSetupViewModel.DescribeRecovery(preparation);
-            if (!preparation.CanPrepare) { _interactions.Notify(HistoryNotificationKind.Warning, text); return; }
-            if (!await _interactions.ConfirmAsync(I18n.GetString("Export_Title"), text, I18n.GetString("Common_Confirm"), cancellationToken: token)) return;
-            await CloudSyncService.PrepareVersionForExportAsync(config, folder, item.VersionId, token, preparation.Assessment.Selected!.RepresentationId);
-            assessment = await NativeHistoryApplicationService.PreviewExportAsync(config, item.VersionId, token);
+            var plan = await CloudSyncService.CreateOfflineCopyService(config, runtime).PreviewAsync(version, token, selected.RepresentationId);
+            if (plan is null)
+            {
+                _interactions.Notify(HistoryNotificationKind.Warning, I18n.GetString("HistoryOffline_Unavailable"));
+                return;
+            }
+            var text = I18n.Format("HistoryOffline_Preview", identity, plan.Closure.Length, plan.Missing.Length,
+                plan.EstimatedBytes is { } bytes ? OfflineBytes(bytes) : I18n.GetString("HistoryOffline_UnknownSize"));
+            if (!await _interactions.ConfirmAsync(I18n.GetString("HistoryShare_VersionTitle"), text, I18n.GetString("Common_Confirm"), cancellationToken: token)) return;
+            var status = await CloudSyncService.PrepareOfflineVersionAsync(config, runtime, plan, persistPin: null, token);
+            if (status != HistoryOfflineStatus.Ready)
+            { _interactions.Notify(HistoryNotificationKind.Warning, OfflineStatusText(status)); return; }
         }
-        if (assessment.Readiness != HistoryReadiness.Ready || assessment.Selected is null)
+        else if (assessment.Readiness != HistoryReadiness.Ready)
         {
             _interactions.Notify(HistoryNotificationKind.Warning, GetReadinessMessage(assessment.Readiness));
             return;
@@ -584,13 +626,13 @@ public sealed partial class HistoryPageViewModel
         if (string.IsNullOrWhiteSpace(parent)) return;
         var destination = System.IO.Path.Combine(parent, "FolderRewind-restored-" + Guid.NewGuid().ToString("N"));
         var choice = await _interactions.ChooseAsync(new HistoryChoiceRequest(
-            I18n.GetString("Export_Title"),
-            item.IsPartialBackup ? I18n.GetString("Export_PartialNotice") : I18n.GetString("Restore_NewLocationHelp"), [],
-            I18n.GetString("Common_Confirm"), Fields: ReviewFields(folder.DisplayName, item.DateDisplay + " " + item.TimeDisplay, item.Comment, destination)), token);
+            I18n.GetString("HistoryShare_VersionTitle"),
+            partial ? I18n.GetString("Export_PartialNotice") : I18n.GetString("Restore_NewLocationHelp"), [],
+            I18n.GetString("Common_Confirm"), Fields: ReviewFields(folder.DisplayName, versionDisplay, comment, destination)), token);
         if (choice.Outcome != HistoryInteractionOutcome.Primary) return;
         SetOperationStatus("Restore_Progress");
         token.ThrowIfCancellationRequested();
-        await NativeHistoryApplicationService.ExportVersionAsync(config, folder, item.VersionId, destination, token);
+        await NativeHistoryApplicationService.ExportVersionAsync(config, folder, version, destination, token, selected.RepresentationId);
         _interactions.Notify(HistoryNotificationKind.Success, I18n.Format("Export_Completed", destination));
     }
 
@@ -682,9 +724,26 @@ public sealed partial class HistoryPageViewModel
     {
         var config = _currentConfig;
         if (config is null || !item.CanRestore || !await VerifyPasswordIfRequiredAsync(config, token)) return;
+        var folder = config.SourceFolders.FirstOrDefault(source => Guid.TryParse(source.Id, out var id) && id == item.SourceId.Value);
+        if (folder is null || item.VersionId is not { } versionId)
+        {
+            ShowInteractionWarning(I18n.GetString("Restore_NotReady"));
+            return;
+        }
+
+        var scope = await NativeHistoryApplicationService.GetRestoreCaptureScopeAsync(config, item.SourceId, versionId, token);
+        if (scope is null)
+        {
+            ShowInteractionWarning(I18n.GetString("Restore_NotReady"));
+            return;
+        }
+
+        var partial = scope == CaptureScope.PartialSource;
+        var impact = I18n.GetString(partial ? "History_Restore_OverwriteImpact" : "History_Restore_CleanImpact");
+        var safety = I18n.GetString(config.Archive.BackupBeforeRestore ? "Restore_SafetyEnabled" : "Restore_SafetyDisabled");
         if (!await _interactions.ConfirmAsync(I18n.GetString("History_Run_RestoreSource"),
-            I18n.Format("History_Run_RestoreSourceConfirm", item.Name, item.VersionDisplay, item.BranchName),
-            I18n.GetString("Common_Ok"), true, token)) return;
+            I18n.Format("History_Run_RestoreSourceConfirm", item.Name, item.VersionDisplay, item.BranchName, folder.Path, impact, safety),
+            I18n.GetString(partial ? "Restore_Overwrite" : "History_RestoreConfirm_Primary"), true, token)) return;
         if (NotificationOperationScope.Current is { } notification)
             notification.Target = notification.Target with { ConfigId = config.Id, FolderId = item.SourceId.ToString(), RunId = item.RunId.ToString() };
         var result = await NativeHistoryApplicationService.RestoreRunAsync(config, item.RunId,
@@ -781,7 +840,7 @@ public sealed partial class HistoryPageViewModel
                     _ = await _interactionController.ConfirmAndExecuteAsync(
                         I18n.GetString("History_Run_DeleteTitle"),
                         I18n.GetString("History_Run_DeleteContent"),
-                        I18n.GetString("Common_Delete"),
+                        I18n.GetString("History_Run_HideConfirmButton"),
                         _ => DeleteRunAsync(item),
                         I18n.GetString("History_Run_DeleteFailed"),
                         true,
@@ -826,7 +885,7 @@ public sealed partial class HistoryPageViewModel
                 I18n.GetString("History_DeleteConfirm_Title"),
                 string.IsNullOrWhiteSpace(localDeletionBlocker)
                     ? I18n.Format("History_DeleteConfirm_Content", item.FileName)
-                    : $"{I18n.Format("History_DeleteConfirm_Content", item.FileName)}\n{localDeletionBlocker}",
+                    : $"{I18n.Format("History_DeleteConfirm_Content", item.FileName)}\n\n{localDeletionBlocker}",
                 options,
                 I18n.GetString("History_Rewrite_Continue"),
                 InitialValue: item.HasLocalFile && string.IsNullOrWhiteSpace(localDeletionBlocker)
@@ -880,7 +939,7 @@ public sealed partial class HistoryPageViewModel
                 async token =>
                 {
                     token.ThrowIfCancellationRequested();
-                    await UploadToCloudAsync(item);
+                    await PublishSelectedAsync(_currentConfig!, item.VersionId, token);
                 },
                 cancellationToken);
 
@@ -889,27 +948,8 @@ public sealed partial class HistoryPageViewModel
             ? Task.CompletedTask
             : ExecuteOperationAsync(
                 "cloud download",
-                async token =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    await DownloadFromCloudAsync(item);
-                },
+                token => PrepareOfflineVersionCoreAsync(item, keep: false, token),
                 cancellationToken);
-
-    private Task OpenCloudSyncCommandAsync(CancellationToken cancellationToken)
-    {
-        var config = _currentConfig;
-        return config is null
-            ? Task.CompletedTask
-            : ExecuteOperationAsync(
-                "cloud sync",
-                async token =>
-                {
-                    await _interactions.OpenCloudSyncAsync(config.Id, token);
-                    await RefreshCurrentHistoryAsync(token);
-                },
-                cancellationToken);
-    }
 
     private Task ClearMissingCommandAsync(CancellationToken cancellationToken)
         => ExecuteOperationAsync(
@@ -924,7 +964,7 @@ public sealed partial class HistoryPageViewModel
 
                 var cleared = await _interactionController.ConfirmAndExecuteAsync(
                     I18n.GetString("History_ClearMissingConfirm_Title"),
-                    I18n.Format("History_ClearMissingConfirm_Content", count),
+                    I18n.GetString("History_ClearMissingConfirm_Content"),
                     I18n.GetString("History_ClearMissingConfirm_Primary"),
                     async _ => await ClearMissingEntriesAsync() >= 0,
                     I18n.GetString("Common_Failed"),
@@ -986,7 +1026,7 @@ public sealed partial class HistoryPageViewModel
                 if (ActiveSafetySnapshots.Count == 0)
                 {
                     _interactions.Notify(
-                        HistoryNotificationKind.Warning,
+                        HistoryNotificationKind.Info,
                         I18n.GetString("History_SafetySnapshot_None"));
                     return;
                 }
@@ -999,7 +1039,8 @@ public sealed partial class HistoryPageViewModel
                             .Select(item => new HistoryChoiceOption(item.SnapshotId.ToString(), item.DisplayName))
                             .ToArray(),
                         I18n.GetString("History_SafetySnapshot_RestorePrimary"),
-                        I18n.GetString("History_SafetySnapshot_ReleaseSecondary")),
+                        I18n.GetString("History_SafetySnapshot_ReleaseSecondary"),
+                        IsDestructive: true),
                     token);
                 var snapshot = ActiveSafetySnapshots.FirstOrDefault(
                     item => string.Equals(item.SnapshotId.ToString(), result.Value, StringComparison.Ordinal));
@@ -1014,6 +1055,20 @@ public sealed partial class HistoryPageViewModel
                     {
                         return;
                     }
+                    var targets = await NativeHistoryApplicationService.GetSafetySnapshotRestoreTargetsAsync(config, snapshot.SnapshotId, token);
+                    if (targets.Count == 0)
+                    {
+                        ShowInteractionWarning(I18n.GetString("Restore_NotReady"));
+                        return;
+                    }
+
+                    if (!await _interactions.ConfirmAsync(I18n.GetString("History_SafetySnapshot_RestoreTitle"),
+                        I18n.Format("History_SafetySnapshot_RestoreConfirm", snapshot.DisplayName, string.Join("\n", targets)),
+                        I18n.GetString("History_RestoreConfirm_Primary"), true, token))
+                    {
+                        return;
+                    }
+
                     var restore = await RestoreSafetySnapshotAsync(snapshot);
                     if (restore?.Succeeded != true)
                     {
@@ -1023,6 +1078,13 @@ public sealed partial class HistoryPageViewModel
                 }
                 else if (result.Outcome == HistoryInteractionOutcome.Secondary)
                 {
+                    if (!await _interactions.ConfirmAsync(I18n.GetString("History_SafetySnapshot_ReleaseTitle"),
+                        I18n.Format("History_SafetySnapshot_ReleaseConfirm", snapshot.DisplayName),
+                        I18n.GetString("History_SafetySnapshot_ReleaseConfirmButton"), true, token))
+                    {
+                        return;
+                    }
+
                     if (!await ReleaseSafetySnapshotAsync(snapshot))
                     {
                         ShowInteractionWarning(I18n.GetString("History_SafetySnapshot_AlreadyReleased"));
@@ -1072,7 +1134,9 @@ public sealed partial class HistoryPageViewModel
             if (isRestore && !notificationOperation.ResultReported)
                 NotificationService.ShowInfoBar(new InAppNotificationRequest
                 {
-                    Title = I18n.GetString("Notification_RestoreCompleted_Title"),
+                    Title = I18n.GetString("NotificationUI_Result_Canceled"),
+                    Content = new(NotificationOperationKind.Restore, NotificationTrigger.Manual, NotificationResultKind.Canceled,
+                        _currentConfig?.Name ?? "", _currentFolder?.DisplayName ?? ""),
                     Message = I18n.GetString("NotificationCenter_Result_Canceled"), KeepInCenter = true,
                     Category = NotificationCategory.Cancellation,
                     Target = notificationOperation.Target, ResultKey = "canceled"
@@ -1106,6 +1170,13 @@ public sealed partial class HistoryPageViewModel
         CreateBranchFromVersionCommand.NotifyCanExecuteChanged();
         UploadVersionCommand.NotifyCanExecuteChanged();
         DownloadVersionCommand.NotifyCanExecuteChanged();
+        ManageOfflineVersionCommand.NotifyCanExecuteChanged();
+        SetOfflineSourceCommand.NotifyCanExecuteChanged();
+        ReleaseOfflineCacheCommand.NotifyCanExecuteChanged();
+        ShareProjectCommand.NotifyCanExecuteChanged();
+        SendCurrentWorldHandoffCommand.NotifyCanExecuteChanged();
+        SendMergedWorldHandoffCommand.NotifyCanExecuteChanged();
+        WorldHandoffOutboxCommand.NotifyCanExecuteChanged();
         RestoreVersionCommand.NotifyCanExecuteChanged();
         ExportVersionCommand.NotifyCanExecuteChanged();
         PreviewWorldCommand.NotifyCanExecuteChanged();
@@ -1119,11 +1190,12 @@ public sealed partial class HistoryPageViewModel
         DeleteRunCommand.NotifyCanExecuteChanged();
         MergeBranchCommand.NotifyCanExecuteChanged();
         CheckoutBranchCommand.NotifyCanExecuteChanged();
+        PreserveWorkingStateCommand.NotifyCanExecuteChanged();
+        ReceiveHandoffCommand.NotifyCanExecuteChanged();
         CompareWorkingStateCommand.NotifyCanExecuteChanged();
         ReconcileBranchCommand.NotifyCanExecuteChanged();
         RenameBranchCommand.NotifyCanExecuteChanged();
         DeleteBranchCommand.NotifyCanExecuteChanged();
-        OpenCloudSyncCommand.NotifyCanExecuteChanged();
         ManageSafetySnapshotsCommand.NotifyCanExecuteChanged();
         ClearMissingCommand.NotifyCanExecuteChanged();
         ScanRecoverCommand.NotifyCanExecuteChanged();
@@ -1146,6 +1218,13 @@ public sealed partial class HistoryPageViewModel
         CreateBranchFromVersionCommand.Cancel();
         UploadVersionCommand.Cancel();
         DownloadVersionCommand.Cancel();
+        ManageOfflineVersionCommand.Cancel();
+        SetOfflineSourceCommand.Cancel();
+        ReleaseOfflineCacheCommand.Cancel();
+        ShareProjectCommand.Cancel();
+        SendCurrentWorldHandoffCommand.Cancel();
+        SendMergedWorldHandoffCommand.Cancel();
+        WorldHandoffOutboxCommand.Cancel();
         RestoreVersionCommand.Cancel();
         ExportVersionCommand.Cancel();
         DeleteVersionCommand.Cancel();
@@ -1158,12 +1237,13 @@ public sealed partial class HistoryPageViewModel
         DeleteRunCommand.Cancel();
         MergeBranchCommand.Cancel();
         CheckoutBranchCommand.Cancel();
+        PreserveWorkingStateCommand.Cancel();
+        ReceiveHandoffCommand.Cancel();
         CompareWorkingStateCommand.Cancel();
         CancelWorkingComparison();
         ReconcileBranchCommand.Cancel();
         RenameBranchCommand.Cancel();
         DeleteBranchCommand.Cancel();
-        OpenCloudSyncCommand.Cancel();
         ManageSafetySnapshotsCommand.Cancel();
         ClearMissingCommand.Cancel();
         ScanRecoverCommand.Cancel();

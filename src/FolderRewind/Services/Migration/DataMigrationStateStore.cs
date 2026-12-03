@@ -9,7 +9,7 @@ namespace FolderRewind.Services;
 
 internal sealed record DataMigrationProjectState(int FormatVersion, HistoryTransferProject Project,
     string SourceFileSha256, string ConfigImportId, bool RecoveryCompleted = false, string CompletedConfigSignature = "", string BundlePath = "",
-    string NativeEvidence = "");
+    string NativeEvidence = "", string? CloudAdoptionWorkspaceSha256 = null);
 
 internal static class DataMigrationStateStore
 {

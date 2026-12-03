@@ -30,7 +30,8 @@ namespace FolderRewind.Services
             BackupSourceScope? selection = null,
             string? originalSourcePath = null,
             IReadOnlyList<string>? capturedPaths = null,
-            IReadOnlyList<string>? capturedDirectories = null, CancellationToken cancellationToken = default)
+            IReadOnlyList<string>? capturedDirectories = null, CancellationToken cancellationToken = default,
+            ICollection<string>? archivedDirectories = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string? sevenZipExe = ResolveSevenZipExecutable();
@@ -55,7 +56,9 @@ namespace FolderRewind.Services
                     // Captured paths use '/'; physical volume paths require native separators for filesystem access.
                     var empty = (capturedDirectories ?? Array.Empty<string>()).Where(directory =>
                         !nonempty.Contains(directory)
-                        && !Directory.EnumerateFileSystemEntries(ArtifactPathRules.ResolveUnderRoot(sourceDir, directory)).Any());
+                        && !Directory.EnumerateFileSystemEntries(ArtifactPathRules.ResolveUnderRoot(sourceDir, directory)).Any()).ToArray();
+                    if (archivedDirectories is not null)
+                        foreach (var directory in empty) archivedDirectories.Add(directory);
                     var special = CompileFileTypeWildcardPatterns((fileTypeExclusions ?? Array.Empty<FileTypeRule>()).Select(rule => rule.Pattern));
                     File.WriteAllLines(generatedWhitelistListFile,
                         capturedPaths.Where(path => !MatchesAnyFileTypePattern(path, special)).Concat(empty), new UTF8Encoding(false));

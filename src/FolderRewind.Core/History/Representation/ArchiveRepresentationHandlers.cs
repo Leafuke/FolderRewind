@@ -95,7 +95,7 @@ public class CoreArchiveRepresentationHandler : IRepresentationHandler
                     using var timing = Services.HistoryOperationDiagnostics.Current?.Measure("archive-storage-hash");
                     Services.HistoryOperationDiagnostics.Current?.Count("archive-storage-hash-calls");
                     await using var input = new FileStream(local.ResolvedPath!, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
-                    var digest = Convert.ToHexString(await SHA256.HashDataAsync(input, cancellationToken).ConfigureAwait(false));
+                    var digest = await Retention.HistoryMaintenanceExecution.HashAsync(input, cancellationToken).ConfigureAwait(false);
                     Services.HistoryOperationDiagnostics.Current?.Count("archive-storage-hash-bytes", input.Position);
                     if (!StringComparer.OrdinalIgnoreCase.Equals(expected, digest))
                     {

@@ -21,6 +21,21 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
 {
     private readonly Dictionary<string, ArchiveSafeListing> _safeListings = new(StringComparer.OrdinalIgnoreCase);
     public bool TryGetListing(string path, out ArchiveSafeListing? listing) => _safeListings.TryGetValue(Path.GetFullPath(path), out listing);
+    internal async Task<ArchiveSafeListing> ReadCaptureListingAsync(string path, CancellationToken token)
+    {
+        var listing = await RunAsync("l", path, null, null, token).ConfigureAwait(false);
+        if (!listing.Success) throw new InvalidDataException(listing.Diagnostic);
+        if (!SevenZipArchiveListingParser.TryParse(listing.Output, out var files, out var directories, out var failure, out var solid))
+            throw new InvalidDataException($"Archive entries are unsafe or could not be validated. {failure}");
+        return new(files, directories) { IsSolid = solid };
+    }
+
+    internal async Task ExtractCaptureSelectionAsync(string archive, string target, string includeList, CancellationToken token)
+    {
+        var result = await RunAsync("x", archive, target, null, token, includeList).ConfigureAwait(false);
+        if (!result.Success) throw new InvalidDataException(result.Diagnostic);
+    }
+
     // 密码只在操作内存中参与输入绑定，不写入证据、日志或元数据。
     public object InputPolicyIdentity => (encrypted, executablePath(), encrypted ? credential() : null);
     public async ValueTask<PayloadVerificationResult> PreflightAsync(VersionRepresentation representation, string path,
@@ -42,7 +57,7 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
         return new(true, "safe-listing; full content not tested", string.Empty);
     }
     // Bound independently of world size. Envelope jobs operate on disjoint immutable packs.
-    public int MaximumConcurrency => Math.Min(4, Math.Max(1, Environment.ProcessorCount / 2));
+    public int MaximumConcurrency => HistoryMaintenanceExecution.Current is null ? Math.Min(4, Math.Max(1, Environment.ProcessorCount / 2)) : 1;
     public Task PackAsync(string source, string payload, bool requiresEncryption, CancellationToken token)
     {
         if (requiresEncryption != encrypted) throw new InvalidOperationException("Artifact encryption policy mismatch.");
@@ -302,7 +317,7 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
         try
         {
             var result = await RunAsync("a", path, outputDirectory: null,
-                workingDirectory: materializedDirectory, cancellationToken).ConfigureAwait(false);
+                workingDirectory: materializedDirectory, cancellationToken, protectHeaders: true).ConfigureAwait(false);
             if (!result.Success) throw new InvalidDataException(result.Diagnostic);
             var storedBytes = new FileInfo(path).Length;
             return new("7z", path, storedBytes, null, version.StateFingerprint,
@@ -388,11 +403,14 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
         }
         if (operation == "a") start.ArgumentList.Add(Path.Combine(Path.GetFullPath(workingDirectory!), "*"));
         if (operation == "a" && encrypted && protectHeaders) start.ArgumentList.Add("-mhe=on");
+        if (HistoryMaintenanceExecution.Current is { } profile && operation is "a" or "t" or "x")
+            start.ArgumentList.Add("-mmt=" + profile.Threads);
         start.ArgumentList.Add("-y");
         if (!string.IsNullOrEmpty(password)) start.ArgumentList.Add("-p" + password);
         using var process = new Process { StartInfo = start };
         using var phase = HistoryOperationDiagnostics.Current?.Measure("archive-" + operation);
         if (!process.Start()) return (false, "7z process did not start.", "");
+        using var budget = HistoryMaintenanceExecution.Limit(process);
         var processHandle = process.Handle; // 保持内核进程对象至统计完成，短命子进程退出后不再查询 Process 属性。
         HistoryOperationDiagnostics.Current?.Count("7z-" + operation);
         if (operation == "t") HistoryOperationDiagnostics.Current?.Count("archive-bytes-tested", new FileInfo(archivePath).Length);

@@ -25,11 +25,14 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
     }
 
     internal async Task<HistoryChainRewritePlan> PlanInsideGateAsync(HistoryChainRewriteRequest request,
-        CancellationToken token)
+        CancellationToken token, ArchiveRestoreVerificationContext? retainedVerification = null)
     {
         history.CloudJobs.RequireCleanupSafe();
         request = request with { BackupRoot = HistoryRewriteStoragePaths.NormalizeBackupRoot(request.BackupRoot) };
-        HistoryRewriteStoragePaths.RequireUnlinkedAncestors(HistoryRewriteStoragePaths.ManagedRoot(request.BackupRoot, history.ConfigId));
+        // Planning does not create payloads. Bind the destination when execution begins; a currently
+        // unwritable destination must not turn this read-only analysis into an unrelated exception.
+        Plugin.Runtime.IO.DirectoryPathBoundary.RequireUnlinkedPath(
+            HistoryRewriteStoragePaths.ManagedRoot(request.BackupRoot, history.ConfigId), request.BackupRoot);
         await history.EnsureIndexCurrentAsync(token).ConfigureAwait(false);
         var load = await history.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false);
         if (load.Status != DeviceLocalStateStatus.Valid || load.Value is null)
@@ -41,6 +44,7 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         var targets = request.TargetReplicaIds.ToHashSet();
         var removedVersions = request.TargetVersionIds.ToHashSet();
         var blockers = new List<string>();
+        var protectedWitnesses = HistoryChainRewriteJournalStore.ProtectedWitnessPaths(history.Repository.Paths.LocalStateRoot);
         if (!Enum.IsDefined(request.BenefitPolicy)) blockers.Add("Unknown retention benefit policy.");
         if (!Enum.IsDefined(request.Origin)) blockers.Add("Unknown chain rewrite operation.");
         if (targets.Count == 0 || removedVersions.Count == 0) blockers.Add("Select at least one local backup to delete.");
@@ -49,8 +53,12 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         if (request.MaximumDeltaDepth < 0) blockers.Add("Invalid maximum delta depth.");
         foreach (var entry in catalog.Entries.Where(e => targets.Contains(e.LocalReplicaId)))
         {
+            if (entry.OfflineCache is not null)
+                blockers.Add("Managed downloads require the separate verified cache release.");
             if (entry.Locator.Kind != LocalReplicaLocatorKind.ControlledAbsolutePath || Directory.Exists(entry.Locator.AbsolutePath))
                 blockers.Add("Only controlled archive files can be deleted.");
+            else if (protectedWitnesses.Contains(entry.Locator.AbsolutePath))
+                blockers.Add(HistoryChainRewriteJournalStore.WitnessProtected);
             if (!graph.TryGetValue(entry.RepresentationId, out var r) || !Supported(r))
                 blockers.Add("This archive format or historical boundary does not support safe chain rewriting.");
             else if (!removedVersions.Contains(r.VersionId))
@@ -62,6 +70,9 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         var mergeProtected = history.MergeSessions.ProtectedRepresentations(representations);
         if (catalog.Entries.Any(e => targets.Contains(e.LocalReplicaId) && mergeProtected.Contains(e.RepresentationId)))
             blockers.Add("Representation is protected by an unfinished Merge Session.");
+        var offlineProtected = await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false);
+        if (catalog.Entries.Any(e => targets.Contains(e.LocalReplicaId) && offlineProtected.Contains(e.RepresentationId)))
+            blockers.Add("Representation is protected by device offline storage or preparation.");
         if (request.Origin == HistoryChainRewriteOrigin.Manual)
             foreach (var id in removedVersions)
                 try { await history.MaterializationPolicies.EnsureCanReleaseAsync(id, token).ConfigureAwait(false); }
@@ -73,10 +84,11 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
             .Select(e => e.Locator.AbsolutePath).Append(request.BackupRoot!).ToArray();
         // Removing a replica can select a different path for the same Representation.
         using var beforeVerification = HistoryChainRewriteVerification.Create(verificationPaths);
-        using var afterVerification = HistoryChainRewriteVerification.Create(verificationPaths);
+        using var ownedAfterVerification = retainedVerification is null ? HistoryChainRewriteVerification.Create(verificationPaths) : null;
+        var afterVerification = retainedVerification ?? ownedAfterVerification;
         var targetRepresentations = catalog.Entries.Where(e => targets.Contains(e.LocalReplicaId)).Select(e => e.RepresentationId).ToHashSet();
-        var affected = representations.Where(r => Closure(r.RepresentationId, graph).Any(targetRepresentations.Contains))
-            .Select(r => r.VersionId).ToHashSet();
+        var affected = HistoryRetentionGraph.Descendants(graph, targetRepresentations)
+            .Select(id => graph[id].VersionId).ToHashSet();
         var protectedVersions = request.Origin == HistoryChainRewriteOrigin.Manual
             ? affected.Where(v => !removedVersions.Contains(v)).ToHashSet()
             : request.RetainedVersionIds.ToHashSet();
@@ -95,31 +107,36 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         }
         async Task PlanRepresentationAsync(RepresentationId id)
         {
-            if (planned.Contains(id) || await UsableAsync(id).ConfigureAwait(false)) return;
-            var original = graph[id];
-            if (!Supported(original)) throw new InvalidOperationException("A dependent version uses an unsupported archive or historical boundary.");
-            if (mergeProtected.Contains(id)) throw new InvalidOperationException("Representation is protected by an unfinished Merge Session.");
-            var alternatives = await engine.AssessVersionAsync(original.VersionId, representations, after,
-                AssessmentDepth.Deep, MaterializationFidelity.Exact, token, afterVerification).ConfigureAwait(false);
-            if (alternatives.Readiness == HistoryReadiness.Ready && alternatives.Selected is { } alternate)
+            var pendingSteps = new Stack<HistoryChainRewriteStep>();
+            while (!planned.Contains(id) && !await UsableAsync(id).ConfigureAwait(false))
             {
-                planned.Add(id);
-                steps.Add(new(original, alternate.RepresentationId, null, false, alternate.RepresentationId));
-                return;
+                var original = graph[id];
+                if (!Supported(original)) throw new InvalidOperationException("A dependent version uses an unsupported archive or historical boundary.");
+                if (mergeProtected.Contains(id)) throw new InvalidOperationException("Representation is protected by an unfinished Merge Session.");
+                var alternatives = await engine.AssessVersionAsync(original.VersionId, representations, after,
+                    AssessmentDepth.Deep, MaterializationFidelity.Exact, token, afterVerification).ConfigureAwait(false);
+                if (alternatives.Readiness == HistoryReadiness.Ready && alternatives.Selected is { } alternate)
+                {
+                    planned.Add(id);
+                    steps.Add(new(original, alternate.RepresentationId, null, false, alternate.RepresentationId));
+                    break;
+                }
+                RepresentationId? parent = original.DependencyRepresentationIds.IsEmpty ? null : original.DependencyRepresentationIds[0];
+                var skipped = false;
+                while (parent is { } p && removedVersions.Contains(graph[p].VersionId))
+                {
+                    skipped = true;
+                    var removed = graph[p];
+                    if (!Supported(removed)) throw new InvalidOperationException("A removed dependency cannot be safely rewritten.");
+                    parent = removed.DependencyRepresentationIds.IsEmpty ? null : removed.DependencyRepresentationIds[0];
+                }
+                pendingSteps.Push(new(original, RepresentationId.New(), parent,
+                    !skipped && parent is not null && !targetRepresentations.Contains(id)));
+                if (parent is not { } kept) break;
+                id = kept;
             }
-            RepresentationId? parent = original.DependencyRepresentationIds.IsEmpty ? null : original.DependencyRepresentationIds[0];
-            var skipped = false;
-            while (parent is { } p && removedVersions.Contains(graph[p].VersionId))
-            {
-                skipped = true;
-                var removed = graph[p];
-                if (!Supported(removed)) throw new InvalidOperationException("A removed dependency cannot be safely rewritten.");
-                parent = removed.DependencyRepresentationIds.IsEmpty ? null : removed.DependencyRepresentationIds[0];
-            }
-            if (parent is { } kept) await PlanRepresentationAsync(kept).ConfigureAwait(false);
-            planned.Add(id);
-            steps.Add(new(original, RepresentationId.New(), parent,
-                !skipped && parent is not null && !targetRepresentations.Contains(id)));
+            while (pendingSteps.TryPop(out var step))
+                if (planned.Add(step.Original.RepresentationId)) steps.Add(step);
         }
         foreach (var version in protectedVersions.OrderBy(v => v.ToString(), StringComparer.Ordinal))
         {
@@ -147,21 +164,7 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
     }
 
     internal static HashSet<RepresentationId> Closure(RepresentationId id, IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph)
-    {
-        var result = new HashSet<RepresentationId>();
-        var visiting = new HashSet<RepresentationId>();
-        void Visit(RepresentationId current)
-        {
-            if (visiting.Contains(current)) throw new InvalidOperationException("Cyclic archive dependency.");
-            if (!result.Add(current)) return;
-            if (!graph.TryGetValue(current, out var r)) throw new InvalidOperationException("An archive dependency is missing.");
-            visiting.Add(current);
-            foreach (var dependency in r.DependencyRepresentationIds) Visit(dependency);
-            visiting.Remove(current);
-        }
-        Visit(id);
-        return result;
-    }
+        => HistoryRetentionGraph.DependencyFirst(graph, [id]).ToHashSet();
 
     public static async Task<string> FingerprintAsync(HistoryRuntime history, CancellationToken token = default)
     {
@@ -172,7 +175,8 @@ public sealed class HistoryChainRewritePlanner(HistoryRuntime history, Represent
         var text = string.Join("|", packs.Select(p => p.Pack.PackId.ToString()).Order(StringComparer.Ordinal))
             + JsonSerializer.Serialize(catalog.Value) + JsonSerializer.Serialize(workspace.Value)
             + history.CloudJobs.ProtectionFingerprint()
-            + string.Join("|", history.MergeSessions.ProtectedRepresentations(representations).Select(r => r.ToString()).Order(StringComparer.Ordinal));
+            + string.Join("|", history.MergeSessions.ProtectedRepresentations(representations).Select(r => r.ToString()).Order(StringComparer.Ordinal))
+            + string.Join("|", (await history.Offline.ProtectedAsync(representations, token).ConfigureAwait(false)).Select(r => r.ToString()).Order(StringComparer.Ordinal));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

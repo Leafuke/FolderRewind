@@ -1,4 +1,5 @@
 using FolderRewind.Plugin.Abstractions;
+using FolderRewind.Plugin.Runtime.Operations;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins.V3;
 using Microsoft.UI.Xaml;
@@ -49,6 +50,8 @@ public sealed partial class SpatialPreviewCanvas : Grid
 
     private readonly DispatcherTimer _schedule = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private PluginV3SpatialPreview? _session;
+    internal bool SelectSingleCell { get; set; }
+    private SpatialPreviewDemandPublisher? _demand;
     private SpatialPreviewLayer? _layer;
     private int? _height;
     private string? _viewModeId;
@@ -104,6 +107,21 @@ public sealed partial class SpatialPreviewCanvas : Grid
     }
     internal void SetSource(PluginV3SpatialPreview? session, SpatialPreviewLayer? layer, int? maximumHeight, bool reset, string? viewModeId = null, bool showStatusOverlay = false)
     {
+        if (!ReferenceEquals(_session, session))
+        {
+            if (_demand is { } oldDemand) Observe(oldDemand.CloseAsync());
+            _demand = session is null ? null : new SpatialPreviewDemandPublisher(session.Source, session.UpdateDemandAsync,
+                error => DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!_active || !ReferenceEquals(_session, session)) return;
+                    if (error is not null && error is not OperationCanceledException && error is not ObjectDisposedException)
+                    {
+                        foreach (var key in _wanted) { _failed.Add(key); _diagnostics[key] = (DiagnosticSeverity.Error, I18n.GetString("Preview_Failed")); }
+                        LogService.LogWarning(error.ToString(), "Spatial preview demand");
+                    }
+                    Pump(); UpdateStatus();
+                }));
+        }
         var preserve = !reset && session is not null && ReferenceEquals(_session, session) && _layer?.Id == layer?.Id;
         if (!preserve) _fallback.Children.Clear();
         else if (_tiles.Children.Count > 0)
@@ -117,6 +135,7 @@ public sealed partial class SpatialPreviewCanvas : Grid
         _refinements.Clear(); _requestOrder.Clear(); _completed.Clear(); _empty.Clear(); _lod = 0;
         _statistics.Clear(); _noSurface.Clear(); _viewModeId = viewModeId; _showStatusOverlay = showStatusOverlay;
         _session = session; _layer = layer; _height = maximumHeight; _active = session is not null && layer is not null;
+        if (!_active) _demand?.Set([]);
         _bitmaps.Clear(); _lru.Clear(); _images.Clear(); _tiles.Children.Clear(); _grid.Children.Clear(); _markers.Children.Clear(); _markerShape = null;
         _pressed = null; ReleasePointerCaptures(); _marker = null;
         ActivityChanged?.Invoke(_active, false);
@@ -176,8 +195,9 @@ public sealed partial class SpatialPreviewCanvas : Grid
     }
     private void Reconcile()
     {
-        if (!_active || _session is not { } session || _layer is not { } layer || ActualWidth <= 0 || ActualHeight <= 0) return;
-        if (!session.IsCurrent()) { Clear(); StatusChanged?.Invoke(I18n.GetString("Preview_SourceChanged")); return; }
+        if (!_active || _layer is not { } layer || ActualWidth <= 0 || ActualHeight <= 0) return;
+        var session = _session;
+        if (session?.IsCurrent() == false) { Clear(); StatusChanged?.Invoke(I18n.GetString("Preview_SourceChanged")); return; }
         _wanted = _camera.Tiles(ActualWidth, ActualHeight, MaximumCachedTiles).Where(k => k.OriginX < layer.Bounds.MaxX && k.OriginY < layer.Bounds.MaxY
             && k.OriginX + 256d * k.UnitsPerPixel > layer.Bounds.MinX && k.OriginY + 256d * k.UnitsPerPixel > layer.Bounds.MinY).ToHashSet();
         var lod = _wanted.FirstOrDefault().UnitsPerPixel;
@@ -191,6 +211,10 @@ public sealed partial class SpatialPreviewCanvas : Grid
         if (_wanted.Any(k => !_bitmaps.ContainsKey(k)))
             foreach (var key in _bitmaps.Keys.Where(k => !_wanted.Contains(k) && Intersects(k)).OrderByDescending(k => k.UnitsPerPixel).ToArray()) Show(key);
         foreach (var key in _wanted) if (_bitmaps.ContainsKey(key)) Show(key);
+        if (session is not null) _demand?.Set(_wanted.OrderBy(k => Math.Abs(k.OriginX + 128d * k.UnitsPerPixel - _camera.CenterX)
+                + Math.Abs(k.OriginY + 128d * k.UnitsPerPixel - _camera.CenterY))
+            .Select(k => new SpatialPreviewTileRequest(session.Source, layer.Id, k.OriginX, k.OriginY, k.UnitsPerPixel, _height)
+            { ViewModeId = _viewModeId, ShowStatusOverlay = _showStatusOverlay }).ToArray());
         PruneImages(); Trim(); DrawGrid(); Pump(); UpdateStatus();
     }
     private void Show(PreviewTileKey key)
@@ -222,26 +246,32 @@ public sealed partial class SpatialPreviewCanvas : Grid
     }
     private void Pump()
     {
-        if (!_active || _session is not { } session || _layer is not { } layer) return;
+        if (!_active || _layer is not { } layer || _demand?.IsReady != true) return;
         foreach (var key in _wanted.Where(k => (!_bitmaps.ContainsKey(k) || _refinements.ContainsKey(k))
             && !_pending.ContainsKey(k) && !_failed.Contains(k) && (!_refinements.TryGetValue(k, out var due) || Environment.TickCount64 >= due))
-            .OrderBy(k => _bitmaps.ContainsKey(k) ? 1 : 0)
-            .ThenBy(k => _requestOrder.GetValueOrDefault(k))
+            .OrderBy(k => _requestOrder.GetValueOrDefault(k))
             .ThenBy(k => Math.Abs(k.OriginX + 128d * k.UnitsPerPixel - _camera.CenterX) + Math.Abs(k.OriginY + 128d * k.UnitsPerPixel - _camera.CenterY)).ToArray())
         {
             if (_running >= MaximumConcurrentRequests) break;
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_epoch.Token);
             _pending.Add(key, cancellation); _running++; _requestOrder[key] = ++_requestSequence;
-            Observe(LoadAsync(session, layer.Id, _height, key, cancellation, _epoch.Revision));
+            Observe(LoadAsync(_session, layer.Id, _height, key, cancellation, _epoch.Revision));
         }
         if (_wanted.Any(k => _refinements.ContainsKey(k) && !_failed.Contains(k)) && !_schedule.IsEnabled) _schedule.Start();
     }
-    private async Task LoadAsync(PluginV3SpatialPreview session, string layer, int? height, PreviewTileKey key, CancellationTokenSource cancellation, long revision)
+    private async Task LoadAsync(PluginV3SpatialPreview? session, string layer, int? height, PreviewTileKey key, CancellationTokenSource cancellation, long revision)
     {
         try
         {
-            var result = await session.RenderAsync(new(session.Source, layer, key.OriginX, key.OriginY, key.UnitsPerPixel, height) { ViewModeId = _viewModeId, ShowStatusOverlay = _showStatusOverlay }, cancellation.Token);
-            if (cancellation.IsCancellationRequested || !_epoch.IsCurrent(revision) || !session.IsCurrent()) return;
+            var demand = _demand;
+            SpatialPreviewTile result;
+            if (session is not null && demand?.IsReady == true)
+                result = await session.RenderAsync(new(session.Source, layer, key.OriginX, key.OriginY, key.UnitsPerPixel, height)
+                { ViewModeId = _viewModeId, ShowStatusOverlay = _showStatusOverlay, ViewId = demand.ViewId, DemandRevision = demand.Revision }, cancellation.Token);
+            else return;
+            if (cancellation.IsCancellationRequested || !_epoch.IsCurrent(revision) || session?.IsCurrent() == false) return;
+            if (result.Width != 256 || result.Height != 256 || result.BgraPremultiplied.Length != 256 * 256 * 4)
+                throw new InvalidDataException("Unexpected spatial tile dimensions.");
             var bitmap = new WriteableBitmap(256, 256);
             using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(result.BgraPremultiplied.Span);
             bitmap.Invalidate(); _bitmaps[key] = bitmap; Touch(key);
@@ -374,6 +404,7 @@ public sealed partial class SpatialPreviewCanvas : Grid
             var a = _camera.ToWorld(start.X, start.Y, ActualWidth, ActualHeight); var b = _camera.ToWorld(end.X, end.Y, ActualWidth, ActualHeight);
             _pressed = null; _selecting = false; _selectionVisual.Children.Clear(); ReleasePointerCapture(e.Pointer);
             if (_dragged) SelectionRequested?.Invoke(new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)), KeyDownNow(VirtualKey.Control), KeyDownNow(VirtualKey.Menu));
+            else if (SelectSingleCell) SelectionRequested?.Invoke(new(a.X, a.Y, a.X, a.Y), KeyDownNow(VirtualKey.Control), KeyDownNow(VirtualKey.Menu));
             e.Handled = true; return;
         }
         var inspect = _pressed is not null && !_dragged; var point = e.GetCurrentPoint(this).Position;

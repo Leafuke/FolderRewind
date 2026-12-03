@@ -1,0 +1,37 @@
+<Page x:Class="FolderRewind.Views.FolderTransferPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:views="using:FolderRewind.Views">
+    <ScrollViewer HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <Grid views:PageLayout.ResponsivePadding="True">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="860"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="12">
+                <TextBlock x:Uid="FolderTransfer_Title" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1"/>
+                <ContentControl x:Name="Inputs" HorizontalContentAlignment="Stretch"><StackPanel Spacing="12">
+                    <HyperlinkButton x:Uid="FolderTransfer_Connections" Click="OnConnections"/>
+                    <ComboBox HorizontalAlignment="Stretch" x:Name="Connections" x:Uid="FolderTransfer_Profile" DisplayMemberPath="DisplayName" SelectionChanged="OnConnection"/>
+                    <TextBlock x:Name="RootText" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                    <SelectorBar x:Name="Direction" SelectionChanged="OnDirection" AutomationProperties.AutomationId="DeliveryDirection">
+                        <SelectorBarItem x:Uid="Delivery_Send" IsSelected="True"/><SelectorBarItem x:Uid="Delivery_Receive"/>
+                    </SelectorBar>
+                    <StackPanel x:Name="SendPanel" Spacing="10">
+                    <Button x:Uid="FolderTransfer_Pick" Click="OnPrepare"/>
+                    <ComboBox HorizontalAlignment="Stretch" x:Name="Pending" x:Uid="FolderTransfer_Pending" SelectionChanged="OnPending"/>
+                    <Button x:Uid="FolderTransfer_Send" x:Name="Publish" IsEnabled="False" Click="OnPublish"/>
+                    </StackPanel>
+                    <StackPanel x:Name="ReceivePanel" Spacing="10" Visibility="Collapsed">
+                    <TextBox x:Name="PlainFolder" x:Uid="FolderTransfer_Plain" TextChanged="OnPlainChanged"/>
+                    <Button x:Uid="FolderTransfer_Browse" Click="OnBrowse"/>
+                    <ComboBox HorizontalAlignment="Stretch" x:Name="Deliveries" x:Uid="FolderTransfer_Offers" SelectionChanged="OnOffer"/>
+                    <TextBox x:Name="NewName" x:Uid="FolderTransfer_NewName"/>
+                    <Button x:Name="Receive" x:Uid="FolderTransfer_Receive" IsEnabled="False" Click="OnReceive"/>
+                    </StackPanel>
+                </StackPanel></ContentControl>
+                <Button x:Name="Cancel" x:Uid="FolderTransfer_Cancel" IsEnabled="False" Click="OnCancel"/>
+                <TextBlock x:Name="Status" IsTextSelectionEnabled="True" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

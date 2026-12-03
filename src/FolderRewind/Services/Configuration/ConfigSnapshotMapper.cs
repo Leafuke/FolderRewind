@@ -41,7 +41,6 @@ internal static class ConfigSnapshotMapper
         StartupWidth = value.StartupWidth,
         StartupHeight = value.StartupHeight,
         NavPaneWidth = value.NavPaneWidth,
-        FontFamily = value.FontFamily,
         BaseFontSize = value.BaseFontSize,
         HomeSortMode = value.HomeSortMode,
         LastManagerConfigId = value.LastManagerConfigId,
@@ -92,8 +91,6 @@ internal static class ConfigSnapshotMapper
         AppUpdatePreferredSource = value.AppUpdatePreferredSource,
         AppUpdateAutoFallback = value.AppUpdateAutoFallback,
         AppUpdateCustomMirrorUrl = value.AppUpdateCustomMirrorUrl,
-        GitHubOAuthClientId = value.GitHubOAuthClientId,
-        HasShownFirstLaunchGuide = value.HasShownFirstLaunchGuide,
         MsiShellIdentityNoticeShown = value.MsiShellIdentityNoticeShown,
         HasTriggeredInitialCoreValidation = value.HasTriggeredInitialCoreValidation,
         LastCoreValidationPassed = value.LastCoreValidationPassed,
@@ -103,14 +100,14 @@ internal static class ConfigSnapshotMapper
     };
 
     public static BackupConfig Copy(BackupConfig? value)
-        => value is null ? null! : Copy(value, I18n.Format("FolderManager_Status"));
-
-    private static BackupConfig Copy(BackupConfig value, string defaultFolderStatus) => new BackupConfig
+        => value is null ? null! : new BackupConfig
     {
         Id = value.Id,
         Name = value.Name,
         DestinationPath = value.DestinationPath,
+        StorageMode = value.StorageMode,
         ConfigRevision = value.ConfigRevision,
+        CloudAdoptionPermissionId = value.CloudAdoptionPermissionId,
         Kind = Copy(value.Kind),
         ProviderStates = value.ProviderStates is null ? null! : value.ProviderStates.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), StringComparer.OrdinalIgnoreCase),
         HostOrigin = Copy(value.HostOrigin),
@@ -122,11 +119,13 @@ internal static class ConfigSnapshotMapper
         IsEncrypted = value.IsEncrypted,
         DiscoveryOrigin = Copy(value.DiscoveryOrigin),
         IconGlyph = value.IconGlyph,
-        SourceFolders = value.SourceFolders is null ? null! : new ObservableCollection<ManagedFolder>(value.SourceFolders.Select(item0 => Copy(item0, defaultFolderStatus))),
+        SourceFolders = value.SourceFolders is null ? null! : new ObservableCollection<ManagedFolder>(value.SourceFolders.Select(Copy)),
         Archive = Copy(value.Archive),
         Automation = Copy(value.Automation),
         Filters = Copy(value.Filters),
         BackupScope = Copy(value.BackupScope),
+        MinecraftRegionBackupEnabled = value.MinecraftRegionBackupEnabled,
+        MinecraftRegionSelectionResetUtc = value.MinecraftRegionSelectionResetUtc,
         Cloud = Copy(value.Cloud),
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
@@ -250,19 +249,18 @@ internal static class ConfigSnapshotMapper
     };
 
     public static ManagedFolder Copy(ManagedFolder? value)
-        => value is null ? null! : Copy(value, I18n.Format("FolderManager_Status"));
-
-    private static ManagedFolder Copy(ManagedFolder? value, string defaultStatus)
-        => value is null ? null! : new ManagedFolder(defaultStatus, value.LastBackupTime)
+        => value is null ? null! : new ManagedFolder(value.LastBackupTime)
     {
         Id = value.Id,
         Path = value.Path,
         DisplayName = value.DisplayName,
+        CopyFolderName = value.CopyFolderName,
         Description = value.Description,
         IsFavorite = value.IsFavorite,
         CoverImagePath = value.CoverImagePath,
         SourceScope = Copy(value.SourceScope),
         BackupScopeOverride = value.BackupScopeOverride is null ? null : Copy(value.BackupScopeOverride),
+        MinecraftRegionSelection = value.MinecraftRegionSelection is null ? null : Copy(value.MinecraftRegionSelection),
         ProviderStates = value.ProviderStates is null ? null! : value.ProviderStates.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), StringComparer.OrdinalIgnoreCase),
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
@@ -278,8 +276,6 @@ internal static class ConfigSnapshotMapper
         SourceReadMode = value.SourceReadMode,
         CpuThreads = value.CpuThreads,
         BackupBeforeRestore = value.BackupBeforeRestore,
-        SafeRestoreEnabled = value.SafeRestoreEnabled,
-        VerifyArchiveBeforeRestore = value.VerifyArchiveBeforeRestore,
         BackupVerificationLevel = value.BackupVerificationLevel,
         RestorePreflightMode = value.RestorePreflightMode,
         QuickRestoreSafetySnapshotEnabled = value.QuickRestoreSafetySnapshotEnabled,
@@ -337,6 +333,8 @@ internal static class ConfigSnapshotMapper
         BindingRevision = value.BindingRevision,
         LegacyConversionRequired = value.LegacyConversionRequired,
         WritableEvidence = value.WritableEvidence,
+        PublishMetadataOnly = value.PublishMetadataOnly,
+        FolderTransferDirectory = value.FolderTransferDirectory,
         ReadableEvidence = value.ReadableEvidence,
         Enabled = value.Enabled,
         VerifyAfterUpload = value.VerifyAfterUpload,
@@ -350,7 +348,6 @@ internal static class ConfigSnapshotMapper
         RemoteBasePath = value.RemoteBasePath,
         RcloneConfigPath = value.RcloneConfigPath,
         LocalOpenListServiceUri = value.LocalOpenListServiceUri,
-        SyncHistoryAfterUpload = value.SyncHistoryAfterUpload,
         LastRunUtc = value.LastRunUtc,
         LastExitCode = value.LastExitCode,
         LastErrorMessage = value.LastErrorMessage,

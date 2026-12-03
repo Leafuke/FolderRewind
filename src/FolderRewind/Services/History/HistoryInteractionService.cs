@@ -114,6 +114,7 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
         }
 
         var content = new StackPanel { Spacing = 12, MaxWidth = 480 };
+        var detailRows = new StackPanel { Spacing = 8 };
         foreach (var field in request.Fields ?? [])
         {
             var row = new StackPanel { Spacing = 4 };
@@ -123,8 +124,10 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"]
             });
             row.Children.Add(new TextBlock { Text = field.Value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
-            content.Children.Add(row);
+            (field.InDetails ? detailRows : content).Children.Add(row);
         }
+        if (detailRows.Children.Count > 0)
+            content.Children.Add(new Expander { Header = I18n.GetString("Diagnostics_Details.Header"), Content = detailRows });
         if (!string.IsNullOrWhiteSpace(request.Message))
         {
             content.Children.Add(new TextBlock
@@ -141,7 +144,10 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
         var dialog = new ContentDialog
         {
             Title = request.Title,
-            Content = content,
+            Content = request.ScrollContent ? new ScrollViewer
+            {
+                MaxHeight = 400, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = content
+            } : content,
             PrimaryButtonText = request.PrimaryButtonText,
             SecondaryButtonText = request.SecondaryButtonText ?? string.Empty,
             CloseButtonText = I18n.GetString("Common_Cancel"),
@@ -168,25 +174,10 @@ internal sealed class HistoryInteractionService(Func<XamlRoot?> xamlRootProvider
     {
         cancellationToken.ThrowIfCancellationRequested();
         var path = await MainWindowService.PickFolderPathAsync(
-            string.Empty,
             "FolderRewind.History.ScanRecover",
             MainWindowService.SuggestedPickerLocation.DocumentsLibrary);
         cancellationToken.ThrowIfCancellationRequested();
         return path;
-    });
-
-    public Task OpenCloudSyncAsync(string configId, CancellationToken cancellationToken = default)
-        => UiDispatcherService.RunOnUiAsync(async () =>
-    {
-        var config = ConfigService.CurrentConfig?.BackupConfigs
-            .FirstOrDefault(item => string.Equals(item.Id, configId, StringComparison.OrdinalIgnoreCase));
-        if (config is null)
-        {
-            return;
-        }
-
-        var dialog = new ConfigCloudSyncDialog(config);
-        await AppDialogService.Default.ShowCustomAsync(dialog, GetXamlRoot(), cancellationToken);
     });
 
     public void Notify(HistoryNotificationKind kind, string message)

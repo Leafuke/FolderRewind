@@ -182,11 +182,11 @@ public sealed class HistoryChainRewriteOptimizationTests
         foreach (var directory in new[] { work, payloads, sibling })
         { Directory.CreateDirectory(directory); File.WriteAllText(Path.Combine(directory, "keep"), "untouched"); }
         foreach (var rejected in new[] { work, work + Path.DirectorySeparatorChar, Path.Combine(work, "."), payloads, sibling, Path.Combine(work, "..", "payloads") })
-            Assert.ThrowsExactly<InvalidDataException>(() => paths.CleanupWorkSubtree(id, rejected));
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => paths.CleanupWorkSubtreeAsync(id, rejected));
         foreach (var directory in new[] { work, payloads, sibling }) Assert.IsTrue(File.Exists(Path.Combine(directory, "keep")));
         var owned = Path.Combine(work, "verify", "completed");
         Directory.CreateDirectory(owned); File.WriteAllText(Path.Combine(owned, "scratch"), "remove");
-        paths.CleanupWorkSubtree(id, owned);
+        await paths.CleanupWorkSubtreeAsync(id, owned);
         Assert.IsFalse(Directory.Exists(owned));
     }
 

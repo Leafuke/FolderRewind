@@ -12,7 +12,20 @@ namespace FolderRewind.History.Application;
 public sealed partial class HistoryRestoreService
 {
     internal HistoryRestorePreparationSession? CreatePreparationSession(IReadOnlyList<HistoryRestoreSourceBinding> bindings, HistoryWorkspace expected)
-        => UseTargetVolumeWorkspaces && bindings.Count > 0 ? new(_history, _journals, expected, bindings, ProtectedRestoreRoots, RestoreConfigurationSignature) : null;
+    {
+        var session = UseTargetVolumeWorkspaces && bindings.Count > 0
+            ? new HistoryRestorePreparationSession(_history, _journals, expected, bindings, ProtectedRestoreRoots, RestoreConfigurationSignature) : null;
+        if (session is not null) ReportRestorePhase("preparing", session.Journal.TransactionId);
+        return session;
+    }
+
+    private void ReportRestorePhase(string phase, HistoryTransactionId transaction)
+    {
+        Services.HistoryOperationDiagnostics.Current?.Observe("transaction", transaction.ToString());
+        Services.HistoryOperationDiagnostics.Current?.Observe("stage", phase);
+        try { _history.DiagnosticSink?.Invoke($"event=restore.{phase}; transaction={transaction}", "Restore"); }
+        catch { /* Journals, never the diagnostic sink, determine transaction correctness. */ }
+    }
     internal HistoryRestorePreparationSession? TryCreatePreparationSession(IReadOnlyList<HistoryRestoreSourceBinding> bindings,
         HistoryWorkspace expected, out string? diagnostic)
     {
@@ -28,7 +41,8 @@ public sealed partial class HistoryRestoreService
     }
 
     private async Task<HistoryRestoreResult> ExecuteTargetVolumeMutationAsync(HistoryRestorePreparationSession session,
-        IReadOnlyList<PreparedRestoreSource> prepared, HistoryWorkspace expected, HistoryWorkspace desired, CancellationToken token)
+        IReadOnlyList<PreparedRestoreSource> prepared, HistoryWorkspace expected, HistoryWorkspace desired, CancellationToken token,
+        HistoryRestoreTargetAdmission? admission)
     {
         var applied = prepared.Select(p => p.Binding.SourceId).ToArray();
         HistoryRestoreTransactionJournal? journal = null;
@@ -36,9 +50,26 @@ public sealed partial class HistoryRestoreService
         {
             token.ThrowIfCancellationRequested();
             var plan = HistoryRestoreMutationPlanner.Build(session, prepared, AllowDirectorySwap && !HoldCurrentReadProtection,
-                HoldCurrentReadProtection, UnchangedTargetSources);
+                HoldCurrentReadProtection, UnchangedTargetSources, PublishNewSourceDirectory);
+            var directories = session.Journal.Workspaces.ToDictionary(item => item.Location.SourceId,
+                item => item.Location);
+            var publishedRoots = plan.Actions.Where(action => directories.TryGetValue(action.Source, out var location)
+                && StringComparer.OrdinalIgnoreCase.Equals(action.To, location.Target))
+                .ToDictionary(action => action.Source, action => action.Identity);
+            desired = new HistoryWorkspace(desired.ConfigId, desired.StateRevision, desired.SourceBaselines.Select(state =>
+            {
+                if (!directories.TryGetValue(state.SourceId, out var location)) return state;
+                var root = publishedRoots.GetValueOrDefault(state.SourceId) ?? location.TargetIdentity;
+                return state with { ExactDirectory = state.Relation == WorkspaceBaselineRelation.Exact && root is { Directory: true }
+                    ? WorkspaceSourceDirectory.FromIdentity(location.LogicalTarget ?? location.Target, location.Target, root) : null };
+            }));
+            var newTreeDigest = PublishNewSourceDirectory
+                ? (await Merge.MergeTreeManifest.ReadAsync(prepared.Single().StagingDirectory, _ => true, token).ConfigureAwait(false)).Digest : null;
             ValidateCurrentInputs?.Invoke();
-            journal = session.Freeze(plan, expected, desired);
+            if (BeforeDestinationMutation is { } recheck) await recheck(token).ConfigureAwait(false);
+            journal = session.Freeze(plan, expected, desired, StoppedSource, newTreeDigest, admission?.Evidence);
+            admission?.Starting(journal.TransactionId);
+            ReportRestorePhase("mutation-started", journal.TransactionId);
             var locations = new RestorePlanLocations(plan);
             using (HistoryRestoreFileSystemPlanStore.Execute(plan,
                 Path.Combine(_journals.TransactionDirectory(journal.TransactionId), "restore-progress.bin"), token, locations))
@@ -55,6 +86,7 @@ public sealed partial class HistoryRestoreService
             await _history.EnsureIndexCurrentAsync(CancellationToken.None).ConfigureAwait(false);
             await _history.RefreshLocalStateHealthAsync(CancellationToken.None).ConfigureAwait(false);
             _history.ChangeFeed.Publish(_history.ConfigId, HistoryChangeKind.LocalStateChanged);
+            ReportRestorePhase("committed", journal.TransactionId);
             return new(HistoryRestoreStatus.Committed, "", true, applied);
         }
         catch (Exception error)
@@ -69,7 +101,10 @@ public sealed partial class HistoryRestoreService
             {
                 var actual = (await _history.WorkspaceStore.LoadAsync(CancellationToken.None).ConfigureAwait(false)).Value;
                 committed = actual is not null && HistoryRestoreTransactionJournalStore.WorkspaceEquals(actual, desired);
-                await _journals.RecoverIncompleteAsync(CancellationToken.None).ConfigureAwait(false); session.Finish();
+                await _journals.RecoverIncompleteAsync(CancellationToken.None, AcquireStoppedReplay, admission).ConfigureAwait(false); session.Finish();
+                if (PublishNewSourceDirectory)
+                    committed = (await _history.WorkspaceStore.LoadAsync(CancellationToken.None).ConfigureAwait(false)).Value is { } final
+                        && HistoryRestoreTransactionJournalStore.WorkspaceEquals(final, desired);
                 return new(committed ? HistoryRestoreStatus.CommittedWithPostActionWarning : HistoryRestoreStatus.MutationFailedRolledBack,
                     error.Message, committed, committed ? applied : []);
             }

@@ -1,9 +1,11 @@
 using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
+using FolderRewind.History.Storage;
 using FolderRewind.Services;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -86,10 +88,22 @@ public sealed class HistoryMigrationContinuationService(HistoryRuntime runtime,
             var checkpoint = await runtime.Query.GetCheckpointAsync(candidate.CheckpointId, token).ConfigureAwait(false);
             if (checkpoint?.SourceId != selection.SourceId || checkpoint.VersionId != candidate.VersionId)
                 throw new HistoryCommitConflictException("Selected continuation checkpoint is invalid.");
-            bool exact = await matchesVersion(binding, candidate.VersionId, token).ConfigureAwait(false);
+            WorkspaceSourceDirectory? exactDirectory = null;
+            try
+            {
+                using var directory = new WindowsPhysicalDirectoryLease(binding.TargetDirectory);
+                if (await matchesVersion(binding, candidate.VersionId, token).ConfigureAwait(false))
+                    exactDirectory = WorkspaceSourceDirectory.FromIdentity(binding.TargetDirectory, directory.PhysicalPath, directory.Identity);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // The verified branch remains the next capture's ancestry when the local directory cannot be pinned.
+            }
+            var exact = exactDirectory is not null;
             changes.Add(new(selection.SourceId, exact ? candidate.VersionId : null,
                 exact ? WorkspaceBaselineRelation.Exact : WorkspaceBaselineRelation.Unknown,
-                candidate.BranchId, candidate.UpdateId, candidate.CheckpointId, RequiresFullCapture: !exact));
+                candidate.BranchId, candidate.UpdateId, candidate.CheckpointId, RequiresFullCapture: !exact)
+            { ExactDirectory = exactDirectory });
         }
         var effective = changes.Where(s => workspace.GetSourceState(s.SourceId) != s).ToArray();
         if (effective.Length == 0) return workspace;

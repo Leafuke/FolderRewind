@@ -17,8 +17,10 @@ namespace FolderRewind.ViewModels
     {
         private string _startupStatusDescription = I18n.GetString("SettingsPage_RunOnStartupDesc.Text");
         private bool _startupStateKnown = true;
+        private bool _canChangeStartup;
         public string StartupStatusDescription { get => _startupStatusDescription; private set => SetProperty(ref _startupStatusDescription, value); }
         public bool StartupStateKnown { get => _startupStateKnown; private set => SetProperty(ref _startupStateKnown, value); }
+        public bool CanChangeStartup { get => _canChangeStartup; private set => SetProperty(ref _canChangeStartup, value); }
         public async Task RefreshStartupStatusAsync()
         {
             var generation = _presentationGeneration;
@@ -27,31 +29,26 @@ namespace FolderRewind.ViewModels
                 var state = await StartupService.GetStartupStateAsync();
                 if (!_active || generation != _presentationGeneration) return;
                 StartupStateKnown = true;
-                StartupStatusDescription = state == StartupTaskState.DisabledByUser ? I18n.GetString("Startup_DisabledByUser") : I18n.GetString("SettingsPage_RunOnStartupDesc.Text");
+                CanChangeStartup = state is not (StartupTaskState.DisabledByPolicy or StartupTaskState.EnabledByPolicy);
+                StartupStatusDescription = I18n.GetString(state switch
+                {
+                    StartupTaskState.DisabledByUser => "Startup_DisabledByUser",
+                    StartupTaskState.DisabledByPolicy => "Startup_DisabledByPolicy",
+                    StartupTaskState.EnabledByPolicy => "Startup_EnabledByPolicy",
+                    _ => "SettingsPage_RunOnStartupDesc.Text"
+                });
             }
             catch
             {
                 if (!_active || generation != _presentationGeneration) return;
                 StartupStateKnown = false;
+                CanChangeStartup = false;
                 StartupStatusDescription = I18n.GetString("Startup_StateUnknown");
             }
         }
         public void HandleCloseBehaviorSelectionChanged(int selectedIndex)
         {
             CloseBehaviorSelectedIndex = selectedIndex;
-        }
-
-        public void HandleRememberCloseBehaviorToggled(bool isOn)
-        {
-            Settings.RememberCloseBehavior = isOn;
-
-            if (Settings.RememberCloseBehavior && Settings.CloseBehavior == CloseBehavior.Ask)
-            {
-                Settings.CloseBehavior = CloseBehavior.MinimizeToTray;
-                OnPropertyChanged(nameof(CloseBehaviorSelectedIndex));
-            }
-
-            _isDirty = true;
         }
 
         public void HandleNotificationsToggled(bool isOn)
@@ -76,12 +73,6 @@ namespace FolderRewind.ViewModels
             }
 
             Settings.FileSizeWarningThresholdKB = (int)Math.Clamp(newValue, 0, 10240);
-            _isDirty = true;
-        }
-
-        public void HandleAutoDownloadMissingCloudBackupsBeforeRestoreToggled(bool isOn)
-        {
-            Settings.AutoDownloadMissingCloudBackupsBeforeRestore = isOn;
             _isDirty = true;
         }
 

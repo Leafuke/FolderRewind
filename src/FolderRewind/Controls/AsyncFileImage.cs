@@ -16,6 +16,12 @@ public sealed partial class AsyncFileImage : UserControl
 {
     public static readonly DependencyProperty SourcePathProperty = DependencyProperty.Register(nameof(SourcePath), typeof(string),
         typeof(AsyncFileImage), new PropertyMetadata(null, (owner, _) => ((AsyncFileImage)owner).Reload(true)));
+    public static readonly DependencyProperty FallbackSourcePathProperty = DependencyProperty.Register(nameof(FallbackSourcePath), typeof(string),
+        typeof(AsyncFileImage), new PropertyMetadata(null, (owner, _) =>
+        {
+            var control = (AsyncFileImage)owner;
+            if (string.IsNullOrWhiteSpace(control.SourcePath)) control.Reload(true);
+        }));
     public static readonly DependencyProperty DecodeDipProperty = DependencyProperty.Register(nameof(DecodeDip), typeof(double),
         typeof(AsyncFileImage), new PropertyMetadata(0d, (owner, _) => ((AsyncFileImage)owner).Reload(false)));
     public static readonly DependencyProperty ReloadVersionProperty = DependencyProperty.Register(nameof(ReloadVersion), typeof(int),
@@ -25,6 +31,7 @@ public sealed partial class AsyncFileImage : UserControl
         typeof(AsyncFileImage), new PropertyMetadata(Stretch.UniformToFill, (owner, args) =>
         { var control = (AsyncFileImage)owner; control._image.Stretch = (Stretch)args.NewValue; control.Reload(false); }));
     public string? SourcePath { get => (string?)GetValue(SourcePathProperty); set => SetValue(SourcePathProperty, value); }
+    public string? FallbackSourcePath { get => (string?)GetValue(FallbackSourcePathProperty); set => SetValue(FallbackSourcePathProperty, value); }
     public double DecodeDip { get => (double)GetValue(DecodeDipProperty); set => SetValue(DecodeDipProperty, value); }
     public Stretch Stretch { get => (Stretch)GetValue(StretchProperty); set => SetValue(StretchProperty, value); }
 
@@ -70,12 +77,13 @@ public sealed partial class AsyncFileImage : UserControl
     {
         Cancel();
         if (clear) _image.Source = null;
-        if (!_loaded || string.IsNullOrWhiteSpace(SourcePath)) return;
+        var path = string.IsNullOrWhiteSpace(SourcePath) ? FallbackSourcePath : SourcePath;
+        if (!_loaded || string.IsNullOrWhiteSpace(path)) return;
         _lastScale = XamlRoot?.RasterizationScale ?? 1;
         var width = Math.Max(1, (int)Math.Ceiling((DecodeDip > 0 ? DecodeDip : ActualWidth) * _lastScale));
         var height = Math.Max(1, (int)Math.Ceiling((DecodeDip > 0 ? DecodeDip : ActualHeight) * _lastScale));
         _load = new CancellationTokenSource();
-        _ = LoadAsync(SourcePath, width, height, _generation, _load.Token);
+        _ = LoadAsync(path, width, height, _generation, _load.Token);
     }
 
     private async Task LoadAsync(string path, int width, int height, long generation, CancellationToken token)
@@ -86,10 +94,10 @@ public sealed partial class AsyncFileImage : UserControl
             var stamp = await Task.Run(() =>
             {
                 var file = new FileInfo(path);
-                return (Path: file.FullName, file.Length, Ticks: file.LastWriteTimeUtc.Ticks);
+                return file.Exists ? (Path: file.FullName, file.Length, Ticks: file.LastWriteTimeUtc.Ticks) : default;
             }, token);
+            if (stamp.Path is null || token.IsCancellationRequested || generation != _generation) return;
             var key = $"{stamp.Path}|{stamp.Length}|{stamp.Ticks}|{width}|{height}|{Stretch}";
-            if (token.IsCancellationRequested || generation != _generation) return;
             if (Cache.TryGetValue(key, out var cached))
             {
                 Recent.Remove(cached); Recent.AddFirst(cached);

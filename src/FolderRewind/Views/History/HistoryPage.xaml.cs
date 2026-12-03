@@ -23,6 +23,8 @@ public sealed partial class HistoryPage : Page
 
     public HistoryPageViewModel ViewModel { get; }
 
+    private void OnClearEmptySearch(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => ViewModel.CommentFilterText = string.Empty;
+
     public HistoryPage()
     {
         ViewModel = new HistoryPageViewModel(new HistoryInteractionService(() => XamlRoot));
@@ -401,11 +403,25 @@ public sealed partial class HistoryPage : Page
     private void OnCreateBranchFromVersionClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.CreateBranchFromVersionCommand);
 
+    private async void OnCloudHistoryAction(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string action } || !ViewModel.TryGetCurrentConfig(out var project) || project is null) return;
+        if (action == "settings" || project.Cloud.ConnectionProfileId is null)
+        {
+            NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(project.Id, "Cloud"));
+            return;
+        }
+        await ViewModel.RunCloudHistoryAsync(action);
+    }
+
     private void OnUploadToCloudClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.UploadVersionCommand);
 
     private void OnDownloadFromCloudClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.DownloadVersionCommand);
+
+    private void OnManageOfflineVersionClick(object sender, RoutedEventArgs e)
+        => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.ManageOfflineVersionCommand);
 
     private void OnRestoreClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.RestoreVersionCommand);
@@ -416,6 +432,9 @@ public sealed partial class HistoryPage : Page
 
     private void OnExportClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.ExportVersionCommand);
+
+    private void OnSendMergedWorldHandoffClick(object sender, RoutedEventArgs e)
+        => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.SendMergedWorldHandoffCommand);
 
     private void OnDeleteClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.DeleteVersionCommand);
@@ -464,11 +483,4 @@ public sealed partial class HistoryPage : Page
         }
     }
 
-    private void CommentFilterBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (sender is TextBox textBox)
-        {
-            ViewModel.CommentFilterText = textBox.Text;
-        }
-    }
 }

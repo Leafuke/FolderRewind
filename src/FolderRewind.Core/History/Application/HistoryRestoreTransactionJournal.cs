@@ -44,7 +44,13 @@ internal sealed record HistoryRestoreTransactionJournal(
     ImmutableArray<RestoreWorkspaceRegistration> Workspaces = default,
     RestorePlanProof? FileSystemPlan = null,
     bool? CleanupCommitted = null,
-    string? ConfigurationSignature = null);
+    string? ConfigurationSignature = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    HistoryStoppedRestoreRequirement? StoppedSource = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? NewDirectoryDigest = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    HistoryRestoreGuardEvidence? InteropGuard = null);
 
 internal sealed partial class HistoryRestoreTransactionJournalStore
 {
@@ -71,7 +77,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
         foreach (var path in Directory.EnumerateFiles(root, FileName, SearchOption.AllDirectories))
         {
             var journal = JsonSerializer.Deserialize<HistoryRestoreTransactionJournal>(File.ReadAllBytes(path), JsonOptions);
-            if (journal is not null && journal.ProtocolVersion is not (1 or 2)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
+            if (journal is not null && journal.ProtocolVersion is not (1 or 2 or 3 or 4)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
             if (journal is not null && !Enum.IsDefined(journal.Phase)) throw new InvalidDataException("Unknown restore journal phase; preserve transaction data.");
             if (journal is not null && journal.ProtocolVersion == 1 && journal.Phase > HistoryRestoreTransactionPhase.Complete)
                 throw new InvalidDataException("Invalid legacy restore journal phase.");
@@ -89,6 +95,13 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             || journal.ExpectedWorkspace.ConfigId != journal.DesiredWorkspace.ConfigId
             || !Path.GetFileName(Path.GetDirectoryName(path)!).Equals(journal.TransactionId.ToString(), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Restore journal identity or state evidence is invalid; preserve transaction data.");
+        if ((journal.ProtocolVersion == 3) != (journal.StoppedSource is not null))
+            throw new InvalidDataException("The restore journal is missing its stopped-source requirement or has an incompatible protocol.");
+        journal.StoppedSource?.ValidateTarget(journal.Workspaces);
+        if ((journal.ProtocolVersion == 4) != (journal.NewDirectoryDigest is not null)
+            || journal.NewDirectoryDigest is { } digest && (digest.Length != 64 || !digest.All(Uri.IsHexDigit)
+                || journal.Workspaces.IsDefault || journal.Workspaces.Length != 1 || journal.Workspaces[0].Location.TargetIdentity is not null))
+            throw new InvalidDataException("Invalid new-directory checkout evidence.");
     }
 
     public void Save(HistoryRestoreTransactionJournal journal)
@@ -105,7 +118,9 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
         HistoryOperationDiagnostics.Current?.Count("journal-flushes");
     }
 
-    public async Task<bool> RecoverIncompleteAsync(CancellationToken cancellationToken)
+    public async Task<bool> RecoverIncompleteAsync(CancellationToken cancellationToken,
+        Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? acquireStoppedSource = null,
+        HistoryRestoreTargetAdmission? immediate = null)
     {
         var root = _runtime.Repository.Paths.TransactionsRoot;
         if (!Directory.Exists(root)) return false;
@@ -119,14 +134,25 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
                 JsonOptions) ?? throw new InvalidDataException($"Restore journal '{path}' is empty.");
             ValidateJournalEnvelope(journal, path);
             if (journal.ExpectedWorkspace.ConfigId != _runtime.ConfigId) throw new InvalidDataException("Restore journal belongs to another configuration.");
-            if (journal.ProtocolVersion is not (1 or 2)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
+            if (journal.ProtocolVersion is not (1 or 2 or 3 or 4)) throw new InvalidDataException("Unsupported restore journal protocol; preserve transaction data.");
             if (!Enum.IsDefined(journal.Phase)) throw new InvalidDataException("Unknown restore journal phase; preserve transaction data.");
             if (journal.ProtocolVersion == 1 && journal.Phase > HistoryRestoreTransactionPhase.Complete) throw new InvalidDataException("Invalid legacy restore journal phase.");
             if (HistoryRestorePreparationSession.OwnsPreparing(journal, root)) continue;
             if (journal.Phase == HistoryRestoreTransactionPhase.Complete) continue;
-            if (journal.ProtocolVersion == 2)
+            await using var targetAdmission = _runtime.AdmitRestoreReplay is { } admit
+                ? await admit(journal, immediate, cancellationToken).ConfigureAwait(false)
+                : journal.InteropGuard is not null ? throw new IOException("Recovery requires its original target admission.") : null;
+            if (journal.ProtocolVersion >= 2)
             {
-                try { await RecoverV2Async(journal, cancellationToken).ConfigureAwait(false); }
+                try
+                {
+                    await using var stopped = journal.StoppedSource is { } required
+                        ? await (acquireStoppedSource ?? throw new IOException("A stopped-source provider is required for checkout recovery."))(
+                            required, cancellationToken).ConfigureAwait(false) ?? throw new IOException("Checkout recovery did not acquire protection.")
+                        : null;
+                    await RecoverV2Async(journal, cancellationToken).ConfigureAwait(false);
+                    targetAdmission?.Settled();
+                }
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
                 {
                     HistoryRestoreRecoveryDiagnostics.Report(_runtime.ConfigId, journal.TransactionId, journal.Phase.ToString(),
@@ -163,6 +189,7 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             }
             CleanupStaging(journal.StagingDirectories);
             Save(journal with { Phase = HistoryRestoreTransactionPhase.Complete });
+            targetAdmission?.Settled();
             recovered = true;
         }
         if (Directory.Exists(_runtime.MergeSessions.Root))
@@ -222,6 +249,30 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             throw new InvalidDataException("Restore action escapes its registered Source locations.");
         RestoreActionProgress.Validate(Path.Combine(TransactionDirectory(journal.TransactionId), "restore-progress.bin"), plan);
         var committed = journal.IntendedPackBytes is not null ? IsPackCommitted(journal) : WorkspaceEquals(actual, journal.DesiredWorkspace);
+        if (journal.NewDirectoryDigest is { } expectedDigest)
+        {
+            var location = journal.Workspaces.Single().Location;
+            if (plan.Actions is not [{ } publish] || !publish.Identity.Directory || publish.Source != location.SourceId
+                || !StringComparer.OrdinalIgnoreCase.Equals(publish.To, location.Target)
+                || !StringComparer.OrdinalIgnoreCase.Equals(publish.From, Path.Combine(location.Container, "staging")))
+                throw new InvalidDataException("The frozen new-directory checkout plan is invalid.");
+            var installed = WindowsRestoreFileSystem.TryIdentity(location.Target);
+            if (installed is not null)
+            {
+                // A visible new directory can already contain someone's work. Recovery never takes it back.
+                if (installed != publish.Identity || !committed && !WorkspaceEquals(actual, journal.ExpectedWorkspace))
+                    throw new IOException("The new checkout directory or its workspace changed. Preserve the published files.");
+                using var held = new HistoryWorkingTreeReadLease(new(location.SourceId, location.Target));
+                HistoryRestoreFileSystemPlanStore.ValidatePublished(plan);
+                var tree = await Merge.MergeTreeManifest.ReadAsync(location.Target, _ => true, token).ConfigureAwait(false);
+                held.Validate();
+                if (tree.Digest != expectedDigest) throw new IOException("Files in the published checkout changed. Preserve the directory.");
+                await CompleteLocalStateAsync(journal, token).ConfigureAwait(false);
+                CompleteWithDeferredCleanup(journal, committed: true);
+                return;
+            }
+            if (committed) throw new IOException("The committed checkout directory is missing.");
+        }
         if (!committed && !WorkspaceEquals(actual, journal.ExpectedWorkspace))
             throw new InvalidDataException("Workspace is neither expected nor desired; preserving restore v2 data.");
         if (journal.Phase == HistoryRestoreTransactionPhase.Cleaning && journal.CleanupCommitted != committed)

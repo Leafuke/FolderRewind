@@ -27,6 +27,8 @@ public sealed record HistoryRuntimeIssue(HistoryRuntimeIssueKind Kind, string Di
 
 public sealed class HistoryRuntime : IAsyncDisposable
 {
+    internal Func<HistoryRestoreTransactionJournal, HistoryRestoreTargetAdmission?, CancellationToken,
+        Task<HistoryRestoreReplayAdmission?>>? AdmitRestoreReplay { get; set; }
     private readonly HistoryPackCodec _codec;
     private readonly SemaphoreSlim _initializationGate = new(1, 1);
     private bool _initialized;
@@ -68,6 +70,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
         Query = new HistoryQueryService(Index);
         Commit = new HistoryCommitCoordinator(this, _codec);
         CloudJobs = new Cloud.HistoryCloudJobJournal(this);
+        HandoffSends = new(this);
+        Offline = new(this);
         Branches = new HistoryBranchService(this, _codec);
         Annotations = new HistoryAnnotationService(this, _codec);
         MaterializationPolicies = new MaterializationPolicyService(this, _codec);
@@ -88,6 +92,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
     public HistoryQueryService Query { get; }
     public HistoryCommitCoordinator Commit { get; }
     public Cloud.HistoryCloudJobJournal CloudJobs { get; }
+    internal Cloud.HistoryHandoffOutbox HandoffSends { get; }
+    internal HistoryOfflineState Offline { get; }
     public HistoryBranchService Branches { get; }
     public HistoryAnnotationService Annotations { get; }
     public MaterializationPolicyService MaterializationPolicies { get; }
@@ -267,7 +273,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
 
     internal async Task RecoverInsideOperationAsync(Services.NativeHistoryConfigurationOperationGate.Lease operation,
         IHistoryRestoreMutationBackend backend, CancellationToken token,
-        Func<Services.NativeHistoryConfigurationOperationGate.Lease, CancellationToken, Task>? recoverNative = null)
+        Func<Services.NativeHistoryConfigurationOperationGate.Lease, CancellationToken, Task>? recoverNative = null,
+        Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? acquireStoppedReplay = null)
     {
         operation.Require(ConfigId);
         await using var lease = await MutationGate.EnterForRecoveryAsync(token).ConfigureAwait(false);
@@ -277,7 +284,7 @@ public sealed class HistoryRuntime : IAsyncDisposable
             var local = new HistoryLocalStateJournalRecovery(WorkspaceStore, LocalReplicaCatalogStore);
             await MigrationState.RecoverAsync(local, token).ConfigureAwait(false);
             await Repository.Journals.RecoverAsync(local.ApplyCommittedStateAsync, (_, _) => Task.CompletedTask, token).ConfigureAwait(false);
-            await new HistoryRestoreTransactionJournalStore(this, backend).RecoverIncompleteAsync(token).ConfigureAwait(false);
+            await new HistoryRestoreTransactionJournalStore(this, backend).RecoverIncompleteAsync(token, acquireStoppedReplay).ConfigureAwait(false);
             await EnsureIndexCurrentAsync(token).ConfigureAwait(false);
             try { await CloudJobs.ReplayAsync(Repository.ReadAllPacksAsync, token).ConfigureAwait(false); }
             catch (Exception ex) { CloudJobs.ObserveFailure(ex); }
@@ -298,7 +305,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
     {
         if (!Retention.HistoryChainRewriteJournalStore.HasPending(Repository.Paths.LocalStateRoot)) return;
         await EnsureIndexCurrentAsync(token).ConfigureAwait(false);
-        var completed = await new Retention.HistoryChainRewriteJournalStore(this).RecoverAsync(token, insideMutationGate).ConfigureAwait(false);
+        await new Retention.HistoryChainRewriteJournalStore(this).RecoverAsync(token, insideMutationGate, reclaim: false).ConfigureAwait(false);
+        var completed = !Retention.HistoryChainRewriteJournalStore.HasPending(Repository.Paths.LocalStateRoot);
         MaintenanceDiagnostic = completed ? null : "Backup chain recovery or archive reclamation needs attention; original archive bytes have been retained.";
         await RefreshLocalStateHealthAsync(token).ConfigureAwait(false);
         ChangeFeed.Publish(ConfigId, HistoryChangeKind.LocalStateChanged);

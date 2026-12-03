@@ -19,18 +19,18 @@ jobs:
       matrix:
         platform: [x64, ARM64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-setup-${{ hashFiles('**/*.csproj', '**/*.wixproj', 'NuGet.Config') }}
           restore-keys: ${{ runner.os }}-nuget-setup-
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: artifacts/installer-native-api
           key: ${{ runner.os }}-wix-native-${{ hashFiles('scripts/build/Restore-InstallerNativeApi.ps1') }}
@@ -89,7 +89,7 @@ jobs:
           ./scripts/test/Test-MsiBundleInstallation.ps1 -FixtureMsi "artifacts/msi-validation/base-fixture/FolderRewind_$($env:RELEASE_VERSION)_x64.msi" -ResultDirectory artifacts/msi-validation/bundle -IncludeFailureProbe
       - name: Preserve diagnostic evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: installer-diagnostics-${{ matrix.platform }}
           path: |

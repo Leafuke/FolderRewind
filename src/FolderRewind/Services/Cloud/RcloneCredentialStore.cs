@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 
 namespace FolderRewind.Services;
 
@@ -29,9 +30,12 @@ internal static class RcloneCredentialStore
     }
 
     internal static bool HasFreshOrigin(string source, bool managed)
+        => GetTrustedOriginRevision(source, managed) is not null;
+
+    internal static string? GetTrustedOriginRevision(string source, bool managed, byte[]? current = null)
     {
         var path = source + OriginSuffix;
-        if (!managed || !File.Exists(path)) return false;
+        if (!managed || !File.Exists(path)) return null;
         try
         {
             RcloneCredentialRefresh.RejectReparsePoints(path);
@@ -43,7 +47,8 @@ internal static class RcloneCredentialStore
             var origin = JsonSerializer.Deserialize(bytes, CredentialRefreshJsonContext.Default.CredentialOrigin);
             if (origin is null || origin.Version != 1 || origin.StorageKey != RcloneConnectionDiagnostics.StorageKey(source)
                 || origin.InitialRevision is not { Length: 64 } || !origin.InitialRevision.All(Uri.IsHexDigit)) throw new JsonException();
-            return RcloneCredentialRefresh.AcceptsFrozenRevision(source, origin.InitialRevision, RcloneExecutionContext.ReadConfigurationBytes(source));
+            return RcloneCredentialRefresh.AcceptsFrozenRevision(source, origin.InitialRevision,
+                current ?? RcloneExecutionContext.ReadConfigurationBytes(source)) ? origin.InitialRevision : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -88,16 +93,18 @@ internal static class RcloneCredentialStore
         { return null; }
     }
 
-    internal static IEnumerable<(string Directory, bool Legacy)> Enumerate(string root, string source)
+    internal static IEnumerable<(string Directory, bool Legacy)> Enumerate(string root, string source, CancellationToken token = default)
     {
         foreach (var (parent, legacy) in new[] { (Scope(root, source), false), (root, true) })
         {
             if (!Directory.Exists(parent)) continue;
-            RcloneCredentialRefresh.RejectReparsePoints(parent);
-            var directories = Directory.EnumerateDirectories(parent, "task-*").Take(1001).ToArray();
-            if (directories.Length > 1000)
-                throw RcloneConnectionDiagnostics.CredentialFailure(CredentialFailureReason.InvalidEvidence, CredentialFailureStage.Recover, source);
-            foreach (var directory in directories) yield return (directory, legacy);
+            RcloneCredentialRefresh.RejectReparsePoints(parent, Path.GetDirectoryName(Path.GetFullPath(root))!);
+            // Stream old entries with the operation's cancellation budget. An unrelated directory count is not corrupt evidence.
+            foreach (var directory in Directory.EnumerateDirectories(parent, "task-*"))
+            {
+                token.ThrowIfCancellationRequested();
+                yield return (directory, legacy);
+            }
         }
     }
 }

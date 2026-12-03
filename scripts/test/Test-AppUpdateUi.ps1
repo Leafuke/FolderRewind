@@ -9,7 +9,7 @@ try {
 
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$resultsPath = [IO.Path]::GetFullPath((Join-Path $repository $ResultsDirectory))
+$resultsPath = $ResultsDirectory
 $reportPath = Join-Path $resultsPath 'test-results.json'
 if (Test-Path -LiteralPath $reportPath) { throw 'Choose a new results directory to preserve existing evidence.' }
 New-Item -ItemType Directory -Force -Path $resultsPath | Out-Null

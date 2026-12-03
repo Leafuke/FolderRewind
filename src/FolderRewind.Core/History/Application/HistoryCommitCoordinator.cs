@@ -143,7 +143,12 @@ public sealed record HistoryCommitRequest
     public HistorySafetySnapshotIntent? SafetySnapshotIntent { get; }
     public bool Protect { get; }
     public Func<VersionId, CancellationToken, Task<bool>>? ValidateProtectedReuse { get; }
+    internal HistoryWorkingStatePreservation? WorkingStatePreservation { get; init; }
+    internal HistoryHandoffCaptureCommit? HandoffCapture { get; init; }
 }
+
+internal sealed record HistoryHandoffCaptureCommit(Func<CancellationToken, ValueTask> RequireStopped,
+    Func<HistoryCommitBatch, CancellationToken, Task> PrepareSelection);
 
 public sealed record HistoryCommitBatch(
     HistoryCommitPack Pack,
@@ -196,10 +201,17 @@ public sealed class HistoryCommitCoordinator
     /// <summary>
     /// 检查工作区健康及请求来源的基线引用。未请求来源不阻断独立来源捕获。
     /// </summary>
-    public async Task ValidateCapturePreflightAsync(
+    public Task ValidateCapturePreflightAsync(
         HistoryConfigSnapshot snapshot,
         IReadOnlyCollection<SourceId> plannedCaptureSources,
         CancellationToken cancellationToken = default)
+        => ValidateCapturePreflightAsync(snapshot, plannedCaptureSources, null, cancellationToken);
+
+    internal async Task ValidateCapturePreflightAsync(
+        HistoryConfigSnapshot snapshot,
+        IReadOnlyCollection<SourceId> plannedCaptureSources,
+        HistoryWorkingStatePreservation? preservation,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(plannedCaptureSources);
@@ -226,6 +238,15 @@ public sealed class HistoryCommitCoordinator
                 $"History Workspace state is {workspaceLoad.Status}: {workspaceLoad.Diagnostic}");
         }
         var workspace = workspaceLoad.Value;
+        if (preservation is not null)
+        {
+            if (plannedCaptureSources.Count != 1 || !plannedCaptureSources.Contains(preservation.Plan.SourceId))
+                throw new HistoryCommitConflictException("Preservation must capture exactly the reviewed Source.");
+            await _runtime.EnsureIndexCurrentAsync(cancellationToken).ConfigureAwait(false);
+            await _runtime.Branches.ValidateWorkingStatePreservationAsync(preservation.Plan, snapshot, workspace, cancellationToken).ConfigureAwait(false);
+            if (preservation.RevalidateStoppedSource is { } revalidate)
+                await revalidate(cancellationToken).ConfigureAwait(false);
+        }
         if (workspace is null)
         {
             return;
@@ -293,6 +314,15 @@ public sealed class HistoryCommitCoordinator
             var catalogLoad = await _runtime.LocalReplicaCatalogStore.LoadAsync(cancellationToken).ConfigureAwait(false);
             var currentWorkspace = ValidateExpectedWorkspace(request.ExpectedWorkspace, workspaceLoad);
             var currentCatalog = ValidateCatalog(catalogLoad);
+            var preservation = request.WorkingStatePreservation;
+            using var preservedDirectory = preservation is null ? null : new WindowsPhysicalDirectoryLease(preservation.Plan.Directory.LogicalPath);
+            BranchUpdate? preservationAnchor = null;
+            if (preservation is not null)
+            {
+                RequirePreservationCapture(request, preservation);
+                preservationAnchor = await _runtime.Branches.ValidateWorkingStatePreservationAsync(
+                    preservation.Plan, request.ConfigSnapshot, currentWorkspace, cancellationToken).ConfigureAwait(false);
+            }
             if (request.BranchCreationIntent is not null)
             {
                 await ValidateNewBranchIdentityAsync(request.BranchCreationIntent, request.AffectedSourceIds.Single(), cancellationToken).ConfigureAwait(false);
@@ -303,11 +333,25 @@ public sealed class HistoryCommitCoordinator
                 request,
                 currentWorkspace,
                 currentCatalog,
+                preservationAnchor,
                 cancellationToken).ConfigureAwait(false);
             preparedPack = batch.Pack;
             foreach (var capture in request.SourceCaptureResults)
                 if (capture.CommitParticipant is { } participant)
                     await participant.PrepareCommitAsync(batch.Pack.PackId, batch.Pack.TransactionId, cancellationToken).ConfigureAwait(false);
+            if (preservation is not null)
+            {
+                if (preservation.RevalidateStoppedSource is { } revalidate)
+                    await revalidate(cancellationToken).ConfigureAwait(false);
+                await _runtime.EnsureIndexCurrentAsync(cancellationToken).ConfigureAwait(false);
+                await _runtime.Branches.ValidateWorkingStatePreservationAsync(preservation.Plan, request.ConfigSnapshot,
+                    (await _runtime.WorkspaceStore.LoadAsync(cancellationToken).ConfigureAwait(false)).Value, cancellationToken).ConfigureAwait(false);
+            }
+            if (request.HandoffCapture is { } handoff)
+            {
+                await handoff.RequireStopped(cancellationToken).ConfigureAwait(false);
+                await handoff.PrepareSelection(batch, cancellationToken).ConfigureAwait(false);
+            }
             try
             {
                 var graph = (await _runtime.Query.GetAllRepresentationsAsync(cancellationToken).ConfigureAwait(false))
@@ -337,6 +381,8 @@ public sealed class HistoryCommitCoordinator
                 batch.Pack.TransactionId,
                 batch.Pack.PackId,
                 intents);
+            if (request.HandoffCapture is { } beforePublish)
+                await beforePublish.RequireStopped(cancellationToken).ConfigureAwait(false);
             foreach (var ownership in request.SourceCaptureResults.Select(c => c.CleanupHandle).OfType<ICapturePublicationOwnership>())
                 ownership.BeginPublication();
             publicationAttempted = true;
@@ -382,7 +428,7 @@ public sealed class HistoryCommitCoordinator
             _runtime.ChangeFeed.Publish(
                 _runtime.ConfigId,
                 HistoryChangeKind.TransactionCommitted,
-                batch.Pack.Objects.Select(item => item.Id));
+                batch.Pack.Objects.Select(item => item.Id), retentionRelevant: false);
             if (batch.UpdatedWorkspace is not null || batch.UpdatedLocalReplicaCatalog is not null)
             {
                 _runtime.ChangeFeed.Publish(_runtime.ConfigId, HistoryChangeKind.LocalStateChanged);
@@ -419,6 +465,7 @@ public sealed class HistoryCommitCoordinator
         HistoryCommitRequest request,
         HistoryWorkspace? workspace,
         LocalReplicaCatalog? catalog,
+        BranchUpdate? preservationAnchor,
         CancellationToken cancellationToken)
     {
         var now = request.Invocation.CompletedAtUtc.ToUniversalTime();
@@ -457,7 +504,7 @@ public sealed class HistoryCommitCoordinator
             baselineMap.TryGetValue(source.SourceId, out var baseline);
             resultMap.TryGetValue(source.SourceId, out var capture);
             var state = baseline ?? new WorkspaceSourceBaseline(source.SourceId, null, WorkspaceBaselineRelation.Unknown);
-            var currentBranch = await ResolveCurrentBranchAsync(state, cancellationToken).ConfigureAwait(false);
+            var currentBranch = preservationAnchor ?? await ResolveCurrentBranchAsync(state, cancellationToken).ConfigureAwait(false);
             var ancestryId = state.CheckpointAncestryAnchorId ?? currentBranch?.TargetCheckpointId;
             var currentCheckpoint = ancestryId is { } anchor
                 ? await _runtime.Query.GetCheckpointAsync(anchor, cancellationToken).ConfigureAwait(false)
@@ -543,7 +590,7 @@ public sealed class HistoryCommitCoordinator
                         finalBoundary = capture.EffectiveSourceBoundary;
                         disposition = CheckpointSourceDisposition.Captured;
                         runOutcome = BackupRunSourceOutcome.Captured;
-                        nextRelation = capture.CaptureScope == CaptureScope.FullSource
+                        nextRelation = capture.CaptureScope == CaptureScope.FullSource && !capture.SourceEqualityUnconfirmed
                             ? WorkspaceBaselineRelation.Exact
                             : WorkspaceBaselineRelation.Derived;
                         break;
@@ -657,6 +704,8 @@ public sealed class HistoryCommitCoordinator
                     throw new HistoryCommitConflictException("Protected backup requires an Exact admitted checkpoint.");
                 if (request.SafetySnapshotIntent is not null && admission?.IsReady != true)
                     throw new HistoryCommitConflictException("SafetySnapshot requires Exact affected Source checkpoints.");
+                if (preservationAnchor is not null && (checkpoint is null || admission?.IsReady != true))
+                    throw new HistoryCommitConflictException("Preservation requires a newly captured Exact checkpoint.");
                 if (admission is { IsReady: false })
                     admissions.Add(new("history.checkpoint.exact_admission_failed", HistoryDiagnosticSeverity.Warning, admission.Diagnostic));
                 if (admission?.IsReady == true && request.Intent == HistoryCommitIntent.AdvanceBranch
@@ -678,6 +727,8 @@ public sealed class HistoryCommitCoordinator
                 else if (request.Intent == HistoryCommitIntent.IndependentRecoveryPoint && candidate is not null)
                     state = state with { CheckpointAncestryAnchorId = candidate.CheckpointId };
                 state = state with { BaseVersionId = resultVersion, Relation = nextRelation,
+                    ExactDirectory = nextRelation != WorkspaceBaselineRelation.Exact ? null
+                        : captured ? capture?.CapturedDirectory : resultVersion == state.BaseVersionId ? state.ExactDirectory : null,
                     RequiresFullCapture = state.RequiresFullCapture && !captured };
             }
             runSources.Add(new BackupRunSourceResult(source.SourceId, runOutcome,
@@ -815,6 +866,17 @@ public sealed class HistoryCommitCoordinator
                 throw new HistoryCommitConflictException("Policy tips were supplied without an expected base Version.");
             }
         }
+    }
+
+    private static void RequirePreservationCapture(HistoryCommitRequest request, HistoryWorkingStatePreservation preservation)
+    {
+        if (request.Intent != HistoryCommitIntent.AdvanceBranch || request.BranchCreationIntent != preservation.Branch
+            || request.SourceCaptureResults.Length != 1 || request.SourceCaptureResults[0] is not
+            {
+                Outcome: SourceCaptureOutcome.Captured, CaptureScope: CaptureScope.FullSource,
+                RepresentationCandidate: { Fidelity: MaterializationFidelity.Exact, DependencyRepresentationIds.IsEmpty: true }
+            } capture || capture.SourceId != preservation.Plan.SourceId || !preservation.Plan.Directory.Matches(capture.CapturedDirectory))
+            throw new HistoryCommitConflictException("Preservation requires a self-contained Exact capture of the reviewed Source directory.");
     }
 
     private async Task<BranchUpdate?> ResolveCurrentBranchAsync(

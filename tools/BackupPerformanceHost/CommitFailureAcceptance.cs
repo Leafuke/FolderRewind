@@ -17,7 +17,7 @@ internal static class CommitFailureAcceptance
         ConfigService.CurrentConfig.GlobalSettings.EnableNotices = false;
         ConfigService.CurrentConfig.GlobalSettings.FileSizeWarningThresholdKB = 0;
         var results = new List<object>();
-        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart, BackupMode.Rolling })
+        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart })
         foreach (var unreadable in new[] { false, true })
         foreach (var entry in new[] { "public", "plugin-folder", "plugin-config" })
         {

@@ -33,7 +33,8 @@ internal static partial class NativeArtifactAcceptance
         string SevenZip, string Source, string SourceId, bool Encrypted, string? Rclone = null, string? CrashAt = null,
         bool Incremental = true, int Iterations = 1, bool Lifecycle = false, bool Benchmark = false, int PreviousVersions = 0,
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
-        bool MergeUiSeed = false);
+        bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
+        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false, bool InteropDuplicateProject = false, bool MixedRetention = false);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -62,6 +63,10 @@ internal static partial class NativeArtifactAcceptance
             ConfigService.Initialize();
             if (!ConfigService.ConfigDirectory.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Acceptance configuration escaped its workspace.");
+            if (request.MinecraftRegionUpgrade && ConfigService.IsRecoveryMode)
+                throw new IOException(ConfigService.RecoveryDiagnostic?.Code);
+            if (request.MinecraftRegionUpgrade && request.Phase == "migration-confirm")
+                return await ConfirmMinecraftScopesAfterRestartAsync(root);
             var started = DateTimeOffset.UtcNow;
             BackupConfig config;
             if (request.Phase is "capture" or "migration-import")
@@ -106,6 +111,19 @@ internal static partial class NativeArtifactAcceptance
                     config.Archive.MaxSmartBackupsPerFull = 0;
                     if (!request.Incremental) config.ArtifactTransformPolicy = null;
                 }
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+                if (request.FolderCopyGameWorld is { } gameWorld)
+                {
+                    var directory = Path.GetFullPath(gameWorld);
+                    if (request.Encrypted || !File.Exists(Path.Combine(directory, "level.dat"))
+                        || !File.Exists(Path.Combine(Directory.GetParent(directory)!.FullName, "folder-copy-game-fixture"))
+                        || !BackupPathOverlapPolicy.Validate(directory, root).IsSafe)
+                        throw new IOException("A separate, explicitly marked disposable game is required.");
+                    source = directory;
+                    config.StorageMode = BackupStorageMode.FolderCopy;
+                    config.ArtifactTransformPolicy = null;
+                }
+#endif
                 config.SourceFolders.Add(new ManagedFolder { Id = request.SourceId, Path = source, DisplayName = "world" });
                 var saved = await ConfigService.UpdateAndSaveAsync(c => { c.BackupConfigs.Clear(); c.BackupConfigs.Add(config); c.GlobalSettings.SevenZipPath = request.SevenZip; });
                 if (!saved.Success) throw new IOException(saved.ErrorMessage);
@@ -137,17 +155,55 @@ internal static partial class NativeArtifactAcceptance
                 manifest.EntryAssembly, manifest.EntryType, manifest.RequiredApi));
             await File.WriteAllTextAsync(Path.Combine(root, "temporary-scope"), Plugin.Runtime.Artifacts.OwnedPluginTemporaryStorage.ForLogicalRoot(
                 Path.Combine(root, "plugin-temp", manifest.PluginId.Value)));
+            IPluginHostServices hostServices = new PluginV3HostServices(manifest.PluginId, Path.Combine(root, "plugin-data"), Path.Combine(root, "plugin-temp"));
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+            if (request.CoordinationLifecycle || request.CoordinationDeadline is not null || request.CoordinationReview)
+                hostServices = _coordinationServices = new(hostServices, loaded.Instance, manifest.PluginId);
+#endif
             var activation = await PluginV3RuntimeService.ActivateAsync(new(manifest.PluginId, () => loaded.Instance,
                 new(manifest.PluginId, new Dictionary<string, JsonElement>()), [PluginV3ModelMapper.ToSnapshot(config)],
-                new PluginV3HostServices(manifest.PluginId, Path.Combine(root, "plugin-data"), Path.Combine(root, "plugin-temp")),
+                hostServices,
                 new PluginV3ActivationStore(), manifest));
             if (!activation.Success) throw new InvalidOperationException(JsonSerializer.Serialize(activation.Diagnostics));
+            if (request.MinecraftRegionUpgrade) return await RunMinecraftRegionUpgradeAsync(request, config, root);
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+            if (request.FolderCopyGameWorld is not null) return await RunFolderCopyGameAsync(root, config);
+            if (request.InteropPorts is not null)
+            {
+                config.ArtifactTransformPolicy = null;
+                config.ConsistencyIntent = PersistedConsistencyIntent.Require;
+                if (request.InteropDuplicateProject)
+                {
+                    var second = new BackupConfig { Name = "Second project", DestinationPath = Path.Combine(root, "second-backup"),
+                        Kind = config.Kind, RequiredPluginId = config.RequiredPluginId };
+                    second.SourceFolders.Add(new ManagedFolder { Path = config.SourceFolders.Single().Path, DisplayName = "world" });
+                    var saved = await ConfigService.UpdateAndSaveAsync(c => c.BackupConfigs.Add(second));
+                    if (!saved.Success) throw new IOException(saved.ErrorMessage);
+                }
+                KnotLink.MinecraftInteropService.ConfigureIsolatedFixture(Path.Combine(root,"interop"),request.InteropPorts);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+                await KnotLink.MinecraftInteropService.StartAsync(deadline.Token);
+                try
+                {
+                    var done = Path.Combine(root,"interop.done");
+                    while (!File.Exists(done)) await Task.Delay(200,deadline.Token);
+                    return 0;
+                }
+                finally { await KnotLink.MinecraftInteropService.StopAsync(); }
+            }
+            if (request.CoordinationReview) return await RunCoordinationReviewAsync(config, root);
+            if (request.CoordinationDeadline is not null) return await RunCoordinationDeadlineAsync(config, root, request.CoordinationDeadline);
+            if (request.CoordinationLifecycle) return await RunCoordinationLifecycleAsync(config, root);
+#endif
+            if (request.MixedRetention) return await RunMixedRetentionAsync(config, root, request.Phase);
             if (request.MergeUiSeed) return await SeedMergeUiAsync(config, root);
             if (request.TypedFilters) return await RunTypedFilterMergeAsync(config, root);
             if (request.ExperimentalDelivery && request.Phase == "capture") return await RunExperimentalDeliveryAsync(config, root);
             if (request.Benchmark) return await RunBenchmarkAsync(request, config, root);
             if (request.Phase is "cloud" or "cloud-recover") return await RunCloudIntegrationAsync(request, config, root);
             if (request.Phase == "app-services") return await RunApplicationServicesAsync(config, root);
+            if (request.Phase == "redundancy-data") return await RunRedundancyDataAsync(config, root);
+            if (request.Phase == "redundancy-cloud") return await RunRedundancyCloudAsync(request, config, root);
             if (request.Phase == "migration-export") return await RunMigrationExportAsync(config, root);
             if (request.Phase is "migration-import" or "migration-restart") return await RunMigrationRecoveryAsync(config, root, request.Phase == "migration-restart");
             return await RunIncrementalAsync(request, config, root, started);
@@ -206,12 +262,6 @@ internal static partial class NativeArtifactAcceptance
         var workspace = (await history.WorkspaceStore.LoadAsync()).Value!;
         var output = (await history.Query.GetAllRepresentationsAsync()).Where(r => r.VersionId == workspace.GetSourceState(baseline.SourceId).BaseVersionId).ToArray();
         if (output.Length != 1 || output[0].Kind != RepresentationKind.CoreFull) throw new IOException("Generic Merge output must remain CoreFull.");
-    }
-
-    private sealed class NoRetirement : IHistoryReplicaRetirementGuard
-    {
-        public Task EnsureRetirementSafeAsync(StorageReplica replica, bool release, CancellationToken token)
-            => throw new NotSupportedException();
     }
 }
 #endif

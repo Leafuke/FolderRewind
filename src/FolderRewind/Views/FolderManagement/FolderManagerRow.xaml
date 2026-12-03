@@ -1,0 +1,140 @@
+<UserControl
+    x:Class="FolderRewind.Views.FolderManagerRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FolderRewind.Controls">
+    <Grid ColumnSpacing="12" Padding="14,10" MinHeight="80">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+            <ColumnDefinition x:Name="StatusColumn" Width="148"/><ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Button HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Style="{StaticResource TransparentIconButtonStyle}" Padding="0" CornerRadius="{StaticResource OverlayCornerRadius}" Width="56" Height="56" VerticalAlignment="Center"
+            AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerChangeCover}"
+            Click="OnChangeIconClick" x:Uid="FolderManager_ChangeCover">
+            <Grid CornerRadius="{StaticResource OverlayCornerRadius}">
+                <!-- 默认图标（无图片时显示） -->
+                <Border Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="{StaticResource OverlayCornerRadius}">
+                    <FontIcon Glyph="&#xE8B9;" FontSize="24" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                </Border>
+                <!-- 封面图片 -->
+                <controls:AsyncFileImage DecodeDip="56" SourcePath="{x:Bind Folder.CoverImagePath, Mode=OneWay}"
+                                         FallbackSourcePath="{x:Bind Folder.DefaultCoverImagePath, Mode=OneWay}" Stretch="UniformToFill"/>
+            </Grid>
+        </Button>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+            <Grid HorizontalAlignment="Left" ColumnSpacing="4">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind Folder.DisplayName, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Folder.DisplayName, Mode=OneWay}"/>
+                <Button Grid.Column="1" x:Uid="FolderManager_FavoriteToggle" MinWidth="24" MinHeight="24" Padding="2"
+                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerToggleFavorite}"
+                        Style="{StaticResource TransparentIconButtonStyle}" Click="OnFavoriteToggleClick">
+                    <controls:FavoriteStatusPresenter IsFavorite="{x:Bind Folder.IsFavorite, Mode=OneWay}"/>
+                </Button>
+            </Grid>
+            <controls:FolderPathLabel Path="{x:Bind Folder.Path, Mode=OneWay}">
+                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+            </controls:FolderPathLabel>
+            <Button x:Name="DescriptionButton"
+                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerCardDescription}" x:Uid="FolderManager_EditDescription" Click="OnEditClick"
+                    Style="{StaticResource TransparentIconButtonStyle}" MinHeight="20" Padding="0" HorizontalAlignment="Left">
+                <Grid ColumnSpacing="5">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="DescriptionText" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <FontIcon Grid.Column="1" Glyph="&#xE70F;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </Grid>
+            </Button>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="360"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <ContentPresenter x:Name="InlineEditor" HorizontalContentAlignment="Stretch"/>
+            </Grid>
+        </StackPanel>
+        <controls:SemanticStatusPresenter x:Name="Status" Grid.Column="2" VerticalAlignment="Center"
+            Status="{x:Bind Folder.BackupStatusSemantic, Mode=OneWay}" Text="{x:Bind Folder.BackupStatusText, Mode=OneWay}"/>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+            <Grid x:Name="BrowseSlot" Width="32">
+                <Button x:Name="Browse" Width="32" Height="32" Padding="0"
+                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerBrowse}"
+                        x:Uid="FolderManager_RowBrowse" Style="{StaticResource TransparentIconButtonStyle}" Click="OnOpenFolderClick">
+                    <FontIcon Glyph="&#xED25;" FontSize="16"/>
+                </Button>
+            </Grid>
+            <Grid x:Name="HistorySlot" Width="32" Visibility="Collapsed">
+                <Button x:Name="History" Width="32" Height="32" Padding="0"
+                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerOpenHistory}"
+                        x:Uid="FolderManager_RowHistory" Style="{StaticResource TransparentIconButtonStyle}" Click="OnHistoryClick">
+                    <FontIcon Glyph="&#xE81C;" FontSize="16"/>
+                </Button>
+            </Grid>
+            <Button x:Name="Backup" x:Uid="FolderManager_RowBackup" Width="32" Height="32" Padding="0"
+                    AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerBackupFolder}"
+                    Style="{StaticResource TransparentIconButtonStyle}" Click="OnBackupFolderClick">
+                <FontIcon Glyph="&#xE898;" FontSize="16"/>
+            </Button>
+            <Button x:Uid="FolderManager_MoreActions" Width="32" Height="32" Padding="0"
+                    AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerMoreActions}"
+                    Style="{StaticResource TransparentIconButtonStyle}" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE712;" FontSize="16"/>
+                <Button.Flyout>
+                    <MenuFlyout Opening="OnFolderActionsOpening">
+                        <MenuFlyoutItem x:Uid="Preview_Open" Tag="SpatialPreview" Click="OnSpatialPreviewClick"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerPreview}"/>
+                        <MenuFlyoutItem x:Uid="SpatialWorkspace_OpenScope" AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerSpatialScope}" Tag="SpatialScope" Click="OnSpatialScopeClick"/>
+                        <MenuFlyoutItem x:Uid="MinecraftRegionBackup_Clear" Tag="ClearMinecraftRegion" Click="OnClearMinecraftRegionClick" Visibility="Collapsed"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerClearMinecraftRegion}"/>
+                        <MenuFlyoutItem x:Uid="ManagedFolder_UploadMenu" Icon="Upload" Click="OnManagedUpload"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=SourceUploadFolder}"/>
+                        <MenuFlyoutItem x:Uid="ManagedFolder_DownloadMenu" Icon="Download" Click="OnManagedDownload"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=SourceDownloadFolder}"/>
+                        <MenuFlyoutItem Tag="Browse" x:Uid="FolderManager_OpenFolder" Icon="Folder"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerOpenFolder}"
+                                        Click="OnOpenFolderClick"/>
+                        <MenuFlyoutItem x:Uid="FolderManager_Details" Tag="VersionDetails"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerDetails}"
+                                        Click="OnShowFolderDetailsClick">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE946;"/>
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Uid="FolderManager_EditSourceScope" Icon="Filter"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerEditScope}"
+                                        Click="OnEditSourceScopeClick"/>
+                        <MenuFlyoutItem x:Uid="FolderManager_RenameFolder" Icon="Rename"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRename}"
+                                        Click="OnRenameFolderClick"/>
+                        <MenuFlyoutItem x:Uid="FolderManager_Rescan" Icon="Refresh"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRescan}"/>
+                        <MenuFlyoutItem x:Uid="FolderManager_MiniWindow"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerMiniWindow}"
+                                        Click="OnOpenMiniWindowClick">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE8A7;"/>
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator/>
+                        <MenuFlyoutItem x:Uid="FolderManager_PinToTop"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerPinToTop}"
+                                        Click="OnPinToTopClick">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE718;"/>
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Uid="FolderManager_RemoveFolder" Icon="Delete"
+                                        AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRemove}"
+                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}" Click="OnRemoveFolderClick"/>
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+        </StackPanel>
+        <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Spacing="6" Margin="0,8,0,0"
+                    Visibility="{x:Bind Folder.SourceMissing, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+            <TextBlock Text="{x:Bind Folder.Path, Mode=OneWay}" IsTextSelectionEnabled="True" TextWrapping="Wrap"/>
+            <StackPanel x:Name="RepairActions" Orientation="Horizontal" Spacing="8">
+                <Button AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRetryPath}" x:Uid="BackupReceipt_RetryPath" Click="OnBackupFolderClick"/>
+                <Button AutomationProperties.AutomationId="{x:Bind Folder.Id, Mode=OneWay, Converter={StaticResource AutomationIdConverter}, ConverterParameter=FolderManagerRelocateSource}" x:Uid="BackupReceipt_Relocate" Click="OnRelocateSource"/>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

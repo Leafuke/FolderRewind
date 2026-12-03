@@ -13,7 +13,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Spacing="4" Margin="0,0,0,24">
+        <StackPanel Spacing="4" Margin="0,0,0,12">
             <TextBlock x:Uid="BackupTasksPage_Title" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1"/>
             <TextBlock Text="{x:Bind ViewModel.TaskSummary, Mode=OneWay}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -23,7 +23,6 @@
             </InfoBar>
         </StackPanel>
 
-        <!-- 绑定到 Service 的静态列表 -->
         <ListView x:Name="TaskList" Grid.Row="1" SelectionMode="None" ItemsSource="{x:Bind ViewModel.TasksView, Mode=OneWay}" AutomationProperties.AutomationId="BackupTaskList">
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
@@ -34,57 +33,61 @@
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="models:BackupTask">
-                    <Grid CornerRadius="{StaticResource OverlayCornerRadius}" Margin="4">
-                        <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="{StaticResource OverlayCornerRadius}" Translation="0,0,8" Padding="16">
-                            <Grid.Shadow>
-                                <ThemeShadow />
-                            </Grid.Shadow>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="{StaticResource OverlayCornerRadius}" Padding="12,10">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                            <FontIcon Glyph="{x:Bind IconGlyph, Mode=OneWay}" FontSize="16" VerticalAlignment="Top" Margin="0,2,0,0"/>
+                            <views:TaskCardPanel Grid.Column="1">
+                                <StackPanel>
+                                    <TextBlock Text="{x:Bind FolderName, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind FolderName, Mode=OneWay}"/>
+                                    <controls:SemanticStatusPresenter Margin="0,2,0,0" Text="{x:Bind Status, Mode=OneWay}"
+                                                                      Status="{x:Bind StatusSemantic, Mode=OneWay}" Glyph="{x:Bind StatusGlyph, Mode=OneWay}"/>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0"
+                                          Visibility="{x:Bind ShowProgress, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                                        <ProgressBar IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}"
+                                                     Value="{x:Bind Progress, Mode=OneWay}" Maximum="100" Height="4" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind ProgressText, Mode=OneWay}" Margin="8,0,0,0"
+                                                   Visibility="{x:Bind ProgressText, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}"
+                                                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Grid>
+                                    <Grid Visibility="{x:Bind IsBackupRun, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}">
+                                        <TextBlock Text="{x:Bind BackupRunScope, Mode=OneTime}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   Visibility="{x:Bind IsCompleted, Mode=OneWay, Converter={StaticResource BoolToVisInvertConverter}}"/>
+                                    </Grid>
+                                    <TextBlock x:Uid="BackupTasks_FailureSummary" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                               Visibility="{x:Bind ErrorMessage, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>
+                                    <TextBlock x:Uid="BackupTasks_WarningSummary" AutomationProperties.AutomationId="BackupTaskWarningSummary" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="{x:Bind HasWarnings, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                    <TextBlock Text="{x:Bind views:BackupTasksPage.CopyLockText(CopyLockedSourcePath), Mode=OneWay}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               AutomationProperties.AutomationId="FolderCopyLockedSourcePath"
+                                               Visibility="{x:Bind CopyLockedSourcePath, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>
+                                </StackPanel>
 
-                            <!-- Row 0: 标题行 - 图标、名称、状态、进度百分比 -->
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-
-                                <Grid RowSpacing="4" ColumnSpacing="12">
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="{x:Bind IconGlyph, Mode=OneWay}" FontSize="16"/>
-                                    <TextBlock Grid.Column="1" Text="{x:Bind FolderName, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind FolderName, Mode=OneWay}"/>
-                                    <controls:SemanticStatusPresenter Grid.Row="1" Grid.Column="1" Text="{x:Bind Status, Mode=OneWay}" Status="{x:Bind StatusSemantic, Mode=OneWay}" Glyph="{x:Bind StatusGlyph, Mode=OneWay}"/>
-                                </Grid>
-
-                                <!-- 进度百分比文字，仅在运行中且有确定进度时显示 -->
-                                <TextBlock Grid.Column="1" 
-                                           Text="{x:Bind ProgressText, Mode=OneWay}" 
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           VerticalAlignment="Center"
-                                           Visibility="{x:Bind IsCompleted, Mode=OneWay, Converter={StaticResource BoolToVisInvertConverter}}"/>
-                            </Grid>
-
-                            <!-- Row 1: 进度条 - 支持不确定模式（脉冲动画）和确定模式（实际百分比） -->
-                            <ProgressBar Grid.Row="1" 
-                                         IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}"
-                                         Value="{x:Bind Progress, Mode=OneWay}" 
-                                         Maximum="100" 
-                                         Margin="0,12,0,0" Height="4" CornerRadius="4"/>
-
-                            <!-- Row 2: error and warning details remain available after completion. -->
-                            <StackPanel Grid.Row="2" Spacing="8" Margin="0,8,0,0" Visibility="{x:Bind HasDetails, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
-                                <TextBlock x:Uid="BackupTasks_FailureSummary" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                           Visibility="{x:Bind ErrorMessage, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>
-                                <TextBlock x:Uid="BackupTasks_WarningSummary" AutomationProperties.AutomationId="BackupTaskWarningSummary" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                           Visibility="{x:Bind HasWarnings, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
-                                <Button x:Uid="BackupTasks_ViewDetails" Click="OnViewDetails" HorizontalAlignment="Left" AutomationProperties.AutomationId="BackupTaskDetails"/>
-                            </StackPanel>
+                                <Button x:Uid="BackupTasks_ViewDetails" Click="OnViewDetails" AutomationProperties.AutomationId="BackupTaskDetails"
+                                        Visibility="{x:Bind HasDetails, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button x:Uid="BackupTasks_CancelRun" Click="OnCancelBackupRun" AutomationProperties.AutomationId="CancelBackupRun"
+                                        Visibility="{x:Bind CanCancelBackupRun, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button x:Uid="Maintenance_RunNow" Click="OnMaintenanceRunNow"
+                                        Visibility="{x:Bind CanRunMaintenance, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button Content="{x:Bind MaintenancePauseLabel, Mode=OneWay}" Click="OnMaintenancePause"
+                                        Visibility="{x:Bind CanPauseMaintenance, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button x:Uid="Maintenance_ManualCleanup" Click="OnMaintenanceManual"
+                                        Visibility="{x:Bind NeedsManualCleanup, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button x:Uid="FolderCopy_ResolveConflict" Click="OnResolveCopyConflict" AutomationProperties.AutomationId="FolderCopyResolveConflict"
+                                        Visibility="{x:Bind views:BackupTasksPage.ShowConflicts(CopyConflicts.Count), Mode=OneWay}"/>
+                                <Button x:Uid="FolderCopy_ViewFilter" Click="OnOpenCopyFilter" AutomationProperties.AutomationId="FolderCopyViewFilter"
+                                        Visibility="{x:Bind CopyLockedSourcePath, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>
+                                <Button x:Uid="CloudTask_Open" Click="OnCloudJob" AutomationProperties.AutomationId="CloudTaskOpen"
+                                        Visibility="{x:Bind HasCloudJob, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button x:Uid="ManagedFolder_CancelTransfer" Click="OnCancelFolderTransfer" AutomationProperties.AutomationId="CancelFolderTransfer"
+                                        Visibility="{x:Bind CanCancelFolderTransfer, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                                <Button x:Uid="FolderCopy_Retry" Click="OnRetryFolderCopy" AutomationProperties.AutomationId="FolderCopyRetry"
+                                        Visibility="{x:Bind FolderCopyCanRetry, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                            </views:TaskCardPanel>
                         </Grid>
-                    </Grid>
+                    </Border>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>

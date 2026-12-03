@@ -38,6 +38,22 @@ internal static partial class NativeHistoryApplicationService
         BackupService.RestoreMode requestedMode,
         CancellationToken cancellationToken = default)
     {
+        var selections = await GetSafetySnapshotSelectionsAsync(config, snapshotId, cancellationToken).ConfigureAwait(false);
+        return await RestoreSelectionsAsync(config, selections, requestedMode, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<IReadOnlyList<string>> GetSafetySnapshotRestoreTargetsAsync(
+        BackupConfig config, SafetySnapshotId snapshotId, CancellationToken cancellationToken)
+    {
+        var selections = await GetSafetySnapshotSelectionsAsync(config, snapshotId, cancellationToken).ConfigureAwait(false);
+        var targets = config.SourceFolders.Where(folder => selections.ContainsKey(Source(folder)))
+            .Select(folder => folder.Path).ToArray();
+        return targets.Length == selections.Count ? targets : [];
+    }
+
+    private static async Task<Dictionary<SourceId, VersionId>> GetSafetySnapshotSelectionsAsync(
+        BackupConfig config, SafetySnapshotId snapshotId, CancellationToken cancellationToken)
+    {
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
         await runtime.EnsureIndexCurrentAsync(cancellationToken).ConfigureAwait(false);
         var snapshot = (await runtime.Query.GetSafetySnapshotsAsync(cancellationToken).ConfigureAwait(false))
@@ -50,7 +66,7 @@ internal static partial class NativeHistoryApplicationService
                 ?? throw new InvalidOperationException("SafetySnapshot Source checkpoint is missing.");
             selections.Add(checkpoint.SourceId, checkpoint.VersionId);
         }
-        return await RestoreSelectionsAsync(config, selections, requestedMode, cancellationToken).ConfigureAwait(false);
+        return selections;
     }
 
     public static async Task<bool> ReleaseSafetySnapshotAsync(
@@ -158,21 +174,21 @@ internal static partial class NativeHistoryApplicationService
         var checkpoint = await runtime.Query.GetCheckpointAsync(checkpointId, cancellationToken).ConfigureAwait(false);
         if (checkpoint is null) return Blocked("Checkpoint does not exist.");
         var currentIds = config.SourceFolders.Select(Source).ToHashSet();
-        if (completeCheckpoint && checkpoint.Sources.Any(item => !currentIds.Contains(item.SourceId)))
+        if (completeCheckpoint && !currentIds.Contains(checkpoint.SourceId))
             return Blocked("Complete restore requires explicit historical Source binding repair.");
         var affected = config.SourceFolders
-            .Where(folder => checkpoint.Sources.Any(item => item.VersionId is not null && item.SourceId == Source(folder)))
+            .Where(folder => checkpoint.SourceId == Source(folder))
             .ToArray();
         var restore = CreateRestoreService(config, runtime);
         var requiredFidelity = requestedMode == BackupService.RestoreMode.Clean
             ? MaterializationFidelity.Exact
             : MaterializationFidelity.Partial;
-        foreach (var source in checkpoint.Sources.Where(item => item.VersionId is not null && currentIds.Contains(item.SourceId)))
+        if (currentIds.Contains(checkpoint.SourceId))
         {
             var assessment = await restore.AssessVersionAsync(
-                source.VersionId!.Value, requiredFidelity, AssessmentDepth.Fast, cancellationToken).ConfigureAwait(false);
+                checkpoint.VersionId, requiredFidelity, AssessmentDepth.Fast, cancellationToken).ConfigureAwait(false);
             if (assessment.Readiness != HistoryReadiness.Ready || assessment.Selected is null)
-                return Blocked($"Checkpoint Source {source.SourceId} is not Ready.");
+                return Blocked($"Checkpoint Source {checkpoint.SourceId} is not Ready.");
         }
         PreflightRestoreLocations(config, await BindingsAsync(config, affected, cancellationToken).ConfigureAwait(false));
         return await new NativeHistoryRestoreOrchestrator().ExecuteAsync(
@@ -201,13 +217,9 @@ internal static partial class NativeHistoryApplicationService
         var workspace = await RequireWorkspaceAsync(runtime, cancellationToken).ConfigureAwait(false);
         var checkpoint = await runtime.Query.GetCheckpointAsync(checkpointId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Checkpoint does not exist.");
-        var restorableSources = checkpoint.Sources
-            .Where(item => item.VersionId is not null)
-            .Select(item => item.SourceId)
-            .ToHashSet();
         var bindings = await BindingsAsync(
             config,
-            config.SourceFolders.Where(folder => restorableSources.Contains(Source(folder))),
+            config.SourceFolders.Where(folder => checkpoint.SourceId == Source(folder)),
             cancellationToken).ConfigureAwait(false);
         ConfigureRestoreProtection(restore, config, runtime, bindings.Select(b => b.SourceId).ToArray(), config.Archive.BackupBeforeRestore);
         var result = await restore.RestoreCheckpointAsync(
@@ -225,13 +237,17 @@ internal static partial class NativeHistoryApplicationService
     public static async Task<HistoryRestoreResult> CheckoutAsync(
         BackupConfig config,
         BranchUpdateId selectedTipId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, long? expectedWorkspaceRevision = null,
+        string? expectedConfigSignature = null, Func<bool>? released = null)
     {
         NativeHostMutationContext.ThrowIfNestedMutation();
         var signature = NativeHistoryConfigLease.Signature(config);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
         var workspace = await RequireWorkspaceAsync(runtime, cancellationToken).ConfigureAwait(false);
         var restore = CreateRestoreService(config, runtime);
+        if (expectedWorkspaceRevision is { } revision &&
+            (workspace.StateRevision != revision || expectedConfigSignature != signature))
+            return Blocked("stale_branch");
         var update = await runtime.Query.GetBranchUpdateAsync(selectedTipId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Branch update is missing.");
         var bindings = await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken).ConfigureAwait(false);
@@ -261,7 +277,8 @@ internal static partial class NativeHistoryApplicationService
             config,
             affected,
             selectedTipId.ToString(),
-            token => CheckoutCoreAsync(config, selectedTipId, token, signature),
+            token => released is not null && !released() ? Task.FromResult(Blocked("stale_binding"))
+                : CheckoutCoreAsync(config, selectedTipId, token, signature, expectedWorkspaceRevision),
             cancellationToken,
             WorkspaceOperationKind.Checkout).ConfigureAwait(false);
     }
@@ -288,15 +305,18 @@ internal static partial class NativeHistoryApplicationService
         var workspace = await RequireWorkspaceAsync(runtime, cancellationToken).ConfigureAwait(false);
         var update = await runtime.Query.GetBranchUpdateAsync(selectedTipId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Branch update is missing.");
-        var plan = await new HistoryCheckoutPlanner(
-            runtime,
-            CreateRestoreService(config, runtime),
-            new NativeWorkingStateProbe(config)).BuildAsync(
-            selectedTipId,
-            await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken).ConfigureAwait(false),
-            workspace,
-            assessmentDepth,
-            cancellationToken).ConfigureAwait(false);
+        var bindings = await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken)
+            .ConfigureAwait(false);
+        return await PlanCheckoutAsync(config, runtime, workspace, bindings, selectedTipId, assessmentDepth, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    internal static async Task<HistoryCheckoutPlan> PlanCheckoutAsync(BackupConfig config, HistoryRuntime runtime,
+        HistoryWorkspace workspace, IReadOnlyList<HistoryRestoreSourceBinding> bindings, BranchUpdateId selectedTipId,
+        AssessmentDepth assessmentDepth, CancellationToken cancellationToken)
+    {
+        var plan = await new HistoryCheckoutPlanner(runtime, CreateRestoreService(config, runtime), new NativeWorkingStateProbe(config))
+            .BuildAsync(selectedTipId, bindings, workspace, assessmentDepth, cancellationToken).ConfigureAwait(false);
         if (plan.Readiness is not (HistoryCheckoutReadiness.Ready
             or HistoryCheckoutReadiness.ProtectionRequired
             or HistoryCheckoutReadiness.PreparationRequired)) return plan;
@@ -326,8 +346,7 @@ internal static partial class NativeHistoryApplicationService
         var restore = CreateRestoreService(config, runtime);
         try
         {
-            await PrepareExactVersionsAsync(config, runtime, restore, initial.Checkpoint.Sources
-                .Where(s => s.VersionId is not null).Select(s => (s.SourceId, s.VersionId!.Value)), cancellationToken).ConfigureAwait(false);
+            await PrepareExactVersionsAsync(config, runtime, restore, [(initial.Checkpoint.SourceId, initial.Checkpoint.VersionId)], cancellationToken).ConfigureAwait(false);
         }
         catch (HistoryMergeBlockedException ex)
         {
@@ -340,7 +359,7 @@ internal static partial class NativeHistoryApplicationService
     private static async Task<HistoryRestoreResult> CheckoutCoreAsync(
         BackupConfig config,
         BranchUpdateId selectedTipId,
-        CancellationToken cancellationToken, string expectedSignature)
+        CancellationToken cancellationToken, string expectedSignature, long? expectedWorkspaceRevision)
     {
         using var verification = new ArchiveRestoreVerificationContext(config.Archive.RestorePreflightMode);
         var expectedConfigRevision = config.ConfigRevision;
@@ -351,13 +370,15 @@ internal static partial class NativeHistoryApplicationService
         restore.ExistingOperation = operation;
         await restore.RecoverInsideConfigurationAsync(operation, cancellationToken).ConfigureAwait(false);
         var workspace = await RequireWorkspaceAsync(runtime, cancellationToken).ConfigureAwait(false);
+        if (expectedWorkspaceRevision.HasValue && workspace.StateRevision != expectedWorkspaceRevision.Value)
+            return Blocked("stale_branch");
         var update = await runtime.Query.GetBranchUpdateAsync(selectedTipId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Branch update is missing.");
         var bindings = await BindingsAsync(config, config.SourceFolders.Where(f => Source(f) == update.SourceId), cancellationToken).ConfigureAwait(false);
         var result = await new HistoryCheckoutService(
             runtime,
             restore,
-            new SafetySnapshotWorkingStateProtector(config, runtime, affectedSources: [update.SourceId]),
+            new SafetySnapshotWorkingStateProtector(config, runtime, affectedSources: [update.SourceId], requireCurrentTip: expectedWorkspaceRevision.HasValue),
             null,
             async token =>
             {
@@ -380,23 +401,10 @@ internal static partial class NativeHistoryApplicationService
     {
         operation.Require(new(config.Id));
         var report = await RunCleanupInsideOperationAsync(config, HistoryRetentionBenefitPolicy.SpaceFirst,
-            true, null, cancellationToken).ConfigureAwait(false);
+            HistoryCleanupExecutionMode.AutomaticPruneOnly, null, cancellationToken).ConfigureAwait(false);
         if (report?.HasWarnings == true)
             LogService.LogWarning("[Retention] " + report.Status + "; see cleanup report.", nameof(NativeHistoryApplicationService));
         return report;
-    }
-
-    public static async Task ReleaseVersionAsync(
-        BackupConfig config,
-        VersionId versionId,
-        CancellationToken cancellationToken = default)
-    {
-        var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
-        await runtime.MaterializationPolicies.SetAsync(
-            versionId,
-            MaterializationPolicyState.Released,
-            "Explicit user release",
-            cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<HistoryTargetedReplicaDeletionResult> DeleteVersionLocalPayloadAsync(
@@ -430,8 +438,12 @@ internal static partial class NativeHistoryApplicationService
     private static HistoryRestoreService CreateRestoreService(BackupConfig config, HistoryRuntime runtime, bool ordinaryRestore = false,
         string? expectedSignature = null, Func<SourceVersion, CancellationToken, Task>? validateVersionTarget = null,
         ArchiveRestoreVerificationContext? verificationContext = null, bool targetVolumeRestore = false,
-        HistoryRestorePreparationSession? preparationSession = null)
+        HistoryRestorePreparationSession? preparationSession = null, StoppedCheckout? stopped = null,
+        bool publishNewSourceDirectory = false, (VersionId Version, RepresentationId Representation)? confirmedRepresentation = null,
+        Func<CancellationToken, Task>? validateNewTargetBeforeWrite = null)
     {
+        if (publishNewSourceDirectory && (!targetVolumeRestore || stopped is not null || confirmedRepresentation is null || validateNewTargetBeforeWrite is null))
+            throw new ArgumentException("Publishing a new bound source requires an approved receipt and destination.");
         var configSignature = expectedSignature ?? NativeHistoryConfigLease.Signature(config);
         var archive = new SevenZipHistoryArchiveBackend(config, verificationContext is not null);
         var representations = HistoryRepresentationRuntimeFactory.Create(config, runtime, archive);
@@ -451,7 +463,20 @@ internal static partial class NativeHistoryApplicationService
             token => NativeHistoryConfigLease.EnterAsync(config, configSignature, token))
         {
             RecoverNativeInsideOperation = (operation, token) => Plugins.V3.NativeArtifactHostService.RecoverInsideOperationAsync(config, runtime, operation, token),
-            FinalGuardInsideOperation = (operation, token) => NativeHistoryConfigLease.EnterInsideOperationAsync(config, configSignature, operation, token),
+            FinalGuardInsideOperation = (operation, token) =>
+            {
+                if (!publishNewSourceDirectory && HistoryHandoffNewLocationState.HasPending(config.Id))
+                    throw new InvalidOperationException(I18n.GetString("HistoryHandoff_NewBindingPending"));
+                return NativeHistoryConfigLease.EnterInsideOperationAsync(config, configSignature, operation, token);
+            },
+            BeforeDestinationMutation = validateNewTargetBeforeWrite ?? (stopped is null ? NativeHistoryRestoreOrchestrator.BeforeDestinationMutationAsync : stopped.ValidateBeforeWrite),
+            AdmitDestination = bindings => AdmitInteropDestination(config, bindings),
+            BeforeImmediateRollback = stopped is null ? NativeHistoryRestoreOrchestrator.RevalidateMutationSafetyAsync : stopped.RequireBorrowedOwner,
+            StoppedSource = stopped?.Requirement,
+            AcquireStoppedReplay = (required, ct) => AcquireStoppedReplayAsync(config, required, stopped, ct),
+            ConfirmedRepresentation = stopped is null ? confirmedRepresentation : (stopped.Version, stopped.Representation),
+            PublishNewSourceDirectory = publishNewSourceDirectory,
+            ExistingOperation = stopped?.Operation,
             ValidateVersionTarget = validateVersionTarget,
             VerificationContext = verificationContext,
             PreparationEnvironmentFactory = (graph, token) => BuildPreparationEnvironmentAsync(runtime, graph, token),
@@ -463,7 +488,7 @@ internal static partial class NativeHistoryApplicationService
             ProtectedRestoreRoots = string.IsNullOrWhiteSpace(config.DestinationPath)
                 ? [AppRuntimeInfo.ApplicationBaseDirectory, ConfigService.ConfigDirectory]
                 : [config.DestinationPath, AppRuntimeInfo.ApplicationBaseDirectory, ConfigService.ConfigDirectory],
-            AllowDirectorySwap = !RequiresRestoreCurrentInput(config)
+            AllowDirectorySwap = stopped is null && !RequiresRestoreCurrentInput(config)
         };
         return restore;
     }
@@ -595,7 +620,7 @@ internal static partial class NativeHistoryApplicationService
             ? new SourceId(id)
             : throw new InvalidDataException("ManagedFolder has no stable SourceId.");
 
-    private static async Task<HistoryRestoreSourceBinding> BindingAsync(
+    internal static async Task<HistoryRestoreSourceBinding> BindingAsync(
         BackupConfig config,
         ManagedFolder folder,
         CancellationToken cancellationToken)
@@ -645,7 +670,7 @@ internal static partial class NativeHistoryApplicationService
     private sealed class SafetySnapshotWorkingStateProtector(
         BackupConfig config,
         HistoryRuntime runtime, SafetySnapshotReason reason = SafetySnapshotReason.BeforeCheckout,
-        IReadOnlyCollection<SourceId>? affectedSources = null) : IHistoryWorkingStateProtector, IHistoryWorkingStateProtectorInsideOperation
+        IReadOnlyCollection<SourceId>? affectedSources = null, bool requireCurrentTip = false) : IHistoryWorkingStateProtector, IHistoryWorkingStateProtectorInsideOperation
     {
         public async Task<HistoryWorkspace> ProtectInsideOperationAsync(HistoryWorkspace expected,
             NativeHistoryConfigurationOperationGate.Lease operation, CancellationToken token,
@@ -654,6 +679,15 @@ internal static partial class NativeHistoryApplicationService
             operation.Require(runtime.ConfigId);
             if (!HistoryRestoreTransactionJournalStore.WorkspaceEquals(await RequireWorkspaceAsync(runtime, token).ConfigureAwait(false), expected))
                 throw new DeviceLocalStateConflictException("Workspace changed before SafetySnapshot.");
+            if (requireCurrentTip)
+            {
+                var state = expected.GetSourceState(affectedSources!.Single());
+                if (state.ActiveBranchId is not { } branch || state.ActiveBranchUpdateId is not { } update)
+                    throw new InvalidOperationException("working_state_conflict");
+                var tips = await runtime.Query.GetBranchTipsAsync(branch, token).ConfigureAwait(false);
+                if (tips.Count != 1 || tips[0].SourceId != state.SourceId || tips[0].IsDeleted || tips[0].TargetCheckpointId is null || tips[0].UpdateId != update)
+                    throw new InvalidOperationException("working_state_conflict");
+            }
             await BackupService.CreateSafetySnapshotAsync(config, reason, token, operation, affectedSources, physicalBindings).ConfigureAwait(false);
             return await RequireWorkspaceAsync(runtime, token).ConfigureAwait(false);
         }
@@ -696,28 +730,6 @@ internal static partial class NativeHistoryApplicationService
         => mode == BackupService.RestoreMode.Clean
             ? HistoryRestoreApplyMode.Clean
             : HistoryRestoreApplyMode.Overwrite;
-
-    private sealed class ArtifactLedgerGarbageCollector(BackupConfig config) : IHistoryArtifactGarbageCollector
-    {
-        public async Task GarbageCollectAsync(
-            IReadOnlySet<Guid> protectedArtifactRootIds,
-            CancellationToken cancellationToken)
-        {
-            if (string.IsNullOrWhiteSpace(config.DestinationPath)) return;
-            var native = Plugins.V3.NativeArtifactHostService.Store(config);
-            var nativeLedger = await native.Ledger.LoadAsync(cancellationToken).ConfigureAwait(false);
-            var nativeIds = nativeLedger.Artifacts.Select(a => a.ArtifactId.Value).ToHashSet();
-            await native.CollectAsync(protectedArtifactRootIds.Where(nativeIds.Contains).Select(id => new ArtifactId(id)), cancellationToken);
-            var store = new FileArtifactLedgerStore(config.DestinationPath);
-            var legacy = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
-            // A destination may be shared by configurations; never collect another config's nodes.
-            var foreign = legacy.Artifacts.Where(a => a.ConfigId != config.Id).Select(a => a.ArtifactId);
-            await store.GarbageCollectUnreachableAsync(
-                protectedArtifactRootIds.Where(id => !nativeIds.Contains(id)).Select(id => new ArtifactId(id)).Concat(foreign),
-                dryRun: false,
-                cancellationToken).ConfigureAwait(false);
-        }
-    }
 }
 
 internal sealed class SevenZipHistoryArchiveBackend : SevenZipArchiveProcessBackend

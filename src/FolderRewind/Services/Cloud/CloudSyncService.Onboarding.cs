@@ -42,13 +42,14 @@ public static partial class CloudSyncService
         if (!result.Complete) ResumeCloudJobs(config);
         return result;
     }
-    internal static async Task<string> QueueVersionClosureAsync(BackupConfig config, VersionId version, CancellationToken token)
+    internal static async Task<string> QueueVersionClosureAsync(BackupConfig config, VersionId version, CancellationToken token, CloudJobTarget? expectedTarget = null, Action<string>? registered = null)
     {
-        var (_, job) = await RegisterManualVersionAsync(config, version, token).ConfigureAwait(false);
+        var (_, job) = await RegisterManualVersionAsync(config, version, token, expectedTarget).ConfigureAwait(false);
+        registered?.Invoke(job.JobId);
         ResumeCloudJobs(config);
         return job.JobId;
     }
-    private static async Task<(HistoryRuntime Runtime, HistoryCloudJob Job)> RegisterManualVersionAsync(BackupConfig config, VersionId version, CancellationToken token)
+    private static async Task<(HistoryRuntime Runtime, HistoryCloudJob Job)> RegisterManualVersionAsync(BackupConfig config, VersionId version, CancellationToken token, CloudJobTarget? expectedTarget = null)
     {
         RequireMigrationCloudPermission(config);
         config = await PrepareConnectionAsync(config, token).ConfigureAwait(false);
@@ -60,7 +61,10 @@ public static partial class CloudSyncService
         var packs = await runtime.Repository.ReadAllPacksAsync(token).ConfigureAwait(false);
         var pack = packs.First(p => p.Pack.Objects.Any(o => o.Kind == HistoryObjectKinds.VersionRepresentation && o.Id == selected.ToString())).Pack;
         await using var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false);
-        var job = runtime.CloudJobs.RegisterManual(pack, FreezeTarget(config), [selected]);
+        var target = FreezeTarget(config);
+        if (expectedTarget is not null && !target.SameLocation(expectedTarget))
+            throw new InvalidOperationException(I18n.GetString("Export_IdentityChanged"));
+        var job = runtime.CloudJobs.RegisterManual(pack, target, [selected]);
         return (runtime, job);
     }
 }

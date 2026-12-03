@@ -54,6 +54,8 @@ internal sealed class MiniWindowViewModel : ViewModelBase, IDisposable
             MiniWindowVisualState.Changed => "MiniWindow_Tip_Changed",
             MiniWindowVisualState.BackingUp => "MiniWindow_Tip_BackingUp",
             MiniWindowVisualState.BackupDone => "MiniWindow_Tip_Done",
+            MiniWindowVisualState.BackupDoneWithWarnings => "MiniWindow_Tip_DoneWithWarnings",
+            MiniWindowVisualState.BackupNeedsConfirmation => "MiniWindow_Tip_NeedsConfirmation",
             MiniWindowVisualState.BackupFailed => "MiniWindow_Tip_Failed",
             _ => "MiniWindow_Tip_Normal"
         }));
@@ -88,7 +90,7 @@ internal sealed class MiniWindowViewModel : ViewModelBase, IDisposable
     private static void ReportError(Exception ex)
     {
         LogService.LogError(I18n.Format("MiniWindow_Log_BackupFailed", ex.Message), nameof(MiniWindowViewModel), ex);
-        NotificationService.ShowError(ex.Message);
+        if (!NotificationService.WasExceptionReported(ex)) NotificationService.ShowError(ex.Message);
     }
     public void Dispose() { _backup.Changed -= OnBackupChanged; _backup.Dispose(); }
 }

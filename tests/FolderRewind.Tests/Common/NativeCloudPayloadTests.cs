@@ -6,6 +6,8 @@ using FolderRewind.History.Application;
 using FolderRewind.History.Cloud;
 using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
+using FolderRewind.History.Representation;
+using FolderRewind.History.Retention;
 using FolderRewind.History.Storage;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Artifacts;
@@ -66,6 +68,31 @@ public sealed class NativeCloudPayloadTests
         remote.Objects.Remove(remote.Objects.Keys.First());
         Assert.IsTrue((await f.UploadAsync(job, remote)).Complete);
         Assert.AreEqual(4, remote.ObjectWrites);
+    }
+
+    [TestMethod]
+    public async Task LostNativeDependencyAfterLastMetadataSyncCannotCompletePublication()
+    {
+        await using var f = new Fixture();
+        await f.InitializeAsync();
+        var remote = new MemoryTransport();
+        var job = f.Job("native-late-loss");
+        var result = await f.UploadAsync(job, remote, metadataSynced: calls =>
+        {
+            if (calls == 2) remote.Objects.Remove(remote.Objects.Keys.First());
+        });
+
+        Assert.IsTrue(result.Metadata?.Succeeded);
+        Assert.IsFalse(result.Complete);
+        Assert.HasCount(1, remote.Manifests);
+        Assert.HasCount(1, remote.Objects);
+        StringAssert.Contains(result.Items.Single().Diagnostic, "[cloud.payload-check-failed]");
+        Assert.AreEqual(CloudProtectionDisposition.Held, f.History.CloudJobs.Read().Jobs.Single().Protection);
+        Assert.AreEqual(f.Representation.RepresentationId, f.History.CloudJobs.ProtectedRoots().Single());
+
+        Assert.IsTrue((await f.UploadAsync(job, remote)).Complete);
+        Assert.AreEqual(job.UploadIntents.Single().ReplicaId, remote.Manifests.Keys.Single());
+        Assert.AreEqual(3, remote.ObjectWrites);
     }
 
     [TestMethod]
@@ -152,6 +179,66 @@ public sealed class NativeCloudPayloadTests
         var entry = (await f.History.LocalReplicaCatalogStore.LoadAsync()).Value!.Entries.Single();
         Assert.AreEqual(recovered.PayloadPath((await recovered.Ledger.LoadAsync()).Artifacts.Single(n => n.ArtifactId == f.ArtifactRoot)), entry.Locator.AbsolutePath);
         Assert.IsFalse(entry.Locator.AbsolutePath.EndsWith(".bundle", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task OfflineNativeImportProtectsEveryObjectAndEvictionRequiresLastObject()
+    {
+        var executable = Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_RCLONE");
+        if (string.IsNullOrEmpty(executable) || !File.Exists(executable)) Assert.Inconclusive("Set FOLDERREWIND_TEST_RCLONE.");
+        await using var f = new Fixture();
+        await f.InitializeAsync();
+        var conf = Path.Combine(f.Root, "rclone.conf");
+        await File.WriteAllTextAsync(conf, "[fixture]\ntype = local\n");
+        using var context = new RcloneExecutionContext(executable!, conf, f.Root, "fixture:remote", Path.Combine(f.Root, "tasks"));
+        var transport = new RcloneNativeHistoryTransport(context, 30);
+        Assert.IsTrue((await f.UploadAsync(f.Job(context.RemoteRoot), transport)).Complete);
+        await transport.CreateDescriptorOnceAsync(f.History.ConfigId, HistoryRepositoryDescriptor.Create(f.History.ConfigId).ToCanonicalBytes(), default);
+        Assert.IsTrue((await new HistoryMetadataSyncService(f.History, transport).SyncExistingAsync()).Succeeded);
+        await using var device = new HistoryRuntime(new FileHistoryRepository(f.History.ConfigId, new(Path.Combine(f.Root, "offline-device"))));
+        await device.InitializeAsync();
+        await device.WorkspaceStore.SaveAsync(new(device.ConfigId, 0, []), -1);
+        await device.LocalReplicaCatalogStore.SaveAsync(new(device.ConfigId, 0, []), -1);
+        Assert.IsTrue((await new HistoryMetadataSyncService(device, transport).PullAsync()).Succeeded);
+        var replica = (await device.Query.GetStorageReplicasAsync(f.Representation.RepresentationId)).Single();
+        var recovered = new NativeArtifactStore(Path.Combine(f.Root, "recovered-device"), new ZipCodec());
+        var archive = new SevenZipArchiveProcessBackend(() => null, () => null, false, ".restore-marker");
+        var runtime = new RepresentationRuntime([new CoreArchiveRepresentationHandler(archive)]); // No Native plugin on this device.
+        async Task<IRepresentationEnvironment> EnvironmentForHistory(CancellationToken token)
+            => new RepresentationEnvironment((await device.LocalReplicaCatalogStore.LoadAsync(token)).Value!.Entries, [replica], [replica.ReplicaId]);
+        var copy = new HistoryOfflineCopyService(device, runtime, EnvironmentForHistory,
+            (rep, path, hash, ct) => HistoryManagedOfflineCache.VerifyNativeStorageAsync(recovered, rep, path, hash, ct));
+        var cache = new HistoryManagedOfflineCache(device, transport, () => recovered, f.ConfigId);
+        var plan = (await copy.PreviewAsync(f.Representation.VersionId, default))!;
+        Assert.HasCount(1, plan.Missing);
+        Assert.AreEqual(HistoryOfflineStatus.FilesPresent, await copy.PrepareAsync(plan, true, cache.DownloadAsync, default));
+        var entry = (await device.LocalReplicaCatalogStore.LoadAsync()).Value!.Entries.Single();
+        Assert.HasCount(2, entry.OfflineCache!.NativeObjects);
+        Assert.IsTrue(await HistoryManagedOfflineCache.VerifyNativeStorageAsync(recovered, f.Representation, entry.Locator.AbsolutePath, true, default));
+        var nativeNodes = (await recovered.Ledger.LoadAsync()).Artifacts;
+        Assert.IsEmpty(await NativeArtifactRetention.CollectRegisteredAsync(device, recovered, default));
+        await device.Offline.UnpinAsync(f.Representation.VersionId, default);
+        var planner = new HistoryRetentionPlanner(device, runtime, EnvironmentForHistory, new FileSystemHistoryLocalPayloadStore());
+        Task<HistoryRetentionPlan> Plan(CancellationToken token) => planner.PlanAsync(new(0, HistoryRetentionOperationRoots.Empty), token);
+        var remote = Path.Combine(f.Root, "remote");
+        var key = NativeArtifactStore.CloudObjectKey(nativeNodes.First(node => node.ArtifactId != f.ArtifactRoot));
+        var remoteObject = Path.Combine(remote, "_folderrewind", "artifact-objects", key);
+        File.Move(remoteObject, remoteObject + ".missing");
+        var kept = await cache.ReleaseUnprotectedAsync(Plan, transport.VerifyReplicaContentAsync, transport.VerifyObjectContentAsync, () => { }, default);
+        Assert.AreEqual(0, kept.Removed);
+        Assert.HasCount(2, (await recovered.Ledger.LoadAsync()).Artifacts);
+
+        // Neither verification nor materialization below can fetch remote objects.
+        Directory.Move(remote, remote + ".offline");
+        await using (var read = await recovered.OpenAsync(f.ArtifactRoot, default))
+            Assert.HasCount(2, read.Artifacts);
+        Directory.Move(remote + ".offline", remote);
+        File.Move(remoteObject + ".missing", remoteObject);
+        var released = await cache.ReleaseUnprotectedAsync(Plan, transport.VerifyReplicaContentAsync, transport.VerifyObjectContentAsync, () => { }, default);
+        Assert.AreEqual(1, released.Removed);
+        Assert.IsGreaterThan(0, released.Bytes);
+        Assert.IsEmpty((await recovered.Ledger.LoadAsync()).Artifacts);
+        Assert.HasCount(2, (await f.Store.Ledger.LoadAsync()).Artifacts);
     }
 
     [TestMethod]
@@ -250,10 +337,17 @@ public sealed class NativeCloudPayloadTests
             return job;
         }
         public HistoryReplicaSyncService Replicas(IHistoryReplicaTransport transport) => new(History, transport,
-            _ => Task.FromResult(Metadata(transport is not MemoryTransport { FailAt: "metadata" })), new NoRetirement());
-        public Task<HistoryCloudBackupResult> UploadAsync(HistoryCloudJob job, IHistoryReplicaTransport transport, CancellationToken token = default)
+            _ => Task.FromResult(Metadata(transport is not MemoryTransport { FailAt: "metadata" })));
+        public Task<HistoryCloudBackupResult> UploadAsync(HistoryCloudJob job, IHistoryReplicaTransport transport,
+            CancellationToken token = default, Action<int>? metadataSynced = null)
         {
-            var service = new HistoryCloudBackupService(History, transport, _ => Task.FromResult(Metadata(transport is not MemoryTransport { FailAt: "metadata" })));
+            var calls = 0;
+            var service = new HistoryCloudBackupService(History, transport, _ =>
+            {
+                var result = Metadata(transport is not MemoryTransport { FailAt: "metadata" });
+                if (result.Succeeded) metadataSynced?.Invoke(++calls);
+                return Task.FromResult(result);
+            });
             return service.UploadClosureAsync([Representation.RepresentationId], (_, _) => Task.FromResult<string?>(null), token,
                 _ => job.UploadIntents.Single().ReplicaId, async (manifest, ct) =>
                 {
@@ -278,8 +372,6 @@ public sealed class NativeCloudPayloadTests
             ZipFile.ExtractToDirectory(payload, target); return Task.CompletedTask;
         }
     }
-    private sealed class NoRetirement : IHistoryReplicaRetirementGuard
-    { public Task EnsureRetirementSafeAsync(StorageReplica replica, bool releaseVersion, CancellationToken token) => throw new AssertFailedException(); }
 
     private sealed class MemoryTransport : IHistoryReplicaTransport, INativeArtifactObjectTransport
     {
@@ -310,6 +402,5 @@ public sealed class NativeCloudPayloadTests
         { Manifests.TryAdd(manifest.ReplicaId, manifest); if (FailAt == "manifest") throw new IOException("injected manifest publication failure"); return Task.CompletedTask; }
         public Task<HistoryReplicaManifest?> ReadManifestAsync(ReplicaId id, CancellationToken token) => Task.FromResult(Manifests.GetValueOrDefault(id));
         public Task DownloadAsync(HistoryReplicaManifest manifest, string path, CancellationToken token) => File.WriteAllBytesAsync(path, Payloads[manifest.ReplicaId], token);
-        public Task DeletePhysicalAsync(HistoryReplicaManifest manifest, CancellationToken token) => throw new AssertFailedException();
     }
 }

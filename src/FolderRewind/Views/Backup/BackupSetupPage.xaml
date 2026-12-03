@@ -5,8 +5,8 @@
  xmlns:local="using:FolderRewind.Views"
  xmlns:controls="using:FolderRewind.Controls"
  xmlns:settings="using:CommunityToolkit.WinUI.Controls"
- xmlns:vm="using:FolderRewind.ViewModels" SizeChanged="OnPageSizeChanged">
- <Grid x:Name="ContentLayout" Margin="24" HorizontalAlignment="Left" RowSpacing="20">
+ xmlns:vm="using:FolderRewind.ViewModels">
+ <Grid Margin="24" RowSpacing="20" SizeChanged="OnContentSizeChanged">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel Spacing="8">
    <TextBlock Text="{x:Bind ViewModel.StageTitle, Mode=OneWay}" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -14,10 +14,21 @@
   </StackPanel>
   <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="0,0,12,0">
    <StackPanel Spacing="16" HorizontalAlignment="Stretch">
-    <controls:BackupScenarioPicker ScenarioChosen="OnScenarioChosen" Visibility="{x:Bind Show(ViewModel.IsChoosingScenario), Mode=OneWay}"/>
     <StackPanel Spacing="8" Visibility="{x:Bind Show(ViewModel.IsBatch), Mode=OneWay}">
      <ComboBox x:Uid="Setup_ProjectSelector" ItemsSource="{x:Bind ViewModel.ProjectNames, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedProjectIndex, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="SetupProjectSelector"/>
     </StackPanel>
+    <settings:SettingsCard x:Uid="FolderCopy_Mode" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"
+                           Visibility="{x:Bind Show(ViewModel.ShowStorageModePicker), Mode=OneWay}">
+     <StackPanel Spacing="8">
+      <ComboBox x:Uid="FolderCopy_ModePicker" SelectedIndex="{x:Bind ViewModel.StorageModeIndex, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"
+                HorizontalAlignment="Stretch" AutomationProperties.AutomationId="SetupStorageMode">
+       <ComboBoxItem x:Uid="FolderCopy_VersionMode" AutomationProperties.AutomationId="SetupVersionHistoryMode"/>
+       <ComboBoxItem x:Uid="FolderCopy_CopyMode" AutomationProperties.AutomationId="SetupFolderCopyMode"/>
+      </ComboBox>
+      <TextBlock Text="{x:Bind ViewModel.StorageModeDescription, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+     </StackPanel>
+    </settings:SettingsCard>
+    <controls:BackupScenarioPicker ScenarioChosen="OnScenarioChosen" Visibility="{x:Bind Show(ViewModel.IsChoosingScenario), Mode=OneWay}"/>
     <StackPanel Spacing="12" Visibility="{x:Bind Show(ViewModel.IsFolderContent), Mode=OneWay}">
      <TextBlock x:Uid="Setup_ContentHelp" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
      <Button IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_AddFolder" Click="OnAddFolder" Visibility="{x:Bind Show(ViewModel.IsManualContent), Mode=OneWay}" AutomationProperties.AutomationId="SetupAddFolder"/>
@@ -44,6 +55,22 @@
        <Button Grid.Column="1" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_BrowseDestination" Click="OnDestination" AutomationProperties.AutomationId="SetupBrowseDestination"/>
       </Grid>
      </settings:SettingsCard>
+     <settings:SettingsCard x:Uid="FolderCopy_Targets" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"
+                            Visibility="{x:Bind Show(ViewModel.ShowCopySlots), Mode=OneWay}">
+      <ItemsControl ItemsSource="{x:Bind ViewModel.CopySlots, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"
+                    AutomationProperties.AutomationId="SetupCopySlots">
+       <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:SetupCopySlotRow">
+         <StackPanel Spacing="4" Margin="0,0,0,12">
+          <TextBlock Text="{x:Bind SourcePath, Mode=OneTime}" TextWrapping="Wrap"/>
+          <TextBox x:Uid="FolderCopy_SlotName" Text="{x:Bind SlotName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="SetupCopySlotName"/>
+          <TextBlock Text="{x:Bind TargetPath, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     AutomationProperties.AutomationId="SetupCopyTargetPath"/>
+         </StackPanel>
+        </DataTemplate>
+       </ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_KindCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
       <ComboBox ItemsSource="{x:Bind ViewModel.KindNames, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedKindIndex, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="SetupKind"/>
      </settings:SettingsCard>
@@ -60,9 +87,20 @@
       </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
      </settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_NameCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.Name, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
-     <settings:SettingsCard x:Uid="Setup_LocationCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.Destination, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
+     <settings:SettingsCard x:Uid="FolderCopy_Mode" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock Text="{x:Bind ViewModel.StorageModeDisplay, Mode=OneWay}"/></settings:SettingsCard>
+     <settings:SettingsCard x:Uid="Setup_ActualBackupRootCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Visibility="{x:Bind Show(ViewModel.ShowVersionReview), Mode=OneWay}"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.PlannedDestination, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
+     <settings:SettingsCard x:Uid="FolderCopy_Targets" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Visibility="{x:Bind Show(ViewModel.ShowCopyReview), Mode=OneWay}">
+      <StackPanel Spacing="8">
+       <TextBlock x:Uid="FolderCopy_RetainsDeletedText" TextWrapping="Wrap"/>
+       <ItemsControl ItemsSource="{x:Bind ViewModel.CopySlots, Mode=OneWay}" AutomationProperties.AutomationId="SetupCopyReviewTargets">
+        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:SetupCopySlotRow">
+         <StackPanel Spacing="4" Margin="0,0,0,8"><TextBlock Text="{x:Bind SourcePath, Mode=OneTime}" TextWrapping="Wrap"/><TextBlock Text="{x:Bind TargetPath, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
+        </DataTemplate></ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </StackPanel>
+     </settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_KindCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"><TextBlock HorizontalAlignment="Left" Text="{x:Bind ViewModel.KindDisplay, Mode=OneWay}" TextWrapping="Wrap"/></settings:SettingsCard>
-     <settings:SettingsCard x:Uid="Setup_EncryptionCard"><TextBlock Text="{x:Bind ViewModel.EncryptionDisplay, Mode=OneWay}"/></settings:SettingsCard>
+     <settings:SettingsCard x:Uid="Setup_EncryptionCard" Visibility="{x:Bind Show(ViewModel.ShowVersionReview), Mode=OneWay}"><TextBlock Text="{x:Bind ViewModel.EncryptionDisplay, Mode=OneWay}"/></settings:SettingsCard>
     </StackPanel>
     <InfoBar Message="{x:Bind ViewModel.Message, Mode=OneWay}" IsOpen="{x:Bind ViewModel.HasMessage, Mode=OneWay}" IsClosable="False" Severity="{x:Bind Severity(ViewModel.MessageSeverity), Mode=OneWay}" AutomationProperties.AutomationId="SetupStatus" AutomationProperties.LiveSetting="Polite"/>
     <StackPanel Spacing="16" Visibility="{x:Bind Show(ViewModel.IsResult), Mode=OneWay}">
@@ -78,7 +116,7 @@
          <TextBlock Text="{x:Bind Warning, Mode=OneTime}" TextWrapping="Wrap"/>
          <Button x:Uid="Setup_ViewDetails" Click="OnResultDetails" Tag="{x:Bind Details, Mode=OneTime}" Visibility="{x:Bind local:BackupSetupPage.ShowResultDetails(HasDetails), Mode=OneTime}" AutomationProperties.AutomationId="SetupResultDetails"/>
         </StackPanel>
-        <TextBlock Grid.Column="1" Text="{x:Bind Status, Mode=OneTime}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="180"/>
+        <TextBlock Grid.Column="1" Text="{x:Bind Status, Mode=OneTime}" Visibility="{x:Bind Status, Mode=OneTime, Converter={StaticResource StringNullOrEmptyToVisConverter}}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="180"/>
        </Grid>
       </DataTemplate></ItemsControl.ItemTemplate>
      </ItemsControl>
@@ -87,7 +125,12 @@
       <Button Margin="0,0,8,8" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_BackupNow" Click="OnRetry" Style="{StaticResource AccentButtonStyle}" Visibility="{x:Bind Show(ViewModel.CanStartBackup), Mode=OneWay}" AutomationProperties.AutomationId="SetupBackupNow"/>
       <Button Margin="0,0,8,8" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_ViewProject" Click="OnProject" AutomationProperties.AutomationId="SetupViewProject"/>
       <Button Margin="0,0,8,8" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_ViewVersions" Click="OnVersions" Visibility="{x:Bind Show(ViewModel.HasVersions), Mode=OneWay}" AutomationProperties.AutomationId="SetupViewVersions"/>
+      <Button Margin="0,0,8,8" x:Uid="FolderCopy_ViewTasks" Click="OnViewCopyTasks" Visibility="{x:Bind Show(ViewModel.HasCopyRun), Mode=OneWay}" AutomationProperties.AutomationId="SetupViewCopyTasks"/>
       <Button Margin="0,0,8,8" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" x:Uid="Setup_Retry" Click="OnRetry" Visibility="{x:Bind Show(ViewModel.CanRetry), Mode=OneWay}" AutomationProperties.AutomationId="SetupRetry"/>
+     </StackPanel>
+     <StackPanel Spacing="8" Visibility="{x:Bind Show(ViewModel.ShowMinecraftGameBackup), Mode=OneWay}">
+      <Button Content="{x:Bind GameBackup.ResultActionText, Mode=OneWay}" IsEnabled="{x:Bind CanOpenGameBackup(ViewModel.CanEdit, GameBackup.CanConfigure), Mode=OneWay}" Click="OnGameBackup" AutomationProperties.AutomationId="SetupMinecraftGameBackup"/>
+      <InfoBar IsOpen="{x:Bind GameBackup.HasMessage, Mode=OneWay}" Message="{x:Bind GameBackup.Message, Mode=OneWay}" Severity="{x:Bind GameBackup.Severity, Mode=OneWay}" IsClosable="False" AutomationProperties.AutomationId="SetupMinecraftGameBackupStatus" AutomationProperties.LiveSetting="Polite"/>
      </StackPanel>
     </StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind Show(ViewModel.ShowDraftActions), Mode=OneWay}">

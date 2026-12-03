@@ -70,12 +70,12 @@ internal static class UiUxRoundTwoAcceptance
         await Check("Consumed setup draft disappears and failed creation retains its draft", async () =>
         {
             await BackupSetupSessionStore.SaveAsync(new() { Name = "Consumed draft", DestinationPath = Path.Combine(root, "draft-backups"), SourcePaths = [source] });
-            var vm = new BackupSetupViewModel(); vm.Initialize(null); vm.Resume(); vm.Next(); vm.Next();
+            var vm = new BackupSetupViewModel(); vm.Initialize(null); vm.Resume(); await vm.NextAsync(); await vm.NextAsync();
             await vm.SubmitAsync(false, () => Task.FromResult<string?>(null));
             Require(vm.CreatedConfigId is not null && !BackupSetupSessionStore.HasDraft, "Consumed draft remains after commit.");
             Require(ConfigService.CurrentConfig.BackupConfigs.Count == 2, "Project was not created.");
             await BackupSetupSessionStore.SaveAsync(new() { Name = "Failed creation", DestinationPath = source, SourcePaths = [source] });
-            var failed = new BackupSetupViewModel(); failed.Initialize(null); failed.Resume(); failed.Next(); failed.Next();
+            var failed = new BackupSetupViewModel(); failed.Initialize(null); failed.Resume(); await failed.NextAsync(); await failed.NextAsync();
             await failed.SubmitAsync(false, () => Task.FromResult<string?>(null));
             Require(failed.CreatedConfigId is null && BackupSetupSessionStore.HasDraft, "Failed creation lost its draft.");
             BackupSetupSessionStore.Discard();
@@ -110,6 +110,10 @@ internal static class UiUxRoundTwoAcceptance
             project = ConfigService.CurrentConfig.BackupConfigs.First(c => c.Id == project.Id);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(project);
             var version = (await runtime.Query.GetAllVersionsAsync(default)).OrderByDescending(v => v.CreatedAtUtc).First();
+            // The fixture has an empty remote. Simulate the explicit initialization confirmation.
+            var initialTarget = CloudSyncService.RequirePublicationTarget(project);
+            if (await CloudSyncService.NeedsPublicationInitializationAsync(initialTarget, default))
+                await CloudSyncService.PreparePublicationTargetAsync(initialTarget, true, default);
             var upload = await CloudSyncService.UploadVersionClosureAsync(project, version.VersionId);
             Require(upload.Complete, "Production upload failed.");
             var completed = runtime.CloudJobs.Read().Jobs.Single(j => j.Phase == CloudJobPhase.Succeeded);

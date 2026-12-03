@@ -32,10 +32,14 @@ public sealed class OwnedRcloneConnection(string configPath, string remoteRoot) 
         if (_committed || Interlocked.Exchange(ref _disposed, 1) != 0) return;
         // OAuth 可能已经轮换；取消向导也不能删除受管目录中的唯一新令牌。
         if (RcloneExecutionContext.HasActiveCredential(ConfigPath) || RcloneCredentialRefresh.MustPreserveOwnedCredentials(ConfigPath)) return;
+        var directory = Path.GetDirectoryName(Path.GetFullPath(ConfigPath))!;
+        var parent = Path.GetDirectoryName(directory)!;
+        using var paths = Plugin.Runtime.IO.DirectoryPathLease.BindExistingAncestor(parent);
+        RcloneCredentialRefresh.RejectReparsePoints(ConfigPath, parent);
         File.Delete(ConfigPath);
         File.Delete(ConfigPath + ".folderrewind.lock");
         File.Delete(ConfigPath + RcloneCredentialStore.OriginSuffix);
-        Directory.Delete(Path.GetDirectoryName(ConfigPath)!);
+        Directory.Delete(directory);
     }
     // Evidence enumeration can touch many legacy entries; UI callers release off the dispatcher.
     public ValueTask DisposeAsync() => _committed ? ValueTask.CompletedTask : new(Task.Run(Dispose));
@@ -51,9 +55,6 @@ public static class RcloneConnectionService
             throw new ArgumentException(I18n.GetString("CloudSetup_InvalidUrl"));
         return uri;
     }
-
-    public static IReadOnlyList<RcloneRemoteOption> ListRemotes(string configPath)
-        => InspectRemotes(configPath).Remotes;
 
     public static RcloneRemoteCatalog InspectRemotes(string configPath)
     {
@@ -88,6 +89,8 @@ public static class RcloneConnectionService
     {
         if (!Path.IsPathFullyQualified(executable) || !File.Exists(executable))
             throw RcloneConnectionDiagnostics.Failure("cloud.tool-unavailable", "CloudFailure_Tool");
+        if (!Path.IsPathFullyQualified(credentialsRoot)) throw new ArgumentException("Credentials directory must be absolute.", nameof(credentialsRoot));
+        using var rootLease = await Task.Run(() => Plugin.Runtime.IO.DirectoryPathLease.BindExistingAncestor(credentialsRoot), token).ConfigureAwait(false);
         var endpoint = ValidateWebDavUrl(url, allowInsecure);
         if (user.IndexOfAny(['\r', '\n', '\0']) >= 0 || password.IndexOfAny(['\r', '\n', '\0']) >= 0)
             throw new ArgumentException(I18n.GetString("CloudSetup_InvalidCredential"));
@@ -98,7 +101,6 @@ public static class RcloneConnectionService
         var output = await RunAsync(start, TimeSpan.FromSeconds(15), token, password + "\n").ConfigureAwait(false);
         var obscured = output.TrimEnd('\r', '\n');
         if (obscured.IndexOfAny(['\r', '\n', '\0']) >= 0 || obscured.Length == 0) throw new IOException(I18n.GetString("CloudSetup_ObscureFailed"));
-        if (!Path.IsPathFullyQualified(credentialsRoot)) throw new ArgumentException("Credentials directory must be absolute.", nameof(credentialsRoot));
         var directory = Path.Combine(Path.GetFullPath(credentialsRoot), "connection-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.GetDirectoryName(directory)!);
         RcloneExecutionContext.CreatePrivateDirectory(directory);
@@ -179,18 +181,27 @@ public static class RcloneConnectionService
         return new(verified, canceled, diagnostic, retained) { Failure = failure };
     }
 
-    internal static async Task<string> RunAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, string? stdin = null)
+    internal static async Task<string> RunAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, string? stdin = null,
+        Action<long, long>? progress = null)
     {
+        if (progress is not null)
+        {
+            start.ArgumentList.Add("--use-json-log");
+            start.ArgumentList.Add("--stats=1s");
+            start.ArgumentList.Add("--stats-one-line");
+            start.ArgumentList.Add("--stats-log-level=NOTICE");
+        }
         start.StandardOutputEncoding = Encoding.UTF8;
         start.StandardErrorEncoding = Encoding.UTF8;
         if (start.RedirectStandardInput) start.StandardInputEncoding = new UTF8Encoding(false);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token); budget.CancelAfter(timeout);
+        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
         await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, budget.Token).ConfigureAwait(false);
         using var process = new Process { StartInfo = start };
         if (credentials is not null) await credentials.StartingAsync(budget.Token).ConfigureAwait(false);
         if (!process.Start()) throw new IOException(I18n.GetString("CloudSync_Error_StartFailed"));
         var output = ReadBoundedAsync(process.StandardOutput, process, budget.Token);
-        var error = ReadBoundedAsync(process.StandardError, process, budget.Token);
+        var error = ReadBoundedAsync(process.StandardError, process, budget.Token, progress);
         try
         {
             if (credentials is not null) await credentials.StartedAsync(process, budget.Token).ConfigureAwait(false);
@@ -203,6 +214,7 @@ public static class RcloneConnectionService
         finally
         {
             var interrupted = !process.HasExited;
+            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, budget.IsCancellationRequested, interrupted);
             if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
             try { await Task.WhenAll(output, error).ConfigureAwait(false); } catch { }
             if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
@@ -211,6 +223,7 @@ public static class RcloneConnectionService
     internal static async Task<byte[]> RunBytesAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, int maximumBytes)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token); budget.CancelAfter(timeout);
+        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
         token.ThrowIfCancellationRequested();
         await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, budget.Token).ConfigureAwait(false);
         using var process = new Process { StartInfo = start };
@@ -234,6 +247,7 @@ public static class RcloneConnectionService
         finally
         {
             var interrupted = !process.HasExited;
+            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, budget.IsCancellationRequested, interrupted);
             if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
             try { await error.ConfigureAwait(false); } catch { }
             if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
@@ -243,7 +257,23 @@ public static class RcloneConnectionService
         string path, long expectedLength, FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget transferBudget)
     {
         using var space = FolderRewind.Plugin.Runtime.Artifacts.ArtifactSpaceBudget.Shared.Reserve(new FolderRewind.Plugin.Runtime.Artifacts.ArtifactSpaceRequest(path, expectedLength));
+        await RunToReservedFileAsync(start, timeout, token, path, expectedLength, transferBudget).ConfigureAwait(false);
+    }
+    // The caller holds the destination's complete space reservation until this operation finishes.
+    internal static Task RunToReservedFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
+        string path, long expectedLength, FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget transferBudget)
+    {
+        bool reachedEnd = false;
+        return RunToNewFileAsync(start, timeout, token, path,
+            (input, output, ct) => transferBudget.CopyAsync(input, output, expectedLength, ct, () => reachedEnd = true),
+            () => reachedEnd);
+    }
+
+    internal static async Task RunToNewFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
+        string path, Func<Stream, Stream, CancellationToken, Task> copy, Func<bool>? readCompleted = null)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(timeout);
+        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
         await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, deadline.Token).ConfigureAwait(false);
         using var process = new Process { StartInfo = start };
         if (credentials is not null) await credentials.StartingAsync(deadline.Token).ConfigureAwait(false);
@@ -257,25 +287,38 @@ public static class RcloneConnectionService
             await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
                 created = true;
-                await transferBudget.CopyAsync(process.StandardOutput.BaseStream, output, expectedLength, deadline.Token).ConfigureAwait(false);
+                try { await copy(process.StandardOutput.BaseStream, output, deadline.Token).ConfigureAwait(false); }
+                catch (InvalidDataException) when (readCompleted?.Invoke() == true)
+                {
+                    // A provider failure can close stdout without bytes. Prefer its access error over the short read.
+                    await RequireSuccessAsync().ConfigureAwait(false);
+                    throw;
+                }
             }
-            await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
-            var failure = await error.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, RcloneConnectionDiagnostics.ProcessMessage(start, failure));
+            await RequireSuccessAsync().ConfigureAwait(false);
             completed = true;
         }
         finally
         {
             var interrupted = !process.HasExited;
+            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, deadline.IsCancellationRequested, interrupted);
             if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
             try { await error.ConfigureAwait(false); } catch { }
             if (!completed && created && File.Exists(path)) File.Delete(path);
             if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
         }
+
+        async Task RequireSuccessAsync()
+        {
+            await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+            var failure = await error.ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, RcloneConnectionDiagnostics.ProcessMessage(start, failure));
+        }
     }
     internal static async Task RunLinesAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, Action<string> onLine)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token); budget.CancelAfter(timeout);
+        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
         await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, budget.Token).ConfigureAwait(false);
         using var process = new Process { StartInfo = start };
         if (credentials is not null) await credentials.StartingAsync(budget.Token).ConfigureAwait(false);
@@ -307,23 +350,78 @@ public static class RcloneConnectionService
         finally
         {
             var interrupted = !process.HasExited;
+            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, budget.IsCancellationRequested, interrupted);
             if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
             try { await error.ConfigureAwait(false); } catch { }
             if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
         }
     }
-    private static async Task<string> ReadBoundedAsync(StreamReader reader, Process process, CancellationToken token)
+    private static async Task<string> ReadBoundedAsync(StreamReader reader, Process process, CancellationToken token, Action<long, long>? progress = null)
     {
-        var output = new StringBuilder(); var buffer = new char[4096]; int count;
+        var output = new StringBuilder();
+        var line = progress is null ? null : new StringBuilder();
+        var buffer = new char[4096];
+        int count;
         while ((count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
         {
-            if (output.Length + count > 256 * 1024)
+            if (line is null)
             {
-                try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-                throw new IOException(I18n.GetString("CloudSetup_OutputTruncated"));
+                Append(output, buffer.AsSpan(0, count));
+                continue;
             }
-            output.Append(buffer, 0, count);
+            for (var offset = 0; offset < count;)
+            {
+                var end = Array.IndexOf(buffer, '\n', offset, count - offset);
+                Append(line, buffer.AsSpan(offset, (end < 0 ? count : end) - offset));
+                if (end < 0) break;
+                FlushLine();
+                offset = end + 1;
+            }
         }
+        if (line?.Length > 0) FlushLine();
         return output.ToString();
+
+        void Append(StringBuilder target, ReadOnlySpan<char> value)
+        {
+            if (target.Length + value.Length <= 256 * 1024) { target.Append(value); return; }
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw new IOException(I18n.GetString("CloudSetup_OutputTruncated"));
+        }
+
+        void FlushLine()
+        {
+            var message = TransferLogMessage(line!.ToString(), progress!);
+            line.Clear();
+            if (!string.IsNullOrEmpty(message)) { Append(output, message); Append(output, "\n"); }
+        }
+    }
+
+    private static string? TransferLogMessage(string line, Action<long, long> progress)
+    {
+        try
+        {
+            using var entry = JsonDocument.Parse(line);
+            var root = entry.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return line;
+            if (root.TryGetProperty("stats", out var stats) && stats.ValueKind == JsonValueKind.Object)
+            {
+                if (TryReadCount(stats, "bytes", out var bytes) && TryReadCount(stats, "totalBytes", out var total) && total > 0)
+                    progress(bytes, total);
+                else if (TryReadCount(stats, "transfers", out var files) && TryReadCount(stats, "totalTransfers", out var totalFiles))
+                    progress(files, totalFiles);
+                return null;
+            }
+            if (root.TryGetProperty("msg", out var msg) && msg.ValueKind == JsonValueKind.String)
+                return root.TryGetProperty("object", out var file) && file.ValueKind == JsonValueKind.String
+                    ? file.GetString() + ": " + msg.GetString() : msg.GetString();
+        }
+        catch (JsonException) { /* Startup errors can be plain text. */ }
+        return line;
+    }
+
+    private static bool TryReadCount(JsonElement stats, string key, out long count)
+    {
+        count = 0;
+        return stats.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out count);
     }
 }

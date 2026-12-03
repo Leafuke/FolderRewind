@@ -60,6 +60,7 @@ public sealed record RepresentationAssessment
     public ImmutableArray<RepresentationEvidence> Evidence { get; }
     public ImmutableArray<string> Diagnostics { get; }
     public string? SelectedLocalPath { get; }
+    internal string? VerifiedNativeRootPath { get; init; }
 }
 
 public sealed record VersionAssessment(

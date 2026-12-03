@@ -1,4 +1,5 @@
 ﻿using FolderRewind.Models;
+using FolderRewind.Plugin.Runtime.IO;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Operations;
 using System;
@@ -16,7 +17,8 @@ internal sealed class PluginV3SpatialPreview
     private readonly HashSet<Task> _calls = [];
     private bool _closed;
     private Task? _closeTask;
-    private readonly ConfigSnapshot _origin;
+    private readonly ConfigSnapshot? _origin;
+    private readonly DirectoryPathLease? _standaloneRoot;
     private readonly FolderSnapshot _originFolder;
     public SpatialPreviewSource Source { get; }
     public string CameraIdentity { get; }
@@ -28,6 +30,18 @@ internal sealed class PluginV3SpatialPreview
         _originFolder = origin.Folders.Single(f => f.FolderId == source.Folder.FolderId);
         CameraIdentity = _originFolder.Path + (versionIdentity is null ? "" : "|history:" + versionIdentity);
     }
+    private PluginV3SpatialPreview(SpatialPreviewSource source, DirectoryPathLease root)
+    {
+        Source = source;
+        _originFolder = source.Folder;
+        _standaloneRoot = root;
+        CameraIdentity = root.PhysicalPath;
+    }
+
+    internal static PluginV3SpatialPreview OpenStandalone(ConfigKindRef kind, Guid id, DirectoryPathLease root, string name, SpatialFixedInput? fixedInput = null, string? world = ".")
+        => new(new(null, new(id, root.PhysicalPath, name, new Dictionary<StateOwnerId, ProviderStateSnapshot>()), Guid.NewGuid())
+            { StandaloneKind = kind, FixedInput = fixedInput, WorldId = world, CacheBudgetBytes = 64L * 1024 * 1024 }, root);
+
     public static PluginV3SpatialPreview Open(string configId, Guid folderId)
     {
         var config = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == configId);
@@ -62,7 +76,7 @@ internal sealed class PluginV3SpatialPreview
         using var lease = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialPreviewCapability>(new(kind.OwnerId.Value), c => c.Kind == kind);
         return lease is not null;
     }
-    public bool IsCurrent() => IsCurrent(_origin, _originFolder.FolderId);
+    public bool IsCurrent() => _origin is null ? !_closed : IsCurrent(_origin, _originFolder.FolderId);
     internal static bool CanUseWorkspace(BackupConfig config, SpatialWorkspaceMode mode)
     {
         var kind = PluginV3ModelMapper.ToKind(config); var owner = new PluginId(kind.OwnerId.Value);
@@ -78,16 +92,18 @@ internal sealed class PluginV3SpatialPreview
         => RunAsync((d, ct) => d.DescribeAsync(Source, ct), token);
     public Task<SpatialPreviewTile> RenderAsync(SpatialPreviewTileRequest request, CancellationToken token)
         => RunAsync((d, ct) => d.RenderAsync(request, ct), token);
+    public Task UpdateDemandAsync(SpatialPreviewDemand demand)
+        => RunAsync(async (d, ct) => { await d.UpdateDemandAsync(demand, ct); return true; }, CancellationToken.None, cleanup: demand.Tiles.Count == 0);
     public Task<SpatialPreviewPoint> InspectAsync(SpatialPreviewPointRequest request, CancellationToken token)
         => RunAsync((d, ct) => d.InspectAsync(request, ct), token);
     public Task<SpatialPreviewNavigation> GetNavigationTargetsAsync(CancellationToken token)
         => RunAsync((d, ct) => d.GetNavigationTargetsAsync(Source, ct), token);
-    private Task<T> RunAsync<T>(Func<SpatialPreviewDispatcher, CancellationToken, ValueTask<T>> action, CancellationToken token)
+    private Task<T> RunAsync<T>(Func<SpatialPreviewDispatcher, CancellationToken, ValueTask<T>> action, CancellationToken token, bool cleanup = false)
     {
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_closed, this);
-            if (!IsCurrent()) throw new InvalidOperationException(I18n.GetString("Preview_SourceChanged"));
+            if (!cleanup && !IsCurrent()) throw new InvalidOperationException(I18n.GetString("Preview_SourceChanged"));
             var task = Task.Run(async () =>
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
@@ -115,7 +131,7 @@ internal sealed class PluginV3SpatialPreview
         try { await Task.WhenAll(calls).ConfigureAwait(false); } catch { /* Original callers observe errors. */ }
         using var scope = NativeHostMutationContext.EnterCoordinatorCallback();
         try { await new SpatialPreviewDispatcher(PluginV3RuntimeService.Runtime).CloseAsync(Source).ConfigureAwait(false); }
-        finally { _lifetime.Dispose(); }
+        finally { _standaloneRoot?.Dispose(); _lifetime.Dispose(); }
     }
     public static string Localize(LocalizedText value) => I18n.PickBest(value.Translations, value.Default) ?? value.Default;
 }

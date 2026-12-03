@@ -74,9 +74,7 @@ public sealed partial class HistoryMigrationBundleService
             }
             var journal = new HistoryMigrationPayloadJournal(1, session, id, root, migration, [.. missing.Select(f => f.RelativePath)]);
             token.ThrowIfCancellationRequested();
-            ObservePayload("MigrationPrepared:before");
             AtomicFileService.Write(journalPath, stream => JsonSerializer.Serialize(stream, journal, JsonOptions));
-            ObservePayload("MigrationPrepared:after");
             decided = true; PayloadCheckpoint?.Invoke("prepared");
             await RecoverPayloadJournalAsync(journalPath, id, root, CancellationToken.None).ConfigureAwait(false);
         }
@@ -94,6 +92,25 @@ public sealed partial class HistoryMigrationBundleService
                 ?? throw new InvalidDataException("Migration payload journal is empty.");
             if (Path.GetFullPath(header.BackupRoot).Equals(Path.GetFullPath(backupRoot), StringComparison.OrdinalIgnoreCase))
                 await RecoverPayloadJournalAsync(path, id, Path.GetFullPath(backupRoot), token).ConfigureAwait(false);
+        }
+    }
+
+    internal static IEnumerable<HistoryReplicaRecoveryHint> ReadInstalledArchiveEvidence(HistoryRuntime runtime, string root)
+    {
+        var directory = Path.Combine(runtime.Repository.Paths.LocalStateRoot, "migration-payloads");
+        if (!Directory.Exists(directory)) yield break;
+        foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            var journal = JsonSerializer.Deserialize<HistoryMigrationPayloadJournal>(ArtifactMetadataFile.ReadBytes(path, 128 * 1024 * 1024), JsonOptions)
+                ?? throw new InvalidDataException("Migration payload journal is empty.");
+            if (!journal.Installed || journal.FormatVersion != 1 || journal.ConfigId != runtime.ConfigId
+                || !Guid.TryParseExact(journal.TransferId, "N", out _) || Path.GetFileNameWithoutExtension(path) != journal.TransferId
+                || !Path.TrimEndingDirectorySeparator(Path.GetFullPath(journal.BackupRoot)).Equals(Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var hint in journal.Migration.Replicas)
+                if (IsPortablePath(hint.RelativePath) && journal.Migration.PayloadFiles.Any(file =>
+                    file.RelativePath == hint.RelativePath && file.Size == hint.Size && file.StorageSha256 == hint.StorageSha256))
+                    yield return hint;
         }
     }
 
@@ -116,9 +133,7 @@ public sealed partial class HistoryMigrationBundleService
             await VerifyPayloadAsync(root, staged, file, token).ConfigureAwait(false);
             EnsureDirectory(root, Path.GetDirectoryName(destination)!);
             HistoryReplicaRecoveryService.RequireRegularPath(root, Path.GetDirectoryName(destination)!);
-            ObservePayload("MigrationPayload:before");
             File.Move(staged, destination, false); PayloadCheckpoint?.Invoke("payload-installed");
-            ObservePayload("MigrationPayload:after");
         }
         foreach (var directory in journal.Migration.PayloadDirectories.IsDefault ? [] : journal.Migration.PayloadDirectories)
         {
@@ -136,13 +151,6 @@ public sealed partial class HistoryMigrationBundleService
         }
         AtomicFileService.Write(journalPath, stream => JsonSerializer.Serialize(stream, journal with { Installed = true }, JsonOptions));
         CleanupPayloadStaging(root, staging);
-    }
-
-    private static void ObservePayload(string point)
-    {
-#if NATIVE_ARTIFACT_ACCEPTANCE
-        FolderRewind.Services.Development.NativeArtifactAcceptance.Observe(point);
-#endif
     }
     private static async Task VerifyPayloadAsync(string root, string path, HistoryTransferPayloadFile expected, CancellationToken token)
     {

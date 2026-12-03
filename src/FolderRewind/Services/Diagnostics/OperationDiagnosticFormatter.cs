@@ -57,6 +57,25 @@ internal static class OperationDiagnosticFormatter
     {
         var key = diagnostic.Code switch
         {
+            "minerewind.world_identity_unresolved" or "minerewind.world_identity_changed" => "OperationDiagnostic_WorldIdentityUnresolved",
+            "plugin.stopped_source_protection_unavailable" => "OperationDiagnostic_StoppedSourceProtectionUnavailable",
+            "plugin.stopped_source_binding_changed" => "OperationDiagnostic_StoppedSourceBindingChanged",
+            "plugin.stopped_source_in_use" => "OperationDiagnostic_StoppedSourceInUse",
+            "plugin.stopped_source_protection_unknown" => "OperationDiagnostic_StoppedSourceProtectionUnknown",
+            "minerewind.stopped_source_layout_unsupported" => "OperationDiagnostic_StoppedWorldLayoutUnsupported",
+            "minerewind.stopped_source_scope_incomplete" => "OperationDiagnostic_StoppedWorldScopeIncomplete",
+            "minerewind.stopped_source_environment_unknown" => "OperationDiagnostic_StoppedWorldEnvironmentUnknown",
+            "minerewind.stopped_source_environment_mismatch" => "OperationDiagnostic_StoppedWorldEnvironmentMismatch",
+            "restore.coordination_changed" => "OperationDiagnostic_RestoreCoordinationChanged",
+            "minerewind.playerdata_world_unresolved" => "OperationDiagnostic_PlayerWorldUnresolved",
+            "minerewind.scope_world_unresolved" => "OperationDiagnostic_ScopeWorldUnresolved",
+            "backup.minecraft_region_selection_unavailable" => "MinecraftRegionBackup_SelectionUnavailable",
+            "minerewind.coordination_needs_reset" => "OperationDiagnostic_CoordinationNeedsReset",
+            "minerewind.coordination_busy" or "minerewind.consistency_multiple_active_worlds" => "OperationDiagnostic_CoordinationBusy",
+            "minerewind.coordination_window_expired" => "OperationDiagnostic_CoordinationWindowExpired",
+            "minerewind.coordination_disconnected" => "OperationDiagnostic_CoordinationDisconnected",
+            "backup.coordination_cleanup_failed" => "OperationDiagnostic_CoordinationCleanupFailed",
+            "minerewind.primary_metadata_missing" => "OperationDiagnostic_PrimaryMetadataMissing",
             "minerewind.world_lock_probe_failed" => "OperationDiagnostic_WorldLockProbeFailed",
             "minerewind.restore_knotlink_unavailable" => "OperationDiagnostic_RestoreKnotLinkUnavailable",
             "minerewind.restore_handshake_unavailable" => "OperationDiagnostic_RestoreHandshakeUnavailable",
@@ -65,6 +84,7 @@ internal static class OperationDiagnosticFormatter
             "minerewind.restore_multiple_active_worlds" => "OperationDiagnostic_RestoreMultipleWorlds",
             "minerewind.restore_coordination_failed" => "OperationDiagnostic_RestoreCoordinationFailed",
             "minerewind.restore_rejoin_failed" => "OperationDiagnostic_RestoreRejoinFailed",
+            "minerewind.full.semantic_coverage_limited" or "minerewind.incremental.semantic_coverage_limited" => "OperationDiagnostic_SemanticCoverageLimited",
             "minerewind.consistency_raw_source" => "OperationDiagnostic_ConsistencyRawSource",
             "minerewind.consistency_handshake_unavailable" => "OperationDiagnostic_ConsistencyHandshakeUnavailable",
             "minerewind.consistency_save_timeout" => "OperationDiagnostic_ConsistencySaveTimeout",
@@ -74,6 +94,12 @@ internal static class OperationDiagnosticFormatter
             "plugin.backup_raw_fallback_requires_complete_full" => "OperationDiagnostic_RawFallbackBlocked",
             "plugin.backup_consistency_fallback" => "OperationDiagnostic_ConsistencyFallback",
             "plugin.backup_consistency_cleanup_failed" => "OperationDiagnostic_ConsistencyCleanupFailed",
+            "capture.source_size_drift" => "OperationDiagnostic_CaptureSizeDrift",
+            "capture.source_changed" => "OperationDiagnostic_CaptureSourceChanged",
+            "capture.archive_state_mismatch" => "BackupService_HistoryCaptureVerificationFailed",
+            "capture.region_invalid" => "OperationDiagnostic_CaptureRegionInvalid",
+            "capture.region_unconfirmed" => "OperationDiagnostic_CaptureRegionUnconfirmed",
+            "capture.region_validation_unavailable" => "OperationDiagnostic_CaptureRegionValidationUnavailable",
             "backup.file_too_small" => "OperationDiagnostic_BackupFileTooSmall",
             "backup.history_recovery_required" => "OperationDiagnostic_BackupHistoryRecovery",
             "backup.post_commit_finalization_failed" => "OperationDiagnostic_BackupFinalizationFailed",
@@ -95,8 +121,18 @@ internal static class OperationDiagnosticFormatter
     {
         static string Escape(string value) => value.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n");
         return $"code={Escape(diagnostic.Code)}; severity={diagnostic.Severity}; owner={Escape(diagnostic.Owner)}; capability={Escape(diagnostic.Capability)}; "
-            + string.Join("; ", diagnostic.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => Escape(pair.Key) + "=" + Escape(pair.Value)));
+            + string.Join("; ", diagnostic.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => Escape(pair.Key) + "=" + Escape(SafeArgument(pair.Key, pair.Value))));
     }
+
+    private static string SafeArgument(string key, string value)
+        => key.ToLowerInvariant() switch
+        {
+            "source" or "stage" or "reason" or "exceptiontype" or "hresult" or "code" or "outcome"
+                or "operationid" or "runid" or "sourceid" or "configid" or "transactionid" or "count"
+                => DiagnosticPrivacy.Text(value),
+            _ => "[REDACTED]"
+        };
 
     internal static string Details(IEnumerable<PluginDiagnostic> diagnostics)
         => string.Join(Environment.NewLine + Environment.NewLine, Snapshot(diagnostics).Select(item => Describe(item) + Environment.NewLine + Technical(item)));
@@ -104,8 +140,10 @@ internal static class OperationDiagnosticFormatter
     internal static string TaskDetails(BackupTask task)
     {
         var sections = new List<string>();
-        void Add(string key, string text) { if (!string.IsNullOrWhiteSpace(text)) sections.Add(I18n.GetString(key) + Environment.NewLine + text); }
-        Add("BackupTasks_DetailsErrors", task.ErrorDiagnostics.Count > 0 ? Details(task.ErrorDiagnostics) : task.ErrorMessage);
+        void Add(string key, string text) { if (!string.IsNullOrWhiteSpace(text)) sections.Add(I18n.GetString(key) + Environment.NewLine + DiagnosticPrivacy.Text(text)); }
+        if (task.SourceVersionNotCreated) sections.Add(I18n.GetString("BackupReceipt_NoVersion"));
+        Add("BackupTasks_DetailsErrors", task.ErrorMessage);
+        if (task.ErrorDiagnostics.Count > 0) Add("Diagnostics_Details.Header", Details(task.ErrorDiagnostics));
         Add("BackupTasks_DetailsWarnings", Details(task.WarningDiagnostics));
         Add("BackupTasks_DetailsLog", task.Log);
         return string.Join(Environment.NewLine + Environment.NewLine, sections);

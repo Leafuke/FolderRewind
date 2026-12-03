@@ -16,7 +16,9 @@ public enum HistoryChangeKind
     IndexRebuilt = 4,
     MigrationCompleted = 5,
     CloudUnionChanged = 6,
-    CloudJobChanged = 7
+    CloudJobChanged = 7,
+    ProjectSettingsChanged = 8,
+    SourceProtectionChanged = 9
 }
 
 public sealed record HistoryChange(
@@ -24,7 +26,11 @@ public sealed record HistoryChange(
     HistoryConfigId ConfigId,
     HistoryChangeKind Kind,
     ImmutableArray<string> ObjectIds,
-    DateTimeOffset PublishedAtUtc);
+    DateTimeOffset PublishedAtUtc)
+{
+    public ImmutableArray<SourceId> ChangedProtectionSources { get; init; } = [];
+    public bool RetentionRelevant { get; init; } = true;
+}
 
 public sealed class HistoryChangeFeed
 {
@@ -50,14 +56,15 @@ public sealed class HistoryChangeFeed
     public HistoryChange Publish(
         HistoryConfigId configId,
         HistoryChangeKind kind,
-        IEnumerable<string>? objectIds = null)
+        IEnumerable<string>? objectIds = null,
+        bool retentionRelevant = true, IEnumerable<SourceId>? changedProtectionSources = null)
     {
         var change = new HistoryChange(
             Interlocked.Increment(ref _sequence),
             configId,
             kind,
             objectIds is null ? [] : [.. objectIds],
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow) { RetentionRelevant = retentionRelevant, ChangedProtectionSources = changedProtectionSources is null ? [] : [.. changedProtectionSources.Distinct()] };
         Action<HistoryChange>[] subscribers;
         lock (_sync)
         {

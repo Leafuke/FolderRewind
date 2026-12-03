@@ -56,6 +56,7 @@ public sealed class HistoryChainRewriteRecoveryTests
         }
         await f.RestartAsync();
         await f.AssertRestoresAsync(a, c);
+        await new HistoryChainRewriteJournalStore(f.History).RecoverAsync();
         Assert.IsFalse(File.Exists(b.Entry.Locator.AbsolutePath));
         await f.RestartAsync();
         await f.AssertRestoresAsync(c);
@@ -79,6 +80,8 @@ public sealed class HistoryChainRewriteRecoveryTests
             await f.AssertRestoresAsync(b);
         }
         await f.RestartAsync();
+        Assert.IsTrue(File.Exists(a.Entry.Locator.AbsolutePath), "Startup repairs state without reclaiming old bytes.");
+        await new HistoryChainRewriteJournalStore(f.History).RecoverAsync();
         Assert.IsFalse(File.Exists(a.Entry.Locator.AbsolutePath));
         await f.AssertRestoresAsync(b);
     }
@@ -119,10 +122,12 @@ public sealed class HistoryChainRewriteRecoveryTests
         }
         File.Delete(path);
         await f.RestartAsync();
+        await new HistoryChainRewriteJournalStore(f.History).RecoverAsync();
         Assert.IsTrue(File.Exists(a.Entry.Locator.AbsolutePath));
         Assert.IsTrue(File.Exists(b.Entry.Locator.AbsolutePath));
         await File.WriteAllBytesAsync(path, replacement);
         await f.RestartAsync();
+        await new HistoryChainRewriteJournalStore(f.History).RecoverAsync();
         Assert.IsFalse(File.Exists(a.Entry.Locator.AbsolutePath));
         await f.AssertRestoresAsync(b);
     }
@@ -147,6 +152,8 @@ public sealed class HistoryChainRewriteRecoveryTests
         await restore.RecoverIncompleteAsync();
         Assert.AreEqual(FolderRewind.History.Application.HistoryRuntimeHealth.Ready, f.History.Health);
         await f.AssertRestoresAsync(b);
+        Assert.IsTrue(File.Exists(a.Entry.Locator.AbsolutePath));
+        await new HistoryChainRewriteJournalStore(f.History).RecoverAsync();
         Assert.IsFalse(File.Exists(a.Entry.Locator.AbsolutePath));
     }
 }

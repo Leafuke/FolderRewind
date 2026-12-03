@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 
 namespace FolderRewind.Views
 {
@@ -32,6 +33,9 @@ namespace FolderRewind.Views
 
         private string _keyword = string.Empty;
         private LogLevel? _filterLevel;
+        private string? _operationId;
+        private bool _resettingFilters;
+        private string? _healthNoticeKey;
 
         public LogPage()
         {
@@ -42,15 +46,10 @@ namespace FolderRewind.Views
         {
             base.OnNavigatedTo(e);
             _isActive = true;
-            var operationId = (e.Parameter as LogNavigationParameter)?.OperationId;
-            _presentation.SetOperationFilter(operationId);
-            OperationFilterNotice.IsOpen = operationId is not null;
-            if (operationId is not null)
-            {
-                _keyword = string.Empty; _filterLevel = null;
-                SearchBox.Text = string.Empty; LevelFilter.SelectedIndex = 0;
-                _presentation.SetFilter(null, string.Empty);
-            }
+            _operationId = (e.Parameter as LogNavigationParameter)?.OperationId;
+            _presentation.SetOperationFilter(_operationId);
+            OperationFilterNotice.IsOpen = _operationId is not null;
+            if (_operationId is not null) ResetLocalFilters();
 
             EnsureSubscribed();
 
@@ -58,6 +57,7 @@ namespace FolderRewind.Views
             // - 避免离开页面期间产生的日志丢失
             // - 也避免缓存页面导致的“只初始化一次”问题
             ReloadSnapshot();
+            RefreshHealth();
         }
 
         protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -94,6 +94,7 @@ namespace FolderRewind.Views
         private void ReloadSnapshot()
         {
             _presentation.LoadSnapshot(LogService.GetEntriesSnapshot());
+            RefreshEmptyState();
             ScrollToEnd();
         }
 
@@ -101,15 +102,36 @@ namespace FolderRewind.Views
 
         private void OnBatchTick(DispatcherQueueTimer sender, object args)
         {
+            RefreshHealth();
             var changed = false;
             for (var count = 0; count < 200 && _pending.TryDequeue(out var item); count++)
                 changed |= _presentation.Append(item.Entry, item.Generation);
-            if (changed) ScrollToEnd();
+            if (!changed) return;
+            RefreshEmptyState();
+            ScrollToEnd();
+        }
+
+        private void RefreshHealth()
+        {
+            var key = LogPresentationController.HealthResourceKey(LogService.Health);
+            if (_healthNoticeKey == key) return;
+            _healthNoticeKey = key;
+            PersistenceNotice.IsOpen = key is not null;
+            PersistenceNotice.Message = key is null ? string.Empty : I18n.GetString(key);
+            PersistenceNotice.Severity = key == "LogPersistence_Disabled" ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
+        }
+
+        private void ShowOperationFailure(string resourceKey)
+        {
+            OperationFailureNotice.Message = I18n.GetString(resourceKey);
+            OperationFailureNotice.IsOpen = true;
         }
 
         private void RefreshFiltered()
         {
+            if (_resettingFilters) return;
             _presentation.SetFilter(_filterLevel, _keyword);
+            RefreshEmptyState();
             if (_presentation.IsLive)
             {
                 ScrollToEnd();
@@ -147,13 +169,49 @@ namespace FolderRewind.Views
 
         private void OnClearOperationFilter(object sender, RoutedEventArgs e)
         {
+            _operationId = null;
             _presentation.SetOperationFilter(null);
             OperationFilterNotice.IsOpen = false;
+            RefreshEmptyState();
+            ScrollToEnd();
+        }
+
+        private void OnClearLocalFilters(object sender, RoutedEventArgs e)
+        {
+            ResetLocalFilters();
+            SearchBox.Focus(FocusState.Programmatic);
+        }
+
+        private void ResetLocalFilters()
+        {
+            _resettingFilters = true;
+            try
+            {
+                SearchBox.Text = _keyword = string.Empty;
+                LevelFilter.SelectedIndex = 0;
+                _filterLevel = null;
+            }
+            finally { _resettingFilters = false; }
+            RefreshFiltered();
+        }
+
+        private void RefreshEmptyState()
+        {
+            if (EmptyState is null || CopyHint is null || CopyButton is null) return;
+            var empty = FilteredEntries.Count == 0;
+            var hasLocalFilters = _filterLevel is not null || !string.IsNullOrWhiteSpace(_keyword);
+            EmptyStateText.Text = I18n.GetString(hasLocalFilters || _operationId is not null
+                ? "LogPage_NoMatches" : "LogPage_NoEntries");
+            EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            ClearLocalFilters.Visibility = hasLocalFilters ? Visibility.Visible : Visibility.Collapsed;
+            CopyHint.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            CopyButton.IsEnabled = !empty;
         }
 
         private void OnLiveToggled(object sender, RoutedEventArgs e)
         {
             _presentation.SetLive(LiveToggle.IsOn);
+            RefreshEmptyState();
             if (_presentation.IsLive) ScrollToEnd();
         }
 
@@ -167,28 +225,55 @@ namespace FolderRewind.Views
                 if (!await AppDialogService.Default.ConfirmAsync(I18n.GetString("LogClear_Title"), I18n.GetString("LogClear_Description"),
                     I18n.GetString("LogClear_Action"), XamlRoot, isDestructive: true)) return;
                 Unsubscribe();
-                try { LogService.Clear(); await LogService.FlushAsync(); }
+                try
+                {
+                    var result = await LogService.ClearAsync();
+                    if (!result.Succeeded) ShowOperationFailure("LogClear_Failed");
+                    else OperationFailureNotice.IsOpen = false;
+                    RefreshHealth();
+                }
                 finally { if (_isActive) { EnsureSubscribed(); ReloadSnapshot(); } }
             }
             catch (Exception error)
             {
                 LogService.LogError("Could not clear current log.", nameof(LogPage), error);
-                NotificationService.ShowError(I18n.GetString("LogClear_Failed"));
+                ShowOperationFailure("LogClear_Failed");
             }
             finally { _clearing = false; }
         }
 
+        private void OnToolbarLoaded(object sender, RoutedEventArgs e) => FitToolbar(LogToolbar.ActualWidth);
+
         private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
         {
-            var narrow = e.NewSize.Width < 900;
-            Grid.SetRow(LogCommands, narrow ? 1 : 0);
-            Grid.SetColumn(LogCommands, narrow ? 0 : 1);
-            Grid.SetColumnSpan(LogCommands, narrow ? 2 : 1);
+            if (LogToolbar.IsLoaded && e.NewSize.Width != e.PreviousSize.Width) FitToolbar(e.NewSize.Width);
+        }
+
+        private void FitToolbar(double width)
+        {
+            if (width <= 0) return;
+            var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
+            LevelFilter.Measure(unconstrained);
+            var filterAndGaps = LevelFilter.DesiredSize.Width + LogFilters.ColumnSpacing + LogToolbar.ColumnSpacing;
+            LogCommands.DefaultLabelPosition = CommandBarDefaultLabelPosition.Right;
+            LogCommands.Measure(unconstrained);
+            var labeledWidth = LogCommands.DesiredSize.Width;
+            LogCommands.DefaultLabelPosition = CommandBarDefaultLabelPosition.Collapsed;
+            LogCommands.Measure(unconstrained);
+            var layout = LogToolbarLayout.Fit(width, filterAndGaps, labeledWidth, LogCommands.DesiredSize.Width);
+
+            LogCommands.DefaultLabelPosition = layout.ShowLabels ? CommandBarDefaultLabelPosition.Right : CommandBarDefaultLabelPosition.Collapsed;
+            Grid.SetColumnSpan(LogFilters, layout.SecondRow ? 2 : 1);
+            Grid.SetRow(LogCommands, layout.SecondRow ? 1 : 0);
+            Grid.SetColumn(LogCommands, layout.SecondRow ? 0 : 1);
+            Grid.SetColumnSpan(LogCommands, layout.SecondRow ? 2 : 1);
+            LogCommands.HorizontalAlignment = layout.SecondRow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            LogToolbar.RowSpacing = layout.SecondRow ? 6 : 0;
         }
 
         private void OnCopyClick(object sender, RoutedEventArgs e)
         {
-            var entries = LogList.SelectedItems.Cast<LogEntry>().ToList();
+            var entries = LogList.SelectedItems.Cast<LogEntry>().Intersect(FilteredEntries).ToList();
             if (entries.Count == 0)
             {
                 entries = FilteredEntries.ToList();
@@ -210,14 +295,17 @@ namespace FolderRewind.Views
 
         private async void OnOpenFileClick(object sender, RoutedEventArgs e)
         {
-            var path = LogService.GetLogFilePath();
             try
             {
-                await LogService.FlushAsync();
-                if (!File.Exists(path))
+                var result = await LogService.FlushAsync();
+                RefreshHealth();
+                if (!result.Succeeded && result.Status != LogPersistenceStatus.KnownLoss)
                 {
-                    File.WriteAllText(path, string.Empty);
+                    ShowOperationFailure("LogPersistence_OpenUnconfirmed");
+                    return;
                 }
+                OperationFailureNotice.IsOpen = false;
+                var path = LogService.GetLogFilePath();
 
                 Process.Start(new ProcessStartInfo
                 {
@@ -228,6 +316,7 @@ namespace FolderRewind.Views
             }
             catch
             {
+                ShowOperationFailure("LogPersistence_OpenFailed");
             }
         }
     }

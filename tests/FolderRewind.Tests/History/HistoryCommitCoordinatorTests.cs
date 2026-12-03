@@ -28,6 +28,30 @@ public sealed class HistoryCommitCoordinatorTests
     }
 
     [TestMethod]
+    public async Task CleanupNotificationRequiresARealReleaseOfTheLastCloudProtection()
+    {
+        await using var runtime = await CreateRuntimeAsync();
+        var target = new CloudJobTarget("profile", "revision", "binding", "remote:backup", _configId.Value);
+        runtime.CloudJobs.ConfigureAdmission(target);
+        int releases = 0;
+        runtime.CloudJobs.CleanupUnblocked += () => releases++;
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.AreEqual(0, releases);
+
+        var source = SourceId.New();
+        var batch = await runtime.Commit.CommitAsync(Request(Snapshot(Source(source, "source")), null, CreateCapture(source, "first", -1, null)));
+        var first = runtime.CloudJobs.Read().Jobs.Single();
+        var last = runtime.CloudJobs.RegisterManual(batch.Pack, target, first.Representations);
+        runtime.CloudJobs.Update(first with { Phase = CloudJobPhase.Uploading });
+        runtime.CloudJobs.Update(first with { Phase = CloudJobPhase.Succeeded, Protection = CloudProtectionDisposition.Released });
+        Assert.AreEqual(0, releases);
+        runtime.CloudJobs.Update(last with { Phase = CloudJobPhase.Succeeded, Protection = CloudProtectionDisposition.Released });
+        runtime.CloudJobs.RequireCleanupSafe();
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.AreEqual(1, releases);
+    }
+
+    [TestMethod]
     public async Task CloudStatusReadersCanPollWhileWorkerAtomicallyReplacesJournal()
     {
         await using var runtime = await CreateRuntimeAsync();
@@ -112,6 +136,40 @@ public sealed class HistoryCommitCoordinatorTests
         Assert.AreEqual(CloudProtectionDisposition.Held, job.Protection);
         Assert.HasCount(1, restarted.CloudJobs.ProtectedRoots());
         Assert.ThrowsExactly<InvalidOperationException>(() => restarted.CloudJobs.RequireCleanupSafe());
+    }
+
+    [TestMethod]
+    public async Task CatalogAdmissionStartsWithTheNextCommittedBackupAndDoesNotProtectPayloads()
+    {
+        await using var runtime = await CreateRuntimeAsync();
+        var source = SourceId.New();
+        var snapshot = Snapshot(Source(source, "source"));
+        var first = await runtime.Commit.CommitAsync(Request(snapshot, null, CreateCapture(source, "first", -1, null)));
+        var target = new CloudJobTarget("profile", "revision", "binding", "remote:backup", _configId.Value);
+        runtime.CloudJobs.ConfigureAdmission(target, metadataOnly: true);
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.IsEmpty(runtime.CloudJobs.Read().Jobs);
+
+        var workspace = (await runtime.WorkspaceStore.LoadAsync()).Value!;
+        var unchanged = SourceCaptureResult.NoChanges(source, CaptureScope.FullSource, workspace.StateRevision,
+            first.NewVersions.Single().VersionId, "state-first");
+        var next = await runtime.Commit.CommitAsync(Request(snapshot, workspace, unchanged));
+        var job = runtime.CloudJobs.Read().Jobs.Single();
+        Assert.IsTrue(job.Automatic);
+        Assert.IsTrue(job.MetadataOnly);
+        Assert.AreEqual(next.Pack.PackId, job.PackId);
+        Assert.AreEqual(CloudJobPhase.Pending, job.Phase);
+        Assert.IsEmpty(job.Representations);
+        Assert.IsEmpty(job.UploadIntents);
+        Assert.IsEmpty(runtime.CloudJobs.ProtectedRoots());
+        runtime.CloudJobs.RequireCleanupSafe();
+        Assert.AreEqual(2, runtime.CloudJobs.Read().Version);
+
+        runtime.CloudJobs.ConfigureAdmission(target);
+        Assert.HasCount(2, runtime.CloudJobs.Read().Admissions);
+        Assert.IsFalse(runtime.CloudJobs.Read().Admissions.Last().MetadataOnly);
+        await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
+        Assert.AreEqual(job.JobId, runtime.CloudJobs.Read().Jobs.Single().JobId);
     }
 
     [TestMethod]
@@ -211,7 +269,7 @@ public sealed class HistoryCommitCoordinatorTests
         var snapshot = Snapshot(Source(sourceId, "source-a"));
         var original = await source.Commit.CommitAsync(Request(snapshot, null, CreateCapture(sourceId, "old", -1, null)));
         var bundle = Path.Combine(_root, "migration.frhistory");
-        await new HistoryRepositoryTransferService().ExportAsync(source, bundle);
+        await new LegacyHistoryTransferFixture().ExportAsync(source, bundle);
         var targetDirectory = Path.Combine(_root, "fresh-config");
         await new HistoryRepositoryBatchTransferService(configExists: _ => true).ImportAsync(bundle, targetDirectory);
         await using var target = new HistoryRuntime(new FileHistoryRepository(_configId,
@@ -260,6 +318,41 @@ public sealed class HistoryCommitCoordinatorTests
         Assert.IsNull(batch.NewVersions.Single().StateFingerprint);
         Assert.IsNull(batch.NewRepresentations.Single().StateFingerprint);
         Assert.IsTrue(File.Exists(payloadPath), "A durable Commit Pack owns the archive; cleanup must not run.");
+    }
+
+    [TestMethod]
+    public async Task RecaptureObligationSurvivesRestartBeforeAnyBaselineWasSaved()
+    {
+        var source = SourceId.New();
+        var boundary = EffectiveSourceBoundarySnapshot.All.Fingerprint;
+        var state = new Dictionary<string, SourceCaptureFileState> { ["world.bin"] = new(11, DateTime.UnixEpoch) };
+        var recapture = CaptureRecaptureState.Empty.AfterCapture(true, state.Keys, [], ["world.bin"]);
+        VersionId version;
+        await using (var runtime = await CreateRuntimeAsync())
+        {
+            var archive = Path.Combine(_root, "actual.7z");
+            await File.WriteAllTextAsync(archive, "captured bytes");
+            var result = VerifiedArchiveCaptureFactory.Create(source, CaptureScope.FullSource, archive, RepresentationKind.CoreFull,
+                "7z", state, null, [], 0, MaterializationFidelity.Exact, recapture: recapture.ToCandidate(boundary))
+                .WithVersionMetadata([]) with { SourceEqualityUnconfirmed = true };
+            var batch = await runtime.Commit.CommitAsync(Request(Snapshot(Source(source, "source")), null, result));
+            version = batch.NewVersions.Single().VersionId;
+        }
+
+        await using var restarted = await CreateRuntimeAsync();
+        Assert.IsNull(await restarted.CaptureBaselines.LoadAsync(source));
+        var workspace = (await restarted.WorkspaceStore.LoadAsync()).Value!;
+        Assert.AreEqual(WorkspaceBaselineRelation.Derived, workspace.GetSourceState(source).Relation);
+        var selected = await CaptureRecaptureState.LoadAsync(restarted, version, boundary, default);
+        var pending = ScopeAwareSourceCaptureDiff.Compute(state, state, _ => true, selected.Paths);
+        CollectionAssert.AreEqual(new[] { "world.bin" }, pending.ModifiedFiles.ToArray());
+        Assert.IsFalse(selected.AfterCapture(false, state.Keys, [], []).HasPending);
+
+        var snapshots = await restarted.Query.GetVersionMetadataSnapshotsAsync(version);
+        var statistics = snapshots.Single(m => BackupSizeMetadata.IsCaptureStatistics(m.ProducerPluginId, m.SchemaId));
+        Assert.AreEqual(11L, BackupSizeMetadata.ReadCapture(statistics).LogicalContentBytes);
+        Assert.IsTrue(CaptureRecaptureState.Read([statistics], boundary).FullSource);
+        Assert.IsTrue(CaptureRecaptureState.Read(snapshots, "wrong-boundary").FullSource);
     }
 
     [TestMethod]

@@ -45,7 +45,8 @@
                     MinWidth="0" VerticalAlignment="Top" AutomationProperties.Name="{x:Bind Name, Mode=OneTime}"/>
                 <StackPanel Grid.Column="1" Spacing="4">
                     <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{x:Bind Expression, Mode=OneTime}" TextWrapping="Wrap" FontFamily="Consolas" IsTextSelectionEnabled="True"/>
+                    <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{x:Bind Expression, Mode=OneTime}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Expression, Mode=OneTime}" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <TextBlock Text="{x:Bind PathSummary, Mode=OneTime}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                         Visibility="{x:Bind PathSummary, Mode=OneTime, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>
                     <TextBlock Text="{x:Bind SupportText, Mode=OneTime}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"
@@ -140,7 +141,8 @@
             <StackPanel Spacing="12">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Uid="GameDiscoveryPage_Title" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap"/>
+                    <TextBlock x:Uid="GameDiscovery_PluginBatch_Title" Visibility="{x:Bind ViewModel.IsPluginBatchMode, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1"/>
+                    <TextBlock x:Uid="GameDiscoveryPage_Title" Visibility="{x:Bind ViewModel.IsStandardDiscoveryMode, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap"/>
                     <Button Grid.Column="1" x:Name="RulesButton" x:Uid="GameDiscovery_RulesButton" AutomationProperties.AutomationId="DiscoveryRules" Click="OnOpenRulesClick" VerticalAlignment="Top"
                         Visibility="{x:Bind ViewModel.IsFullMachineMode, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
                 </Grid>
@@ -170,14 +172,15 @@
                     </StackPanel>
                 </Grid>
                 <StackPanel x:Name="PluginSummary" x:Load="{x:Bind ViewModel.IsPluginBatchMode, Mode=OneWay}" Spacing="8">
-                    <TextBlock Text="{x:Bind ViewModel.PluginBatchPluginName, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                    <TextBlock Text="{x:Bind ViewModel.PluginBatchKindName, Mode=OneWay}"/>
-                    <TextBlock Text="{x:Bind ViewModel.PluginBatchRoot, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-                    <Button x:Uid="GameDiscovery_PluginBatch_DiscoverKnown" Click="OnPluginKnownLocationsClick" IsEnabled="{x:Bind ViewModel.CanStart, Mode=OneWay}" HorizontalAlignment="Left"/>
-                    <Button x:Uid="GameDiscovery_PluginBatch_PickRoot" Click="OnPluginPickRootClick" IsEnabled="{x:Bind ViewModel.CanStart, Mode=OneWay}" HorizontalAlignment="Left"/>
-                    <Button x:Uid="GameDiscoveryPage_Cancel" Click="OnCancelClick" IsEnabled="{x:Bind ViewModel.CanCancel, Mode=OneWay}" HorizontalAlignment="Left"/>
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"><Run Text="{x:Bind ViewModel.PluginBatchPluginName, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{x:Bind ViewModel.PluginBatchKindName, Mode=OneWay}"/></TextBlock>
+                    <TextBlock Text="{x:Bind ViewModel.PluginBatchRoot, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.PluginBatchRoot, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Uid="GameDiscovery_PluginBatch_DiscoverKnown" Click="OnPluginKnownLocationsClick" IsEnabled="{x:Bind ViewModel.CanStart, Mode=OneWay}"/>
+                        <Button x:Uid="GameDiscovery_PluginBatch_PickRoot" Click="OnPluginPickRootClick" IsEnabled="{x:Bind ViewModel.CanStart, Mode=OneWay}"/>
+                        <Button x:Uid="GameDiscoveryPage_Cancel" Click="OnCancelClick" Visibility="{x:Bind ViewModel.CanCancel, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
+                    </StackPanel>
                     <InfoBar IsOpen="{x:Bind ViewModel.HasPluginBatchFatalMessage, Mode=OneWay}" Message="{x:Bind ViewModel.PluginBatchFatalMessage, Mode=OneWay}" Severity="Error" IsClosable="False"/>
-                    <TextBlock Text="{x:Bind ViewModel.PluginBatchSummary, Mode=OneWay}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{x:Bind ViewModel.PluginBatchSummary, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
                 <Grid ColumnSpacing="8" Visibility="{x:Bind ViewModel.ProgressText, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -237,14 +240,16 @@
             <ListView x:Name="PluginResults" x:Load="{x:Bind ViewModel.IsPluginBatchMode, Mode=OneWay}" Grid.Row="1"
                 ItemsSource="{x:Bind ViewModel.PluginBatchItems, Mode=OneTime}" SelectionMode="None" ItemContainerStyle="{StaticResource DiscoveryRowStyle}">
                 <ListView.ItemTemplate><DataTemplate x:DataType="discovery:PluginBatchCreationSummaryItem">
-                    <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" AutomationProperties.Name="{x:Bind ConfigName, Mode=OneTime}">
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="{x:Bind ConfigName, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="{x:Bind KindName, Mode=OneTime}"/>
-                            <TextBlock Text="{x:Bind SourceSummary, Mode=OneTime}" TextWrapping="Wrap" FontFamily="Consolas"/>
-                            <TextBlock Text="{x:Bind DestinationPath, Mode=OneTime}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                    </CheckBox>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Padding="2,2">
+                        <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                  AutomationProperties.Name="{x:Bind ConfigName, Mode=OneTime}">
+                            <StackPanel Spacing="3" Padding="6,2">
+                                <TextBlock Text="{x:Bind ConfigName, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{x:Bind ContentsLabel, Mode=OneTime}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <Button Grid.Column="1" x:Uid="Discovery_SourceDetails" VerticalAlignment="Center" Tag="{x:Bind Mode=OneTime}" Click="OnBatchDetails"/>
+                    </Grid>
                 </DataTemplate></ListView.ItemTemplate>
             </ListView>
             <Border Grid.Row="2" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
@@ -266,12 +271,21 @@
                         </StackPanel>
                     </Grid>
                     <StackPanel x:Name="PluginFooter" x:Load="{x:Bind ViewModel.IsPluginBatchMode, Mode=OneWay}" Spacing="8">
-                        <TextBlock Text="{x:Bind ViewModel.PluginBatchSkippedSummary, Mode=OneWay}" TextWrapping="Wrap"/>
+                        <Button x:Uid="Discovery_SkippedDetails" Visibility="{x:Bind ViewModel.PluginBatchSkippedSummary, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisConverter}}" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0">
+                        <Button.Flyout><Flyout><ScrollViewer MaxHeight="220" MaxWidth="420">
+                                <TextBlock Text="{x:Bind ViewModel.PluginBatchSkippedSummary, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            </ScrollViewer></Flyout></Button.Flyout>
+                    </Button>
                         <CheckBox x:Uid="GameDiscovery_PluginBatch_BroadRootConfirm" IsChecked="{x:Bind ViewModel.IsPluginBatchBroadRootConfirmed, Mode=TwoWay}"
                             Visibility="{x:Bind ViewModel.RequiresPluginBatchBroadRootConfirmation, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}"/>
-                        <TextBlock Text="{x:Bind ViewModel.PluginBatchBroadRootSummary, Mode=OneWay}" TextWrapping="Wrap"/>
-                        <Button Content="{x:Bind ViewModel.PluginBatchCommitLabel, Mode=OneWay}" Click="OnPluginBatchCommitClick" IsEnabled="{x:Bind ViewModel.CanCommitPluginBatch, Mode=OneWay}"
-                            HorizontalAlignment="Right" Style="{StaticResource AccentButtonStyle}"/>
+                        <ScrollViewer MaxHeight="96" Visibility="{x:Bind ViewModel.RequiresPluginBatchBroadRootConfirmation, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                            <TextBlock Text="{x:Bind ViewModel.PluginBatchBroadRootSummary, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        </ScrollViewer>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Text="{x:Bind ViewModel.PluginBatchSelectionLabel, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.PluginBatchCommitLabel, Mode=OneWay}" Click="OnPluginBatchCommitClick"
+                                IsEnabled="{x:Bind ViewModel.CanCommitPluginBatch, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}"/>
+                        </Grid>
                     </StackPanel>
                 </StackPanel>
             </Border>

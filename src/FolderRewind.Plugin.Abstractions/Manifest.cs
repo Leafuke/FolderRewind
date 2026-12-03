@@ -38,7 +38,10 @@ public enum PluginCapabilityKind
     SpatialPreview = 15,
     MergeProvider = 16,
     SpatialComparison = 17,
-    SpatialScopeSelection = 18
+    SpatialScopeSelection = 18,
+    BackupRunCoordination = 19,
+    StoppedSourceProtection = 20,
+    StandaloneSpatialTransfer = 21
 }
 
 public sealed record LocalizedText(

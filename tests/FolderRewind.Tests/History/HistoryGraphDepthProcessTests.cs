@@ -16,6 +16,7 @@ public sealed class HistoryGraphDepthProcessTests
     [DataRow(10000, "representations")]
     [DataRow(5000, "partial")]
     [DataRow(10000, "partial")]
+    [DataRow(10000, "retention")]
     public async Task ProductionCoreValidatesAdmitsAndQueriesDeepHistoryWithoutRecursiveStack(int depth, string scenario)
     {
         var probe = Path.Combine(AppContext.BaseDirectory, "HistoryGraphProbe", "HistoryGraphProbe.dll");
@@ -44,6 +45,13 @@ public sealed class HistoryGraphDepthProcessTests
             var stderr = await errors.WaitAsync(TimeSpan.FromSeconds(10));
             TestContext.WriteLine(stdout);
             Assert.AreEqual(0, child.ExitCode, $"depth={depth}, scenario={scenario}; stdout={stdout}; stderr={stderr}");
+            if (scenario == "retention")
+            {
+                StringAssert.Contains(stdout, "GROUPED: depth=" + depth);
+                using var grouped = JsonDocument.Parse(stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Last());
+                Assert.AreEqual(1, grouped.RootElement.GetProperty("groups").GetInt32());
+                return;
+            }
             foreach (var stage in new[] { "VALIDATED", "ADMITTED", "QUERIED", "PAGED" })
                 StringAssert.Contains(stdout, stage + ": depth=" + depth);
             var json = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Last().Trim();

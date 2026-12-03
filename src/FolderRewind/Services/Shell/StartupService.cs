@@ -60,11 +60,6 @@ namespace FolderRewind.Services
                 return false;
             }
         }
-        public static async Task<bool> IsStartupEnabledAsync()
-        {
-            var probe = await TryGetStartupEnabledAsync();
-            return probe.success && probe.enabled;
-        }
 
         public static async Task<(bool success, bool enabled)> TryGetStartupEnabledAsync()
         {
@@ -95,15 +90,8 @@ namespace FolderRewind.Services
                 return state;
             }
 
-            try
-            {
-                var startupTask = await StartupTask.GetAsync(StartupTaskId);
-                return startupTask.State;
-            }
-            catch
-            {
-                return StartupTaskState.Disabled;
-            }
+            var startupTask = await StartupTask.GetAsync(StartupTaskId);
+            return startupTask.State;
         }
 
         private static bool SetClassicStartup(bool enable)

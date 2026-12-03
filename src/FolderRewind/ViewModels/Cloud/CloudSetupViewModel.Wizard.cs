@@ -21,20 +21,40 @@ public sealed partial class CloudSetupViewModel
     public string WebDavUser { get => _webDavUser; set { if (SetProperty(ref _webDavUser, value)) Invalidate(); } }
     public void CredentialDraftChanged() => Invalidate();
     public bool RequestAutomaticUpload { get; set; }
-    public bool RequestFirstUpload { get; set; }
+    private bool _requestFirstUpload;
+    public bool RequestFirstUpload { get => _requestFirstUpload; set => SetProperty(ref _requestFirstUpload, value); }
     public string? ManualJobId { get; private set; }
     public string ManualJobStatus => Jobs.FirstOrDefault(j => j.JobId == ManualJobId)?.Summary ?? "";
-    private readonly Dictionary<string, string> _manualJobs = [];
     private OpenListRuntimeSettings? _initializedOpenList;
     private OpenListRuntimeSettings? _initializationBaseline;
     public bool IsConnectionManagement => _manageConnection;
     public string ProjectId => _config?.Id ?? "";
     public string ProjectName => ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == _config?.Id)?.Name ?? _config?.Name ?? "";
     public bool CanEditProfile => _saveSession.Intent != CloudConnectionEditIntent.Reuse && !IsReauthenticating;
-    public string LocationSummary => RemoteRoot;
+    public string RelativeDirectory
+    {
+        get
+        {
+            var index = RemoteRoot.IndexOf(':');
+            return index < 0 ? "" : RemoteRoot[(index + 1)..];
+        }
+        set
+        {
+            var index = RemoteRoot.IndexOf(':');
+            if (index >= 0 && RelativeDirectory != value) RemoteRoot = RemoteRoot[..(index + 1)] + value;
+        }
+    }
+    public string LocationSummary => ConnectionMethod == 2 ? RemoteRoot
+        : (string.IsNullOrWhiteSpace(ConnectionName) ? WebDavUrl : ConnectionName) + " · "
+            + (RelativeDirectory.Length == 0 ? I18n.GetString("CloudLocation_Root") : RelativeDirectory);
     public string CurrentConnectionSummary => _config is null ? ConnectionName :
         ConfigService.CurrentConfig.CloudConnections.FirstOrDefault(p => p.Id == _config.Cloud.ConnectionProfileId)?.DisplayName ?? I18n.GetString("CloudWizard_NoConnection");
-    public string AutomaticSummary => I18n.GetString(_config?.Cloud.Enabled == true ? "CloudWizard_AutoOn" : "CloudWizard_AutoOff");
+    public string AutomaticSummary => I18n.GetString(AutomaticPublicationMode switch
+    {
+        1 => "CloudPublication_AutomaticCatalog",
+        2 => "CloudWizard_AutoOn",
+        _ => "CloudWizard_AutoOff"
+    });
     public string CopySummary { get; private set; } = I18n.GetString("CloudWizard_CopyUnknown");
     public bool HasMaintenanceIssue { get; private set; }
     public bool CanInitializeMissingJournal { get; private set; }
@@ -114,11 +134,6 @@ public sealed partial class CloudSetupViewModel
         OnPropertyChanged(nameof(LocalOpenListSummary));
         Message = I18n.GetString("OpenList_StartedNeedsWebDav");
     }
-    public void UseLocalOpenList()
-    {
-        EnvironmentChoice = OpenListEnvironmentChoice.ExistingLocal;
-    }
-    public void UseExternalOpenList() => EnvironmentChoice = OpenListEnvironmentChoice.External;
     public async Task DetectConfigurationAsync(CancellationToken token)
     {
         if (!Path.IsPathFullyQualified(Executable) || !File.Exists(Executable)) throw RcloneConnectionDiagnostics.InvalidFailure("cloud.tool-unavailable", "CloudFailure_Tool");
@@ -141,24 +156,6 @@ public sealed partial class CloudSetupViewModel
     public bool HasCurrentWriteEvidence => _writableEvidence is not null;
     public bool AcceptLocation() => _flow.AcceptLocation(_readableEvidence is not null, _writableEvidence is not null);
     public void GoBackWizard() => _flow.Back();
-    public async Task SetAutomaticUploadAsync(bool enabled, CancellationToken token)
-    {
-        if (_config is null) return;
-        var current = ConfigService.CurrentConfig.BackupConfigs.Single(p => p.Id == _config.Id);
-        if (enabled)
-        {
-            using var context = CreateContext();
-            if (current.Cloud.WritableEvidence != context.TargetRevisionEvidence + "|" + context.RemoteRoot || current.Cloud.LegacyConversionRequired
-                || MigrationSetupStateStore.IsCloudPending(ConfigService.ConfigDirectory, current.Id))
-                throw new InvalidOperationException(I18n.GetString("CloudJob_WriteVerificationRequired"));
-        }
-        var draft = new ConfigSettingsDraftService(current); draft.Draft.Cloud.Enabled = enabled;
-        if (draft.IsDirty)
-        {
-            var result = await draft.CommitAsync(token);
-            if (!result.Success) throw new InvalidOperationException(result.ErrorMessage, result.Exception);
-        }
-        _config = ConfigService.CurrentConfig.BackupConfigs.Single(p => p.Id == current.Id);
-        OnPropertyChanged(nameof(AutomaticSummary));
-    }
+    public Task SetAutomaticUploadAsync(bool enabled, CancellationToken token)
+        => SetAutomaticPublicationAsync(!enabled ? 0 : AutomaticPublicationMode == 1 ? 1 : 2, token);
 }

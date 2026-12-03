@@ -27,6 +27,7 @@ public sealed partial class SpatialWorkspacePage : Page
 {
     public SpatialWorkspaceViewModel ViewModel { get; } = new();
     private bool _binding, _syncing, _active, _rightOnly, _overlayLoading, _overlayPending, _zoomNext;
+    internal bool IsStandalone { get; private set; }
     private string? _cameraKey;
     private bool _cameraInitialized;
     private long _overlayGeneration;
@@ -38,13 +39,14 @@ public sealed partial class SpatialWorkspacePage : Page
     private (string? World, string? Layer, double X, double Y, double Scale)? _beforeLocation;
     private readonly DispatcherTimer _overlayTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private SpatialPreviewCanvas LeftMap => MapWorkspace.LeftMap;
+    private SpatialPreviewCanvas RightMap => MapWorkspace.RightMap;
+    private TextBlock LeftEmpty => MapWorkspace.LeftEmpty;
+    private TextBlock RightEmpty => MapWorkspace.RightEmpty;
     private SpatialPreviewCanvas VisibleMap => _rightOnly && !ViewModel.IsScope ? RightMap : LeftMap;
     public SpatialWorkspacePage()
     {
         InitializeComponent();
-        LeftMap.UseRoundedClip = RightMap.UseRoundedClip = true;
-        LeftMap.MaximumCachedTiles = RightMap.MaximumCachedTiles = 128;
-        LeftMap.MaximumConcurrentRequests = RightMap.MaximumConcurrentRequests = 2;
         AutomationProperties.SetAutomationId(LeftMap, "SpatialWorkspace_LeftMap");
         AutomationProperties.SetAutomationId(RightMap, "SpatialWorkspace_RightMap");
         ViewModel.MapsChanged += UpdateMaps; ViewModel.ChoicesChanged += UpdateChoices;
@@ -77,7 +79,9 @@ public sealed partial class SpatialWorkspacePage : Page
 #if SPATIAL_WORKSPACE_UI_ACCEPTANCE
         Services.Development.MergeWorkspaceUiAcceptance.ObserveSpatial(this);
 #endif
-        if (e.Parameter is SpatialWorkspaceNavigationParameter navigation) await ViewModel.InitializeAsync(navigation);
+        IsStandalone = e.Parameter is LocalWorldPair;
+        if (e.Parameter is LocalWorldPair pair) await ViewModel.InitializeStandaloneAsync(pair);
+        else if (e.Parameter is SpatialWorkspaceNavigationParameter navigation) await ViewModel.InitializeAsync(navigation);
         if (_active) { UpdateChoices(); UpdateMaps(); Resize(); }
     }
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -253,8 +257,7 @@ public sealed partial class SpatialWorkspacePage : Page
         var display = ActualWidth < 1200 ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         if (Workspace.DisplayMode != display) { Workspace.DisplayMode = display; Workspace.IsPaneOpen = display == SplitViewDisplayMode.Inline; }
         var leftVisible = ViewModel.IsScope || !narrow || !_rightOnly; var rightVisible = !ViewModel.IsScope && (!narrow || _rightOnly);
-        LeftPane.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed; RightPane.Visibility = rightVisible ? Visibility.Visible : Visibility.Collapsed;
-        LeftColumn.Width = leftVisible ? new(1, GridUnitType.Star) : new(0); RightColumn.Width = rightVisible ? new(1, GridUnitType.Star) : new(0);
+        MapWorkspace.ShowSides(leftVisible, rightVisible);
         SingleSide.Visibility = narrow && !ViewModel.IsScope ? Visibility.Visible : Visibility.Collapsed;
         Worlds.Visibility = ActualWidth < 900 || ViewModel.Worlds.Count < 2 ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -262,6 +265,12 @@ public sealed partial class SpatialWorkspacePage : Page
     {
         if (_binding || !_active || ViewModel.IsBusy || sender is ComboBox { SelectedItem: null }) return;
         ViewModel.Left = LeftInput.SelectedItem as SpatialWorkspaceChoice; ViewModel.Right = RightInput.SelectedItem as SpatialWorkspaceChoice;
+        if (IsStandalone && ViewModel.Left == ViewModel.Right)
+        {
+            var other = ViewModel.Inputs.First(i => i != ViewModel.Left);
+            if (ReferenceEquals(sender, LeftInput)) ViewModel.Right = other;
+            else ViewModel.Left = other;
+        }
         await ViewModel.ChangeInputsAsync(); UpdateChoices(); UpdateMaps();
     }
     private async void OnWorldChanged(object sender, SelectionChangedEventArgs e)
@@ -290,7 +299,20 @@ public sealed partial class SpatialWorkspacePage : Page
     }
     private void OnLocateSelected(object sender, RoutedEventArgs e) => ViewModel.LocateSelected();
     private void OnZoomSelected(object sender, RoutedEventArgs e) { _zoomNext = true; ViewModel.LocateSelected(); }
-    private void OnBack(object sender, RoutedEventArgs e) { if (Frame.CanGoBack) Frame.GoBack(); }
+    private void OnReturnReview(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.OtherPending > 0 && Frame.BackStack.LastOrDefault()?.Parameter is MergeNavigationParameter previous)
+        {
+            var entry = Frame.BackStack[^1];
+            Frame.BackStack[^1] = new Microsoft.UI.Xaml.Navigation.PageStackEntry(entry.SourcePageType,
+                previous with { FocusRemaining = true }, entry.NavigationTransitionInfo);
+        }
+        OnBack(sender, e);
+    }
+    private Visibility DownloadReturnVisibility(bool needsDownload)
+        => needsDownload && Frame?.CanGoBack == true ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnBack(object sender, RoutedEventArgs e) { if (Frame?.CanGoBack == true) Frame.GoBack(); }
     private void OnToggleList(object sender, RoutedEventArgs e) => Workspace.IsPaneOpen = !Workspace.IsPaneOpen;
     private async void OnBatchScope(object sender, RoutedEventArgs e)
     { if (sender is CheckBox box) await GuardAsync(() => ViewModel.ChangeBatchModeAsync(box.IsChecked != false)); }
@@ -299,8 +321,6 @@ public sealed partial class SpatialWorkspacePage : Page
     { var add = ReferenceEquals(sender, ScopeAdd); ScopeAdd.IsChecked = add; ScopeRemove.IsChecked = !add; LeftMap.SelectionTool = true; }
     private void OnPan(object sender, RoutedEventArgs e) { ScopeAdd.IsChecked = ScopeRemove.IsChecked = SelectionTool.IsChecked = false; LeftMap.SelectionTool = RightMap.SelectionTool = false; }
     private void OnFit(object sender, RoutedEventArgs e) => Fit();
-    private void OnZoomIn(object sender, RoutedEventArgs e) => VisibleMap.Zoom(2);
-    private void OnZoomOut(object sender, RoutedEventArgs e) => VisibleMap.Zoom(.5);
     private void OnSwitchSide(object sender, RoutedEventArgs e) { _rightOnly = !_rightOnly; SingleSide.Content = I18n.GetString(_rightOnly ? "SpatialWorkspace_ShowA" : "SpatialWorkspace_ShowB"); Resize(); }
     private async void OnSwap(object sender, RoutedEventArgs e)
     { if (ViewModel.IsBusy) return; (ViewModel.Left, ViewModel.Right) = (ViewModel.Right, ViewModel.Left); await ViewModel.ChangeInputsAsync(); UpdateChoices(); }
@@ -317,7 +337,7 @@ public sealed partial class SpatialWorkspacePage : Page
     private async Task<bool> ConfirmAsync(string key, string? summary = null)
     {
         var text = I18n.GetString(key) + "\n" + (summary ?? ViewModel.Counts);
-        if (key == "SpatialWorkspace_ConfirmScope") text += "\n\n" + ViewModel.Details;
+        if (key is "SpatialWorkspace_ConfirmScope" or "MinecraftRegionBackup_ConfirmInactive") text += "\n\n" + ViewModel.Details;
         var content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true } };
         var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = I18n.GetString("SpatialWorkspace_ConfirmTitle"), Content = content,
             PrimaryButtonText = I18n.GetString("SpatialWorkspace_Confirm"), CloseButtonText = I18n.GetString("SpatialWorkspace_CancelText"), DefaultButton = ContentDialogButton.Close };
@@ -341,7 +361,12 @@ public sealed partial class SpatialWorkspacePage : Page
     private async void OnNextConflict(object sender, RoutedEventArgs e) => await GuardAsync(() => ViewModel.NextUnresolvedAsync());
     private async void OnGenerate(object sender, RoutedEventArgs e) => await ViewModel.GenerateResultAsync();
     private async void OnPreviewScope(object sender, RoutedEventArgs e) => await ViewModel.PreviewScopeAsync();
-    private async void OnSaveScope(object sender, RoutedEventArgs e) { await ViewModel.PreviewScopeAsync(); if (string.IsNullOrEmpty(ViewModel.Error) && await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.SaveScopeAsync(); }
+    private async void OnSaveScope(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.PreviewScopeAsync();
+        if (ViewModel.HasScopeFilePreview && string.IsNullOrEmpty(ViewModel.Error) && await ConfirmAsync(ViewModel.IsScopeInactive
+            ? "MinecraftRegionBackup_ConfirmInactive" : "SpatialWorkspace_ConfirmScope")) await ViewModel.SaveScopeAsync();
+    }
     private async void OnInheritScope(object sender, RoutedEventArgs e) { if (await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.ResetScopeAsync(true); }
     private async void OnFullScope(object sender, RoutedEventArgs e) { if (await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.ResetScopeAsync(false); }
 }

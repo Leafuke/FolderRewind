@@ -99,25 +99,26 @@
    <ComboBox x:Uid="CloudConnections_Select" ItemsSource="{x:Bind ViewModel.ConnectionProfiles, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedProfileIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="CloudProfileSelector" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
   </StackPanel>
   <StackPanel x:Name="LocationPanel" Spacing="12">
-   <TextBox x:Uid="CloudSetup_RemoteRoot_Input" Header="{x:Bind LocationLabel, Mode=OneTime}" Text="{x:Bind ViewModel.RemoteRoot, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="CloudSetupRemoteRoot" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
-   <TextBlock x:Uid="CloudWizard_PathHelp" TextWrapping="Wrap"/>
+   <TextBox x:Name="AdvancedPath" x:Uid="CloudSetup_RemoteRoot_Input" Header="{x:Bind LocationLabel, Mode=OneTime}" Text="{x:Bind ViewModel.RemoteRoot, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="CloudSetupRemoteRoot" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
+   <TextBlock x:Name="AdvancedPathHelp" x:Uid="CloudWizard_PathHelp" TextWrapping="Wrap"/>
    <Button x:Uid="CloudSetup_Browse" Click="OnBrowse" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
    <Button x:Uid="CloudWizard_Parent" Click="OnParent" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
    <ListView ItemsSource="{x:Bind ViewModel.Directories, Mode=OneWay}" IsItemClickEnabled="True" ItemClick="OnDirectory" MaxHeight="240" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
    <Button x:Uid="CloudSetup_BrowseMore" Click="OnBrowseMore" IsEnabled="{x:Bind ViewModel.CanBrowseMore, Mode=OneWay}"/>
+   <TextBox x:Name="RelativePath" x:Uid="CloudLocation_Relative" Text="{x:Bind ViewModel.RelativeDirectory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="CloudRelativeDirectory"/>
    <Button x:Name="SuggestFolder" x:Uid="CloudWizard_SuggestFolder" Click="OnSuggestFolder" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
    <TextBlock x:Name="VerificationHelp" TextWrapping="Wrap"/>
   </StackPanel>
   <StackPanel x:Name="ConfirmPanel" Spacing="12">
-   <TextBlock Text="{x:Bind ViewModel.RemoteRoot, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+   <TextBlock Text="{x:Bind ViewModel.LocationSummary, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
    <StackPanel x:Name="ProfileFields" Spacing="10">
     <TextBox x:Uid="CloudConnections_Name" Text="{x:Bind ViewModel.ConnectionName, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
     <CheckBox x:Uid="CloudConnections_Share" IsChecked="{x:Bind ViewModel.ShareConnection, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
    </StackPanel>
    <StackPanel x:Name="UploadChoices" Spacing="12">
     <CheckBox x:Uid="CloudWizard_EnableAutomatic" IsChecked="{x:Bind ViewModel.RequestAutomaticUpload, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
-    <CheckBox x:Uid="CloudWizard_FirstUpload" IsChecked="{x:Bind ViewModel.RequestFirstUpload, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
-    <ComboBox x:Uid="CloudSetup_Version_Input" ItemsSource="{x:Bind ViewModel.Versions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedVersionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
+    <CheckBox x:Uid="CloudWizard_FirstUpload" Checked="OnFirstUploadChecked" IsChecked="{x:Bind ViewModel.RequestFirstUpload, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
+    <ComboBox x:Name="UploadVersion" x:Uid="CloudSetup_Version_Input" ItemsSource="{x:Bind ViewModel.Versions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedVersionIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{x:Bind ViewModel.CanEditConnection, Mode=OneWay}"/>
     <TextBlock x:Name="NoVersions" x:Uid="CloudWizard_NoVersions" TextWrapping="Wrap"/>
    </StackPanel>
   </StackPanel>

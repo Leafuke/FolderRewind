@@ -29,44 +29,9 @@ public sealed class ShellOrchestrationTests
     }
 
     [TestMethod]
-    public void PriorityNotificationPreservesRemainingFifoOrder()
-    {
-        var queue = new PriorityNotificationQueue<string>();
-        queue.Enqueue("first"); queue.Enqueue("second"); queue.EnqueueFirst("error");
-        Assert.IsTrue(queue.TryDequeue(out var item)); Assert.AreEqual("error", item);
-        Assert.IsTrue(queue.TryDequeue(out item)); Assert.AreEqual("first", item);
-        Assert.IsTrue(queue.TryDequeue(out item)); Assert.AreEqual("second", item);
-        Assert.IsFalse(queue.TryDequeue(out _));
-    }
-
-    [TestMethod]
-    public void HoverPausesRemainingDurationWithoutCountingHoverTime()
-    {
-        var time = new ManualTime();
-        var countdown = new NotificationCountdown(time);
-        countdown.Start(6000);
-        time.Timestamp += 2000;
-        countdown.Pause();
-        Assert.AreEqual(4000, countdown.RemainingMilliseconds);
-        time.Timestamp += 50000;
-        countdown.Resume();
-        time.Timestamp += 1000;
-        countdown.Pause();
-        Assert.AreEqual(3000, countdown.RemainingMilliseconds);
-    }
-
-    [TestMethod]
-    public void PersistentNotificationDoesNotAcquireTimeoutOnHover()
-    {
-        var countdown = new NotificationCountdown(new ManualTime());
-        countdown.Start(0); countdown.Pause(); countdown.Resume();
-        Assert.AreEqual(0, countdown.RemainingMilliseconds);
-    }
-
-    [TestMethod]
     public void ForcedExitDoesNotConsultSettingsOrShowDialog()
     {
-        var controller = new WindowCloseController(() => throw new Exception(), () => throw new Exception(), _ => throw new Exception(), () => Assert.Fail(), () => Assert.Fail(), _ => Assert.Fail());
+        var controller = new WindowCloseController(() => throw new Exception(), _ => throw new Exception(), _ => throw new Exception(), () => Assert.Fail(), () => Assert.Fail(), _ => Assert.Fail());
         Assert.IsFalse(controller.HandleClosing(true));
     }
 
@@ -75,7 +40,7 @@ public sealed class ShellOrchestrationTests
     {
         var answer = new TaskCompletionSource<WindowCloseAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         var asks = 0;
-        var controller = new WindowCloseController(() => null, () => { asks++; return answer.Task; }, _ => throw new Exception(), () => Assert.Fail(), () => Assert.Fail(), _ => Assert.Fail());
+        var controller = new WindowCloseController(() => null, _ => { asks++; return answer.Task; }, _ => throw new Exception(), () => Assert.Fail(), () => Assert.Fail(), _ => Assert.Fail());
         Assert.IsTrue(controller.HandleClosing(false));
         Assert.IsTrue(controller.HandleClosing(false));
         answer.SetResult(new(WindowCloseChoice.Cancel, true));
@@ -87,7 +52,7 @@ public sealed class ShellOrchestrationTests
     public async Task RememberedExitSavesBeforeAllowingClose()
     {
         var steps = new List<string>();
-        var controller = new WindowCloseController(() => null, () => Task.FromResult(new WindowCloseAnswer(WindowCloseChoice.Exit, true)),
+        var controller = new WindowCloseController(() => null, _ => Task.FromResult(new WindowCloseAnswer(WindowCloseChoice.Exit, true)),
             _ => { steps.Add("save"); return Task.CompletedTask; }, () => Assert.Fail(), () => steps.Add("close"), _ => Assert.Fail());
         Assert.IsTrue(controller.HandleClosing(false));
         await controller.PendingTask;
@@ -99,7 +64,7 @@ public sealed class ShellOrchestrationTests
     public async Task SaveFailureLeavesWindowOpenAndReportsError()
     {
         var errors = new List<Exception>();
-        var controller = new WindowCloseController(() => null, () => Task.FromResult(new WindowCloseAnswer(WindowCloseChoice.Hide, true)),
+        var controller = new WindowCloseController(() => null, _ => Task.FromResult(new WindowCloseAnswer(WindowCloseChoice.Hide, true)),
             _ => throw new IOException("disk full"), () => Assert.Fail(), () => Assert.Fail(), errors.Add);
         Assert.IsTrue(controller.HandleClosing(false));
         await controller.PendingTask;
@@ -110,15 +75,28 @@ public sealed class ShellOrchestrationTests
     public void RememberedHideDoesNotShowDialog()
     {
         var hidden = false;
-        var controller = new WindowCloseController(() => WindowCloseChoice.Hide, () => throw new Exception(), _ => throw new Exception(), () => hidden = true, () => Assert.Fail(), _ => Assert.Fail());
+        var controller = new WindowCloseController(() => WindowCloseChoice.Hide, _ => throw new Exception(), _ => throw new Exception(), () => hidden = true, () => Assert.Fail(), _ => Assert.Fail());
         Assert.IsTrue(controller.HandleClosing(false));
         Assert.IsTrue(hidden);
     }
 
-    private sealed class ManualTime : TimeProvider
+    [TestMethod]
+    public async Task ActiveBackupAsksAgainForRememberedExitWithoutSavingTemporaryChoice()
     {
-        public long Timestamp;
-        public override long TimestampFrequency => 1000;
-        public override long GetTimestamp() => Timestamp;
+        var active = true;
+        var hidden = false;
+        var controller = new WindowCloseController(() => WindowCloseChoice.Exit, prompt =>
+        {
+            Assert.IsTrue(prompt.HasActiveBackup);
+            Assert.IsFalse(prompt.CanRemember);
+            return Task.FromResult(new WindowCloseAnswer(WindowCloseChoice.Hide, true));
+        }, _ => throw new InvalidOperationException("Temporary choice was saved."),
+            () => hidden = true, () => Assert.Fail(), error => Assert.Fail(error.ToString()), () => active);
+
+        Assert.IsTrue(controller.HandleClosing(false));
+        await controller.PendingTask;
+        Assert.IsTrue(hidden);
+        active = false;
+        Assert.IsFalse(controller.HandleClosing(false));
     }
 }

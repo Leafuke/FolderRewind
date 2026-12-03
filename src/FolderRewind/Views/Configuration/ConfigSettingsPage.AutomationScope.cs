@@ -94,14 +94,11 @@ namespace FolderRewind.Views
             get => (int)Config.Archive.Mode;
             set
             {
+                if (value is not (0 or 1)) return;
                 Config.Archive.Mode = (BackupMode)value;
                 Bindings.Update();
             }
         }
-
-        public bool IsRollingModeSelected => Config?.Archive?.Mode == BackupMode.Rolling;
-
-        public string RollingModeDescriptionText => I18n.GetString("ConfigSettingsDialog_RollingDescription");
 
         private void OnBackupScopeSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -117,6 +114,9 @@ namespace FolderRewind.Views
 
             RebuildBackupScopeParameterPanel();
         }
+
+        private void OnOpenWorldCardsClick(object sender, RoutedEventArgs e) =>
+            NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(Config.Id));
 
         private void RebuildBackupScopeParameterPanel()
         {

@@ -5,14 +5,16 @@ namespace FolderRewind.Services;
 
 internal enum WindowCloseChoice { Cancel, Hide, Exit }
 internal sealed record WindowCloseAnswer(WindowCloseChoice Choice, bool Remember);
+internal readonly record struct WindowClosePrompt(bool HasActiveBackup, bool CanRemember);
 
 internal sealed class WindowCloseController(
     Func<WindowCloseChoice?> rememberedChoice,
-    Func<Task<WindowCloseAnswer>> ask,
+    Func<WindowClosePrompt, Task<WindowCloseAnswer>> ask,
     Func<WindowCloseChoice, Task> save,
     Action hide,
     Action close,
-    Action<Exception> reportError)
+    Action<Exception> reportError,
+    Func<bool>? hasActiveBackup = null)
 {
     private bool _allowCloseOnce;
     private bool _asking;
@@ -25,20 +27,21 @@ internal sealed class WindowCloseController(
         if (_allowCloseOnce) { _allowCloseOnce = false; return false; }
         if (_asking) return true;
         var choice = rememberedChoice();
-        if (choice == WindowCloseChoice.Exit) return false;
         if (choice == WindowCloseChoice.Hide) { hide(); return true; }
+        var active = hasActiveBackup?.Invoke() == true;
+        if (choice == WindowCloseChoice.Exit && !active) return false;
         _asking = true;
-        PendingTask = AskAndApplyAsync();
+        PendingTask = AskAndApplyAsync(new(active, choice is null));
         return true;
     }
 
-    private async Task AskAndApplyAsync()
+    private async Task AskAndApplyAsync(WindowClosePrompt prompt)
     {
         try
         {
-            var answer = await ask();
+            var answer = await ask(prompt);
             if (answer.Choice == WindowCloseChoice.Cancel) return;
-            if (answer.Remember) await save(answer.Choice);
+            if (prompt.CanRemember && answer.Remember) await save(answer.Choice);
             if (answer.Choice == WindowCloseChoice.Hide) hide();
             else { _allowCloseOnce = true; close(); }
         }

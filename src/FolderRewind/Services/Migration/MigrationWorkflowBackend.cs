@@ -20,14 +20,22 @@ internal sealed class MigrationWorkflowBackend : IMigrationWorkflowBackend
     private static async Task<BackupConfig?> FindCoreAsync(string id)
         => (await MigrationBatchRecoveryService.CaptureAsync().ConfigureAwait(false)).SingleOrDefault(c => new HistoryConfigId(id).Matches(c.Id));
 
+    private static bool HasApprovedAdoptionBackup(BackupConfig config)
+        => config.CloudAdoptionPermissionId is { } token
+            && !MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, token);
+
     public async Task<bool> IsRecoveryCurrentAsync(MigrationWorkflowProject project, CancellationToken token)
     {
         token.ThrowIfCancellationRequested(); var config = await FindAsync(project.ConfigId).ConfigureAwait(false);
-        if (config is null || NativeHistoryConfigLease.Signature(config) != project.ConfigurationSignature) return false;
+        if (config is null) return false;
         var state = DataMigrationStateStore.Load(ConfigService.ConfigDirectory, new(config.Id));
         if (state is not { RecoveryCompleted: true } || !DataMigrationStateStore.IsActive(ConfigService.ConfigDirectory, state)
-            || state.CompletedConfigSignature != project.ConfigurationSignature || state.ConfigImportId != project.ConfigImportId) return false;
+            || state.ConfigImportId != project.ConfigImportId) return false;
         if (project.RecoveryEvidence.Length == 0) return false;
+        // A separately authorized local backup may advance the Workspace while cloud consent is still pending.
+        if (HasApprovedAdoptionBackup(config)) return true;
+        if (NativeHistoryConfigLease.Signature(config) != project.ConfigurationSignature
+            || state.CompletedConfigSignature != project.ConfigurationSignature) return false;
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config.Id, token).ConfigureAwait(false);
         // Recheck real encrypted payloads as well as local revisions before permission confirmation.
         if (await NativeMigrationConsumerSession.RequiresCredentialAsync(config, runtime, token).ConfigureAwait(false))
@@ -101,7 +109,7 @@ internal sealed class MigrationWorkflowBackend : IMigrationWorkflowBackend
                         || localCatalog?.Entries.Any(e => e.RepresentationId == representation.RepresentationId) == true)
                     || !NativePluginArtifactBackend.IsSupported(representation) && graph.Any(r => r.VersionId == representation.VersionId && r.Kind != RepresentationKind.PluginArtifact))) continue;
             var version = versions.Single(v => v.VersionId == representation.VersionId);
-            var source = config.SourceFolders.Single(f => new SourceId(Guid.Parse(f.Id)) == version.SourceId);
+            var source = config.SourceFolders.SingleOrDefault(f => new SourceId(Guid.Parse(f.Id)) == version.SourceId);
             var candidates = context.Replicas.Candidates.Where(c => c.RepresentationId == representation.RepresentationId).ToArray();
             var choices = ImmutableArray.CreateBuilder<MigrationArchiveCandidate>();
             foreach (var candidate in candidates)
@@ -111,10 +119,11 @@ internal sealed class MigrationWorkflowBackend : IMigrationWorkflowBackend
                     verified = (await BackupPasswordPreparationService.CreateBackend(config).VerifyAsync(representation, candidate.Path, token).ConfigureAwait(false)).Success;
                 choices.Add(new(candidate.Path, candidate.Size, candidate.StorageSha256, candidate.IdentityVerified, verified, File.GetLastWriteTimeUtc(candidate.Path)));
             }
-            archives.Add(new(representation.RepresentationId.ToString(), source.DisplayName,
+            archives.Add(new(representation.RepresentationId.ToString(), source?.DisplayName ?? version.SourceDescriptorSnapshot.DisplayName,
                 representation.RepresentationSpecificMetadata.GetValueOrDefault("fileName")
                     ?? representation.RepresentationSpecificMetadata.GetValueOrDefault("legacyFileName")
-                    ?? I18n.GetString("MigrationWizard_ArchiveFile"), choices.ToImmutable()));
+                    ?? I18n.GetString("MigrationWizard_ArchiveFile"), choices.ToImmutable())
+            { HasHashMismatch = context.Replicas.ConflictingCandidates.Any(c => c.RepresentationId == representation.RepresentationId) });
         }
         var branches = context.Continuation.Sources.Select(s => new MigrationBranchChoice(s.SourceId.ToString(),
             config.SourceFolders.Single(f => Guid.Parse(f.Id) == s.SourceId.Value).DisplayName, s.HasHistory, s.RequiresReconciliation,
@@ -170,7 +179,7 @@ internal sealed class MigrationWorkflowBackend : IMigrationWorkflowBackend
     public async Task GrantAsync(MigrationWorkflowProject project, CancellationToken token)
     {
         var config = await FindAsync(project.ConfigId).ConfigureAwait(false) ?? throw new InvalidOperationException(I18n.GetString("Migration_AwaitingConfig"));
-        if (NativeHistoryConfigLease.Signature(config) != project.ConfigurationSignature)
+        if (!HasApprovedAdoptionBackup(config) && NativeHistoryConfigLease.Signature(config) != project.ConfigurationSignature)
             throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
         var assessment = await MigrationBatchRecoveryService.CheckProjectAsync(config, token).ConfigureAwait(false);
         if (project.CloudSelected && !MigrationBatchRecoveryService.HasCloudConfiguration(config))

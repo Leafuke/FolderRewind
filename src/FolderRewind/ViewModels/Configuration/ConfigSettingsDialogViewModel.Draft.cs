@@ -14,7 +14,7 @@ public sealed partial class ConfigSettingsDialogViewModel
     private readonly List<Action> _draftUnsubscribe = [];
     private bool _savingDraft;
     private bool? _draftSaveResult;
-    public bool HasUnsavedChanges => _editingDraft?.IsDirty == true;
+    public bool HasUnsavedChanges => _editingDraft?.IsDirty == true || _portableFields.HasValue;
     public bool HasSettingsConflict => _editingDraft?.ConflictSections.Length > 0;
     public string ConflictText => !HasSettingsConflict ? "" : I18n.Format("SettingsProject_Conflict", string.Join(", ", _editingDraft!.ConflictSections.Select(ConfigSettingsDraftService.SectionLabel)));
     public string ReloadConfirmationText => _editingDraft is { IsDirty: true } draft
@@ -30,6 +30,8 @@ public sealed partial class ConfigSettingsDialogViewModel
     {
         if (edited && !_savingDraft) _draftSaveResult = null;
         OnPropertyChanged(nameof(HasUnsavedChanges));
+        SaveCommand?.NotifyCanExecuteChanged();
+        RaiseCopyCommands();
         OnPropertyChanged(nameof(IsSavingSettings));
         OnPropertyChanged(nameof(DraftStatusText));
         OnPropertyChanged(nameof(HasSettingsConflict)); OnPropertyChanged(nameof(ConflictText));
@@ -76,7 +78,8 @@ public sealed partial class ConfigSettingsDialogViewModel
             ?? throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
         _editingDraft = new(original);
         Rebind(_editingDraft.Draft);
-        SaveDraft = _editingDraft.CommitAsync;
+        _portableFields = null;
+        SaveDraft = SaveCloudDraftAsync;
         _draftSaveResult = null;
         RefreshDraftState();
     }

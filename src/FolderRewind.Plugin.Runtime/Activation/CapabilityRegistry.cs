@@ -40,6 +40,13 @@ internal sealed class CapabilityRegistrationSet
         foreach (var capability in capabilities)
         {
             var recognized = false;
+            if (capability is IStandaloneSpatialTransferCapability transfer)
+            {
+                if (transfer.Kind.OwnerId.Value != pluginId.Value || string.IsNullOrWhiteSpace(transfer.PolicyVersion))
+                    throw new InvalidOperationException("Spatial transfer requires an owned Kind and policy version.");
+                Add("standalone-spatial-transfer", transfer.Kind.ToString(), capability);
+                recognized = true;
+            }
             if (capability is ISpatialComparisonCapability comparison)
             {
                 if (comparison.Kind.OwnerId.Value != pluginId.Value) throw new InvalidOperationException("Spatial comparison owner mismatch.");
@@ -61,6 +68,8 @@ internal sealed class CapabilityRegistrationSet
             }
             if (capability is ISpatialPreviewCapability spatial)
             {
+                if (spatial is not ISpatialPreviewDemandCapability)
+                    throw new InvalidDataException("Spatial preview providers must implement ISpatialPreviewDemandCapability. Upgrade the plugin.");
                 if (spatial.Kind.OwnerId.Value != pluginId.Value)
                     throw new InvalidOperationException("Spatial previews must be owned by the Config Kind owner.");
                 Add("spatial-preview", spatial.Kind.ToString(), capability);
@@ -91,6 +100,22 @@ internal sealed class CapabilityRegistrationSet
                 {
                     Add("backup-scope-id", scope.Id.ToString(), capability);
                 }
+                recognized = true;
+            }
+
+            if (capability is IBackupRunCoordinationCapability run)
+            {
+                if (run.Kind.OwnerId.Value != pluginId.Value)
+                    throw new InvalidOperationException("Backup run coordination owner mismatch.");
+                Add("backup-run-coordination", run.Kind.ToString(), capability);
+                recognized = true;
+            }
+
+            if (capability is IStoppedSourceProtectionCapability stoppedSource)
+            {
+                if (stoppedSource.Kind.OwnerId.Value != pluginId.Value)
+                    throw new InvalidOperationException("Stopped source protection owner mismatch.");
+                Add("stopped-source-protection", stoppedSource.Kind.ToString(), capability);
                 recognized = true;
             }
 

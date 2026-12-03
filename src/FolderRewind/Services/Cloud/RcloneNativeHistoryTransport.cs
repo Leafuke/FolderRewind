@@ -19,9 +19,10 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
 {
     private readonly TimeSpan _timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 86400));
     internal Func<CloudJobPhase, CancellationToken, Task>? ObserveJobPhase { get; set; }
+    internal Func<CancellationToken, Task>? BeforeLocalUpload { get; set; }
     private string Append(params string[] parts) => CloudRemotePath.Append(context.RemoteRoot, parts);
     private RcloneArtifactObjectTransport Objects => new(key => Append("_folderrewind", "artifact-objects", key),
-        CopyPayloadAsync, CheckPayloadAsync, DownloadBoundedAsync);
+        CopyPayloadAsync, CheckPayloadAsync, DownloadReservedObjectAsync);
     public Task<bool> HasVerifiedObjectAsync(string key, long size, string sha256, CancellationToken token) => Objects.HasVerifiedObjectAsync(key, size, sha256, token);
     public Task<bool> HasVerifiedObjectAsync(string key, long size, string sha256, string? localPath, CancellationToken token) => Objects.HasVerifiedObjectAsync(key, size, sha256, localPath, token);
     public Task UploadObjectAsync(string key, string path, long size, string sha256, FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget budget, CancellationToken token) => Objects.UploadObjectAsync(key, Path.GetFullPath(path), size, sha256, budget, token);
@@ -51,11 +52,23 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         }).ConfigureAwait(false);
         return packs.OrderBy(p => p.ToString(), StringComparer.Ordinal).ToArray();
     }
-    public Task<byte[]> DownloadPackAsync(HistoryConfigId id, PackId pack, CancellationToken token) => ReadBytesAsync(PackPath(id, pack), token);
+    public async Task<byte[]> DownloadPackAsync(HistoryConfigId id, PackId pack, CancellationToken token)
+    {
+        try { return await ReadBytesAsync(PackPath(id, pack), token).ConfigureAwait(false); }
+        catch (RcloneProcessException ex) when (ex.ExitCode is 3 or 4)
+        { throw new FileNotFoundException("The listed cloud Pack is missing.", ex); }
+    }
     public Task UploadPackOnceAsync(HistoryConfigId id, PackId pack, byte[] bytes, CancellationToken token) => WriteOnceAsync(PackPath(id, pack), bytes, token);
-    public Task<bool> LegacyHistoryExistsAsync(HistoryConfigId id, CancellationToken token) => Task.FromResult(false);
-    public Task UploadAsync(ReplicaId id, string localPath, CancellationToken token)
-        => CopyPayloadAsync(Path.GetFullPath(localPath), ReplicaRoot(id) + "/payload", true, token);
+    public async Task UploadAsync(ReplicaId id, string localPath, CancellationToken token)
+    {
+#if NATIVE_ARTIFACT_ACCEPTANCE
+        Development.NativeArtifactAcceptance.Observe("CloudDescriptor:before");
+#endif
+        await CopyPayloadAsync(Path.GetFullPath(localPath), ReplicaRoot(id) + "/payload", true, token).ConfigureAwait(false);
+#if NATIVE_ARTIFACT_ACCEPTANCE
+        Development.NativeArtifactAcceptance.Observe("CloudDescriptor:after");
+#endif
+    }
     private async Task CopyPayloadAsync(string source, string destination, bool immutable, CancellationToken token)
     {
         if (ObserveJobPhase is not null) await ObserveJobPhase(CloudJobPhase.Uploading, token).ConfigureAwait(false);
@@ -70,8 +83,16 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         return await new RcloneRemotePayloadVerifier(RunAsync, verifyAfterUpload)
             .VerifyAsync(remote, size, sha256, localPath, token).ConfigureAwait(false);
     }
-    public Task CommitManifestOnceAsync(HistoryReplicaManifest manifest, CancellationToken token)
-        => WriteOnceAsync(ReplicaRoot(manifest.ReplicaId) + "/manifest.json", JsonSerializer.SerializeToUtf8Bytes(manifest, RcloneTransportJsonContext.Default.HistoryReplicaManifest), token);
+    public async Task CommitManifestOnceAsync(HistoryReplicaManifest manifest, CancellationToken token)
+    {
+#if NATIVE_ARTIFACT_ACCEPTANCE
+        Development.NativeArtifactAcceptance.Observe("CloudManifest:before");
+#endif
+        await WriteOnceAsync(ReplicaRoot(manifest.ReplicaId) + "/manifest.json", JsonSerializer.SerializeToUtf8Bytes(manifest, RcloneTransportJsonContext.Default.HistoryReplicaManifest), token).ConfigureAwait(false);
+#if NATIVE_ARTIFACT_ACCEPTANCE
+        Development.NativeArtifactAcceptance.Observe("CloudManifest:after");
+#endif
+    }
     public async Task<HistoryReplicaManifest?> ReadManifestAsync(ReplicaId replicaId, CancellationToken token)
     {
         try
@@ -89,15 +110,30 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
     }
     public Task DownloadAsync(HistoryReplicaManifest manifest, string stagingPath, CancellationToken token)
     {
-        if (manifest.ArtifactRootId is null) return CopyFileAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", stagingPath, false, token);
-        if (manifest.Size is < 1 or > 16 * 1024 * 1024) throw new InvalidDataException("Native descriptor exceeds its metadata budget.");
+        if (manifest.Size < 0 || manifest.ArtifactRootId is not null && (manifest.Size is < 1 or > 16 * 1024 * 1024))
+            throw new InvalidDataException("Invalid cloud payload size.");
+        if (manifest.Size > 16L * 1024 * 1024 * 1024)
+            return CopyFileAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", Path.GetFullPath(stagingPath), false, token);
         return DownloadBoundedAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", stagingPath, manifest.Size,
-            new FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget(16 * 1024 * 1024), token);
+            new FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget(manifest.Size), token);
     }
-    public async Task DeletePhysicalAsync(HistoryReplicaManifest manifest, CancellationToken token)
+
+    internal Task<bool> VerifyReplicaContentAsync(HistoryReplicaManifest manifest, CancellationToken token)
+        => VerifyContentAsync(ReplicaRoot(manifest.ReplicaId) + "/payload", manifest.Size, manifest.StorageSha256, token);
+
+    internal Task<bool> VerifyObjectContentAsync(string key, long size, string hash, CancellationToken token)
+        => VerifyContentAsync(Append("_folderrewind", "artifact-objects", ArtifactPathRules.NormalizeRelativePath(key)), size, hash, token);
+
+    private async Task<bool> VerifyContentAsync(string remote, long size, string hash, CancellationToken token)
     {
-        await RunAsync(["deletefile", ReplicaRoot(manifest.ReplicaId) + "/payload"], token).ConfigureAwait(false);
-        await RunAsync(["deletefile", ReplicaRoot(manifest.ReplicaId) + "/manifest.json"], token).ConfigureAwait(false);
+        if (size < 0 || hash.Length != 64 || !hash.All(Uri.IsHexDigit)) return false;
+        var stat = await new RcloneRemotePayloadVerifier(RunAsync, true).VerifyAsync(remote, size, hash, null, token).ConfigureAwait(false);
+        if (!stat.Success) return false;
+        if (stat.Kind == HistoryReplicaCheckKind.Hash) return true; // With no local input, only an exact SHA-256 can yield Hash.
+        var output = await RunAsync(["hashsum", "SHA-256", remote, "--download"], token).ConfigureAwait(false);
+        var lines = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return lines is [{ Length: > 64 } result] && char.IsWhiteSpace(result[64])
+            && StringComparer.OrdinalIgnoreCase.Equals(result[..64], hash);
     }
     private Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken token)
         => RcloneConnectionService.RunAsync(context.CreateStartInfo(arguments), _timeout, token);
@@ -110,6 +146,7 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
                 throw new IOException(I18n.GetString("Preview_CloudWorkspaceRejected"));
             if ((File.GetAttributes(source) & FileAttributes.Directory) != 0)
                 throw new InvalidDataException(I18n.GetString("Cloud_SourceFileRequired"));
+            if (BeforeLocalUpload is not null) await BeforeLocalUpload(token).ConfigureAwait(false);
         }
         // 历史载荷、对象与元数据均是单文件；目录过滤器会使 rclone 拒绝单文件 copyto。
         // 预览目录由 Host 在入口拒绝，目录同步的排除规则仍由对应的目录传输路径负责。
@@ -125,7 +162,10 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
     private Task DownloadBoundedAsync(string remote, string path, long expectedLength,
         FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget budget, CancellationToken token)
         => RcloneConnectionService.RunToFileAsync(context.CreateStartInfo(["cat", remote]), _timeout, token, path, expectedLength, budget);
-    private async Task WriteOnceAsync(string remote, byte[] bytes, CancellationToken token)
+    private Task DownloadReservedObjectAsync(string remote, string path, long expectedLength,
+        FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget budget, CancellationToken token)
+        => RcloneConnectionService.RunToReservedFileAsync(context.CreateStartInfo(["cat", remote]), _timeout, token, path, expectedLength, budget);
+    internal async Task WriteOnceAsync(string remote, byte[] bytes, CancellationToken token)
     {
         await using var work = await OwnedArtifactTemporaryWorkspace.CreateAsync(TemporaryRoot, token);
         var temporary = Path.Combine(work.Root, "payload");
@@ -141,6 +181,15 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
     private string TemporaryRoot => Path.Combine(context.TaskRoot, "native-transfers");
+
+    internal async Task<byte[]?> ReadHandoffReceiptAsync(HistoryHandoffReceipt receipt, CancellationToken token)
+    {
+        try { return await ReadBytesAsync(Append(HistoryHandoffReceiptCodec.Key(receipt)), token, HistoryHandoffReceiptCodec.MaximumBytes).ConfigureAwait(false); }
+        catch (RcloneProcessException error) when (error.ExitCode is 3 or 4 && CloudFailurePresentation.Kind(error) is "Unknown" or "History") { return null; }
+    }
+
+    internal Task WriteHandoffReceiptOnceAsync(HistoryHandoffReceipt receipt, byte[] canonical, CancellationToken token)
+        => WriteOnceAsync(Append(HistoryHandoffReceiptCodec.Key(receipt)), canonical, token);
 }
 
 [JsonSerializable(typeof(HistoryReplicaManifest))]

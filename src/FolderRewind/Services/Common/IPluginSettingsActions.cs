@@ -17,6 +17,7 @@ internal enum PluginSettingsAction
     PluginSettings,
     KnotLinkRestart,
     KnotLinkTest,
+    MinecraftInteropStatus,
     KnotLinkSendCustom,
     KnotLinkStartServer,
     KnotLinkCheckServerUpdate,

@@ -15,6 +15,8 @@ public sealed record WorkspaceSourceBaseline(SourceId SourceId, VersionId? BaseV
     bool RequiresFullCapture = false)
 {
     public Guid ContentRealizationId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSourceDirectory? ExactDirectory { get; init; }
 }
 
 /// <summary>Device-local state. Each Source owns its Branch and continuation anchor independently.</summary>
@@ -53,7 +55,8 @@ public sealed record HistoryWorkspace
 
     public HistoryWorkspace WithContentBaselines(IEnumerable<WorkspaceSourceBaseline> baselines)
         => WithSourceStates(baselines.Select(s => GetSourceState(s.SourceId) with { BaseVersionId = s.BaseVersionId,
-            Relation = s.Relation, ContentRealizationId = s.ContentRealizationId, RequiresFullCapture = s.Relation != WorkspaceBaselineRelation.Exact }));
+            Relation = s.Relation, ContentRealizationId = s.ContentRealizationId, RequiresFullCapture = s.Relation != WorkspaceBaselineRelation.Exact,
+            ExactDirectory = s.ExactDirectory }));
 
     public static bool StateEquals(HistoryWorkspace left, HistoryWorkspace right) => left.ConfigId == right.ConfigId
         && left.StateRevision == right.StateRevision && left.SourceBaselines.OrderBy(s => s.SourceId.ToString(), StringComparer.Ordinal)

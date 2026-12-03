@@ -50,6 +50,8 @@ public static class HistoryCaptureBaselineRepair
         var representation = graph.Single(r => r.RepresentationId == assessment.Selected.RepresentationId);
         var version = await history.Query.GetVersionAsync(versionId, token).ConfigureAwait(false);
         if (version is null || version.BoundaryConfidence != HistoricalBoundaryConfidence.Known) return null;
+        if ((await CaptureRecaptureState.LoadAsync(history, versionId, version.EffectiveSourceBoundaryFingerprint, token)
+                .ConfigureAwait(false)).FullSource) return null;
         using var held = await engine.LockExactVersionAsync(versionId, graph, environment, token, verification).ConfigureAwait(false);
         var staging = Path.Combine(history.Repository.Paths.TransactionsRoot, "baseline-" + Guid.NewGuid().ToString("N"));
         try
@@ -62,7 +64,7 @@ public static class HistoryCaptureBaselineRepair
                 files, version.EffectiveSourceBoundaryFingerprint), versionId, representation, token).ConfigureAwait(false);
             return await history.CaptureBaselines.LoadAsync(source, token).ConfigureAwait(false);
         }
-        finally { new HistoryChainRewriteJournalStore(history).CleanupOwnedTree(staging); }
+        finally { await new HistoryChainRewriteJournalStore(history).CleanupOwnedTreeAsync(staging, CancellationToken.None).ConfigureAwait(false); }
     }
 
     // Core baseline stores statistics, not a content witness. Preserve structural checks without hashing discarded bytes.

@@ -1,7 +1,6 @@
 using FolderRewind.History.Capture;
 using FolderRewind.Models;
 using FolderRewind.Services;
-using System.Text.Json;
 
 namespace FolderRewind.Tests;
 
@@ -27,14 +26,6 @@ public sealed class SourceCaptureInputTests
     private SourceCaptureInput Inventory()
         => new(Source, Directory.GetFiles(Source).ToDictionary(path => Path.GetFileName(path),
             path => new SourceCaptureFileState(new FileInfo(path).Length, File.GetLastWriteTimeUtc(path))), [], null, "boundary");
-
-    [TestMethod]
-    public void MissingAndExplicitCopySettingsRoundTrip()
-    {
-        Assert.IsFalse(JsonSerializer.Deserialize<ArchiveSettings>("{}")!.CopySourceBeforeArchive);
-        var copy = JsonSerializer.Deserialize<ArchiveSettings>(JsonSerializer.Serialize(new ArchiveSettings { CopySourceBeforeArchive = true }))!;
-        Assert.IsTrue(copy.CopySourceBeforeArchive);
-    }
 
     [TestMethod]
     public async Task SparseCopyRetainsCompleteInventoryAndDoesNotReadUnchangedFile()
@@ -102,6 +93,20 @@ public sealed class SourceCaptureInputTests
         await Assert.ThrowsAsync<CaptureInputException>(() => input.PrepareAsync(["changed.bin"], copy, true, Temp));
         Assert.IsNull(input.View);
         Assert.IsFalse(Directory.Exists(Temp) && Directory.EnumerateDirectories(Temp).Any());
+    }
+
+    [TestMethod]
+    public async Task OrdinaryCopySealsFreshStateAfterInventoryBecameStale()
+    {
+        using var input = Inventory();
+        File.AppendAllText(Path.Combine(Source, "changed.bin"), " grew");
+        var view = await input.PrepareForModeAsync(["changed.bin"], BackupSourceReadMode.AlwaysCopy,
+            protect: false, Temp, refreshCopy: true);
+        var staged = Path.Combine(view.SourcePath, "changed.bin");
+        Assert.AreEqual("new content grew", File.ReadAllText(staged));
+        Assert.AreEqual(new FileInfo(staged).Length, view.CopiedStates["changed.bin"].Size);
+        Assert.AreEqual(11L, input.Files["changed.bin"].Size);
+        CollectionAssert.AreEqual(new[] { "changed.bin" }, view.CopyRiskPaths.ToArray());
     }
 
     [TestMethod]

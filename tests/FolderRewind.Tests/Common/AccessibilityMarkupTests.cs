@@ -33,6 +33,7 @@ public sealed class AccessibilityMarkupTests
         "Views/History/SpatialWorkspacePage.xaml",
         "Views/Home/HomePage.xaml",
         "Views/FolderManagement/FolderManagerPage.xaml",
+        "Views/FolderManagement/FolderManagerRow.xaml",
         "Views/Shell/MiniWindow.xaml",
         "Views/Diagnostics/LogPage.xaml",
         "Views/Settings/AboutControl.xaml",

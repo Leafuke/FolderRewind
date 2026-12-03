@@ -174,6 +174,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         && PluginBatchItems.Any(item => item.IsSelected)
         && string.IsNullOrWhiteSpace(PluginBatchFatalMessage)
         && (!RequiresPluginBatchBroadRootConfirmation || IsPluginBatchBroadRootConfirmed);
+    public string PluginBatchSelectionLabel => I18n.Format("MergeWorkspace_SelectedCount", PluginBatchItems.Count(i => i.IsSelected));
     public int PluginBatchSkippedCount => (_pluginBatchPlan?.ExistingCount ?? 0)
         + (_pluginBatchPlan?.UnavailableCount ?? 0);
     public int HiddenSelectedCount => Games.Count(item => item.IsSelected && !VisibleGames.Contains(item));
@@ -455,7 +456,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         .Select(resource => resource.Candidate)
         .ToList();
 
-    public BackupConfigDraftCommitResult CommitDrafts()
+    public async Task<BackupConfigDraftCommitResult> CommitDraftsAsync()
     {
         if (IsBusy)
         {
@@ -477,7 +478,10 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             item.Draft.ProposedConfig.Name = item.ConfigName.Trim();
             item.Draft.ProposedConfig.DestinationPath = item.DestinationPath.Trim();
         }
-        var result = DiscoveryDraftService.Commit(Drafts.Select(item => item.Draft));
+        BackupConfigDraftCommitResult result;
+        IsBusy = true;
+        try { result = await DiscoveryDraftService.CommitAsync(Drafts.Select(item => item.Draft)); }
+        finally { IsBusy = false; }
         if (result.Success)
         {
             Drafts.Clear();
@@ -488,7 +492,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         return result;
     }
 
-    public BackupConfigDraftCommitResult CommitPluginBatch()
+    public async Task<BackupConfigDraftCommitResult> CommitPluginBatchAsync()
     {
         if (!CanCommitPluginBatch || _pluginBatchPlan == null)
         {
@@ -498,7 +502,10 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             };
         }
 
-        var result = DiscoveryDraftService.Commit(_pluginBatchPlan.Drafts);
+        BackupConfigDraftCommitResult result;
+        IsBusy = true;
+        try { result = await DiscoveryDraftService.CommitAsync(_pluginBatchPlan.Drafts); }
+        finally { IsBusy = false; }
         if (result.Success)
         {
             _pluginBatchPlan = null;
@@ -513,16 +520,23 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
     private BackupConfig PrepareSetupDraft(BackupConfigDraft draft)
     {
         var config = DiscoveryDraftService.PrepareNewSetupDraft(draft);
+        config.StorageMode = SetupReentry?.SetupStorageMode ?? config.StorageMode;
         var saved = SetupReentry?.ResumingSelections.SingleOrDefault(s => s.Identity.HasSameStableIdentity(config.DiscoveryOrigin?.Identity));
         if (saved is not null)
         {
+            if (Guid.TryParse(saved.ConfigId, out var draftId) && draftId != Guid.Empty) config.Id = draftId.ToString("D");
             config.Name = saved.Name; config.DestinationPath = saved.DestinationPath;
             if (!string.Equals(saved.Kind.OwnerId, config.Kind.OwnerId, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(saved.Kind.KindId, config.Kind.KindId, StringComparison.Ordinal))
                 throw new InvalidOperationException(I18n.GetString("GameDiscovery_IncompatibleResume"));
             config.IconGlyph = saved.IconGlyph;
             config.IsEncrypted = saved.IsEncrypted;
+            config.StorageMode = saved.StorageMode;
+            foreach (var source in config.SourceFolders)
+                if (saved.CopyFolderNames?.TryGetValue(source.Path, out var name) == true)
+                    source.CopyFolderName = name;
         }
+        if (config.StorageMode == BackupStorageMode.FolderCopy) config.IsEncrypted = false;
         return config;
     }
     public IReadOnlyList<BackupConfig> TakeSelectedSetupDrafts()
@@ -691,6 +705,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
                 UserRoot = _pluginBatchRoot,
                 IncludeKnownLocations = _pluginBatchIncludeKnownLocations,
                 ReturnDraftToSetup = true,
+                SetupStorageMode = SetupReentry?.SetupStorageMode,
                 ResumingSelections = SetupReentry?.ResumingSelections ?? [], DraftGeneration = SetupReentry?.DraftGeneration
             };
     }
@@ -699,6 +714,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
     {
 
         PluginBatchItems.Clear();
+        OnPropertyChanged(nameof(PluginBatchSelectionLabel));
         PluginBatchSummary = string.Empty;
         PluginBatchSkippedSummary = string.Empty;
         PluginBatchFatalMessage = string.Empty;
@@ -747,9 +763,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             _pluginBatchPlan.UnavailableCount);
         PluginBatchSkippedSummary = string.Join(Environment.NewLine, _pluginBatchPlan.SkippedMessages);
         RefreshPluginBatchSelectionState();
-        ProgressText = !string.IsNullOrWhiteSpace(PluginBatchFatalMessage)
-            ? PluginBatchFatalMessage
-            : I18n.GetString("GameDiscovery_Status_Complete");
+        ProgressText = string.Empty;
         OnPropertyChanged(nameof(RequiresPluginBatchBroadRootConfirmation));
         OnPropertyChanged(nameof(PluginBatchSkippedCount));
         OnPropertyChanged(nameof(CanCommitPluginBatch));
@@ -777,6 +791,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             IsPluginBatchBroadRootConfirmed = false;
         }
         PluginBatchBroadRootSummary = broadRootSummary;
+        OnPropertyChanged(nameof(PluginBatchSelectionLabel));
         OnPropertyChanged(nameof(RequiresPluginBatchBroadRootConfirmation));
         OnPropertyChanged(nameof(CanCommitPluginBatch));
     }
@@ -1009,6 +1024,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         Drafts.Clear();
         ReviewRows.Clear();
         PluginBatchItems.Clear();
+        OnPropertyChanged(nameof(PluginBatchSelectionLabel));
         SelectedGame = null;
         _pluginBatchPluginId = string.Empty;
         _pluginBatchPluginName = string.Empty;
@@ -1222,6 +1238,7 @@ public sealed class GameDiscoveryResourceItem : FolderRewind.Models.ObservableOb
             {
                 "save" => I18n.GetString("GameDiscovery_ResourceTag_Save"),
                 "config" => I18n.GetString("GameDiscovery_ResourceTag_Config"),
+                "data" => I18n.GetString("GameDiscovery_ResourceTag_Data"),
                 "other" => I18n.GetString("GameDiscovery_ResourceTag_Other"),
                 _ => tag
             }));

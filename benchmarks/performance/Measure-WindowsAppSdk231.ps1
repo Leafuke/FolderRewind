@@ -71,8 +71,8 @@ $variants = @(
 
 # Normal measurement follows the current project. Legacy SDK comparisons remain explicit opt-in.
 if (-not $HistoricalSdkMatrix) {
-    [xml]$projectDocument = Get-Content -LiteralPath $projectPath -Raw
-    $currentSdk = $projectDocument.SelectSingleNode('//FolderRewindWindowsAppSdkVersion').InnerText
+    [xml]$buildProperties = Get-Content -LiteralPath (Join-Path $repositoryRoot 'Directory.Build.props') -Raw
+    $currentSdk = $buildProperties.SelectSingleNode('//FolderRewindWindowsAppSdkVersion').InnerText
     $variants = @([pscustomobject]@{ Name = 'current'; SdkVersion = $currentSdk; OptionalChanges = $allOptionalChanges })
 }
 

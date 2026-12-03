@@ -35,6 +35,10 @@ namespace FolderRewind.Models
         public string RemotePathSuffix { get; set; } = "";
         public string BindingRevision { get; set; } = "";
         public bool LegacyConversionRequired { get; set; }
+        private bool _publishMetadataOnly;
+        public bool PublishMetadataOnly { get => _publishMetadataOnly; set => SetProperty(ref _publishMetadataOnly, value); }
+        private string _folderTransferDirectory = "文件夹副本";
+        public string FolderTransferDirectory { get => _folderTransferDirectory; set => SetProperty(ref _folderTransferDirectory, value ?? ""); }
         public string WritableEvidence { get; set; } = "";
         public string ReadableEvidence { get; set; } = "";
         private bool _enabled;
@@ -50,7 +54,6 @@ namespace FolderRewind.Models
         private string _remoteBasePath = "remote:FolderRewind";
         private string _rcloneConfigPath = string.Empty;
         private string _localOpenListServiceUri = string.Empty;
-        private bool _syncHistoryAfterUpload;
         private DateTime _lastRunUtc = DateTime.MinValue;
         private int _lastExitCode;
         private string _lastErrorMessage = "";
@@ -76,8 +79,6 @@ namespace FolderRewind.Models
         public string RemoteBasePath { get => _remoteBasePath; set => SetProperty(ref _remoteBasePath, value ?? string.Empty); }
         public string RcloneConfigPath { get => _rcloneConfigPath; set => SetProperty(ref _rcloneConfigPath, value ?? string.Empty); }
         public string LocalOpenListServiceUri { get => _localOpenListServiceUri; set => SetProperty(ref _localOpenListServiceUri, value ?? string.Empty); }
-
-        public bool SyncHistoryAfterUpload { get => _syncHistoryAfterUpload; set => SetProperty(ref _syncHistoryAfterUpload, value); }
 
         public DateTime LastRunUtc
         {
