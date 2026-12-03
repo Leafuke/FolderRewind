@@ -221,7 +221,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="H.NotifyIcon.WinUI" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
-    <PackageReference Include="WinUIEx" ExcludeAssets="analyzers" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="ValveKeyValue" />

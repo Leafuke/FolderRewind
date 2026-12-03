@@ -47,6 +47,9 @@ namespace FolderRewind.Views
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, in MARGINS margins);
+
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT pt);
 
@@ -77,6 +80,15 @@ namespace FolderRewind.Views
         private struct POINT { public int X; public int Y; }
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct MARGINS
+        {
+            public int LeftWidth;
+            public int RightWidth;
+            public int TopHeight;
+            public int BottomHeight;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct RECT
         {
             public int Left;
@@ -99,6 +111,7 @@ namespace FolderRewind.Views
         private const uint WM_GETMINMAXINFO = 0x0024;
         private const uint WM_NCCALCSIZE = 0x0083;
         private const uint WM_DPICHANGED = 0x02E0;
+        private const uint WM_DWMCOMPOSITIONCHANGED = 0x031E;
         private const uint WM_DESTROY = 0x0002;
 
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -225,7 +238,7 @@ namespace FolderRewind.Views
             catch { }
 
             ApplyNativeChrome(hwnd);
-            SystemBackdrop = new WinUIEx.TransparentTintBackdrop();
+            SystemBackdrop = new MiniWindowTransparentBackdrop();
         }
 
         private static void ApplyNativeChrome(IntPtr hwnd)
@@ -241,6 +254,15 @@ namespace FolderRewind.Views
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER |
                 SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+
+            ExtendTransparentFrame(hwnd);
+        }
+
+        private static void ExtendTransparentFrame(IntPtr hwnd)
+        {
+            // Negative margins extend the glass frame over the entire client area.
+            var margins = new MARGINS { LeftWidth = -1, RightWidth = -1, TopHeight = -1, BottomHeight = -1 };
+            DwmExtendFrameIntoClientArea(hwnd, in margins);
         }
 
         private IntPtr WindowSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, IntPtr uIdSubclass, IntPtr dwRefData)
@@ -262,6 +284,10 @@ namespace FolderRewind.Views
             {
                 ApplyDpiChangedBounds(hWnd, wParam, lParam);
                 return IntPtr.Zero;
+            }
+            else if (uMsg == WM_DWMCOMPOSITIONCHANGED)
+            {
+                ExtendTransparentFrame(hWnd);
             }
             else if (uMsg == WM_DESTROY && _subclassDelegate != null)
             {
