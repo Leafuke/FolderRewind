@@ -104,7 +104,7 @@
                             <FontIcon Glyph="&#xE76B;"/>
                         </MenuFlyoutItem.Icon>
                     </MenuFlyoutItem>
-                    <MenuFlyoutSubItem x:Uid="MiniWindow_Background">
+                    <MenuFlyoutSubItem x:Uid="MiniWindow_Background" AutomationProperties.AutomationId="MiniWindowBackgroundMenu">
                         <RadioMenuFlyoutItem x:Name="MenuItemTransparent" x:Uid="MiniWindow_BackgroundTransparent"/>
                         <RadioMenuFlyoutItem x:Name="MenuItemFrosted" x:Uid="MiniWindow_BackgroundFrosted"/>
                     </MenuFlyoutSubItem>

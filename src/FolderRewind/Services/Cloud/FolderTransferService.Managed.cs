@@ -26,6 +26,17 @@ internal sealed record FolderInstallReceipt(string Target, RestoreObjectIdentity
 
 internal sealed partial class FolderTransferService
 {
+    private const string RootSessionLock = "session.lock";
+
+    private static bool IsRootSessionLockPath(string relativePath) =>
+        relativePath.Equals(RootSessionLock, StringComparison.OrdinalIgnoreCase)
+        || relativePath.StartsWith(RootSessionLock + "/", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<string> WithRootSessionLockFilter(IReadOnlyList<string> arguments, bool excludeRootSessionLock) =>
+        excludeRootSessionLock
+            ? [.. arguments, "--ignore-case", "--exclude", "/" + RootSessionLock, "--exclude", "/" + RootSessionLock + "/**"]
+            : arguments;
+
     internal static string OrdinaryPath(string root, string relative)
     {
         foreach (var part in relative.Split('/'))
@@ -50,15 +61,16 @@ internal sealed partial class FolderTransferService
     }
 
     internal static async Task<ManagedFolderDownload> PreviewIntoSourceAsync(RcloneExecutionContext context, string relative,
-        string target, CancellationToken token)
+        string target, CancellationToken token, bool excludeRootSessionLock = false)
     {
-        OrdinaryPath(context.RemoteRoot, relative);
-        var offer = await PreviewOrdinaryAsync(context, relative, token).ConfigureAwait(false);
+        var remote = OrdinaryPath(context.RemoteRoot, relative);
+        var offer = await PreviewOrdinaryAsync(context, relative, token, excludeRootSessionLock).ConfigureAwait(false);
         // Some WebDAV backends omit content hashes from directory listings.
         if (offer.Manifest.Entries.Any(e => !e.Directory && e.Sha256 is null))
         {
             var digests = new Dictionary<string, string>(StringComparer.Ordinal);
-            await RcloneConnectionService.RunLinesAsync(context.CreateStartInfo(["hashsum", "SHA-256", OrdinaryPath(context.RemoteRoot, relative), "--download"]),
+            var arguments = WithRootSessionLockFilter(["hashsum", "SHA-256", remote, "--download"], excludeRootSessionLock);
+            await RcloneConnectionService.RunLinesAsync(context.CreateStartInfo(arguments),
                 Timeout, token, line =>
                 {
                     if (line.Length < 67 || line[64..66] != "  " || !line[..64].All(Uri.IsHexDigit)
@@ -84,6 +96,7 @@ internal sealed partial class FolderTransferService
             {
                 token.ThrowIfCancellationRequested();
                 var name = Path.GetRelativePath(root.PhysicalPath, file.FullName).Replace(Path.DirectorySeparatorChar, '/');
+                if (excludeRootSessionLock && IsRootSessionLockPath(name)) continue;
                 bool isDir = file is DirectoryInfo;
                 var matched = incoming.Remove(name, out var entry);
                 if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
@@ -158,7 +171,8 @@ internal sealed partial class FolderTransferService
             File.Delete(preparation);
         }
         var stage = stagePrefix + "-" + Guid.NewGuid().ToString("N");
-        var refreshed = await PreviewIntoSourceAsync(context, reviewed.Offer.OrdinaryRoot!, root, token).ConfigureAwait(false);
+        var refreshed = await PreviewIntoSourceAsync(context, reviewed.Offer.OrdinaryRoot!, root, token,
+            reviewed.Offer.ExcludeRootSessionLock).ConfigureAwait(false);
         if (refreshed.Offer.Evidence != reviewed.Offer.Evidence || refreshed.Identity != reviewed.Identity ||
             !refreshed.Local.SequenceEqual(reviewed.Local) || !refreshed.Offer.Manifest.Entries.SequenceEqual(reviewed.Offer.Manifest.Entries)) throw Changed();
         var created = WindowsRestoreFileSystem.CreateDirectoryNew(stage, WindowsRestoreFileSystem.Identity(parent));
@@ -273,6 +287,7 @@ internal sealed partial class FolderTransferService
             foreach (var item in Directory.EnumerateFileSystemEntries(path))
             {
                 var name = relative + Path.GetFileName(item);
+                if (reviewed.Offer.ExcludeRootSessionLock && IsRootSessionLockPath(name)) throw Changed();
                 var dest = ArtifactPathRules.ResolveUnderRoot(reviewed.Target, name);
                 if (local.TryGetValue(name, out var existing))
                 {

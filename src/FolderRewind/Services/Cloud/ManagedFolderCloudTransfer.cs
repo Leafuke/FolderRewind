@@ -107,11 +107,13 @@ internal sealed class ManagedFolderCloudTransfer(ManagedCloudFolderRequest reque
     internal async Task<(ManagedFolderDownload? Changes, FolderTransferOffer Offer)> PreviewAsync(ManagedFolderTarget target, string directory, bool inPlace, CancellationToken token)
     {
         var source = Source.Path;
+        bool excludeRootSessionLock = inPlace && NativeHistoryApplicationService.IsInteropWorld(Project);
         FolderTransferService.OrdinaryPath(target.Root, directory);
         using var context = Open(target);
         using var access = await OpenListRuntimeService.AcquireForConnectionAsync(target.Profile.DependsOnLocalOpenList, token);
         if (!inPlace) return (null, await FolderTransferService.PreviewOrdinaryAsync(context, directory, token));
-        var changes = await Task.Run(() => FolderTransferService.PreviewIntoSourceAsync(context, directory, source, token), token);
+        var changes = await Task.Run(() => FolderTransferService.PreviewIntoSourceAsync(context, directory, source,
+            token, excludeRootSessionLock), token);
         return (changes, changes.Offer);
     }
 
@@ -134,7 +136,8 @@ internal sealed class ManagedFolderCloudTransfer(ManagedCloudFolderRequest reque
         if (request.Upload) { await FolderTransferService.UploadOrdinaryAsync(context, source.Path, directory, token, progress); return; }
         if (changes is null)
         {
-            if (offer is null || offer.OrdinaryRoot != directory || string.Equals(job.Source, job.Destination, StringComparison.OrdinalIgnoreCase))
+            if (offer is null || offer.OrdinaryRoot != directory || offer.ExcludeRootSessionLock
+                || string.Equals(job.Source, job.Destination, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(I18n.GetString("FolderTransfer_PreviewFirst"));
             using var localSource = new DirectoryPathLease(source.Path);
             using var parent = new DirectoryPathLease(Path.GetDirectoryName(Path.GetFullPath(job.Destination))!);
@@ -142,9 +145,12 @@ internal sealed class ManagedFolderCloudTransfer(ManagedCloudFolderRequest reque
             await service.ReceiveAsync(context, offer, job.Destination, token);
             return;
         }
-        if (changes.Offer.OrdinaryRoot != directory || !StringComparer.OrdinalIgnoreCase.Equals(job.Destination, job.Source)) throw new IOException(I18n.GetString("ManagedFolder_Changed"));
+        bool isMinecraftWorldProject = NativeHistoryApplicationService.IsInteropWorld(project);
+        if (changes.Offer.OrdinaryRoot != directory || changes.Offer.ExcludeRootSessionLock != isMinecraftWorldProject
+            || !StringComparer.OrdinalIgnoreCase.Equals(job.Destination, job.Source))
+            throw new IOException(I18n.GetString("ManagedFolder_Changed"));
         var model = PluginV3ModelMapper.ToSnapshot(project);
-        var protectedSource = NativeHistoryApplicationService.IsInteropWorld(project) || HistoryStoppedSourceProtection.IsAvailable(PluginV3RuntimeService.Runtime, model.Kind);
+        var protectedSource = isMinecraftWorldProject || HistoryStoppedSourceProtection.IsAvailable(PluginV3RuntimeService.Runtime, model.Kind);
         var binding = protectedSource ? await NativeHistoryApplicationService.BindingAsync(project, source, token) : null;
         await using var stopped = binding is null ? null : await HistoryStoppedSourceProtection.AcquireAsync(PluginV3RuntimeService.Runtime,
             job.Id, model, binding, StoppedSourceOperation.ProtectCurrentWork, token);

@@ -12,7 +12,10 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.Services;
 
-internal sealed record FolderTransferOffer(FolderTransferManifest Manifest, string? OrdinaryRoot, string Evidence, string RemoteRoot, string CredentialRevision);
+internal sealed record FolderTransferOffer(FolderTransferManifest Manifest, string? OrdinaryRoot, string Evidence, string RemoteRoot, string CredentialRevision)
+{
+    internal bool ExcludeRootSessionLock { get; init; }
+}
 internal sealed record FolderReceiveDecision(RestoreObjectIdentity Parent, RestoreObjectIdentity Stage, string Evidence, bool Ready);
 
 internal sealed partial class FolderTransferService
@@ -39,17 +42,20 @@ internal sealed partial class FolderTransferService
         return offers;
     }
 
-    public static async Task<FolderTransferOffer> PreviewOrdinaryAsync(RcloneExecutionContext context, string relative, CancellationToken token)
+    public static async Task<FolderTransferOffer> PreviewOrdinaryAsync(RcloneExecutionContext context, string relative,
+        CancellationToken token, bool excludeRootSessionLock = false)
     {
         foreach (var part in relative.Split('/')) FolderTransferManifest.RequireName(part);
         var root = CloudRemotePath.Append(context.RemoteRoot, relative);
-        var raw = await RcloneConnectionService.RunBytesAsync(context.CreateStartInfo(["lsjson", root, "--recursive", "--hash", "--no-mimetype"]),
+        var arguments = WithRootSessionLockFilter(["lsjson", root, "--recursive", "--hash", "--no-mimetype"], excludeRootSessionLock);
+        var raw = await RcloneConnectionService.RunBytesAsync(context.CreateStartInfo(arguments),
             Timeout, token, FolderTransferManifest.MaximumManifestBytes).ConfigureAwait(false);
         using var document = JsonDocument.Parse(raw);
         var entries = new List<(FolderTransferEntry Entry, string Modified, string Id, SortedDictionary<string, string> Hashes)>();
         foreach (var item in document.RootElement.EnumerateArray())
         {
             var path = item.GetProperty("Path").GetString() ?? throw FolderTransferManifest.Invalid();
+            if (excludeRootSessionLock && IsRootSessionLockPath(path)) continue;
             var directory = item.GetProperty("IsDir").GetBoolean();
             var size = directory ? 0 : item.GetProperty("Size").GetInt64();
             var hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -67,7 +73,10 @@ internal sealed partial class FolderTransferService
         var id = new Guid(Convert.FromHexString(evidence).AsSpan(0, 16));
         var manifest = new FolderTransferManifest(1, id, relative.Split('/')[^1], sorted.Select(e => e.Entry).ToArray());
         manifest.Validate(id, requireHashes: false);
-        return new(manifest, relative, evidence, context.RemoteRoot, context.RevisionEvidence);
+        return new(manifest, relative, evidence, context.RemoteRoot, context.RevisionEvidence)
+        {
+            ExcludeRootSessionLock = excludeRootSessionLock
+        };
     }
 
     public async Task ReceiveAsync(RcloneExecutionContext context, FolderTransferOffer offer, string destination, CancellationToken token)
@@ -163,7 +172,7 @@ internal sealed partial class FolderTransferService
     {
         if (offer.OrdinaryRoot is { } relative)
         {
-            if ((await PreviewOrdinaryAsync(context, relative, token).ConfigureAwait(false)).Evidence != offer.Evidence)
+            if ((await PreviewOrdinaryAsync(context, relative, token, offer.ExcludeRootSessionLock).ConfigureAwait(false)).Evidence != offer.Evidence)
                 throw FolderTransferManifest.Invalid();
             return;
         }
