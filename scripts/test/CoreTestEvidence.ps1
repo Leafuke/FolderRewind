@@ -30,6 +30,9 @@ function Get-CoreTestInputs([string]$RepositoryRoot, [string]$SevenZipRelease, [
     }
     $sdk = (Get-Content -LiteralPath (Join-Path $RepositoryRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
     $tools = Get-CoreTestToolAssets $RepositoryRoot
+    # Hash the filter values so Windows and Linux checkouts agree on the partition.
+    $partition = (Get-CoreTestHostShardClasses) -join "`n"
+    $partitionDigest = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($partition))
     [ordered]@{
         configuration = 'Release'
         platform = 'Windows/X64'
@@ -40,7 +43,7 @@ function Get-CoreTestInputs([string]$RepositoryRoot, [string]$SevenZipRelease, [
         rcloneSha256 = $tools.rclone.sha256
         openListVersion = $tools.openList.version
         openListSha256 = $tools.openList.sha256
-        hostPartitionSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'CoreTestHostShardA.txt')).Hash.ToLowerInvariant()
+        hostPartitionSha256 = [Convert]::ToHexString($partitionDigest).ToLowerInvariant()
     }
 }
 
