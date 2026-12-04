@@ -2,12 +2,21 @@ name: Release Setup
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Build and verify the release report without publishing
+        type: boolean
+        default: false
+      force_core_tests:
+        description: Run the full test suite when verifying without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-setup-${{ github.repository }}
+  group: setup-test-verification-${{ github.ref }}-${{ inputs.force_core_tests }}
   cancel-in-progress: false
 
 defaults:
@@ -23,6 +32,8 @@ jobs:
       title: ${{ steps.resolve.outputs.title }}
       notes: ${{ steps.resolve.outputs.notes }}
       sevenzip: ${{ steps.resolve.outputs.sevenzip }}
+      sevenzip-x64-sha256: ${{ steps.resolve.outputs.sevenzip-x64-sha256 }}
+      sevenzip-arm64-sha256: ${{ steps.resolve.outputs.sevenzip-arm64-sha256 }}
       published: ${{ steps.resolve.outputs.published }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -32,9 +43,14 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+          FORCE_CORE_TESTS: ${{ inputs.force_core_tests }}
         run: |
+          if ($env:FORCE_CORE_TESTS -eq 'true' -and $env:VERIFY_ONLY -ne 'true') { throw 'Forcing current tests requires a verification-only run.' }
           $metadata = & ./scripts/release/Get-SetupReleaseMetadata.ps1
-          $state = & ./scripts/test/Test-SetupReleasePreflight.ps1 -Version $metadata.version -SourceRevision $env:GITHUB_SHA -DownloadDirectory artifacts/preflight
+          $state = if ($env:VERIFY_ONLY -eq 'true') { @{ alreadyPublished = $false } } else {
+            & ./scripts/test/Test-SetupReleasePreflight.ps1 -Version $metadata.version -SourceRevision $env:GITHUB_SHA -DownloadDirectory artifacts/preflight
+          }
           "version=$($metadata.version)" >> $env:GITHUB_OUTPUT
           "tag=$($metadata.tag)" >> $env:GITHUB_OUTPUT
           "title=$($metadata.title)" >> $env:GITHUB_OUTPUT
@@ -44,46 +60,58 @@ jobs:
           if ($state.alreadyPublished) {
             "Already published; verified tag, four assets and SHA-256. $($state.url)" >> $env:GITHUB_STEP_SUMMARY
           } else {
-            $headers = @{
-              'User-Agent' = 'FolderRewind-release'
-              'Accept' = 'application/vnd.github+json'
-            }
-            $token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
-            if ($token) { $headers['Authorization'] = "Bearer $token" }
-            $upstream = Invoke-RestMethod https://api.github.com/repos/mcmilk/7-Zip-zstd/releases/latest -Headers $headers
-            "sevenzip=$($upstream.tag_name)" >> $env:GITHUB_OUTPUT
+            $assets = & ./scripts/build/Get-SevenZipRelease.ps1
+            "sevenzip=$($assets[0].tag)" >> $env:GITHUB_OUTPUT
+            foreach ($asset in $assets) { "sevenzip-$($asset.architecture)-sha256=$($asset.sha256)" >> $env:GITHUB_OUTPUT }
           }
 
-  tests:
-    name: Core tests
+  resolve-tests:
+    name: Resolve core test evidence
     needs: preflight
     if: needs.preflight.outputs.published != 'true'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 37
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      artifact-id: ${{ steps.select.outputs.artifact-id }}
+      run-id: ${{ steps.select.outputs.run-id }}
+      producer-attempt: ${{ steps.select.outputs.producer-attempt }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-dotnet@v6.1.0
-        with:
-          global-json-file: global.json
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-setup-${{ hashFiles('**/*.csproj', '**/*.wixproj', 'NuGet.Config') }}
-          restore-keys: ${{ runner.os }}-nuget-setup-
-      - name: Run production and isolated recovery test suites
+          persist-credentials: false
+      - name: Select trusted push evidence or run current tests
+        id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE_CORE_TESTS: ${{ inputs.force_core_tests }}
           SEVENZIP_RELEASE: ${{ needs.preflight.outputs.sevenzip }}
-        run: ./scripts/test/Invoke-SetupCoreTests.ps1 -SevenZipRelease $env:SEVENZIP_RELEASE
-      - name: Preserve core test evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: core-test-results
-          path: artifacts/core-tests/
-          if-no-files-found: error
-          overwrite: true
+          SEVENZIP_SHA256: ${{ needs.preflight.outputs.sevenzip-x64-sha256 }}
+        run: |
+          $selection = if ($env:FORCE_CORE_TESTS -eq 'true') { @{ mode = 'local'; reason = 'Current tests explicitly requested.' } } else {
+            & ./scripts/release/Resolve-SetupCoreTestEvidence.ps1 -SevenZipRelease $env:SEVENZIP_RELEASE -SevenZipSha256 $env:SEVENZIP_SHA256 -DownloadDirectory artifacts/push-core-evidence
+          }
+          "### Core test evidence`n`n$($selection.reason)" >> $env:GITHUB_STEP_SUMMARY
+          if ($selection.mode -eq 'blocked') { throw $selection.reason }
+          "mode=$($selection.mode)" >> $env:GITHUB_OUTPUT
+          if ($selection.mode -eq 'reuse') {
+            "artifact-id=$($selection.artifactId)" >> $env:GITHUB_OUTPUT
+            "run-id=$($selection.runId)" >> $env:GITHUB_OUTPUT
+            "producer-attempt=$($selection.attempt)" >> $env:GITHUB_OUTPUT
+          }
+
+  tests:
+    name: Core tests for this release
+    needs: [preflight, resolve-tests]
+    if: needs.resolve-tests.outputs.mode == 'local'
+    uses: ./.github/workflows/core-test-verification.yml
+    with:
+      sevenzip-release: ${{ needs.preflight.outputs.sevenzip }}
+      sevenzip-sha256: ${{ needs.preflight.outputs.sevenzip-x64-sha256 }}
 
   build:
     name: Setup ${{ matrix.platform }}
@@ -120,9 +148,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           SEVENZIP_RELEASE: ${{ needs.preflight.outputs.sevenzip }}
+          SEVENZIP_SHA256: ${{ matrix.architecture == 'x64' && needs.preflight.outputs.sevenzip-x64-sha256 || needs.preflight.outputs.sevenzip-arm64-sha256 }}
           TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
-          ./scripts/build/Build-SetupCandidate.ps1 -Platform $env:TARGET_PLATFORM -Version $env:RELEASE_VERSION -SevenZipRelease $env:SEVENZIP_RELEASE -RunId $env:GITHUB_RUN_ID
+          ./scripts/build/Build-SetupCandidate.ps1 -Platform $env:TARGET_PLATFORM -Version $env:RELEASE_VERSION -SevenZipRelease $env:SEVENZIP_RELEASE -SevenZipInstallerSha256 $env:SEVENZIP_SHA256 -RunId $env:GITHUB_RUN_ID
       - name: Preserve validation diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -149,16 +178,22 @@ jobs:
           overwrite: true
 
   publish:
-    name: Publish Latest
-    needs: [preflight, tests, build]
+    name: ${{ inputs.verify_only && 'Verify Setup release' || 'Publish Latest' }}
+    needs: [preflight, resolve-tests, tests, build]
+    if: >-
+      ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.published != 'true' &&
+          needs.build.result == 'success' && needs.resolve-tests.result == 'success' &&
+          ((needs.resolve-tests.outputs.mode == 'reuse' && needs.tests.result == 'skipped') ||
+           (needs.resolve-tests.outputs.mode == 'local' && needs.tests.result == 'success')) }}
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
         with:
           name: setup-x64
@@ -171,11 +206,56 @@ jobs:
         with:
           pattern: candidate-*
           path: artifacts/candidates
+      - name: Bind the selected test producer
+        id: producer
+        env:
+          EVIDENCE_MODE: ${{ needs.resolve-tests.outputs.mode }}
+          PUSH_RUN: ${{ needs.resolve-tests.outputs.run-id }}
+          PUSH_ATTEMPT: ${{ needs.resolve-tests.outputs.producer-attempt }}
+          PUSH_ARTIFACT: ${{ needs.resolve-tests.outputs.artifact-id }}
+          LOCAL_ATTEMPT: ${{ needs.tests.outputs.producer-attempt }}
+          LOCAL_ARTIFACT: ${{ needs.tests.outputs.artifact-id }}
+        run: |
+          $producer = if ($env:EVIDENCE_MODE -eq 'reuse') {
+            @{run=$env:PUSH_RUN;attempt=$env:PUSH_ATTEMPT;artifact=$env:PUSH_ARTIFACT}
+          } else { @{run=$env:GITHUB_RUN_ID;attempt=$env:LOCAL_ATTEMPT;artifact=$env:LOCAL_ARTIFACT} }
+          foreach ($field in @('run','attempt','artifact')) {
+            if ($producer[$field] -notmatch '^[1-9]\d*$') { throw "Missing test producer $field." }
+            "$field=$($producer[$field])" >> $env:GITHUB_OUTPUT
+          }
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: core-test-results
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.producer.outputs.run }}
+          artifact-ids: ${{ steps.producer.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
           path: artifacts/core-tests
-      - name: Aggregate exact evidence and publish automatically
+      - name: Aggregate exact release evidence
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          EVIDENCE_MODE: ${{ needs.resolve-tests.outputs.mode }}
+          TEST_RUN: ${{ steps.producer.outputs.run }}
+          TEST_ATTEMPT: ${{ steps.producer.outputs.attempt }}
+          TEST_ARTIFACT: ${{ steps.producer.outputs.artifact }}
+          SEVENZIP_RELEASE: ${{ needs.preflight.outputs.sevenzip }}
+          SEVENZIP_X64_SHA256: ${{ needs.preflight.outputs.sevenzip-x64-sha256 }}
+          SEVENZIP_ARM64_SHA256: ${{ needs.preflight.outputs.sevenzip-arm64-sha256 }}
+        run: |
+          $producer = @{
+            repository=$env:GITHUB_REPOSITORY; repositoryId=$env:GITHUB_REPOSITORY_ID; ref=$env:GITHUB_REF
+            sourceRevision=$env:GITHUB_SHA; runId=$env:TEST_RUN; attempt=$env:TEST_ATTEMPT
+          }
+          if ($env:EVIDENCE_MODE -eq 'reuse') {
+            $producer.event = 'push'; $producer.workflow = '.github/workflows/plugin-v3-hardening.yml'
+          } else {
+            $producer.event = 'workflow_dispatch'; $producer.workflow = '.github/workflows/release-setup.yml'
+          }
+          $sevenZip = @{ tag=$env:SEVENZIP_RELEASE; x64=$env:SEVENZIP_X64_SHA256; arm64=$env:SEVENZIP_ARM64_SHA256 }
+          ./scripts/release/New-SetupReleaseReport.ps1 -CandidateDirectory artifacts/candidates -AssetsDirectory artifacts/public -TestResultsDirectory artifacts/core-tests -Version $env:RELEASE_VERSION -SourceRevision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID -TestProducer $producer -TestArtifactId $env:TEST_ARTIFACT -SevenZip $sevenZip -OutputPath artifacts/report/release-report.json
+      - name: Publish the verified release automatically
+        if: ${{ !inputs.verify_only && github.ref != 'refs/heads/ci/setup-core-evidence-verification' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
@@ -183,7 +263,6 @@ jobs:
           RELEASE_TITLE: ${{ needs.preflight.outputs.title }}
           RELEASE_NOTES: ${{ needs.preflight.outputs.notes }}
         run: |
-          ./scripts/release/New-SetupReleaseReport.ps1 -CandidateDirectory artifacts/candidates -AssetsDirectory artifacts/public -TestResultsDirectory artifacts/core-tests -Version $env:RELEASE_VERSION -SourceRevision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID -OutputPath artifacts/report/release-report.json
           ./scripts/release/Publish-ReleaseAssets.ps1 -Tag $env:RELEASE_TAG -ReleaseName $env:RELEASE_TITLE -AssetsDirectory artifacts/public -TargetCommit $env:GITHUB_SHA -Version $env:RELEASE_VERSION -ReleaseReport artifacts/report/release-report.json -RunId $env:GITHUB_RUN_ID -ReleaseNotesPath $env:RELEASE_NOTES -Finalize
           $recordJson = gh release view $env:RELEASE_TAG --json assets,isDraft,isPrerelease,targetCommitish,url
           if ($LASTEXITCODE) { throw 'Cannot record published release.' }
@@ -193,7 +272,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Cannot record release timings.' }
           $run = $runJson | ConvertFrom-Json
           $elapsed = [math]::Round(([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($run.createdAt)).TotalSeconds,1)
-          "## Published $env:RELEASE_TAG`n`n$($record.url)`n`nCommit: $env:GITHUB_SHA`n`nElapsed through publication: $elapsed seconds (previous full CI: 944 seconds).`n`n| Asset | SHA-256 |`n| --- | --- |" >> $env:GITHUB_STEP_SUMMARY
+          "## Published $env:RELEASE_TAG`n`n$($record.url)`n`nCommit: $env:GITHUB_SHA`n`nElapsed through publication: $elapsed seconds.`n`n| Asset | SHA-256 |`n| --- | --- |" >> $env:GITHUB_STEP_SUMMARY
           foreach ($asset in $record.assets) { "| $($asset.name) | $($asset.digest) |" >> $env:GITHUB_STEP_SUMMARY }
           "`n| Job | Seconds |`n| --- | ---: |" >> $env:GITHUB_STEP_SUMMARY
           foreach ($job in $run.jobs | Where-Object status -EQ completed) {

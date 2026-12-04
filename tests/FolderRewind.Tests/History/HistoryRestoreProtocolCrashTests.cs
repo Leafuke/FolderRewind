@@ -217,7 +217,11 @@ public sealed class HistoryRestoreProtocolCrashTests
     }
     public static IEnumerable<object[]> CrashCases()
     {
-        var points = new[] { "before-container", "after-container-register", "before-plan", "after-plan-before-prepared", "after-prepared", "before-move-0", "after-move-0", "before-move-1", "after-move-1",
+        // Before the plan is persisted, all three strategies leave the same recoverable state.
+        foreach (var point in new[] { "before-container", "after-container-register", "before-plan" })
+            yield return ["swap", point];
+
+        var points = new[] { "after-plan-before-prepared", "after-prepared", "before-move-0", "after-move-0", "before-move-1", "after-move-1",
             "after-progress-flush", "before-workspace", "after-workspace", "before-cleanup", "after-cleanup-object", "after-complete" };
         foreach (var strategy in new[] { "swap", "delta", "merge" })
         foreach (var point in strategy == "merge" ? points.Concat(["before-pack", "after-pack"]) : points)

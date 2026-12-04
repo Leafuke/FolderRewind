@@ -1,0 +1,15 @@
+# The complement runs in host-b. Weights from Release Setup #14 account for the serial tail.
+FolderRewind.Tests.HistoryRestoreProtocolCrashTests
+FolderRewind.Tests.HistoryCommitCoordinatorTests
+FolderRewind.Tests.HistoryChainRewriteGraphTests
+FolderRewind.Tests.CloudTransportRecoveryIntegrationTests
+FolderRewind.Tests.HistoryAutomaticPruneTests
+FolderRewind.Tests.HistoryMergeArchiveRecoveryTests
+FolderRewind.Tests.FolderCopySessionTests
+FolderRewind.Tests.HistoryRewriteStorageTests
+FolderRewind.Tests.HistoryMergeArchiveTests
+FolderRewind.Tests.SemanticMergeIntegrationTests
+FolderRewind.Tests.NativeArtifactDeletionTests
+FolderRewind.Tests.MergeOperationServiceTests
+FolderRewind.Tests.NativeCloudPayloadTests
+FolderRewind.Tests.HistoryIndexSchemaUpgradeTests
