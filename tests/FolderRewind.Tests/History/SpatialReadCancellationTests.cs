@@ -18,13 +18,13 @@ public sealed class SpatialReadCancellationTests
         var diagnostics = new SpatialIndexDiagnostics();
         using var index = new SpatialWorkspaceIndex(Path.Combine(root, "index.db"), diagnostics);
         using var cancellation = new CancellationTokenSource();
-        var writer = Task.Run(() => index.Put(Rows()));
+        var writer = StartBlockingOperation(() => index.Put(Rows()));
         Task? reader = null;
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var started = new TaskCompletionSource<Thread>(TaskCreationOptions.RunContinuationsAsynchronously);
-            reader = Task.Run(() =>
+            reader = StartBlockingOperation(() =>
             {
                 started.SetResult(Thread.CurrentThread);
                 if (overlay) _ = index.Overlays(new("world", "layer"), new(0, 0, 32, 32), 1, 16,
@@ -84,5 +84,9 @@ public sealed class SpatialReadCancellationTests
         }
         static SpatialWorkspaceRow Row(string id) => new(id, id, "", "Modified", true,
             [new SpatialSubjectLocation("world", "layer", new(0, 0, 16, 16))]);
+
+        // Both synchronous calls deliberately block. Give them workers independent of the test runner's thread pool.
+        static Task StartBlockingOperation(Action action) =>
+            Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 }
