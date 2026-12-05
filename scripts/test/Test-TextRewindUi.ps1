@@ -360,6 +360,8 @@ try {
     if ($fixture.jsonConflictPath) {
         Merge-File $fixture.jsonConflictPath; Pane '冲突与字段位置'
         Text-In 'MergeConflictRanges' $fixture.jsonConflictPointer
+        $fields=@((Tree 'MergeConflictRanges') | Where-Object { $_.type -eq 'ListItem' -and $_.name.Contains($fixture.jsonConflictPointer) })
+        if ($fields.Count -ne 1) { throw 'The conflicting JSON field should appear once in its navigation list.' }
         Shot '13b-json-array-conflict'
         Pane '比较双方'; Click 'MergeAdoptTheirs'; Pane '合并结果预览'
         Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith((Normalize-Lines $fixture.expectedSourceConflictJson)) } 'source JSON array and both independent fields'
@@ -386,6 +388,7 @@ try {
     Candidate ($manualText.Split("`n")[0])
     if (!(Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($manualText)) { throw 'Manual resolution did not survive restart.' }
     Ready 'MergeWorkspace_Generate'; Click 'MergeWorkspace_Generate'; Ready 'MergeWorkspace_ApplyReviewed'
+    Text-In 'MergeReviewedValidation' '文件清单和内容摘要已通过校验'
     $beforeMerge=Known-Packs
     Shot '14-reviewed-changes'; Click 'MergeWorkspace_ApplyReviewed'; Wait-Element 'MergeWorkspace_ReturnHistory' 120000
     if ((Get-FileHash -LiteralPath $readme).Hash -ne (Get-FileHash -LiteralPath $manual).Hash) { throw 'Committed bytes differ from the imported file.' }

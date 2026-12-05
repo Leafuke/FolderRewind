@@ -58,6 +58,7 @@ public sealed partial class MergePageViewModel
         }
         var data = preview.Descriptor.Data;
         var details = new List<MergeConflictLocation>();
+        var conflictPointers = new HashSet<string>(StringComparer.Ordinal);
         var summaries = new List<string>();
         if (data.TryGetProperty("formatConflict", out var format) && format.ValueKind == JsonValueKind.True)
             summaries.Add(I18n.GetString("FileCompare_FormatConflict"));
@@ -67,6 +68,7 @@ public sealed partial class MergePageViewModel
             {
                 if (range.ValueKind != JsonValueKind.Object) continue;
                 var field = range.TryGetProperty("pointer", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+                if (field is not null) conflictPointers.Add(field);
                 var sides = new[] { Range(range, "base", "MergeWorkspace_Base.Header"),
                     Range(range, "ours", "MergeWorkspace_OursRole.Text"), Range(range, "theirs", "MergeWorkspace_TheirsRole.Text") };
                 var location = string.Join(" · ", sides.Where(s => s.Length != 0));
@@ -80,6 +82,7 @@ public sealed partial class MergePageViewModel
         HighlightConflicts(TheirsLines, details, left: false);
         foreach (var field in preview.Comparison?.Fields ?? [])
         {
+            if (conflictPointers.Contains(field.Pointer)) continue;
             var pointer = field.Pointer.Length == 0 ? I18n.GetString("FileCompare_JsonRoot") : field.Pointer;
             details.Add(new(I18n.Format("FileCompare_Field", pointer, field.LeftLine?.ToString() ?? "—", field.RightLine?.ToString() ?? "—"), field.LeftLine, field.RightLine));
         }

@@ -30,10 +30,21 @@ public sealed partial class MergePageViewModel
             : d.Code + (d.Arguments.Count == 0 ? "" : ": " + string.Join("; ", d.Arguments.Select(p => p.Key + "=" + p.Value)))) ?? []);
     public bool HasProviderDiagnostics => ShowReview && ProviderDiagnostics.Length != 0;
     public string ProtectionText => I18n.GetString(Operations?.Review?.NeedsProtection == true ? "MergeWorkspace_ProtectionRequired" : "MergeWorkspace_ProtectionNotRequired");
-    public string ReviewSummary => Operations?.Review is { } r
-        ? I18n.Format("MergeReview_Counts", r.MapDecisions, r.WorkingChanges.Length,
-            r.WorkingChanges.Count(c => c.Kind == MergeChangeKind.Deleted), r.WorkingChanges.Count(c => c.Kind == MergeChangeKind.Added),
-            r.WorkingChanges.Count(c => c.Kind is MergeChangeKind.Modified or MergeChangeKind.Structure), r.BranchChanges.Length, r.OtherDecisions) : "";
+    private bool IsSpatialReview => Operations?.Review?.MapDecisions > 0 || (State.Session?.Plan.SemanticProvider is { } binding
+        && binding.ProviderId.PluginId.Value == binding.Kind.OwnerId.Value && HasSpatialWorkspace);
+    public string ReviewValidation => I18n.GetString(IsSpatialReview ? "MergeWorkspace_Validation.Text" : "MergeReview_FileValidation");
+    public string ReviewSummary
+    {
+        get
+        {
+            if (Operations?.Review is not { } r) return "";
+            var spatial = IsSpatialReview;
+            return I18n.Format(spatial ? "MergeReview_Counts" : "MergeReview_FileCounts",
+                spatial ? r.MapDecisions : r.MapDecisions + r.OtherDecisions, r.WorkingChanges.Length,
+                r.WorkingChanges.Count(c => c.Kind == MergeChangeKind.Deleted), r.WorkingChanges.Count(c => c.Kind == MergeChangeKind.Added),
+                r.WorkingChanges.Count(c => c.Kind is MergeChangeKind.Modified or MergeChangeKind.Structure), r.BranchChanges.Length, r.OtherDecisions);
+        }
+    }
     public IEnumerable<MergeReviewLine> BranchChanges => Operations?.Review?.BranchChanges.Select(c => new MergeReviewLine(c.Path + (c.IsDirectory ? "/" : ""), I18n.GetString("MergeWorkspace_Change_" + c.Kind))) ?? [];
     public bool HasDeletedPaths => Operations?.Review?.WorkingChanges.Any(c => c.Kind == MergeChangeKind.Deleted) == true;
     public IEnumerable<MergeReviewLine> DeletedPaths => Operations?.Review?.WorkingChanges.Where(c => c.Kind == MergeChangeKind.Deleted)

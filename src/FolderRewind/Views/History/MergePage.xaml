@@ -300,7 +300,7 @@
                         <TextBlock x:Uid="MergeWorkspace_ReviewTitle" Style="{StaticResource SubtitleTextBlockStyle}"/>
                         <TextBlock Text="{Binding ReviewSummary}" TextWrapping="Wrap"/>
                         <TextBlock Text="{Binding ProtectionText}" TextWrapping="Wrap"/>
-                        <TextBlock x:Uid="MergeWorkspace_Validation" Style="{StaticResource MergeCaptionStyle}"/>
+                        <TextBlock Text="{Binding ReviewValidation}" AutomationProperties.AutomationId="MergeReviewedValidation" Style="{StaticResource MergeCaptionStyle}"/>
                     </StackPanel>
                 </Border>
                 <Expander AutomationProperties.AutomationId="MergeReviewDeletions" x:Uid="MergeReview_DeletionGroup" IsExpanded="True" Visibility="{Binding HasDeletedPaths, Converter={StaticResource BoolToVisConverter}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">

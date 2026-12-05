@@ -7260,7 +7260,7 @@ Enter：在窄窗口中打开预览或批量操作
     <value>下载安装程序</value>
   </data>
   <data name="SettingsCard_SemanticBackup.Header" xml:space="preserve"><value>语义备份（实验性）</value></data>
-  <data name="SemanticBackup_Description.Text" xml:space="preserve"><value>使用兼容插件按领域内容保存增量，并保持字节一致恢复。默认关闭；稀疏变化节省空间，密集变化和自包含检查点可能更慢。</value></data>
+  <data name="SemanticBackup_Description.Text" xml:space="preserve"><value>此实验功能默认关闭。兼容插件可复用未变内容，并逐字节还原文件。实际占用空间和耗时取决于插件和文件改动。</value></data>
   <data name="SemanticBackup_EnableLabel.Text" xml:space="preserve"><value>启用实验性语义增量备份</value></data>
   <data name="SemanticBackup_Enable.OnContent" xml:space="preserve"><value>开启</value></data>
   <data name="SemanticBackup_Enable.OffContent" xml:space="preserve"><value>关闭</value></data>
@@ -7269,9 +7269,9 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SemanticBackup_FallbackLabel.Text" xml:space="preserve"><value>插件处理失败时，尝试改用完整文件备份</value></data>
   <data name="SemanticBackup_Fallback.OnContent" xml:space="preserve"><value>回退并记录警告</value></data>
   <data name="SemanticBackup_Fallback.OffContent" xml:space="preserve"><value>停止，不创建新版本</value></data>
-  <data name="SemanticBackup_FallbackHint.Text" xml:space="preserve"><value>仅在来源仍可安全捕获时回退。插件缺失可能阻断备份；手动 checkpoint 失败不会由普通备份替代。</value></data>
+  <data name="SemanticBackup_FallbackHint.Text" xml:space="preserve"><value>来源仍可安全捕获时才会回退。缺少插件可能导致备份中止。手动创建检查点失败时，将直接报告失败。</value></data>
   <data name="SemanticBackup_CheckpointHeader.Text" xml:space="preserve"><value>自包含检查点</value></data>
-  <data name="SemanticBackup_CheckpointDescription.Text" xml:space="preserve"><value>为本配置的全部来源创建自包含检查点（checkpoint），即使文件没有变化。操作会先保存设置，需要额外时间和空间，且不保证回收旧数据。恢复检查点仍需要兼容插件。</value></data>
+  <data name="SemanticBackup_CheckpointDescription.Text" xml:space="preserve"><value>为本配置的全部来源创建自包含检查点，即使文件没有变化。操作会先保存设置，需要额外时间和空间，且不保证回收旧数据。恢复检查点仍需要兼容插件。</value></data>
   <data name="SemanticBackup_CancelCheckpoint.Content" xml:space="preserve"><value>取消创建</value></data>
   <data name="SemanticBackup_UnsupportedConfiguration" xml:space="preserve"><value>仅支持完整来源的智能或完整备份。请先添加来源，并关闭选区/子集备份。</value></data>
   <data name="SemanticBackup_ProviderUnavailable" xml:space="preserve"><value>没有可用的兼容转换与恢复插件，或现有策略不匹配。请安装并启用支持此功能的插件后刷新。</value></data>
@@ -8904,4 +8904,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="FileCompare_ExportCandidate.Content" xml:space="preserve"><value>导出完整候选文件…</value></data>
   <data name="FileCompare_ExportDestination" xml:space="preserve"><value>请选择备份来源和备份存储以外的文件夹，且其中没有同名导出文件。</value></data>
   <data name="FileCompare_ConflictLine" xml:space="preserve"><value>冲突区段，{0}</value></data>
+  <data name="MergeReview_FileCounts" xml:space="preserve"><value>当前文件夹将有 {1} 项变化，其中删除 {2} 项、新增 {3} 项、修改或结构变化 {4} 项。相对目标分支有 {5} 项变化。
+已保存 {0} 项处理决定。</value></data>
+  <data name="MergeReview_FileValidation" xml:space="preserve"><value>候选版本的文件清单和内容摘要已通过校验。</value></data>
 </root>
