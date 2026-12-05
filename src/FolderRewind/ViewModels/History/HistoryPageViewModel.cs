@@ -1270,6 +1270,9 @@ public sealed class NativeHistoryVersionViewItem(
     public bool IsImportant => summary.IsPinned;
     public bool CanPreviewWorld { get; init; }
     public bool CanCompareWorld { get; init; }
+    public bool CanCompareVersion => !migrationPending && summary.Readiness == HistoryPresentationReadiness.Ready;
+    public bool CanCompareParent => CanCompareVersion && !summary.ParentVersionIds.IsEmpty;
+    public IReadOnlyList<VersionId> ParentVersionIds => summary.ParentVersionIds;
     public bool IsPartialBackup => summary.CaptureScope == CaptureScope.PartialSource || summary.Fidelity == MaterializationFidelity.Partial;
     public bool IsMissing => summary.Readiness is HistoryPresentationReadiness.Unavailable or HistoryPresentationReadiness.PayloadReleased or HistoryPresentationReadiness.MetadataOnly;
     public bool HasLocalFile => _hasLocalFile;

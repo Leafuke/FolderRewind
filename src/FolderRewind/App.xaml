@@ -16,6 +16,15 @@
                 <ResourceDictionary Source="ms-appx:///Styles/SponsorThemeResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
+            <Style x:Key="FileComparePane" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}"/>
+                <Setter Property="Padding" Value="12"/>
+                <Setter Property="RowSpacing" Value="4"/>
+            </Style>
+
             <!-- 注册全局转换器 -->
             <converters:BoolToVisibilityConverter x:Key="BoolToVisConverter"/>
             <converters:BoolToVisibilityInvertConverter x:Key="BoolToVisInvertConverter"/>
@@ -26,6 +35,12 @@
             <converters:IntToStretchConverter x:Key="IntToStretchConverter"/>
             <converters:AutomationIdConverter x:Key="AutomationIdConverter"/>
             <converters:FilterTargetIndexConverter x:Key="FilterTargetIndexConverter"/>
+
+            <Style x:Key="DiffRowStyle" TargetType="ListViewItem">
+                <Setter Property="MinHeight" Value="20"/>
+                <Setter Property="Padding" Value="8,0"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            </Style>
 
             <!-- ==================== 全局共享样式 ==================== -->
             

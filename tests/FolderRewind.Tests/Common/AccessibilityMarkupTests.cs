@@ -29,6 +29,7 @@ public sealed class AccessibilityMarkupTests
     private static readonly string[] AuditedXamlFiles =
     [
         "Views/History/HistoryPage.xaml",
+        "Views/History/HistoryComparisonPage.xaml",
         "Views/History/MergePage.xaml",
         "Views/History/SpatialWorkspacePage.xaml",
         "Views/Home/HomePage.xaml",

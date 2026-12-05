@@ -95,8 +95,9 @@ public sealed partial class MergePage : Page
         if (SingleDetailLayout is null) return;
         // Only real diff content fills the remaining height. Semantic and binary summaries
         // keep their decisions next to the metadata instead of below empty, stretched panes.
-        var previewHeight = ViewModel.HasComparisonLines ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        SingleDetailLayout.VerticalAlignment = ViewModel.HasComparisonLines ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+        var fullPane = ViewModel.HasComparisonLines || ViewModel.HasSemanticFile;
+        var previewHeight = fullPane ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        SingleDetailLayout.VerticalAlignment = fullPane ? VerticalAlignment.Stretch : VerticalAlignment.Top;
         ComparisonContentRow.Height = previewHeight;
         CompareFirstRow.Height = previewHeight;
         CompareSecondRow.Height = _compareSideBySide ? new GridLength(0) : previewHeight;
@@ -240,12 +241,45 @@ public sealed partial class MergePage : Page
     private async void OnViewProtection(object sender, RoutedEventArgs e) => await ViewModel.ExecuteAsync(() => ViewModel.ShowResultAsync(true));
     private async void OnOurs(object sender, RoutedEventArgs e) => await ViewModel.AdoptAsync(MergeResolutionChoice.Ours);
     private async void OnTheirs(object sender, RoutedEventArgs e) => await ViewModel.AdoptAsync(MergeResolutionChoice.Theirs);
+    private void OnSemanticPaneChanged(object sender, SelectionChangedEventArgs e)
+        => ViewModel.SemanticPane = ((ComboBox)sender).SelectedIndex;
+
+    private async void OnExportCandidate(object sender, RoutedEventArgs e) => await ViewModel.ExportCandidateAsync();
+
+    private void OnConflictLocation(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not MergeConflictLocation location) return;
+        SemanticPanePicker.SelectedIndex = 0;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (location.Ours is { } a && ViewModel.OursLines.FirstOrDefault(l => l.Number == a.ToString()) is { } ours)
+                OursLinesList.ScrollIntoView(ours);
+            if (location.Theirs is { } b && ViewModel.TheirsLines.FirstOrDefault(l => l.Number == b.ToString()) is { } theirs)
+                TheirsLinesList.ScrollIntoView(theirs);
+        });
+    }
     private void OnDiffContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.InRecycleQueue)
             args.ItemContainer.ClearValue(AutomationProperties.NameProperty);
         else if (args.Item is MergeDiffLine line)
             AutomationProperties.SetName(args.ItemContainer, line.AccessibleName);
+    }
+
+    private void OnChangeContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (!args.InRecycleQueue && args.Item is MergeChangeItem row)
+        {
+            var identity = row.Conflict.SemanticSubject?.Presentation is { } file
+                ? "MergeFile_" + row.Conflict.Subject.SourceId + "_" + file.OutputPath : row.Id;
+            AutomationProperties.SetAutomationId(args.ItemContainer, identity);
+            AutomationProperties.SetName(args.ItemContainer, row.Path + " · " + row.Description);
+        }
+        else
+        {
+            args.ItemContainer.ClearValue(AutomationProperties.AutomationIdProperty);
+            args.ItemContainer.ClearValue(AutomationProperties.NameProperty);
+        }
     }
 
     private async void OnAdoptBase(object sender, RoutedEventArgs e) => await ViewModel.AdoptAsync(MergeResolutionChoice.Base);
@@ -267,7 +301,7 @@ public sealed partial class MergePage : Page
             {
                 if (original?.Id != o.Snapshot.Session?.Id || original?.Revision != o.Snapshot.Session?.Revision)
                     throw new InvalidOperationException(I18n.GetString("Merge_Diagnostic_Stale"));
-                await o.ImportAsync(row.Conflict, path);
+                await ViewModel.ImportSelectedAsync(row, path);
             }
         });
     }

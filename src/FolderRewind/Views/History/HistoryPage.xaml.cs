@@ -234,7 +234,7 @@ public sealed partial class HistoryPage : Page
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         _sizeFlyout?.Hide();
-        if (e.SourcePageType == typeof(MergePage))
+        if (e.SourcePageType == typeof(MergePage) || e.SourcePageType == typeof(HistoryComparisonPage))
             _mergeReturnContext = ViewModel.CaptureReturnContext(FindHistoryScroll(HistoryList)?.VerticalOffset ?? 0);
         _legacyNoticeActive = false;
         ResetLegacyMigrationNotice();
@@ -429,6 +429,12 @@ public sealed partial class HistoryPage : Page
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.PreviewWorldCommand);
     private void OnCompareWorldClick(object sender, RoutedEventArgs e)
         => ViewModel.CompareWorld((sender as FrameworkElement)?.Tag as NativeHistoryVersionViewItem);
+
+    private void OnCompareParent(object sender, RoutedEventArgs e)
+        => ViewModel.CompareVersions((sender as FrameworkElement)?.Tag as NativeHistoryVersionViewItem, true);
+
+    private void OnCompareVersion(object sender, RoutedEventArgs e)
+        => ViewModel.CompareVersions((sender as FrameworkElement)?.Tag as NativeHistoryVersionViewItem, false);
 
     private void OnExportClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.ExportVersionCommand);

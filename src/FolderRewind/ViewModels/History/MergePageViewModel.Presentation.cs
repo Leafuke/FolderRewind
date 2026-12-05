@@ -19,8 +19,8 @@ public sealed partial class MergePageViewModel
     public bool ShowEmptyList => Changes.Count == 0;
     public bool ShowBatchActions => SelectionCount > 1;
     public bool ShowFileActions => SelectedChange is { CanCheck: true };
-    public bool ShowImportAction => SelectedChange is { IsAutomatic: false, Conflict.CanImportFile: true, Conflict.SemanticSubject: null };
-    public bool HasComparisonLines => SelectedChange?.Conflict.SemanticSubject is null && (OursLines.Count > 0 || TheirsLines.Count > 0);
+    public bool ShowImportAction => SelectedChange is { CanCheck: true, Conflict.CanImportFile: true } && (!SelectedChange.IsAutomatic || HasSemanticFile);
+    public bool HasComparisonLines => OursLines.Count > 0 || TheirsLines.Count > 0;
     public bool HasOursInfo => !string.IsNullOrEmpty(OursInfo);
     public bool HasTheirsInfo => !string.IsNullOrEmpty(TheirsInfo);
     public bool ShowSaveStatus => HasSession && !ShowSetup && !ShowCompletion;

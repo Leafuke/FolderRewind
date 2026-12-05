@@ -163,6 +163,7 @@ namespace FolderRewind.Views
                 "FolderTransfer" => typeof(FolderTransferPage),
                 "History" => typeof(HistoryPage),
                 "Merge" => typeof(MergePage),
+                "HistoryComparison" => typeof(HistoryComparisonPage),
                 "Logs" => typeof(LogPage),
                 "Settings" => typeof(SettingsPage),
                 "GameDiscovery" => typeof(GameDiscoveryPage),
@@ -384,6 +385,7 @@ namespace FolderRewind.Views
             if (sourcePageType == typeof(FolderTransferPage)) return "FolderTransfer";
             if (sourcePageType == typeof(HistoryPage)) return "History";
             if (sourcePageType == typeof(MergePage)) return "Merge";
+            if (sourcePageType == typeof(HistoryComparisonPage)) return "HistoryComparison";
             if (sourcePageType == typeof(LogPage)) return "Logs";
             if (sourcePageType == typeof(SettingsPage)) return "Settings";
             if (sourcePageType == typeof(GameDiscoveryPage)) return "GameDiscovery";

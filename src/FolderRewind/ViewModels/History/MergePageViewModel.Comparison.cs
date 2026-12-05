@@ -12,8 +12,10 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.ViewModels;
 
-public sealed record MergeDiffLine(string Number, string Marker, string Text, ChangeType? Change = null)
+public sealed record MergeDiffLine(string Number, string Marker, string Text, ChangeType? Change = null, bool IsConflict = false)
 {
+    public bool IsAdded => Change == ChangeType.Inserted;
+    public bool IsDeleted => Change == ChangeType.Deleted;
     public string AccessibleName
     {
         get
@@ -43,14 +45,14 @@ public sealed partial class MergePageViewModel
     public string Search { get => _search; set { if (SetProperty(ref _search, value ?? "")) FilterChanged(); } }
     public string Filter { get => _filter; set { if (SetProperty(ref _filter, value)) FilterChanged(); } }
     public bool ShowBase { get => ViewState.ShowBase; set { ViewState = ViewState with { ShowBase = value }; Notify(); } }
-    public bool CanPreviewBase => SelectedChange is { IsAutomatic: false, Conflict.SemanticSubject: null };
+    public bool CanPreviewBase => HasSemanticFile || SelectedChange is { IsAutomatic: false, Conflict.SemanticSubject: null };
     public string PreviewNotice { get; private set; } = "";
     public string OursInfo { get; private set; } = "";
     public string TheirsInfo { get; private set; } = "";
     public string BaseText { get; private set; } = "";
     public string DecisionText => SelectedChange?.Description ?? "";
-    public ObservableCollection<MergeDiffLine> OursLines { get; } = [];
-    public ObservableCollection<MergeDiffLine> TheirsLines { get; } = [];
+    public BatchObservableCollection<MergeDiffLine> OursLines { get; } = [];
+    public BatchObservableCollection<MergeDiffLine> TheirsLines { get; } = [];
     public string SelectionLabel => string.Format(I18n.GetString("MergeWorkspace_SelectedCount"), SelectionCount);
     public bool CanAdopt => CanResolve && SelectionCount > 0 && _selectionRevision == CurrentSelectionRevision && _selection.Values.All(c => c.CanCheck);
     private static bool Allows(MergeChangeItem row, MergeResolutionChoice choice) => row.Conflict.SemanticSubject is { } subject
@@ -65,10 +67,10 @@ public sealed partial class MergePageViewModel
     public bool CanUndo => CanResolve && Operations?.CanUndo == true;
     public bool CanNext => IsListAvailable && _unresolved > 0;
     public string RecomputeSummary => Operations?.RecomputeSummary ?? "";
-    public string AdoptOursLabel => I18n.GetString("MergeWorkspace_Adopt") + " " + OursLabel;
+    public string AdoptOursLabel => HasSemanticFile ? SemanticChoiceLabel(OursLabel) : I18n.GetString("MergeWorkspace_Adopt") + " " + OursLabel;
     public string AdoptTheirsLabel => SelectedChange is { IsAutomatic: false, Conflict: var c }
         && c.SemanticSubject is null && c.Theirs.IsEmpty && c.TheirsDirectories.IsEmpty
-        ? I18n.GetString("MergeWorkspace_AdoptDeletion") : I18n.GetString("MergeWorkspace_Adopt") + " " + TheirsLabel;
+        ? I18n.GetString("MergeWorkspace_AdoptDeletion") : HasSemanticFile ? SemanticChoiceLabel(TheirsLabel) : I18n.GetString("MergeWorkspace_Adopt") + " " + TheirsLabel;
     private MergeChangeItem[] SelectedDecisions() => _selection.Values.Where(c => c.CanCheck).ToArray();
     private void AddRow(MergeConflict conflict, MergeResolution? resolution, bool automatic)
         => Changes.Add(new(conflict, resolution, automatic));
@@ -136,7 +138,13 @@ public sealed partial class MergePageViewModel
         if (!_active || revision != CurrentSelectionRevision || search != Search || Filter != "Unresolved") return;
         SelectOnly(Changes.FirstOrDefault(c => c.Id == next)); ContentChanged?.Invoke(); Notify();
     }
-    partial void CancelPreview() { _preview?.Cancel(); _preview?.Dispose(); _preview = null; }
+    partial void CancelPreview()
+    {
+        _preview?.Cancel(); _preview?.Dispose(); _preview = null;
+        OursLines.Clear(); TheirsLines.Clear();
+        BaseText = ""; OursInfo = ""; TheirsInfo = ""; PreviewNotice = "";
+        CandidateText = ""; CanExportCandidate = false; RangeSummary = ""; Locations = [];
+    }
     partial void SelectionChanged()
     {
         CancelPreview(); Notify();
@@ -148,11 +156,19 @@ public sealed partial class MergePageViewModel
     {
         try
         {
-            OursLines.Clear(); TheirsLines.Clear(); BaseText = ""; OursInfo = ""; TheirsInfo = "";
             PreviewNotice = I18n.GetString("MergeWorkspace_PreviewLoading"); Notify();
             var conflict = row.Conflict;
             if (conflict.SemanticSubject is { } subject)
             {
+                if (HasSemanticFile && Operations is { } operations && State.Session is { } session)
+                {
+                    var view = await Task.Run(() => SemanticFilePreview.ReadAsync(operations.Config, session, conflict, token), token);
+                    token.ThrowIfCancellationRequested();
+                    if (!_active || SelectedChange?.Id != row.Id || session.Id != State.Session?.Id
+                        || session.Plan.Revision != State.Session.Plan.Revision || session.Revision != State.Session.Revision) return;
+                    ShowSemanticPreview(view);
+                    Notify(); return;
+                }
                 PreviewNotice = I18n.PickBest(subject.Description.Translations, subject.Description.Default) ?? subject.Description.Default;
                 Notify(); return;
             }

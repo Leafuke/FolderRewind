@@ -110,8 +110,7 @@ public sealed partial class MergePageViewModel : ViewModelBase
     public MergeChangeItem? SelectedChange => SelectionCount == 1 ? _selection.Values.First() : null;
     public string SelectedPath => SelectedChange?.Path ?? "";
     public string SelectedDescription => SelectedChange?.Description ?? "";
-    public bool CanImport => CanAdopt && SelectedChange is { CanCheck: true, IsAutomatic: false, Conflict: var c }
-        && c.CanImportFile;
+    public bool CanImport => CanAdopt && ShowImportAction;
     public event Action? ContentChanged;
 
     public async Task InitializeAsync(MergeNavigationParameter parameter)

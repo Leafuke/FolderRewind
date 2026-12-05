@@ -3,9 +3,13 @@
     x:Class="FolderRewind.Views.MergePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FolderRewind.Controls"
     xmlns:vm="using:FolderRewind.ViewModels"
     NavigationCacheMode="Disabled">
     <Page.Resources>
+        <DataTemplate x:Key="DiffLineTemplate" x:DataType="vm:MergeDiffLine">
+            <controls:FileDifferenceLine/>
+        </DataTemplate>
         <Style TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"/>
         <Style x:Key="MergeCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -14,25 +18,12 @@
         <Style x:Key="MergePaneStyle" TargetType="Border" BasedOn="{StaticResource StandardCardStyle}">
             <Setter Property="Padding" Value="0"/>
         </Style>
-        <Style x:Key="DiffRowStyle" TargetType="ListViewItem">
-            <Setter Property="MinHeight" Value="20"/>
-            <Setter Property="Padding" Value="8,0"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-        </Style>
         <DataTemplate x:Key="ChangeTemplate" x:DataType="vm:MergeChangeItem">
             <Grid Padding="0,4" AutomationProperties.Name="{x:Bind Path, Mode=OneWay}" AutomationProperties.AutomationId="{x:Bind Id, Mode=OneWay}">
                 <StackPanel Spacing="4" VerticalAlignment="Center">
                     <TextBlock Text="{x:Bind Path, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Path, Mode=OneWay}"/>
                     <TextBlock Text="{x:Bind Description, Mode=OneWay}" Style="{StaticResource MergeCaptionStyle}"/>
                 </StackPanel>
-            </Grid>
-        </DataTemplate>
-        <DataTemplate x:Key="DiffLineTemplate" x:DataType="vm:MergeDiffLine">
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock Text="{x:Bind Number, Mode=OneTime}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right"/>
-                <TextBlock Grid.Column="1" Text="{x:Bind Marker, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                <TextBlock Grid.Column="2" Text="{x:Bind Text, Mode=OneTime}" FontFamily="Consolas" IsTextSelectionEnabled="True"/>
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="ReviewLineTemplate" x:DataType="vm:MergeReviewLine">
@@ -196,7 +187,7 @@
                     </StackPanel>
                     <Button x:Name="OpenBatchButton" x:Uid="MergeWorkspace_OpenBatch" Click="OnOpenBatch" Visibility="Collapsed" IsEnabled="{Binding IsListAvailable}" AutomationProperties.AutomationId="MergeWorkspace_OpenBatch"/>
                 </StackPanel>
-                <ListView x:Name="ChangeList" Grid.Row="1" ItemsSource="{Binding Changes}" ItemTemplate="{StaticResource ChangeTemplate}" SelectionMode="Extended" IsMultiSelectCheckBoxEnabled="False" SelectionChanged="OnListSelectionChanged" IsEnabled="{Binding IsListAvailable}" IsItemClickEnabled="True" ItemClick="OnChangeClicked" PreviewKeyDown="OnListKeyDown" Loaded="OnListLoaded" AutomationProperties.AutomationId="MergeChangeList">
+                <ListView x:Name="ChangeList" ContainerContentChanging="OnChangeContainer" Grid.Row="1" ItemsSource="{Binding Changes}" ItemTemplate="{StaticResource ChangeTemplate}" SelectionMode="Extended" IsMultiSelectCheckBoxEnabled="False" SelectionChanged="OnListSelectionChanged" IsEnabled="{Binding IsListAvailable}" IsItemClickEnabled="True" ItemClick="OnChangeClicked" PreviewKeyDown="OnListKeyDown" Loaded="OnListLoaded" AutomationProperties.AutomationId="MergeChangeList">
                     <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="4"/></Style></ListView.ItemContainerStyle>
                 </ListView>
                 <TextBlock Grid.Row="1" Text="{Binding EmptyListTitle}" Style="{StaticResource MergeCaptionStyle}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding ShowEmptyList, Converter={StaticResource BoolToVisConverter}}"/>
@@ -240,9 +231,16 @@
                         <TextBlock Text="{Binding SelectedPath}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding SelectedPath}" IsTextSelectionEnabled="True"/>
                         <TextBlock Text="{Binding SelectedDescription}" Style="{StaticResource MergeCaptionStyle}"/>
                         <TextBlock Text="{Binding PreviewNotice}" Style="{StaticResource MergeCaptionStyle}" Visibility="{Binding HasPreviewNotice, Converter={StaticResource BoolToVisConverter}}"/>
+                        <ComboBox x:Name="SemanticPanePicker" x:Uid="FileCompare_View" SelectedIndex="0" SelectionChanged="OnSemanticPaneChanged"
+                                  AutomationProperties.AutomationId="MergePreviewPane" HorizontalAlignment="Left" Visibility="{Binding HasSemanticFile, Converter={StaticResource BoolToVisConverter}}">
+                            <ComboBoxItem x:Uid="FileCompare_SidesTab" AutomationProperties.AutomationId="MergeShowSides"/>
+                            <ComboBoxItem x:Uid="FileCompare_RangesTab" AutomationProperties.AutomationId="MergeShowRanges"/>
+                            <ComboBoxItem x:Uid="FileCompare_BaseTab" AutomationProperties.AutomationId="MergeShowBase"/>
+                            <ComboBoxItem x:Uid="FileCompare_CandidateTab" AutomationProperties.AutomationId="MergeShowCandidate"/>
+                        </ComboBox>
                     </StackPanel>
                     <!-- Each diff list owns its scroll; no outer ScrollViewer disables virtualization. -->
-                    <Grid x:Name="CompareGrid" Grid.Row="1" ColumnSpacing="12" RowSpacing="12">
+                    <Grid x:Name="CompareGrid" Visibility="{Binding ShowSidePane, Converter={StaticResource BoolToVisConverter}}" Grid.Row="1" ColumnSpacing="12" RowSpacing="12">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="CompareSecondColumn" Width="*"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition x:Name="CompareFirstRow" Height="*"/><RowDefinition x:Name="CompareSecondRow" Height="0"/></Grid.RowDefinitions>
                         <Grid x:Name="OursPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}">
@@ -253,7 +251,7 @@
                                 <TextBlock Text="{Binding OursInfo}" Style="{StaticResource MergeCaptionStyle}" Visibility="{Binding HasOursInfo, Converter={StaticResource BoolToVisConverter}}"/>
                             </StackPanel>
                             <ListView x:Name="OursLinesList" Grid.Row="1" ItemsSource="{Binding OursLines}" AutomationProperties.Name="{Binding OursComparisonName}" AutomationProperties.AutomationId="MergeOursDiff" ContainerContentChanging="OnDiffContainerContentChanging" ItemTemplate="{StaticResource DiffLineTemplate}" ItemContainerStyle="{StaticResource DiffRowStyle}" SelectionMode="None" Visibility="{Binding HasComparisonLines, Converter={StaticResource BoolToVisConverter}}" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollMode="Enabled" Loaded="OnDiffLoaded"/>
-                            <Button x:Name="AdoptOursButton" Grid.Row="2" Margin="12" Content="{Binding AdoptOursLabel}" Click="OnOurs" IsEnabled="{Binding CanAdoptOurs}" HorizontalAlignment="Stretch" Visibility="{Binding ShowFileActions, Converter={StaticResource BoolToVisConverter}}"/>
+                            <Button x:Name="AdoptOursButton" AutomationProperties.AutomationId="MergeAdoptOurs" Grid.Row="2" Margin="12" Content="{Binding AdoptOursLabel}" Click="OnOurs" IsEnabled="{Binding CanAdoptOurs}" HorizontalAlignment="Stretch" Visibility="{Binding ShowFileActions, Converter={StaticResource BoolToVisConverter}}"/>
                         </Grid>
                         <Grid x:Name="TheirsPanel" Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="TheirsPreviewRow" Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -263,16 +261,30 @@
                                 <TextBlock Text="{Binding TheirsInfo}" Style="{StaticResource MergeCaptionStyle}" Visibility="{Binding HasTheirsInfo, Converter={StaticResource BoolToVisConverter}}"/>
                             </StackPanel>
                             <ListView x:Name="TheirsLinesList" Grid.Row="1" ItemsSource="{Binding TheirsLines}" AutomationProperties.Name="{Binding TheirsComparisonName}" AutomationProperties.AutomationId="MergeTheirsDiff" ContainerContentChanging="OnDiffContainerContentChanging" ItemTemplate="{StaticResource DiffLineTemplate}" ItemContainerStyle="{StaticResource DiffRowStyle}" SelectionMode="None" Visibility="{Binding HasComparisonLines, Converter={StaticResource BoolToVisConverter}}" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollMode="Enabled" Loaded="OnDiffLoaded"/>
-                            <Button x:Name="AdoptTheirsButton" Grid.Row="2" Margin="12" Content="{Binding AdoptTheirsLabel}" Click="OnTheirs" IsEnabled="{Binding CanAdoptTheirs}" HorizontalAlignment="Stretch" Visibility="{Binding ShowFileActions, Converter={StaticResource BoolToVisConverter}}"/>
+                            <Button x:Name="AdoptTheirsButton" AutomationProperties.AutomationId="MergeAdoptTheirs" Grid.Row="2" Margin="12" Content="{Binding AdoptTheirsLabel}" Click="OnTheirs" IsEnabled="{Binding CanAdoptTheirs}" HorizontalAlignment="Stretch" Visibility="{Binding ShowFileActions, Converter={StaticResource BoolToVisConverter}}"/>
                         </Grid>
                     </Grid>
+                    <Grid Grid.Row="1" Visibility="{Binding ShowRangePane, Converter={StaticResource BoolToVisConverter}}">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <TextBlock Text="{Binding RangeSummary}" TextWrapping="Wrap"/>
+                        <ListView Grid.Row="1" ItemsSource="{Binding Locations}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnConflictLocation" AutomationProperties.AutomationId="MergeConflictRanges">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:MergeConflictLocation"><TextBlock Text="{x:Bind Label, Mode=OneTime}" TextWrapping="Wrap"/></DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+                    <TextBox Grid.Row="1" Text="{Binding BaseText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" TextWrapping="NoWrap"
+                             x:Uid="FileCompare_BaseContent" Visibility="{Binding ShowBasePane, Converter={StaticResource BoolToVisConverter}}" AutomationProperties.AutomationId="MergeBaseContent"/>
+                    <TextBox Grid.Row="1" Text="{Binding CandidateText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" TextWrapping="NoWrap"
+                             x:Uid="FileCompare_CandidateContent" Visibility="{Binding ShowCandidatePane, Converter={StaticResource BoolToVisConverter}}" AutomationProperties.AutomationId="MergeCandidateContent"/>
                     <StackPanel Grid.Row="2" Spacing="8">
-                        <Expander x:Uid="MergeWorkspace_Base" IsExpanded="{Binding ShowBase, Mode=TwoWay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="MergeWorkspace_Base" Visibility="{Binding CanPreviewBase, Converter={StaticResource BoolToVisConverter}}">
+                        <Button x:Uid="FileCompare_ExportCandidate" Click="OnExportCandidate" HorizontalAlignment="Left" Visibility="{Binding ShowCandidatePane, Converter={StaticResource BoolToVisConverter}}" IsEnabled="{Binding CanExportCandidate}" AutomationProperties.AutomationId="MergeExportCandidate"/>
+                        <Expander x:Uid="MergeWorkspace_Base" IsExpanded="{Binding ShowBase, Mode=TwoWay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="MergeWorkspace_Base" Visibility="{Binding ShowGenericBase, Converter={StaticResource BoolToVisConverter}}">
                             <TextBox x:Name="BaseContent" Text="{Binding BaseText}" AutomationProperties.Name="{Binding SelectedPath}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="120"/>
                         </Expander>
                         <StackPanel x:Name="FileActions" Orientation="Horizontal" Spacing="8" Visibility="{Binding ShowFileActions, Converter={StaticResource BoolToVisConverter}}">
                             <Button x:Uid="MergeWorkspace_Import" Click="OnImport" IsEnabled="{Binding CanImport}" Visibility="{Binding ShowImportAction, Converter={StaticResource BoolToVisConverter}}" AutomationProperties.AutomationId="MergeWorkspace_ImportAction"/>
-                            <Button AutomationProperties.AutomationId="Merge_AdoptBase_Single" x:Uid="Merge_AdoptBase" Click="OnAdoptBase" IsEnabled="{Binding CanAdoptBase}"/>
+                            <Button AutomationProperties.AutomationId="Merge_AdoptBase_Single" Content="{Binding AdoptBaseLabel}" Click="OnAdoptBase" IsEnabled="{Binding CanAdoptBase}"/>
                             <Button AutomationProperties.AutomationId="Merge_DeleteChoice_Single" x:Uid="Merge_DeleteChoice" Click="OnDeleteChoice" IsEnabled="{Binding CanDelete}"/>
                             <Button x:Uid="MergeWorkspace_ClearButton" Click="OnClear" IsEnabled="{Binding CanClear}" AutomationProperties.AutomationId="MergeWorkspace_Clear"/>
                         </StackPanel>

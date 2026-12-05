@@ -7274,7 +7274,7 @@ Task log
   <data name="SemanticBackup_CheckpointDescription.Text" xml:space="preserve"><value>Create a self-contained checkpoint for every source in this configuration, even with no file changes. Settings are saved first. This takes extra time and space and does not guarantee reclamation of old data. Restoring still requires a compatible plugin.</value></data>
   <data name="SemanticBackup_CancelCheckpoint.Content" xml:space="preserve"><value>Cancel creation</value></data>
   <data name="SemanticBackup_UnsupportedConfiguration" xml:space="preserve"><value>Requires complete sources in Smart or Full mode. Add a source and turn off region/subset selection.</value></data>
-  <data name="SemanticBackup_ProviderUnavailable" xml:space="preserve"><value>No compatible capture and restore plugin is available, or the existing policy does not match. Install and enable a supporting plugin, then refresh. MineRewind currently supports Java worlds.</value></data>
+  <data name="SemanticBackup_ProviderUnavailable" xml:space="preserve"><value>No compatible capture and restore plugin is available, or the existing policy does not match. Install and enable a supporting plugin, then refresh.</value></data>
   <data name="SemanticBackup_EnabledHint" xml:space="preserve"><value>Enabled in these settings; save to apply. Smart mode processes content in changed files only. The first backup establishes a full baseline.</value></data>
   <data name="SemanticBackup_DisabledHint" xml:space="preserve"><value>Currently off. Existing configurations are not migrated automatically.</value></data>
   <data name="SemanticBackup_SaveCheckpoint" xml:space="preserve"><value>Save and create checkpoint</value></data>
@@ -8849,4 +8849,58 @@ This PC  {1}</value></data>
   <data name="ProjectCloud_Unverified" xml:space="preserve"><value>Verification needed</value></data>
   <data name="ProjectCloud_Legacy.Message" xml:space="preserve"><value>This project uses a legacy upload command. Choose and verify a location, then save the project settings.</value></data>
   <data name="ProjectCloud_SaveBeforeRepair" xml:space="preserve"><value>Save or discard your project edits before repairing task records.</value></data>
+  <data name="History_CompareParent.Text" xml:space="preserve"><value>Compare with parent version</value></data>
+  <data name="History_CompareVersion.Text" xml:space="preserve"><value>Compare with another version…</value></data>
+  <data name="FileCompare_Title.Text" xml:space="preserve"><value>Compare versions</value></data>
+  <data name="FileCompare_PickParent" xml:space="preserve"><value>Choose a parent to compare</value></data>
+  <data name="FileCompare_PickAny" xml:space="preserve"><value>Choose a reference version from this source</value></data>
+  <data name="FileCompare_Search.PlaceholderText" xml:space="preserve"><value>Search versions, branches or comments</value></data>
+  <data name="FileCompare_Search.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search reference versions</value></data>
+  <data name="FileCompare_Start.Content" xml:space="preserve"><value>Compare versions</value></data>
+  <data name="FileCompare_BackToFiles.Content" xml:space="preserve"><value>Back to files</value></data>
+  <data name="FileCompare_Provider.Header" xml:space="preserve"><value>Content comparison provider</value></data>
+  <data name="FileCompare_Left.Text" xml:space="preserve"><value>Reference version A</value></data>
+  <data name="FileCompare_Right.Text" xml:space="preserve"><value>Selected version B</value></data>
+  <data name="FileCompare_Fields.Header" xml:space="preserve"><value>JSON field locations</value></data>
+  <data name="FileCompare_LoadVersions" xml:space="preserve"><value>Reading history for this source…</value></data>
+  <data name="FileCompare_NoReference" xml:space="preserve"><value>There are no reference versions to choose from.</value></data>
+  <data name="FileCompare_LoadFiles" xml:space="preserve"><value>Comparing the two historical file inventories…</value></data>
+  <data name="FileCompare_SelectFile" xml:space="preserve"><value>Select a file to view its differences.</value></data>
+  <data name="FileCompare_NoChanges" xml:space="preserve"><value>No file differences were found within the recorded coverage.</value></data>
+  <data name="FileCompare_Count" xml:space="preserve"><value>Showing {0} of {1} files</value></data>
+  <data name="FileCompare_Added" xml:space="preserve"><value>Added</value></data>
+  <data name="FileCompare_Modified" xml:space="preserve"><value>Modified</value></data>
+  <data name="FileCompare_Deleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="FileCompare_Structure" xml:space="preserve"><value>File and directory types differ</value></data>
+  <data name="FileCompare_LeftFiltered" xml:space="preserve"><value>Outside the coverage of A</value></data>
+  <data name="FileCompare_RightFiltered" xml:space="preserve"><value>Outside the coverage of B</value></data>
+  <data name="FileCompare_LeftUnknown" xml:space="preserve"><value>Coverage unknown in A</value></data>
+  <data name="FileCompare_RightUnknown" xml:space="preserve"><value>Coverage unknown in B</value></data>
+  <data name="FileCompare_FileOnly" xml:space="preserve"><value>File-level change only. A text comparison is unavailable.</value></data>
+  <data name="FileCompare_Truncated" xml:space="preserve"><value>Partial preview. The display limit was reached.</value></data>
+  <data name="FileCompare_Format" xml:space="preserve"><value>{0} · {1} · {2} · {3}</value></data>
+  <data name="FileCompare_WithBom" xml:space="preserve"><value>With BOM</value></data>
+  <data name="FileCompare_WithoutBom" xml:space="preserve"><value>No BOM</value></data>
+  <data name="FileCompare_FinalNewline" xml:space="preserve"><value>Final newline</value></data>
+  <data name="FileCompare_NoFinalNewline" xml:space="preserve"><value>No final newline</value></data>
+  <data name="FileCompare_Field" xml:space="preserve"><value>{0}  ·  line {1} → {2}</value></data>
+  <data name="FileCompare_UseConflicts" xml:space="preserve"><value>Use {0} for conflicts</value></data>
+  <data name="FileCompare_UseWhole" xml:space="preserve"><value>Use the whole file from {0}</value></data>
+  <data name="FileCompare_NoCandidate" xml:space="preserve"><value>This file has decisions awaiting resolution. Choose a resolution to preview the result.</value></data>
+  <data name="FileCompare_FormatConflict" xml:space="preserve"><value>The sides disagree on the text format. The selected side determines the output format.</value></data>
+  <data name="FileCompare_JsonRoot" xml:space="preserve"><value>JSON root</value></data>
+  <data name="FileCompare_View.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>File preview pane</value></data>
+  <data name="FileCompare_SidesTab.Content" xml:space="preserve"><value>Compare sides</value></data>
+  <data name="FileCompare_RangesTab.Content" xml:space="preserve"><value>Conflict and field locations</value></data>
+  <data name="FileCompare_BaseTab.Content" xml:space="preserve"><value>Common base</value></data>
+  <data name="FileCompare_CandidateTab.Content" xml:space="preserve"><value>Preview merge result</value></data>
+  <data name="FileCompare_NoLocations" xml:space="preserve"><value>This file has no locations to navigate to.</value></data>
+  <data name="FileCompare_GoToLocation" xml:space="preserve"><value>Select a location to view its lines.</value></data>
+  <data name="FileCompare_BaseContent.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Common base content</value></data>
+  <data name="FileCompare_CandidateContent.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Candidate file generated by the current decisions</value></data>
+  <data name="FileCompare_Export.Content" xml:space="preserve"><value>Export full file…</value></data>
+  <data name="FileCompare_ExportA.Text" xml:space="preserve"><value>Export file from version A…</value></data>
+  <data name="FileCompare_ExportB.Text" xml:space="preserve"><value>Export file from version B…</value></data>
+  <data name="FileCompare_ExportCandidate.Content" xml:space="preserve"><value>Export full candidate file…</value></data>
+  <data name="FileCompare_ExportDestination" xml:space="preserve"><value>Choose a folder outside the sources and backup storage without an existing export of this name.</value></data>
 </root>

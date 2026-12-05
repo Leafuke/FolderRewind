@@ -7274,7 +7274,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SemanticBackup_CheckpointDescription.Text" xml:space="preserve"><value>为本配置的全部来源创建自包含检查点（checkpoint），即使文件没有变化。操作会先保存设置，需要额外时间和空间，且不保证回收旧数据。恢复检查点仍需要兼容插件。</value></data>
   <data name="SemanticBackup_CancelCheckpoint.Content" xml:space="preserve"><value>取消创建</value></data>
   <data name="SemanticBackup_UnsupportedConfiguration" xml:space="preserve"><value>仅支持完整来源的智能或完整备份。请先添加来源，并关闭选区/子集备份。</value></data>
-  <data name="SemanticBackup_ProviderUnavailable" xml:space="preserve"><value>没有可用的兼容转换与恢复插件，或现有策略不匹配。请安装并启用支持此功能的插件后刷新。MineRewind 当前支持 Java 存档。</value></data>
+  <data name="SemanticBackup_ProviderUnavailable" xml:space="preserve"><value>没有可用的兼容转换与恢复插件，或现有策略不匹配。请安装并启用支持此功能的插件后刷新。</value></data>
   <data name="SemanticBackup_EnabledHint" xml:space="preserve"><value>已在当前设置中启用；保存后生效。智能模式只处理变化文件中的内容，首次备份建立完整基线。</value></data>
   <data name="SemanticBackup_DisabledHint" xml:space="preserve"><value>当前未启用。已有配置不会自动迁移。</value></data>
   <data name="SemanticBackup_SaveCheckpoint" xml:space="preserve"><value>保存并创建检查点</value></data>
@@ -8849,4 +8849,58 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="ProjectCloud_Unverified" xml:space="preserve"><value>需要验证</value></data>
   <data name="ProjectCloud_Legacy.Message" xml:space="preserve"><value>此项目使用旧版自定义上传命令。请选择并验证云位置，随后保存项目设置。</value></data>
   <data name="ProjectCloud_SaveBeforeRepair" xml:space="preserve"><value>请先保存或取消项目设置中的更改，再修复任务记录。</value></data>
+  <data name="History_CompareParent.Text" xml:space="preserve"><value>与父版本比较</value></data>
+  <data name="History_CompareVersion.Text" xml:space="preserve"><value>与其他版本比较…</value></data>
+  <data name="FileCompare_Title.Text" xml:space="preserve"><value>版本比较</value></data>
+  <data name="FileCompare_PickParent" xml:space="preserve"><value>选择参照父版本</value></data>
+  <data name="FileCompare_PickAny" xml:space="preserve"><value>选择同一来源的参照版本</value></data>
+  <data name="FileCompare_Search.PlaceholderText" xml:space="preserve"><value>搜索版本、分支或备注</value></data>
+  <data name="FileCompare_Search.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>搜索参照版本</value></data>
+  <data name="FileCompare_Start.Content" xml:space="preserve"><value>比较版本</value></data>
+  <data name="FileCompare_BackToFiles.Content" xml:space="preserve"><value>返回文件列表</value></data>
+  <data name="FileCompare_Provider.Header" xml:space="preserve"><value>内容比较插件</value></data>
+  <data name="FileCompare_Left.Text" xml:space="preserve"><value>参照版本 A</value></data>
+  <data name="FileCompare_Right.Text" xml:space="preserve"><value>所选版本 B</value></data>
+  <data name="FileCompare_Fields.Header" xml:space="preserve"><value>JSON 字段位置</value></data>
+  <data name="FileCompare_LoadVersions" xml:space="preserve"><value>正在读取同一来源的历史…</value></data>
+  <data name="FileCompare_NoReference" xml:space="preserve"><value>没有可选的参照版本。</value></data>
+  <data name="FileCompare_LoadFiles" xml:space="preserve"><value>正在核对两个历史版本的文件清单…</value></data>
+  <data name="FileCompare_SelectFile" xml:space="preserve"><value>选择文件以查看内容差异。</value></data>
+  <data name="FileCompare_NoChanges" xml:space="preserve"><value>两个版本覆盖的文件没有差异。</value></data>
+  <data name="FileCompare_Count" xml:space="preserve"><value>已显示 {0} / {1} 个文件</value></data>
+  <data name="FileCompare_Added" xml:space="preserve"><value>新增</value></data>
+  <data name="FileCompare_Modified" xml:space="preserve"><value>修改</value></data>
+  <data name="FileCompare_Deleted" xml:space="preserve"><value>删除</value></data>
+  <data name="FileCompare_Structure" xml:space="preserve"><value>文件与目录类型不同</value></data>
+  <data name="FileCompare_LeftFiltered" xml:space="preserve"><value>参照版本 A 未覆盖</value></data>
+  <data name="FileCompare_RightFiltered" xml:space="preserve"><value>所选版本 B 未覆盖</value></data>
+  <data name="FileCompare_LeftUnknown" xml:space="preserve"><value>参照版本 A 范围未知</value></data>
+  <data name="FileCompare_RightUnknown" xml:space="preserve"><value>所选版本 B 范围未知</value></data>
+  <data name="FileCompare_FileOnly" xml:space="preserve"><value>仅显示文件变化。当前内容没有可用的文本差异。</value></data>
+  <data name="FileCompare_Truncated" xml:space="preserve"><value>仅显示部分内容，预览已达上限。</value></data>
+  <data name="FileCompare_Format" xml:space="preserve"><value>{0} · {1} · {2} · {3}</value></data>
+  <data name="FileCompare_WithBom" xml:space="preserve"><value>有 BOM</value></data>
+  <data name="FileCompare_WithoutBom" xml:space="preserve"><value>无 BOM</value></data>
+  <data name="FileCompare_FinalNewline" xml:space="preserve"><value>有末尾换行</value></data>
+  <data name="FileCompare_NoFinalNewline" xml:space="preserve"><value>无末尾换行</value></data>
+  <data name="FileCompare_Field" xml:space="preserve"><value>{0}  ·  行 {1} → {2}</value></data>
+  <data name="FileCompare_UseConflicts" xml:space="preserve"><value>冲突处采用 {0}</value></data>
+  <data name="FileCompare_UseWhole" xml:space="preserve"><value>采用 {0} 的整份文件</value></data>
+  <data name="FileCompare_NoCandidate" xml:space="preserve"><value>此文件仍有待处理的决策。选择后可预览合并结果。</value></data>
+  <data name="FileCompare_FormatConflict" xml:space="preserve"><value>两侧文本格式存在分歧，所选一侧将决定输出格式。</value></data>
+  <data name="FileCompare_JsonRoot" xml:space="preserve"><value>JSON 根节点</value></data>
+  <data name="FileCompare_View.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>文件预览内容</value></data>
+  <data name="FileCompare_SidesTab.Content" xml:space="preserve"><value>比较双方</value></data>
+  <data name="FileCompare_RangesTab.Content" xml:space="preserve"><value>冲突与字段位置</value></data>
+  <data name="FileCompare_BaseTab.Content" xml:space="preserve"><value>共同基点</value></data>
+  <data name="FileCompare_CandidateTab.Content" xml:space="preserve"><value>合并结果预览</value></data>
+  <data name="FileCompare_NoLocations" xml:space="preserve"><value>此文件没有可导航的位置。</value></data>
+  <data name="FileCompare_GoToLocation" xml:space="preserve"><value>选择位置以查看对应行。</value></data>
+  <data name="FileCompare_BaseContent.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>共同基点内容</value></data>
+  <data name="FileCompare_CandidateContent.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>当前选择生成的候选文件</value></data>
+  <data name="FileCompare_Export.Content" xml:space="preserve"><value>导出完整文件…</value></data>
+  <data name="FileCompare_ExportA.Text" xml:space="preserve"><value>导出参照版本 A 的文件…</value></data>
+  <data name="FileCompare_ExportB.Text" xml:space="preserve"><value>导出所选版本 B 的文件…</value></data>
+  <data name="FileCompare_ExportCandidate.Content" xml:space="preserve"><value>导出完整候选文件…</value></data>
+  <data name="FileCompare_ExportDestination" xml:space="preserve"><value>请选择备份来源和备份存储以外的文件夹，且其中没有同名导出文件。</value></data>
 </root>

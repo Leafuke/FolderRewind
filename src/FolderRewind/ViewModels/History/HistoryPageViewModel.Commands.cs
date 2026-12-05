@@ -192,6 +192,13 @@ public sealed partial class HistoryPageViewModel
         NavigationService.NavigateTo("SpatialWorkspace", new SpatialWorkspaceNavigationParameter(config.Id, item.SourceId.Value, SpatialWorkspaceMode.Compare) { VersionId = item.VersionId.Value });
     }
 
+    public void CompareVersions(NativeHistoryVersionViewItem? item, bool withParent)
+    {
+        if (_currentConfig is not { } config || item is null || !item.CanCompareVersion) return;
+        NavigationService.NavigateTo("HistoryComparison", new HistoryComparisonNavigation(config.Id, item.SourceId,
+            item.VersionId, item.ParentVersionIds, withParent, Branches.ToDictionary(b => b.BranchId, b => b.DisplayName)));
+    }
+
     private void ViewVersion(NativeHistoryVersionViewItem? item)
     {
         if (item is null || TryRevealBackupFile(item, out var errorMessage))

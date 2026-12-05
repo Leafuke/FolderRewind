@@ -24,7 +24,7 @@ public sealed partial class MergePageViewModel
     public bool CanSelectAll => IsListAvailable && ShowWorkspace && _matching > 0;
     public bool CanClearSelection => IsIdle && (SelectionCount > 0 || IsSelectingAll);
     public bool IsSelected(string id) => _selection.ContainsKey(id);
-    public string AdoptBaseLabel => I18n.GetString("Merge_AdoptBase.Content");
+    public string AdoptBaseLabel => HasSemanticFile ? SemanticChoiceLabel(I18n.GetString("MergeWorkspace_Base.Header")) : I18n.GetString("Merge_AdoptBase.Content");
     public string DeleteChoiceLabel => I18n.GetString("Merge_DeleteChoice.Content");
     public string ClearChoiceLabel => I18n.GetString("MergeWorkspace_ClearButton.Content");
     public event Action? SelectionUpdated;
@@ -112,6 +112,8 @@ public sealed partial class MergePageViewModel
     {
         var sessionId = State.Session?.Id;
         var revision = State.Session?.Revision;
+        var semanticId = HasSemanticFile ? SelectedChange?.Id : null;
+        CancelPreview();
         _savingDecisions = true;
         try
         {
@@ -119,11 +121,23 @@ public sealed partial class MergePageViewModel
             // The operation tracker reports failures in its snapshot rather than throwing.
             if (_active && State.Session?.Id == sessionId && State.Session?.Revision != revision
                 && State.IsSaved && State.Error is null && State.Notice is null && _localError is null)
-                ClearSelection();
+            {
+                if (semanticId is null) ClearSelection();
+                else
+                {
+                    // Re-select the newly persisted revision so its actual candidate is visible after an edit.
+                    ViewState = ViewState with { SelectedId = semanticId };
+                    _restoreSelection = true;
+                }
+            }
         }
         finally { _savingDecisions = false; }
         if (_active) await ReloadChangesAsync();
     }
+
+    internal Task ImportSelectedAsync(MergeChangeItem row, string path)
+        => Operations is { } operations && SelectedChange?.Id == row.Id && CanImport
+            ? SaveDecisionsAsync(() => operations.ImportAsync(row.Conflict, path)) : Task.CompletedTask;
 
     public Task RetryDecisionSaveAsync() => Operations is { CanRetrySave: true } operations
         ? SaveDecisionsAsync(operations.RetrySaveAsync) : Task.CompletedTask;
