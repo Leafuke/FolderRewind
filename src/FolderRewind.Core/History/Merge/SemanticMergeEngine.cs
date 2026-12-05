@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,19 +74,13 @@ public sealed class SemanticMergeEngine(MergeSessionStore store, SemanticMergeBi
         var files = automatic.Files.ToBuilder(); var directories = automatic.Directories.ToHashSet(StringComparer.Ordinal);
         var budget = new SemanticMergeOutputBudget(automatic.Files.Values.Sum(f => f.Length), automatic.Files.Count);
         var diagnostics = source.Automatic.SemanticDiagnostics.ToBuilder();
-        var inputTrees = new Dictionary<MergeInputSide, MergeTreeManifest>
-        { [MergeInputSide.Base] = source.Base, [MergeInputSide.Ours] = source.Ours, [MergeInputSide.Theirs] = source.Theirs };
         foreach (var group in store.SemanticGroups(session, source.Plan.SourceId))
         {
             token.ThrowIfCancellationRequested();
-            var paths = store.SemanticPaths(session, source.Plan.SourceId, group.GroupId);
-            using var decisions = new DecisionReader(store, session, source.Plan.SourceId, group.GroupId, token);
-            using var output = new SemanticMergeOutputWorkspace(Path.Combine(resultRoot, "semantic-" + Guid.NewGuid().ToString("N")), inputTrees,
-                paths.Where(p => p.Input).Select(p => p.Path), paths.Where(p => p.Output).Select(p => p.Path), token, budget);
-            diagnostics.AddRange(RequireSuccess(await Task.Run(async () => await invocation.Provider.BuildAsync(new(request, group, decisions), output,
-                invocation.Context with { OperationCancellation = token }).ConfigureAwait(false), token).ConfigureAwait(false)));
+            var state = CandidateChoices(session, source.Plan.SourceId, group.GroupId, token);
+            var (composed, notices) = await ComposeGroupAsync(session, source, request, group, state, invocation, resultRoot, budget, token).ConfigureAwait(false);
+            diagnostics.AddRange(notices);
             if (diagnostics.Count > 64) throw new InvalidDataException("Merge diagnostics exceed the Source budget.");
-            var composed = await output.CompleteAsync().ConfigureAwait(false);
             foreach (var file in composed.Files)
                 if (!files.TryAdd(file.Key, file.Value)) throw new InvalidDataException("Semantic Merge output overlaps another result.");
             directories.UnionWith(composed.Directories);
@@ -98,6 +93,122 @@ public sealed class SemanticMergeEngine(MergeSessionStore store, SemanticMergeBi
             HasCompleteDirectoryInventory = source.HasCompleteDirectoryInventory,
             RequiredAbsentPaths = source.Automatic.RequiredAbsentPaths
             .Concat(views.RequiredAbsentPaths).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToImmutableArray() };
+    }
+
+    // A group may be ready while other files are still unresolved. The exact same composition
+    // and validation path runs for previews and for HistoryMergeCommitBuilder.
+    internal async Task<MergeFilePreview?> PreviewCandidateAsync(MergeSession session, MergeSessionSource source,
+        MergeSubject subject, CancellationToken token, Stream? destination = null)
+    {
+        // An export must drain all writes to its caller-owned stream. A visual preview
+        // owns its private staging and can release the UI while an old callback winds down.
+        if (destination is not null)
+            return await ReadCandidateAsync(session, source, subject, token, destination).ConfigureAwait(false);
+        var pending = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var build = ReadCandidateAsync(session, source, subject, pending.Token, null);
+        try { return await build.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false); }
+        finally
+        {
+            if (build.IsCompleted) { _ = build.Exception; pending.Dispose(); }
+            else _ = DrainCanceledPreviewAsync(build, pending);
+        }
+    }
+
+    private static async Task DrainCanceledPreviewAsync(Task build, CancellationTokenSource pending)
+    {
+        try { await pending.CancelAsync().ConfigureAwait(false); }
+        catch (AggregateException) { /* The caller already observed cancellation/timeout. Still drain the provider. */ }
+        finally
+        {
+            try { await build.ConfigureAwait(false); }
+            catch (Exception) when (build.IsFaulted || build.IsCanceled) { }
+            pending.Dispose();
+        }
+    }
+
+    private async Task<MergeFilePreview?> ReadCandidateAsync(MergeSession session, MergeSessionSource source,
+        MergeSubject subject, CancellationToken token, Stream? destination)
+    {
+        RequireBinding(session);
+        store.RequireCandidateRevision(session);
+        var descriptor = subject.Presentation ?? throw new InvalidDataException("Merge subject has no presentation.");
+        var state = CandidateChoices(session, source.Plan.SourceId, subject.GroupId, token);
+        if (!state.Ready) return null;
+        var group = store.SemanticGroups(session, source.Plan.SourceId).Single(g => g.GroupId == subject.GroupId);
+        using var invocation = await resolver.AcquireAsync(Binding, token).ConfigureAwait(false);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, invocation.Context.PluginLifetime);
+        token = lifetime.Token;
+        var root = store.SessionDirectory(session.Id);
+        using var views = new InputViews(root, source.Plan, source.Base, source.Ours, source.Theirs, token);
+        var request = Request(session, source.Plan, source.Base, source.Ours, source.Theirs, views);
+        var scratch = Path.Combine(root, "previews", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var (composed, _) = await ComposeGroupAsync(session, source, request, group, state, invocation, scratch, new(), token).ConfigureAwait(false);
+            var file = composed.Files.GetValueOrDefault(descriptor.OutputPath);
+            if (destination is not null)
+            {
+                if (file is null) throw new InvalidOperationException("Deleted candidates have no content to export.");
+                using var verified = new SemanticMergeSourceView(MergeTreeManifest.Empty, root, token);
+                await using var input = await verified.OpenVerifiedAsync(file, token).ConfigureAwait(false);
+                await input.CopyToAsync(destination, token).ConfigureAwait(false);
+            }
+            var value = await MergeFilePreview.ReadVerifiedAsync(file, root, token).ConfigureAwait(false);
+            store.RequireCandidateRevision(session);
+            return value;
+        }
+        finally { HistoryRestoreTransactionJournalStore.CleanupStaging([scratch]); }
+    }
+
+    private sealed record ChoiceState(bool Ready, string? Identity, IReadOnlyList<(string Path, MergeFileValue File)> ManualFiles);
+
+    private ChoiceState CandidateChoices(MergeSession session, SourceId source, string group, CancellationToken token)
+    {
+        if (!store.HasGroupPresentation(session, source, group)) return new(true, null, []);
+        string? after = null;
+        var manual = new List<(string, MergeFileValue)>();
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var page = store.SemanticDecisionPage(session, source, group, after, 500);
+            foreach (var (conflict, resolution) in page)
+            {
+                if (resolution is null) return new(false, null, []);
+                hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { conflict.InputSignature, resolution.Choice,
+                    Digest = resolution.Manual?.Digest, Length = resolution.Manual?.Length }));
+                if (conflict.SemanticSubject?.Presentation is not { } descriptor) continue;
+                if (descriptor is { RendererId: "text-diff/v1", SchemaVersion: 1 }
+                    && resolution is { Choice: MergeResolutionChoice.Manual, Manual: { } file })
+                    manual.Add((descriptor.OutputPath, file));
+            }
+            if (page.Count < 500) break;
+            after = page[^1].Conflict.Id;
+        }
+        return new(true, Convert.ToHexString(hash.GetHashAndReset()), manual);
+    }
+
+    private async Task<(MergeTreeManifest Tree, ImmutableArray<PluginDiagnostic> Diagnostics)> ComposeGroupAsync(
+        MergeSession session, MergeSessionSource source, MergeAnalysisRequest request, MergeOutputGroup group, ChoiceState choices,
+        SemanticMergeInvocation invocation, string resultRoot, SemanticMergeOutputBudget budget, CancellationToken token)
+    {
+        if (!choices.Ready) throw new InvalidDataException("Merge group still has unresolved subjects.");
+        var id = source.Plan.SourceId;
+        var paths = store.SemanticPaths(session, id, group.GroupId);
+        var inputs = new Dictionary<MergeInputSide, MergeTreeManifest> {
+            [MergeInputSide.Base] = source.Base, [MergeInputSide.Ours] = source.Ours, [MergeInputSide.Theirs] = source.Theirs };
+        using var decisions = new DecisionReader(store, session, id, group.GroupId, token);
+        using var output = new SemanticMergeOutputWorkspace(Path.Combine(resultRoot, "semantic-" + Guid.NewGuid().ToString("N")), inputs,
+            paths.Where(p => p.Input).Select(p => p.Path), paths.Where(p => p.Output).Select(p => p.Path), token, budget);
+        var notices = RequireSuccess(await Task.Run(async () => await invocation.Provider.BuildAsync(new(request, group, decisions), output,
+            invocation.Context with { OperationCancellation = token }).ConfigureAwait(false), token).ConfigureAwait(false));
+        var composed = await output.CompleteAsync().ConfigureAwait(false);
+        foreach (var (path, manual) in choices.ManualFiles)
+            if (!composed.Files.TryGetValue(path, out var result) || result.Digest != manual.Digest || result.Length != manual.Length)
+                throw new InvalidDataException("Manual merge output differs from the imported file.");
+        if (choices.Identity is { } signature)
+            store.VerifyOrRememberCandidate(session, id, group.GroupId, signature, composed.Digest);
+        return (composed, notices);
     }
 
     private void RequireBinding(MergeSession session)

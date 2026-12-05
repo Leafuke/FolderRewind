@@ -11,6 +11,40 @@ namespace FolderRewind.History.LocalState;
 
 public sealed partial class MergeSessionStore
 {
+    internal bool HasGroupPresentation(MergeSession session, SourceId source, string group)
+    {
+        using var db = Open(); using var read = Command(db, """
+            SELECT 1 FROM conflicts WHERE session=$s AND revision=$p AND json_extract(data,'$.subject.sourceId')=$source
+                AND json_extract(data,'$.semanticSubject.groupId')=$group AND json_type(data,'$.semanticSubject.presentation')='object' LIMIT 1
+            """, ("$s", session.Id.ToString()), ("$p", session.Plan.Revision.ToString()), ("$source", source.ToString()), ("$group", group));
+        return read.ExecuteScalar() is not null;
+    }
+
+    internal void RequireCandidateRevision(MergeSession session)
+    {
+        if (session.State is not (MergeSessionState.Resolving or MergeSessionState.Ready)) throw new MergeChangeSnapshotStaleException();
+        using var db = Open();
+        RequireSnapshotRevision(db, session);
+    }
+
+    // Persist the whole output identity before publishing any preview or prepared merge.
+    // Choices are group-local so resolving a different file preserves this witness.
+    internal void VerifyOrRememberCandidate(MergeSession session, SourceId source, string group, string choices, string digest)
+    {
+        using var db = Open(); using var tx = db.BeginTransaction();
+        RequireSnapshotRevision(db, session, tx);
+        using var write = Command(db, "INSERT OR IGNORE INTO semantic_candidates VALUES($s,$p,$source,$group,$choices,$digest)",
+            ("$s", session.Id.ToString()), ("$p", session.Plan.Revision.ToString()), ("$source", source.ToString()),
+            ("$group", group), ("$choices", choices), ("$digest", digest));
+        write.Transaction = tx; write.ExecuteNonQuery();
+        using var read = Command(db, "SELECT digest FROM semantic_candidates WHERE session=$s AND plan=$p AND source=$source AND groupid=$group AND choices=$choices",
+            ("$s", session.Id.ToString()), ("$p", session.Plan.Revision.ToString()), ("$source", source.ToString()),
+            ("$group", group), ("$choices", choices));
+        read.Transaction = tx;
+        if (!StringComparer.Ordinal.Equals(read.ExecuteScalar() as string, digest))
+            throw new InvalidDataException("The composed merge group differs from its verified candidate.");
+        tx.Commit();
+    }
     private static void RequireSemanticSchema(SqliteConnection db)
     {
         using var check = Command(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('semantic_groups','semantic_paths','semantic_data')");

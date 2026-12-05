@@ -63,7 +63,7 @@ public sealed partial class MergeSessionStore
             db.Open();
             using var version = db.CreateCommand(); version.CommandText = "PRAGMA user_version";
             var schema = Convert.ToInt32(version.ExecuteScalar());
-            if (schema is < 0 or > 4) throw new InvalidDataException("Unsupported Merge Session schema; preserve artifacts.");
+            if (schema is < 0 or > 5) throw new InvalidDataException("Unsupported Merge Session schema; preserve artifacts.");
             if (existed)
             {
                 using var check = db.CreateCommand();
@@ -81,7 +81,13 @@ public sealed partial class MergeSessionStore
                 if (Convert.ToInt64(indexes.ExecuteScalar()) != 2) throw new InvalidDataException("Merge conflict indexes are missing.");
                 using var settings = db.CreateCommand(); settings.CommandText = "PRAGMA synchronous=FULL; PRAGMA busy_timeout=30000"; settings.ExecuteNonQuery();
                 if (schema >= 3) RequireSemanticSchema(db);
-                if (schema == 4) { RequireSpatialSchema(db); return db; }
+                if (schema >= 4) RequireSpatialSchema(db);
+                if (schema == 5)
+                {
+                    using var table = Command(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='semantic_candidates'");
+                    if (Convert.ToInt32(table.ExecuteScalar()) != 1) throw new InvalidDataException("Semantic candidate table is missing.");
+                    return db;
+                }
             }
             using var command = db.CreateCommand(); command.CommandText = """
                 PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=30000;
@@ -103,7 +109,9 @@ public sealed partial class MergeSessionStore
                 CREATE UNIQUE INDEX IF NOT EXISTS semantic_subject_identity ON conflicts(session,revision,json_extract(data,'$.subject.sourceId'),json_extract(data,'$.semanticSubject.groupId'),json_extract(data,'$.semanticSubject.subjectId')) WHERE json_extract(data,'$.semanticSubject') IS NOT NULL;
                 CREATE TABLE IF NOT EXISTS spatial_subjects(session TEXT NOT NULL, plan TEXT NOT NULL, id TEXT NOT NULL, ordinal INTEGER NOT NULL, world TEXT NOT NULL, layer TEXT, minx REAL, miny REAL, maxx REAL, maxy REAL, PRIMARY KEY(session,plan,id,ordinal));
                 CREATE INDEX IF NOT EXISTS spatial_subjects_window ON spatial_subjects(session,plan,world,layer,minx,maxx,miny,maxy);
-                PRAGMA user_version=4;
+                CREATE TABLE IF NOT EXISTS semantic_candidates(session TEXT NOT NULL, plan TEXT NOT NULL, source TEXT NOT NULL, groupid TEXT NOT NULL, choices TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(session,plan,source,groupid,choices));
+                CREATE INDEX IF NOT EXISTS semantic_presented_group ON conflicts(session,revision,json_extract(data,'$.subject.sourceId'),json_extract(data,'$.semanticSubject.groupId')) WHERE json_type(data,'$.semanticSubject.presentation')='object';
+                PRAGMA user_version=5;
                 COMMIT;
                 """; command.ExecuteNonQuery(); return db;
         }

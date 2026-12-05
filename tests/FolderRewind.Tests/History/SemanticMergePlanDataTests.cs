@@ -2,12 +2,36 @@ using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
 using FolderRewind.History.Merge;
+using FolderRewind.Plugin.Abstractions;
+using System.Text.Json;
 
 namespace FolderRewind.Tests;
 
 [TestClass]
 public sealed class SemanticMergePlanDataTests
 {
+    [TestMethod]
+    [DataRow("own", "own", true)]
+    [DataRow("other", "own", false)]
+    [DataRow("own", "other", false)]
+    public async Task EvenUnknownRenderersAreConfinedToTheDeclaringGroup(string sourcePath, string outputPath, bool allowed)
+    {
+        using var fixture = new PlanFixture();
+        var tree = MergeTreeManifest.Create(new[] { "own", "other" }.ToDictionary(path => path, path => new MergeFileValue(path, "digest", 1L)));
+        using var writer = fixture.Writer(tree: tree);
+        var text = new LocalizedText("file", new Dictionary<string, string>());
+        var state = JsonSerializer.SerializeToElement(new { });
+        foreach (var path in new[] { "own", "other" })
+        {
+            await writer.AddGroupAsync(new(path, text, state), default);
+            await writer.ClaimPathsAsync(path, [path], [path], default);
+        }
+        await writer.AddSubjectsAsync([new MergeSubject("file", "own", "id", text, text, [], true, state)
+            { Presentation = new("future-renderer", 7, [new(MergeInputSide.Ours, sourcePath)], outputPath, state) }], default);
+        if (allowed) Assert.HasCount(2, await writer.CompleteAsync());
+        else await Assert.ThrowsExactlyAsync<InvalidDataException>(() => writer.CompleteAsync());
+    }
+
     [TestMethod]
     [DataRow(true, false, false, false)]
     [DataRow(true, true, false, true)]
@@ -115,7 +139,7 @@ public sealed class SemanticMergePlanDataTests
         internal MergeSessionStore Store { get; }
         internal MergeSession? LastSession { get; private set; }
         internal PlanFixture() => Store = new(_root);
-        internal SemanticMergePlanWriter Writer(CancellationToken token = default)
+        internal SemanticMergePlanWriter Writer(CancellationToken token = default, MergeTreeManifest? tree = null)
         {
             var source = SourceId.New(); var version = VersionId.New(); var checkpoint = CheckpointId.New();
             var config = new HistoryConfigId("merge-plan-test");
@@ -126,7 +150,8 @@ public sealed class SemanticMergePlanDataTests
                 new HistoryWorkspace(config, 0, Array.Empty<WorkspaceSourceBaseline>()), "config", [],
                 [new(source, identity, identity, identity, HistoryMergeSourceAction.MergeFiles, null)]);
             LastSession = Store.Create(plan, [version]);
-            return new(Store, LastSession, source, MergeTreeManifest.Empty, MergeTreeManifest.Empty, MergeTreeManifest.Empty, _ => true, token);
+            tree ??= MergeTreeManifest.Empty;
+            return new(Store, LastSession, source, tree, tree, tree, _ => true, token);
         }
         public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
     }

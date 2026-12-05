@@ -25,6 +25,8 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
     private readonly HashSet<string> _files, _directories;
     private readonly object _gate = new();
     private readonly Dictionary<string, MergeOutputGroup> _groups = new(StringComparer.Ordinal);
+    private readonly List<(string Group, MergePreviewDescriptor Descriptor)> _presentations = [];
+    private readonly MergeTreeManifest[] _sides;
     private readonly Dictionary<string, (SemanticMergeStream Stream, string Path)> _data = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _dataLengths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MergeFileValue> _sealedData = new(StringComparer.Ordinal);
@@ -40,6 +42,7 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
         MergeTreeManifest b, MergeTreeManifest o, MergeTreeManifest t, Func<string, bool> include, CancellationToken token)
     {
         _store = store; _session = session; _source = source; _include = include; _token = token; _limits = MergeLimits.Default;
+        _sides = [b, o, t];
         _files = b.Files.Keys.Concat(o.Files.Keys).Concat(t.Files.Keys).ToHashSet(StringComparer.Ordinal);
         _directories = b.Directories.Concat(o.Directories).Concat(t.Directories).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var identities = session.Plan.Sources.Single(s => s.SourceId == source);
@@ -113,6 +116,24 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
             foreach (var item in subjects)
             {
                 var subject = Freeze(item); Identity(subject.SubjectId); Identity(subject.InputIdentity);
+                if (subject.Presentation is { } presentation)
+                {
+                    Identity(presentation.RendererId);
+                    if (presentation.SchemaVersion < 1 || presentation.Sources is null || presentation.Sources.Count > 16
+                        || presentation.Sources.Distinct().Count() != presentation.Sources.Count
+                        || presentation.Data.ValueKind != JsonValueKind.Object)
+                        throw new InvalidDataException("Invalid merge preview descriptor.");
+                    if (presentation.RendererId == "text-diff/v1" && presentation.SchemaVersion == 1)
+                        ValidateTextPresentation(presentation);
+                    SemanticMergeSourceView.Canonical(presentation.OutputPath);
+                    foreach (var reference in presentation.Sources)
+                    {
+                        SemanticMergeSourceView.Canonical(reference.RelativePath);
+                        if (!Enum.IsDefined(reference.Side) || !_sides[(int)reference.Side].Files.ContainsKey(reference.RelativePath))
+                            throw new InvalidDataException("Merge preview does not identify a present historical input.");
+                    }
+                    _presentations.Add((subject.GroupId, presentation));
+                }
                 if (!_groups.TryGetValue(subject.GroupId, out var group) || subject.AllowedDecisions.Any(d => !Enum.IsDefined(d) || d == MergeDecisionKind.Automatic)
                     || subject.AllowedDecisions.Count != subject.AllowedDecisions.Distinct().Count()
                     || subject.IsAutomatic && !subject.CanOverrideAutomatic && subject.AllowedDecisions.Count != 0
@@ -187,6 +208,13 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
         if (paths.Count > ArtifactTransformLimits.Default.MaximumFiles || paths.Select(p => p.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Count)
             throw new InvalidDataException("Merge path budget or case ownership conflict.");
         var inputs = paths.Where(p => p.Input).Select(p => p.Path).ToHashSet(StringComparer.Ordinal);
+        var owners = paths.ToDictionary(p => p.Path, StringComparer.Ordinal);
+        foreach (var (group, presentation) in _presentations)
+        {
+            if (!owners.TryGetValue(presentation.OutputPath, out var output) || !output.Output || output.Group != group
+                || presentation.Sources.Any(s => !owners.TryGetValue(s.RelativePath, out var input) || !input.Input || input.Group != group))
+                throw new InvalidDataException("Merge preview references a path outside its output group.");
+        }
         if (_groups.Keys.Any(id => !paths.Any(path => path.Group == id))
             || paths.Any(p => p.Output && _files.Contains(p.Path) && !p.Input))
             throw new InvalidDataException("Merge group did not claim the files it replaces.");
@@ -206,6 +234,31 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
             _store.SaveSemanticData(_session, _source, pair.Key, value.Handle, value.Length, value.Digest);
         }
         return inputs;
+    }
+
+    private static void ValidateTextPresentation(MergePreviewDescriptor presentation)
+    {
+        var data = presentation.Data;
+        if (presentation.Sources.Select(s => s.Side).Distinct().Count() != presentation.Sources.Count
+            || !data.TryGetProperty("mode", out var mode) || mode.ValueKind != JsonValueKind.String || mode.GetString() is not ("line" or "json" or "whole-file")
+            || !Boolean("formatConflict") || !Boolean("truncated") || !data.TryGetProperty("conflicts", out var conflicts)
+            || conflicts.ValueKind != JsonValueKind.Array || conflicts.GetArrayLength() > 1000)
+            throw new InvalidDataException("Invalid text merge preview schema.");
+        foreach (var conflict in conflicts.EnumerateArray())
+        {
+            if (conflict.ValueKind != JsonValueKind.Object || conflict.TryGetProperty("pointer", out var pointer) && pointer.ValueKind != JsonValueKind.Null
+                && (pointer.ValueKind != JsonValueKind.String || pointer.GetString() is not { } value || value.Length > 8192))
+                throw new InvalidDataException("Invalid text merge conflict location.");
+            foreach (var side in new[] { "base", "ours", "theirs" })
+            {
+                var hasStart = conflict.TryGetProperty(side + "Start", out var start) && start.ValueKind != JsonValueKind.Null;
+                var hasCount = conflict.TryGetProperty(side + "Count", out var count) && count.ValueKind != JsonValueKind.Null;
+                if (hasStart != hasCount || hasStart && (start.ValueKind != JsonValueKind.Number || !start.TryGetInt32(out var first) || first < 1
+                    || count.ValueKind != JsonValueKind.Number || !count.TryGetInt32(out var length) || length < 0 || (long)first + length > int.MaxValue))
+                    throw new InvalidDataException("Invalid text merge line range.");
+            }
+        }
+        bool Boolean(string name) => data.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False;
     }
     public void Dispose()
     {
