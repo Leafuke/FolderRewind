@@ -82,6 +82,7 @@ function Tree([string]$Id) {
 function Text-In([string]$Id,[string]$Text) {
     Wait-Condition { @((Tree $Id) | Where-Object { $_.name -like ('*' + [WildcardPattern]::Escape($Text) + '*') }).Count -gt 0 } "$Id containing $Text"
 }
+function Visible([string]$Id) { @((Tree) | Where-Object { $_.automationId -eq $Id -and !$_.isOffscreen }).Count -gt 0 }
 function Shot([string]$Name) {
     $file=Join-Path $output ($Name+'.png')
     Ui @('screenshot','--output',$file) | Out-Null
@@ -134,25 +135,18 @@ function Plugins {
     Wait-Element 'SettingsManualInstallPlugin'
 }
 function Manager { Click 'NavHome'; Click ('HomeConfigCard_'+$fixture.configId); Wait-Element 'FolderManagerBackupConfig' }
-function History {
+function Open-TextHistory {
     Manager; Click ('FolderManagerFolder_'+$folder[0].Id); Click 'FolderManagerOpenHistory'
     Wait-Element 'HistoryVersionList'
 }
 function Choose-Option([string]$Id,[string]$Pattern) {
     Ui @('invoke',$Id,'--action','expand') | Out-Null
     Wait-Condition {
-        $script:options = @()
-        foreach ($w in @(Checked @('ui','list-windows','-a',[string]$app.Id,'--on','local','--json') | ConvertFrom-Json)) {
-            if (!$w.hwnd) { continue }
-            $t = Checked @('ui','inspect','--on','local','-w',[string]$w.hwnd,'-d','18','--json') | ConvertFrom-Json
-            foreach($option in @(Nodes $t.windows.elements | Where-Object { $_.type -in @('ListItem','ComboBoxItem') -and !$_.isOffscreen -and $_.name -match $Pattern })) {
-                $script:options += @{selector=$option.selector; hwnd=[string]$w.hwnd}
-            }
-        }
+        # An expanded WinUI ComboBox already contributes its popup children to this window's UIA tree.
+        $script:options = @((Tree) | Where-Object { $_.className -eq 'ComboBoxItem' -and !$_.isOffscreen -and $_.name -match $Pattern })
         $script:options.Count -eq 1
     } "option $Pattern for $Id"
-    $opt=$script:options[0]
-    Checked @('ui','invoke',$opt.selector,'--action','select','--on','local','-w',$opt.hwnd) | Out-Null
+    Select-Item $script:options[0].selector
 }
 function Branch([string]$Name) {
     if (!$Name) { return }
@@ -178,10 +172,33 @@ function Tree-Digest {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($fileRows -join "`n"))))
 }
 function Packs { @(Get-ChildItem -LiteralPath (Join-Path $data 'FolderRewind/history') -Recurse -File -Filter '*.frpack').Count }
+function Known-Packs {
+    $known=@{}
+    foreach ($p in Get-ChildItem -LiteralPath (Join-Path $data 'FolderRewind/history') -Recurse -File -Filter '*.frpack') { $known[$p.FullName]=$true }
+    $known
+}
+function Native-Capture($Known,[string]$Type) {
+    $found = @(foreach ($p in Get-ChildItem -LiteralPath (Join-Path $data 'FolderRewind/history') -Recurse -File -Filter '*.frpack') {
+        if ($Known.ContainsKey($p.FullName)) { continue }
+        $facts=(Get-Content -Raw -LiteralPath $p.FullName | ConvertFrom-Json).objects
+        foreach ($rep in @($facts | Where-Object { $_.kind -eq 'versionRepresentation' -and $_.payload.kind -eq 3 -and
+            $_.payload.representationSpecificMetadata.pluginId -eq $fixture.pluginId })) {
+            $version=$rep.payload.versionId
+            $sizes=@($facts | Where-Object { $_.kind -eq 'versionMetadataSnapshot' -and $_.payload.versionId -eq $version -and
+                $_.payload.schemaId -eq 'backup-size' -and $_.payload.payload.backupType -eq $Type })
+            if ($sizes.Count -eq 1) {
+                [pscustomobject]@{version=$version;representation=$rep.id;artifact=$rep.payload.representationSpecificMetadata.artifactRootId;
+                    backupType=$Type;pack=$p.Name;bytes=$sizes[0].payload.payload.addedStoredBytes}
+            }
+        }
+    })
+    if ($found.Count -ne 1 -or !$found[0].artifact) { throw "Expected one committed $Type representation from $($fixture.pluginId)." }
+    $found[0]
+}
 function Settings-Backup { Manager; Click 'FolderManagerConfigSettings'; Click 'ConfigSettingsTabBackup'; Wait-Element 'SemanticBackupEnable' }
-function Merge-File { Select-Item ('MergeFile_'+(Vid $fixture.sourceId)+'_'+$fixture.relativePath) }
-function Pane([string]$Label) { Choose-Option 'MergePreviewPane' ('^'+[regex]::Escape($Label)+'$') }
-function Narrow-Comparison {
+function Merge-File([string]$Path=$fixture.relativePath) { Select-Item ('MergeFile_'+(Vid $fixture.sourceId)+'_'+$Path) }
+function Pane([string]$Label) { if ((Value 'MergePreviewPane') -ne $Label) { Choose-Option 'MergePreviewPane' ('^'+[regex]::Escape($Label)+'$') } }
+function Narrow-Comparison([switch]$Merge) {
     # WinApp CLI drives the controls. Size only the verified fixture window for the responsive-layout evidence.
     if (!('TextRewindFixtureWindow' -as [type])) {
         Add-Type -TypeDefinition @'
@@ -190,7 +207,11 @@ using System.Runtime.InteropServices;
 public static class TextRewindFixtureWindow {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect rect);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int command);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
 }
 '@
@@ -198,19 +219,48 @@ public static class TextRewindFixtureWindow {
     $window = $app.MainWindowHandle
     $claimed = if ([string]$handle -match '^0x') { [Convert]::ToInt64(([string]$handle).Substring(2),16) } else { [long]$handle }
     if ($window.ToInt64() -ne $claimed) { throw 'The fixture no longer owns the inspected window.' }
+    $awareness = [TextRewindFixtureWindow]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
+    $maximized = [TextRewindFixtureWindow]::IsZoomed($window)
     $bounds = [TextRewindFixtureWindow+Rect]::new()
-    if (![TextRewindFixtureWindow]::GetWindowRect($window,[ref]$bounds)) { throw 'Cannot read fixture window size.' }
-    $width = [int](680 * [TextRewindFixtureWindow]::GetDpiForWindow($window) / 96)
     try {
+        if ($maximized) { [void][TextRewindFixtureWindow]::ShowWindow($window,9) }
+        if (![TextRewindFixtureWindow]::GetWindowRect($window,[ref]$bounds)) { throw 'Cannot read fixture window size.' }
+        $dpi = [TextRewindFixtureWindow]::GetDpiForWindow($window)
+        $width = [int](650 * $dpi / 96)
         if (![TextRewindFixtureWindow]::SetWindowPos($window,[IntPtr]::Zero,0,0,$width,($bounds.Bottom-$bounds.Top),6)) { throw 'Cannot resize the fixture window.' }
-        Wait-Element 'HistoryComparisonBackToFiles'
-        Shot '03b-compact-file-diff'
-        Click 'HistoryComparisonBackToFiles'; Wait-Element 'HistoryComparisonFiles'
-        Shot '03c-compact-file-list'
+        $client=[TextRewindFixtureWindow+Rect]::new()
+        [void][TextRewindFixtureWindow]::GetClientRect($window,[ref]$client)
+        $dimensionsFile=if($Merge){'compact-merge-size.json'}else{'compact-size.json'}
+        @{dpi=$dpi;clientWidth=$client.Right;clientDipWidth=($client.Right * 96 / $dpi);maximized=$maximized} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output $dimensionsFile) -Encoding utf8
+        if ($Merge) {
+            Wait-Condition { (Visible 'BackToFiles') -or ((Visible 'MergeChangeList') -and !(Visible 'MergeCandidateContent')) } 'compact merge layout'
+            if (!(Visible 'BackToFiles')) {
+                $id='MergeFile_'+(Vid $fixture.sourceId)+'_'+$fixture.relativePath
+                Ui @('focus',$id) | Out-Null
+                Ui @('send-keys','enter','--via','send-input') | Out-Null
+            }
+            Wait-Element 'BackToFiles'; Wait-Element 'MergeCandidateContent'
+            Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($manualText) } 'compact complete manual preview'
+            Shot '13a-compact-merge-candidate'
+        } else {
+            Wait-Element 'HistoryComparisonBackToFiles'
+            Shot '03b-compact-file-diff'
+            Click 'HistoryComparisonBackToFiles'; Wait-Element 'HistoryComparisonFiles'
+            Shot '03c-compact-file-list'
+        }
+    } catch {
+        Shot 'compact-failure'
+        throw
     } finally {
-        [void][TextRewindFixtureWindow]::SetWindowPos($window,[IntPtr]::Zero,0,0,($bounds.Right-$bounds.Left),($bounds.Bottom-$bounds.Top),6)
+        if ($bounds.Right -gt $bounds.Left) {
+            [void][TextRewindFixtureWindow]::SetWindowPos($window,[IntPtr]::Zero,0,0,($bounds.Right-$bounds.Left),($bounds.Bottom-$bounds.Top),6)
+        }
+        if ($maximized) { [void][TextRewindFixtureWindow]::ShowWindow($window,3) }
+        if ($awareness -ne [IntPtr]::Zero) { [void][TextRewindFixtureWindow]::SetThreadDpiAwarenessContext($awareness) }
     }
 }
+function Normalize-Lines([string]$Text) { $Text.Replace("`r`n", "`n").Replace("`r", "`n") }
 function Candidate([string]$Expected) {
     Pane '合并结果预览'; Wait-Element 'MergeCandidateContent'
     Wait-Condition { (Value 'MergeCandidateContent').Contains($Expected) } 'candidate content built from the current resolution' 90
@@ -233,7 +283,7 @@ try {
     Pass 'Installed and enabled the exact package from the owned Windows file picker'
 
     $initialTree = Tree-Digest; $initialPacks = Packs
-    History; Branch $fixture.selectedBranchName
+    Open-TextHistory; Branch $fixture.selectedBranchName
     Compare-Pair $fixture.selectedVersionId $fixture.referenceVersionId
     Shot '02-cross-branch-file-list'
     Select-Item ('HistoryFile_'+$fixture.relativePath)
@@ -291,33 +341,84 @@ try {
     Candidate $fixture.oursOnlyLine
     if (!(Value 'MergeCandidateContent').Contains($fixture.theirsOnlyLine)) { throw 'Taking target conflicts lost an independent source edit.' }
     if ($fixture.expectedOursFile) {
-        $expected = [IO.File]::ReadAllText((Require-InFixture $fixture.expectedOursFile)).Replace("`r`n","`n")
-        if (!(Value 'MergeCandidateContent').Replace("`r`n","`n").EndsWith($expected)) { throw 'Candidate differs from expected target-conflict composition.' }
+        $expected = Normalize-Lines ([IO.File]::ReadAllText((Require-InFixture $fixture.expectedOursFile)))
+        if (!(Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($expected)) { throw 'Candidate differs from expected target-conflict composition.' }
     }
     Shot '11-target-conflict-candidate'
     Pane '比较双方'; Click 'MergeAdoptTheirs'; Candidate $fixture.theirsOnlyLine
     if (!(Value 'MergeCandidateContent').Contains($fixture.oursOnlyLine)) { throw 'Taking source conflicts lost an independent target edit.' }
     if ($fixture.expectedTheirsFile) {
-        $expected = [IO.File]::ReadAllText((Require-InFixture $fixture.expectedTheirsFile)).Replace("`r`n","`n")
-        if (!(Value 'MergeCandidateContent').Replace("`r`n","`n").EndsWith($expected)) { throw 'Candidate differs from expected source-conflict composition.' }
+        $expected = Normalize-Lines ([IO.File]::ReadAllText((Require-InFixture $fixture.expectedTheirsFile)))
+        if (!(Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($expected)) { throw 'Candidate differs from expected source-conflict composition.' }
     }
     Shot '12-source-conflict-candidate'
     Click 'MergeWorkspace_ImportAction'; Choose-File $manual
-    $manualText=[IO.File]::ReadAllText($manual).Replace("`r`n","`n")
-    Wait-Condition { (Value 'MergeCandidateContent').Replace("`r`n","`n").EndsWith($manualText) } 'manual file candidate' 90
+    $manualText=Normalize-Lines ([IO.File]::ReadAllText($manual))
+    Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($manualText) } 'manual file candidate' 90
     Shot '13-manual-result'
-    Close-App; Launch; History; Branch $fixture.sourceBranchName
-    Click 'HistoryBranchMoreActions'; Click 'HistoryBranchMerge'; Wait-Element 'MergeChangeList'; Merge-File
+    Narrow-Comparison -Merge
+    if ($fixture.jsonConflictPath) {
+        Merge-File $fixture.jsonConflictPath; Pane '冲突与字段位置'
+        Text-In 'MergeConflictRanges' $fixture.jsonConflictPointer
+        Shot '13b-json-array-conflict'
+        Pane '比较双方'; Click 'MergeAdoptTheirs'; Pane '合并结果预览'
+        Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith((Normalize-Lines $fixture.expectedSourceConflictJson)) } 'source JSON array and both independent fields'
+        Shot '13c-json-source-candidate'
+        Pane '比较双方'; Click 'MergeAdoptOurs'; Pane '合并结果预览'
+        Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith((Normalize-Lines $fixture.expectedConflictJson)) } 'target JSON array and both independent fields'
+        Shot '13d-json-target-candidate'
+        Pass 'Located the conflicting JSON array, reviewed both real candidates and retained both independent fields'
+    }
+    Close-App; Launch; Open-TextHistory; Branch $fixture.sourceBranchName
+    Click 'HistoryBranchMoreActions'; Click 'HistoryBranchMerge'
+    $savedRow = 'MergeFile_'+(Vid $fixture.sourceId)+'_'+$fixture.relativePath
+    if (!(Visible $savedRow)) {
+        Click 'MergeWorkspace_TaskMenu'; Ready 'SessionPicker'
+        try { Choose-Option 'SessionPicker' ([regex]::Escape($fixture.sourceBranchName)+'\s*→') }
+        catch {
+            # Selecting a session can replace the popup peer during UIA Select. Accept only the expected real row.
+            $selectFailure=$_
+            try { Wait-Condition { Visible $savedRow } 'reopened saved session' 10 } catch { throw $selectFailure }
+        }
+        if (Visible 'SessionPicker') { Ui @('send-keys','escape','--via','send-input') | Out-Null }
+    }
+    Wait-Element 'MergeChangeList'; Merge-File
     Candidate ($manualText.Split("`n")[0])
-    if (!(Value 'MergeCandidateContent').Replace("`r`n","`n").EndsWith($manualText)) { throw 'Manual resolution did not survive restart.' }
+    if (!(Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($manualText)) { throw 'Manual resolution did not survive restart.' }
     Ready 'MergeWorkspace_Generate'; Click 'MergeWorkspace_Generate'; Ready 'MergeWorkspace_ApplyReviewed'
+    $beforeMerge=Known-Packs
     Shot '14-reviewed-changes'; Click 'MergeWorkspace_ApplyReviewed'; Wait-Element 'MergeWorkspace_ReturnHistory' 120000
     if ((Get-FileHash -LiteralPath $readme).Hash -ne (Get-FileHash -LiteralPath $manual).Hash) { throw 'Committed bytes differ from the imported file.' }
     if ($fixture.expectedJson) {
         $jsonHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($fixture.expectedJson)))
         if ((Get-FileHash -LiteralPath (Join-Path $source 'settings.json')).Hash -ne $jsonHash) { throw 'Committed JSON differs from the expected lossless composition.' }
     }
+    if ($fixture.jsonConflictPath) {
+        $jsonHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($fixture.expectedConflictJson)))
+        if ((Get-FileHash -LiteralPath (Join-Path $source $fixture.jsonConflictPath)).Hash -ne $jsonHash) { throw 'Committed JSON array resolution differs from its reviewed candidate.' }
+    }
     Shot '15-committed'
+    $committed=@(foreach ($p in Get-ChildItem -LiteralPath (Join-Path $data 'FolderRewind/history') -Recurse -File -Filter '*.frpack') {
+        if (!$beforeMerge.ContainsKey($p.FullName)) {
+            (Get-Content -Raw -LiteralPath $p.FullName | ConvertFrom-Json).objects |
+                Where-Object { $_.kind -eq 'sourceVersion' -and $_.payload.creationKind -eq 1 -and
+                    [guid]$_.payload.sourceId -eq [guid]$fixture.sourceId } | ForEach-Object { $_.payload }
+        }
+    })
+    if ($committed.Count -ne 1 -or $committed[0].parentVersionIds -notcontains $fixture.referenceVersionId -or
+        $committed[0].parentVersionIds -notcontains $fixture.selectedVersionId) { throw 'The committed version is not the merge of the selected tips.' }
+    Click 'MergeWorkspace_ReturnHistory'; Branch $fixture.mergeVersionBranchName
+    Version-Menu $committed[0].versionId 'Parent'; Select-Item ('HistoryReference_'+(Vid $fixture.referenceVersionId))
+    Click 'HistoryComparisonStart'; Wait-Element 'HistoryComparisonFiles' 120000; Select-Item ('HistoryFile_'+$fixture.relativePath)
+    $manualLine=@($manualText.Split("`n") | Where-Object { $_.Trim().Length -gt 0 })[-1]
+    Text-In 'HistoryComparisonRightDiff' $manualLine
+    Text-In 'HistoryComparisonRightFormat' '有 BOM'
+    Shot '15b-read-committed-history'
+    if ($fixture.jsonConflictPath) {
+        Select-Item ('HistoryFile_'+$fixture.jsonConflictPath)
+        Text-In 'HistoryComparisonRightDiff' $fixture.expectedConflictJson.TrimEnd()
+        Shot '15c-read-committed-json'
+    }
     Pass 'Reviewed conflicting and independent edits, reopened persisted Manual, and verified committed bytes'
 
     Settings-Backup
@@ -327,31 +428,36 @@ try {
     Click 'ProjectSettingsSave'
     Wait-Condition { $p=(Project).ArtifactTransformPolicy; $p.ExperimentalEnabled -and $p.Transformer.PluginId -eq $fixture.pluginId -and $p.FailureBehavior -eq 1 } 'persisted required TextRewind transformer'
     Shot '16-opt-in-storage'
-    $before = Packs; Ready 'SemanticCheckpointCreate'; Click 'SemanticCheckpointCreate'
-    Wait-Condition { (Packs) -gt $before } 'self-contained checkpoint on unchanged data' 120
+    $checkpointTree=Tree-Digest; $known=Known-Packs
+    Ready 'SemanticCheckpointCreate'; Click 'SemanticCheckpointCreate'
+    Wait-Condition { (Packs) -gt $known.Count } 'self-contained checkpoint on unchanged data' 120
     Text-In 'SemanticCheckpointStatus' '检查点已创建'; Shot '17-checkpoint'
+    $checkpoint = Native-Capture $known 'SemanticFull'
     Manager
     $marker=Require-InFixture (Join-Path $source 'textrewind-acceptance-change.txt')
     if (Test-Path -LiteralPath $marker) { throw 'Incremental sentinel must start absent.' }
     [IO.File]::WriteAllText($marker,'incremental TextRewind capture')
-    $expectedTree=Tree-Digest; $before=Packs; Click 'FolderManagerBackupConfig'
-    Wait-Condition { (Packs) -gt $before } 'incremental capture' 120
+    $expectedTree=Tree-Digest; $known=Known-Packs; Click 'FolderManagerBackupConfig'
+    Wait-Condition { (Packs) -gt $known.Count } 'incremental capture' 120
     Ready 'FolderManagerBackupConfig'
+    $increment=Native-Capture $known 'SemanticSmart'
+    @($checkpoint,$increment) | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output 'storage-representations.json') -Encoding utf8
     $extra=Require-InFixture (Join-Path $source 'textrewind-acceptance-extra.txt')
     if (Test-Path -LiteralPath $extra) { throw 'Unexpected pre-existing restore sentinel.' }
     [IO.File]::WriteAllText($extra,'remove during clean restore')
     [IO.File]::WriteAllText($marker,'modified after capture')
-    History
-    $restore=@((Tree) | Where-Object { $_.automationId -like 'HistoryVersionRestore_*' -and !$_.isOffscreen } | Select-Object -First 1)
-    if ($restore.Count -ne 1) { throw 'Latest history restore is unavailable.' }
-    Click $restore[0].automationId; Wait-Element 'PrimaryButton'; Shot '18-storage-restore'; Click 'PrimaryButton'
+    Open-TextHistory
+    Click ('HistoryVersionRestore_'+(Vid $increment.version)); Wait-Element 'PrimaryButton'; Shot '18-storage-restore'; Click 'PrimaryButton'
     Wait-Condition { !(Test-Path -LiteralPath $extra) -and (Tree-Digest) -eq $expectedTree } 'byte-exact clean restore' 120
+    Ready ('HistoryVersionRestore_'+(Vid $checkpoint.version))
+    Click ('HistoryVersionRestore_'+(Vid $checkpoint.version)); Wait-Element 'PrimaryButton'; Shot '18b-checkpoint-restore'; Click 'PrimaryButton'
+    Wait-Condition { !(Test-Path -LiteralPath $marker) -and (Tree-Digest) -eq $checkpointTree } 'byte-exact independent checkpoint restore' 120
     Settings-Backup; Ui @('invoke','SemanticBackupEnable','--action','toggle-off') | Out-Null; Click 'ProjectSettingsSave'
     Wait-Condition { !(Project).ArtifactTransformPolicy.ExperimentalEnabled } 'storage opt-out persisted'
     Close-App; Launch; Settings-Backup
-    if ((Value 'SemanticBackupEnable') -ne 'Off' -or (Tree-Digest) -ne $expectedTree) { throw 'Storage state or restored content changed on restart.' }
+    if ((Value 'SemanticBackupEnable') -ne 'Off' -or (Tree-Digest) -ne $checkpointTree) { throw 'Storage state or checkpoint restoration changed on restart.' }
     Shot '19-reopened-storage-off'
-    Pass 'Explicitly opted in, forced checkpoint, captured changes, restored exact tree, opted out and reopened'
+    Pass 'Verified persisted SemanticFull and SemanticSmart identities, restored both exact trees, opted out and reopened'
 } catch {
     $failure=$_.Exception.Message
     if ($handle -and $app -and !$app.HasExited) { try { Shot 'failed-step' } catch { Write-Warning $_ } }
