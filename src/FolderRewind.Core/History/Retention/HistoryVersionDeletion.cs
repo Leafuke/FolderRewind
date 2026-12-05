@@ -84,10 +84,6 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
         await RequireUnprotectedAsync(prepared.Representation, graph, token).ConfigureAwait(false);
         var targets = prepared.Catalog.Entries.Where(e => prepared.TargetReplicaIds.Contains(e.LocalReplicaId)).ToArray();
         HistoryChainRewriteJournalStore.RequireUnprotected(history.Repository.Paths.LocalStateRoot, targets);
-        using var storage = history.Repository.StorageOwnership is { } ownership
-            ? await ownership.PinAsync(history.ConfigId, targets.Select(e => e.Locator.AbsolutePath).ToArray(), token,
-                releasing: prepared.TargetReplicaIds.ToHashSet()).ConfigureAwait(false)
-            : null;
         var version = prepared.Representation.VersionId;
         var facts = new List<object>();
         if (prepared.ReleaseVersion)
@@ -110,17 +106,25 @@ public sealed class NativeArtifactVersionDeletion(HistoryRuntime history, Native
             prepared.Catalog.Entries.Where(e => !prepared.TargetReplicaIds.Contains(e.LocalReplicaId)));
         var journal = HistoryTransactionJournal.Prepared(pack.TransactionId, pack.PackId,
             [HistoryLocalStateJournalRecovery.CreateCatalogIntent(catalog, prepared.Catalog.CatalogRevision)]);
-        token.ThrowIfCancellationRequested();
-        prepared.CommitStarted = true;
         try
         {
-            checkpoint?.Invoke("before-pack");
-            await history.Repository.CommitAsync(pack, journal, CancellationToken.None).ConfigureAwait(false);
-            checkpoint?.Invoke("pack-installed");
-            await new HistoryLocalStateJournalRecovery(history.WorkspaceStore, history.LocalReplicaCatalogStore)
-                .ApplyCommittedStateAsync(journal, CancellationToken.None).ConfigureAwait(false);
-            checkpoint?.Invoke("catalog-applied");
-            history.Repository.Journals.Save(journal with { Phase = HistoryTransactionPhase.Complete });
+            // Pin the replica through its durable release. GC rechecks physical ownership and
+            // needs the enclosing Artifact directory to be removable on Windows.
+            using (history.Repository.StorageOwnership is { } ownership
+                ? await ownership.PinAsync(history.ConfigId, targets.Select(e => e.Locator.AbsolutePath).ToArray(), token,
+                    releasing: prepared.TargetReplicaIds.ToHashSet()).ConfigureAwait(false)
+                : null)
+            {
+                token.ThrowIfCancellationRequested();
+                prepared.CommitStarted = true;
+                checkpoint?.Invoke("before-pack");
+                await history.Repository.CommitAsync(pack, journal, CancellationToken.None).ConfigureAwait(false);
+                checkpoint?.Invoke("pack-installed");
+                await new HistoryLocalStateJournalRecovery(history.WorkspaceStore, history.LocalReplicaCatalogStore)
+                    .ApplyCommittedStateAsync(journal, CancellationToken.None).ConfigureAwait(false);
+                checkpoint?.Invoke("catalog-applied");
+                history.Repository.Journals.Save(journal with { Phase = HistoryTransactionPhase.Complete });
+            }
             await history.EnsureIndexCurrentAsync(CancellationToken.None).ConfigureAwait(false);
             var collection = await NativeArtifactRetention.CollectRegisteredAsync(history, store, CancellationToken.None).ConfigureAwait(false);
             await history.RefreshLocalStateHealthAsync(CancellationToken.None).ConfigureAwait(false);

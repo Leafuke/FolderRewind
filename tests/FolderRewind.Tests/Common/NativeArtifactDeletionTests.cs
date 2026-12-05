@@ -16,6 +16,35 @@ namespace FolderRewind.Tests;
 public sealed class NativeArtifactDeletionTests
 {
     [TestMethod]
+    public async Task ExplicitDeletionReleasesVersionDirectoryPinBeforeCollectingItsUnsharedRoot()
+    {
+        await using var f = new Fixture();
+        await f.InitializeAsync();
+        var shared = await f.AddAsync();
+        var obsolete = await f.AddAsync(shared);
+        var main = await f.AddAsync(shared);
+        var branch = await f.AddAsync(shared);
+
+        var project = new HistoryStorageProject(f.History.ConfigId, "test", f.Store.Root, f.History.Repository.Paths, []);
+        var ownership = new HistoryArchiveStorageOwnership(_ => Task.FromResult<IReadOnlyList<HistoryStorageProject>>([project]));
+        f.History.Repository.StorageOwnership = ownership;
+        var store = new NativeArtifactStore(f.Store.Root, new UnusedCodec())
+        {
+            ProtectReclamationAsync = (path, token) => ownership.TryPinCollectionAsync(project.Id, path, token)
+        };
+        var deletion = new NativeArtifactVersionDeletion(f.History, store);
+
+        var result = await deletion.CommitAsync(await f.PrepareAsync(deletion, obsolete), default);
+
+        Assert.IsTrue(result.Committed);
+        Assert.IsFalse(result.RecoveryRequired, result.Diagnostic);
+        Assert.AreEqual(1L, result.ReclaimedBytes);
+        Assert.IsFalse(Directory.Exists(Path.GetDirectoryName(store.PayloadPath(obsolete.Node))));
+        foreach (var retained in new[] { shared, main, branch })
+            Assert.IsTrue(File.Exists(store.PayloadPath(retained.Node)));
+    }
+
+    [TestMethod]
     public async Task DeletingVersionKeepsSharedClosureUntilLastOwnerIsDeleted()
     {
         await using var f = new Fixture(); await f.InitializeAsync();
