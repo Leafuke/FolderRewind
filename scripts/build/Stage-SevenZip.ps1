@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][ValidateSet('x64','ARM64')][string]$Platform, [string]$OutputDirectory, [string]$ReleaseTag)
+param([Parameter(Mandatory)][ValidateSet('x64','ARM64')][string]$Platform, [string]$OutputDirectory, [string]$ReleaseTag,
+      [string]$ExpectedInstallerSha256)
 . (Join-Path $PSScriptRoot '../common/Repository.ps1')
 $folderRewindScriptRoot = Get-FolderRewindRoot -Start $PSScriptRoot
 if ($OutputDirectory) { $OutputDirectory = Resolve-FolderRewindPath -Path $OutputDirectory -Root $folderRewindScriptRoot }
@@ -7,26 +8,18 @@ try {
 
 $ErrorActionPreference = 'Stop'
 $arch = $Platform.ToLowerInvariant()
-$endpoint = if ($ReleaseTag) { "tags/$([Uri]::EscapeDataString($ReleaseTag))" } else { 'latest' }
-$headers = @{
-    'User-Agent' = 'FolderRewind-release'
-    'Accept' = 'application/vnd.github+json'
+$asset = & "$PSScriptRoot/Get-SevenZipRelease.ps1" -ReleaseTag $ReleaseTag -Platforms $arch
+$version = $asset.tag
+$expectedHash = $asset.sha256
+if ($ExpectedInstallerSha256 -and $expectedHash -cne $ExpectedInstallerSha256) {
+    throw "7-Zip $arch installer digest differs from the resolved release input."
 }
-$token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
-if ($token) { $headers['Authorization'] = "Bearer $token" }
-$release = Invoke-RestMethod "https://api.github.com/repos/mcmilk/7-Zip-zstd/releases/$endpoint" -Headers $headers
-$version = $release.tag_name
-$releaseAssets = @($release.assets | Where-Object { $_.name -match "^7z.+-zstd-$arch\.exe$" })
-if ($releaseAssets.Count -ne 1) { throw "Expected one architecture-specific 7-Zip installer for $arch." }
-$asset = $releaseAssets[0]
-if ($asset.digest -notmatch '^sha256:([a-fA-F0-9]+)$') { throw 'The upstream asset does not provide a SHA-256 digest.' }
-$expectedHash = $Matches[1].ToLowerInvariant()
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $folderRewindScriptRoot "artifacts/sevenzip/$version/$arch" }
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 $installer = Join-Path $destination $asset.name
 if (-not (Test-Path -LiteralPath $installer)) {
-    Invoke-WebRequest $asset.browser_download_url -OutFile $installer
+    Invoke-WebRequest $asset.url -OutFile $installer
 }
 if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ine $expectedHash) { throw "7-Zip $arch installer SHA256 mismatch." }
 $payload = Join-Path $destination 'payload'

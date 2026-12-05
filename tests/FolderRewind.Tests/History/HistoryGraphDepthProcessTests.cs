@@ -12,9 +12,7 @@ public sealed class HistoryGraphDepthProcessTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    [DataRow(5000, "representations")]
     [DataRow(10000, "representations")]
-    [DataRow(5000, "partial")]
     [DataRow(10000, "partial")]
     [DataRow(10000, "retention")]
     public async Task ProductionCoreValidatesAdmitsAndQueriesDeepHistoryWithoutRecursiveStack(int depth, string scenario)

@@ -941,41 +941,7 @@ public sealed class HistoryCommitCoordinatorTests
     }
 
     [TestMethod]
-    public async Task PreflightDoesNotReportUnrequestedSourceWhenBoundaryIsUnchanged()
-    {
-        await using var runtime = await CreateRuntimeAsync();
-        var sourceA = SourceId.New();
-        var sourceB = SourceId.New();
-        var boundaryA = EffectiveSourceBoundarySnapshot.All;
-        var boundaryB = new EffectiveSourceBoundarySnapshot(
-            EffectiveBoundaryScopeMode.Include,
-            ["region/**"],
-            EffectiveBoundaryFilterMode.Blacklist,
-            [],
-            false);
-        var initialSnapshot = Snapshot(
-            Source(sourceA, "source-a", boundaryA),
-            Source(sourceB, "source-b", boundaryB));
-
-        _ = await runtime.Commit.CommitAsync(Request(
-            initialSnapshot,
-            null,
-            CreateCapture(sourceA, "a1", -1, null, boundary: boundaryA),
-            CreateCapture(sourceB, "b1", -1, null, boundary: boundaryB)));
-
-        var nextSnapshot = Snapshot(
-            Source(sourceA, "source-a", boundaryA),
-            Source(sourceB, "source-b", boundaryB));
-
-        await runtime.Commit.ValidateCapturePreflightAsync(
-            nextSnapshot,
-            [sourceA]);
-
-
-    }
-
-    [TestMethod]
-    public async Task PreflightIgnoresUnrequestedSourceBoundaryDrift()
+    public async Task PreflightIgnoresUnrequestedSourceWithOrWithoutBoundaryDrift()
     {
         await using var runtime = await CreateRuntimeAsync();
         var sourceA = SourceId.New();
@@ -1007,11 +973,8 @@ public sealed class HistoryCommitCoordinatorTests
             Source(sourceA, "source-a", boundaryA),
             Source(sourceB, "source-b", changedBoundaryB));
 
-        await runtime.Commit.ValidateCapturePreflightAsync(
-            driftSnapshot,
-            [sourceA]);
-
-
+        await runtime.Commit.ValidateCapturePreflightAsync(driftSnapshot, [sourceA]);
+        await runtime.Commit.ValidateCapturePreflightAsync(initialSnapshot, [sourceA]);
     }
 
     [TestMethod]

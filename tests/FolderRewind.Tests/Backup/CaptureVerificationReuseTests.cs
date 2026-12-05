@@ -44,7 +44,8 @@ public sealed class CaptureVerificationReuseTests
         using var read = new HistoryWorkingTreeReadLease(binding);
         using (var view = new HistoryRestoreSourceReadView(_root, binding, read))
         {
-            Assert.AreSame(view.RelativePaths, view.RelativePaths);
+            var initialPaths = view.RelativePaths;
+            Assert.AreSame(initialPaths, view.RelativePaths);
             await using var stream = await view.OpenReadAsync("file.bin", default);
             using var reader = new StreamReader(stream);
             Assert.AreEqual("content", await reader.ReadToEndAsync());
