@@ -37,6 +37,9 @@
   <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true'">
     <DefineConstants>$(DefineConstants);NATIVE_ARTIFACT_ACCEPTANCE</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true' and '$(FolderRewindFaultInjection)'=='true'">
+    <DefineConstants>$(DefineConstants);TEXTREWIND_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true' and '$(FolderManagerUiAcceptance)'=='true'">
     <DefineConstants>$(DefineConstants);FOLDER_MANAGER_UI_ACCEPTANCE</DefineConstants>
   </PropertyGroup>

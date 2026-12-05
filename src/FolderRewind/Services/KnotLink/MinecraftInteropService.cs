@@ -20,14 +20,16 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
     internal const string AppId = "frmc3";
     internal static MinecraftInteropService? Current { get; private set; }
     internal static string Root =>
-#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE || TEXTREWIND_ACCEPTANCE
         _fixtureRoot ??
 #endif
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FolderRewind","interop-v3");
-#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE || TEXTREWIND_ACCEPTANCE
     private static string? _fixtureRoot;
-    private static int SendPort = 6370, QueryPort = 6376, ResponderPort = 6378;
     internal static void ConfigureGameFixtureEndpoint(string directory) => _fixtureRoot = directory;
+#endif
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+    private static int SendPort = 6370, QueryPort = 6376, ResponderPort = 6378;
     internal static void ConfigureIsolatedFixture(string directory,int[] ports)
     {
         if (ports.Length != 4 || ports.Distinct().Count() != 4 || ports.Any(p => p is < 49152 or > 65535))

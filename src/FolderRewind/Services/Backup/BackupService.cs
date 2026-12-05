@@ -753,6 +753,9 @@ namespace FolderRewind.Services
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
                             Development.NativeArtifactAcceptance.Observe("native-direct-capture");
 #endif
+#if TEXTREWIND_ACCEPTANCE
+                            Development.NativeArtifactAcceptance.Observe("text-before-transform");
+#endif
                             captureResult = await NativeArtifactHostService.CaptureDirectAsync(runtimeConfig,
                                 v3Session.SourceResolution, plan, witness, effectiveBoundary, view.SourcePath, cancellationToken, v3Session.ArtifactOperation).ConfigureAwait(false);
                         }

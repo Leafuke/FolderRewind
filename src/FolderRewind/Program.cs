@@ -17,6 +17,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+#if TEXTREWIND_ACCEPTANCE
+        if (args.Length == 2 && args[0] == "--textrewind-acceptance")
+            return Services.Development.NativeArtifactAcceptance.RunTextRewindAsync(args[1]).GetAwaiter().GetResult();
+#endif
 #if NATIVE_ARTIFACT_ACCEPTANCE
         if (args.Length == 2 && args[0] == "--folder-copy-acceptance")
             return Services.Development.FolderCopyAcceptance.RunAsync(args[1]).GetAwaiter().GetResult();
