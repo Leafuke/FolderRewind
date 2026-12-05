@@ -41,7 +41,8 @@ public enum PluginCapabilityKind
     SpatialScopeSelection = 18,
     BackupRunCoordination = 19,
     StoppedSourceProtection = 20,
-    StandaloneSpatialTransfer = 21
+    StandaloneSpatialTransfer = 21,
+    FileComparison = 22
 }
 
 public sealed record LocalizedText(
@@ -66,6 +67,7 @@ public sealed record PluginManifestContract(
     bool HasBackupCompletionObserver)
 {
     public IReadOnlyList<MergeProviderDeclaration> MergeProviders { get; init; } = Array.Empty<MergeProviderDeclaration>();
+    public IReadOnlyList<FileComparisonProviderDeclaration> FileComparisonProviders { get; init; } = Array.Empty<FileComparisonProviderDeclaration>();
 }
 
 public sealed record ArtifactFormatDeclaration(

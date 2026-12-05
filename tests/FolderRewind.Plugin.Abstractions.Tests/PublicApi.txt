@@ -52,8 +52,16 @@ C public FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor(System.S
 C public FolderRewind.Plugin.Abstractions.DiscoveryProviderId(System.String value)
 C public FolderRewind.Plugin.Abstractions.DiscoveryRequest(System.Collections.Generic.IReadOnlyList<System.String> UserRoots)
 C public FolderRewind.Plugin.Abstractions.DiscoveryResult(System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.DiscoveryCandidate> Candidates,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
+C public FolderRewind.Plugin.Abstractions.FileComparisonLimits(System.Int32 MaximumReadBytesPerSide,System.Int32 MaximumLines,System.Int32 MaximumFields,System.Int32 MaximumResultBytes)
+C public FolderRewind.Plugin.Abstractions.FileComparisonProviderDeclaration(System.String ProviderId,FolderRewind.Plugin.Abstractions.LocalizedText DisplayName,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ConfigKindRef> CompatibleConfigKinds)
+C public FolderRewind.Plugin.Abstractions.FileComparisonRequest(FolderRewind.Plugin.Abstractions.ConfigKindRef Kind,System.Guid SourceId,System.String RelativePath,FolderRewind.Plugin.Abstractions.FileComparisonSide Left,FolderRewind.Plugin.Abstractions.FileComparisonSide Right,FolderRewind.Plugin.Abstractions.FileComparisonLimits Limits)
+C public FolderRewind.Plugin.Abstractions.FileComparisonResult(System.Int32 SchemaVersion,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.FileDiffLine> Lines,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.FileFieldChange> Fields,FolderRewind.Plugin.Abstractions.FileTextFormat LeftFormat,FolderRewind.Plugin.Abstractions.FileTextFormat RightFormat,System.Boolean IsTruncated)
+C public FolderRewind.Plugin.Abstractions.FileComparisonSide(System.String VersionId,System.String RepresentationId,FolderRewind.Plugin.Abstractions.MergePathPresence Presence,System.Nullable<System.Int64> Length,FolderRewind.Plugin.Abstractions.IComparisonFile Content)
+C public FolderRewind.Plugin.Abstractions.FileDiffLine(System.Nullable<System.Int32> LeftNumber,System.String LeftText,System.Nullable<System.Int32> RightNumber,System.String RightText,FolderRewind.Plugin.Abstractions.FileDiffKind Kind)
+C public FolderRewind.Plugin.Abstractions.FileFieldChange(System.String Pointer,System.Nullable<System.Int32> LeftLine,System.Nullable<System.Int32> RightLine)
 C public FolderRewind.Plugin.Abstractions.FilePolicyRequest(FolderRewind.Plugin.Abstractions.ConfigSnapshot Config,FolderRewind.Plugin.Abstractions.FolderSnapshot Folder)
 C public FolderRewind.Plugin.Abstractions.FilePolicyResult(System.Collections.Generic.IReadOnlyList<System.String> RequiredExclusions,System.Collections.Generic.IReadOnlyList<System.String> RequiredInclusions,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
+C public FolderRewind.Plugin.Abstractions.FileTextFormat(System.String Encoding,System.Boolean HasBom,System.String LineEndings,System.Boolean HasFinalNewline)
 C public FolderRewind.Plugin.Abstractions.FolderDraft(System.String Path,System.String DisplayName,System.Collections.Generic.IReadOnlyDictionary<FolderRewind.Plugin.Abstractions.StateOwnerId,FolderRewind.Plugin.Abstractions.ProviderStateDraft> ProviderStates)
 C public FolderRewind.Plugin.Abstractions.FolderMetadataField(System.String Key,FolderRewind.Plugin.Abstractions.LocalizedText DisplayName,FolderRewind.Plugin.Abstractions.LocalizedText Value)
 C public FolderRewind.Plugin.Abstractions.FolderMetadataRequest(FolderRewind.Plugin.Abstractions.ConfigSnapshot Config,FolderRewind.Plugin.Abstractions.FolderSnapshot Folder)
@@ -80,6 +88,8 @@ C public FolderRewind.Plugin.Abstractions.MergeLimits(System.Int32 MaximumBatchS
 C public FolderRewind.Plugin.Abstractions.MergeOutputGroup(System.String GroupId,FolderRewind.Plugin.Abstractions.LocalizedText DisplayName,System.Text.Json.JsonElement State)
 C public FolderRewind.Plugin.Abstractions.MergePathCoverage(System.String RelativePath,FolderRewind.Plugin.Abstractions.MergePathPresence Presence,FolderRewind.Plugin.Abstractions.MergeInputEntry Entry,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.MergeCoverageEvidence> Evidence)
 C public FolderRewind.Plugin.Abstractions.MergePolicyDeclaration(System.String PolicyId,System.String Version,FolderRewind.Plugin.Abstractions.LocalizedText DisplayName,FolderRewind.Plugin.Abstractions.LocalizedText Description)
+C public FolderRewind.Plugin.Abstractions.MergePreviewDescriptor(System.String RendererId,System.Int32 SchemaVersion,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.MergePreviewSource> Sources,System.String OutputPath,System.Text.Json.JsonElement Data)
+C public FolderRewind.Plugin.Abstractions.MergePreviewSource(FolderRewind.Plugin.Abstractions.MergeInputSide Side,System.String RelativePath)
 C public FolderRewind.Plugin.Abstractions.MergeProviderDeclaration(FolderRewind.Plugin.Abstractions.MergeProviderId ProviderId,System.Int32 ContractVersion,FolderRewind.Plugin.Abstractions.LocalizedText DisplayName,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ConfigKindRef> CompatibleConfigKinds,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.MergePolicyDeclaration> Policies)
 C public FolderRewind.Plugin.Abstractions.MergeProviderId(FolderRewind.Plugin.Abstractions.PluginId pluginId,System.String providerId)
 C public FolderRewind.Plugin.Abstractions.MergeProviderResult(FolderRewind.Plugin.Abstractions.OperationOutcome Outcome,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
@@ -199,6 +209,10 @@ E FolderRewind.Plugin.Abstractions.CoreCaptureMode.Smart=1
 E FolderRewind.Plugin.Abstractions.DiagnosticSeverity.Error=2
 E FolderRewind.Plugin.Abstractions.DiagnosticSeverity.Information=0
 E FolderRewind.Plugin.Abstractions.DiagnosticSeverity.Warning=1
+E FolderRewind.Plugin.Abstractions.FileDiffKind.Added=1
+E FolderRewind.Plugin.Abstractions.FileDiffKind.Deleted=2
+E FolderRewind.Plugin.Abstractions.FileDiffKind.Modified=3
+E FolderRewind.Plugin.Abstractions.FileDiffKind.Unchanged=0
 E FolderRewind.Plugin.Abstractions.HostServiceKind.ArtifactRead=9
 E FolderRewind.Plugin.Abstractions.HostServiceKind.ArtifactTransformStaging=10
 E FolderRewind.Plugin.Abstractions.HostServiceKind.BackupRequest=1
@@ -252,6 +266,7 @@ E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.BackupRunCoordination=19
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.BackupScope=3
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.ConfigReconciliation=1
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.Discovery=0
+E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.FileComparison=22
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.FilePolicy=2
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.FolderMetadata=5
 E FolderRewind.Plugin.Abstractions.PluginCapabilityKind.KnotLinkIntegration=8
@@ -330,11 +345,13 @@ M public abstract FolderRewind.Plugin.Abstractions.IBackupSourceBoundaryView.May
 M public abstract FolderRewind.Plugin.Abstractions.ICapturedSourceValidator.ValidateCapturedSourceAsync(FolderRewind.Plugin.Abstractions.CapturedSourceValidationRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.CapturedFileFinding>>
 M public abstract FolderRewind.Plugin.Abstractions.ICapturedSourceView.GetPathPresence(System.String relativePath):FolderRewind.Plugin.Abstractions.CapturedPathPresence
 M public abstract FolderRewind.Plugin.Abstractions.ICapturedSourceView.OpenRiskFilesAsync(System.Collections.Generic.IReadOnlyList<System.String> relativePaths,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<System.String,System.IO.Stream>>
+M public abstract FolderRewind.Plugin.Abstractions.IComparisonFile.OpenReadAsync(System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<System.IO.Stream>
 M public abstract FolderRewind.Plugin.Abstractions.IConfigReconciliationCapability.ProposeAsync(FolderRewind.Plugin.Abstractions.ConfigReconciliationRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.ConfigChangeProposal>
 M public abstract FolderRewind.Plugin.Abstractions.ICorrelatedOperationSteps.RequestAsync(System.Guid operationId,System.Guid folderId,System.String physicalRoot,System.String kind,System.Nullable<System.Guid> releasesStepId,System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.CorrelatedStepResult>
 M public abstract FolderRewind.Plugin.Abstractions.ICorrelatedTargetMatcher.MatchAsync(System.String physicalRoot,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.CorrelatedTargetMatches>
 M public abstract FolderRewind.Plugin.Abstractions.IDiscoveryCapability.DiscoverAsync(FolderRewind.Plugin.Abstractions.DiscoveryRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.DiscoveryResult>
 M public abstract FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog.ResolveDefinitionId(FolderRewind.Plugin.Abstractions.DiscoveryCandidate candidate):System.String
+M public abstract FolderRewind.Plugin.Abstractions.IFileComparisonCapability.CompareAsync(FolderRewind.Plugin.Abstractions.FileComparisonRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.FileComparisonResult>
 M public abstract FolderRewind.Plugin.Abstractions.IFilePolicyCapability.ResolveAsync(FolderRewind.Plugin.Abstractions.FilePolicyRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.FilePolicyResult>
 M public abstract FolderRewind.Plugin.Abstractions.IFolderCopyRunCoordinationCapability.CreateFolderCopySessionAsync(FolderRewind.Plugin.Abstractions.BackupRunCoordinationRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.IBackupRunCoordinationSession>
 M public abstract FolderRewind.Plugin.Abstractions.IFolderMetadataCapability.ReadAsync(FolderRewind.Plugin.Abstractions.FolderMetadataRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.FolderMetadataResult>
@@ -617,6 +634,39 @@ P FolderRewind.Plugin.Abstractions.DiscoveryRequest.IncludeKnownLocations:System
 P FolderRewind.Plugin.Abstractions.DiscoveryRequest.UserRoots:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryResult.Candidates:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.DiscoveryCandidate> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.DiscoveryResult.Diagnostics:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonLimits.Default:FolderRewind.Plugin.Abstractions.FileComparisonLimits { public static get; }
+P FolderRewind.Plugin.Abstractions.FileComparisonLimits.MaximumFields:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonLimits.MaximumLines:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonLimits.MaximumReadBytesPerSide:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonLimits.MaximumResultBytes:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonProviderDeclaration.CompatibleConfigKinds:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ConfigKindRef> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonProviderDeclaration.DisplayName:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonProviderDeclaration.ProviderId:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonRequest.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonRequest.Left:FolderRewind.Plugin.Abstractions.FileComparisonSide { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonRequest.Limits:FolderRewind.Plugin.Abstractions.FileComparisonLimits { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonRequest.RelativePath:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonRequest.Right:FolderRewind.Plugin.Abstractions.FileComparisonSide { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonRequest.SourceId:System.Guid { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonResult.Fields:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.FileFieldChange> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonResult.IsTruncated:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonResult.LeftFormat:FolderRewind.Plugin.Abstractions.FileTextFormat { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonResult.Lines:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.FileDiffLine> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonResult.RightFormat:FolderRewind.Plugin.Abstractions.FileTextFormat { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonResult.SchemaVersion:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonSide.Content:FolderRewind.Plugin.Abstractions.IComparisonFile { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonSide.Length:System.Nullable<System.Int64> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonSide.Presence:FolderRewind.Plugin.Abstractions.MergePathPresence { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonSide.RepresentationId:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileComparisonSide.VersionId:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileDiffLine.Kind:FolderRewind.Plugin.Abstractions.FileDiffKind { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileDiffLine.LeftNumber:System.Nullable<System.Int32> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileDiffLine.LeftText:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileDiffLine.RightNumber:System.Nullable<System.Int32> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileDiffLine.RightText:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileFieldChange.LeftLine:System.Nullable<System.Int32> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileFieldChange.Pointer:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileFieldChange.RightLine:System.Nullable<System.Int32> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FilePolicyRequest.Config:FolderRewind.Plugin.Abstractions.ConfigSnapshot { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FilePolicyRequest.Folder:FolderRewind.Plugin.Abstractions.FolderSnapshot { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FilePolicyResult.Diagnostics:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> { public get; public init; }
@@ -624,6 +674,10 @@ P FolderRewind.Plugin.Abstractions.FilePolicyResult.RequiredExclusions:System.Co
 P FolderRewind.Plugin.Abstractions.FilePolicyResult.RequiredInclusions:System.Collections.Generic.IReadOnlyList<System.String> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FilePolicyResult.TypedRequiredExclusions:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PathFilterRule> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FilePolicyResult.TypedRequiredInclusions:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PathFilterRule> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileTextFormat.Encoding:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileTextFormat.HasBom:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileTextFormat.HasFinalNewline:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.FileTextFormat.LineEndings:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FolderDraft.DisplayName:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FolderDraft.IsAuxiliary:System.Boolean { public get; public init; }
 P FolderRewind.Plugin.Abstractions.FolderDraft.Path:System.String { public get; public init; }
@@ -665,6 +719,7 @@ P FolderRewind.Plugin.Abstractions.IConsistencyLease.LiveReadDeadline:System.Thr
 P FolderRewind.Plugin.Abstractions.IConsistencyLease.SourcePath:System.String { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IDiscoveryCapability.ProviderId:FolderRewind.Plugin.Abstractions.DiscoveryProviderId { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog.Definitions:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor> { public abstract get; }
+P FolderRewind.Plugin.Abstractions.IFileComparisonCapability.ProviderId:System.String { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IFilePolicyCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IFolderMetadataCapability.Kind:FolderRewind.Plugin.Abstractions.ConfigKindRef { public abstract get; }
 P FolderRewind.Plugin.Abstractions.IKnotLinkHostService.IsAvailable:System.Boolean { public abstract get; }
@@ -783,6 +838,13 @@ P FolderRewind.Plugin.Abstractions.MergePolicyDeclaration.Description:FolderRewi
 P FolderRewind.Plugin.Abstractions.MergePolicyDeclaration.DisplayName:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergePolicyDeclaration.PolicyId:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergePolicyDeclaration.Version:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergePreviewDescriptor.Data:System.Text.Json.JsonElement { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergePreviewDescriptor.OutputPath:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergePreviewDescriptor.RendererId:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergePreviewDescriptor.SchemaVersion:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergePreviewDescriptor.Sources:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.MergePreviewSource> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergePreviewSource.RelativePath:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergePreviewSource.Side:FolderRewind.Plugin.Abstractions.MergeInputSide { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeProviderDeclaration.CompatibleConfigKinds:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.ConfigKindRef> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeProviderDeclaration.ContractVersion:System.Int32 { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeProviderDeclaration.DisplayName:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
@@ -800,6 +862,7 @@ P FolderRewind.Plugin.Abstractions.MergeSubject.GroupId:System.String { public g
 P FolderRewind.Plugin.Abstractions.MergeSubject.InputIdentity:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeSubject.IsAutomatic:System.Boolean { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeSubject.IsBlocked:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.MergeSubject.Presentation:FolderRewind.Plugin.Abstractions.MergePreviewDescriptor { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeSubject.SpatialLocations:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialSubjectLocation> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeSubject.State:System.Text.Json.JsonElement { public get; public init; }
 P FolderRewind.Plugin.Abstractions.MergeSubject.SubjectId:System.String { public get; public init; }
@@ -855,6 +918,7 @@ P FolderRewind.Plugin.Abstractions.PluginManifestContract.ConfigKinds:System.Col
 P FolderRewind.Plugin.Abstractions.PluginManifestContract.Description:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginManifestContract.EntryAssembly:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginManifestContract.EntryType:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.PluginManifestContract.FileComparisonProviders:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.FileComparisonProviderDeclaration> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginManifestContract.HasBackupCompletionObserver:System.Boolean { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginManifestContract.MergeProviders:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.MergeProviderDeclaration> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.PluginManifestContract.Name:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
@@ -1148,6 +1212,7 @@ T public enum FolderRewind.Plugin.Abstractions.ConfigFieldOwnership : System.Int
 T public enum FolderRewind.Plugin.Abstractions.ConsistencyIntent : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.CoreCaptureMode : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.DiagnosticSeverity : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
+T public enum FolderRewind.Plugin.Abstractions.FileDiffKind : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.HostServiceKind : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.MergeBoundaryFilter : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.MergeBoundaryScope : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
@@ -1185,12 +1250,14 @@ T public interface FolderRewind.Plugin.Abstractions.IBackupSourceBoundaryView
 T public interface FolderRewind.Plugin.Abstractions.IBrowsableDiscoveryCatalog : FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog
 T public interface FolderRewind.Plugin.Abstractions.ICapturedSourceValidator
 T public interface FolderRewind.Plugin.Abstractions.ICapturedSourceView
+T public interface FolderRewind.Plugin.Abstractions.IComparisonFile
 T public interface FolderRewind.Plugin.Abstractions.IConfigReconciliationCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IConsistencyLease : System.IAsyncDisposable
 T public interface FolderRewind.Plugin.Abstractions.ICorrelatedOperationSteps
 T public interface FolderRewind.Plugin.Abstractions.ICorrelatedTargetMatcher
 T public interface FolderRewind.Plugin.Abstractions.IDiscoveryCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IDiscoveryDefinitionCatalog
+T public interface FolderRewind.Plugin.Abstractions.IFileComparisonCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IFilePolicyCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IFixedSpatialPreviewCapability : FolderRewind.Plugin.Abstractions.IPluginCapability,FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability
 T public interface FolderRewind.Plugin.Abstractions.IFolderCopyRunCoordinationCapability : FolderRewind.Plugin.Abstractions.IBackupRunCoordinationCapability,FolderRewind.Plugin.Abstractions.IPluginCapability
@@ -1278,8 +1345,16 @@ T public sealed class FolderRewind.Plugin.Abstractions.DiscoveryCandidate : Syst
 T public sealed class FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor : System.IEquatable<FolderRewind.Plugin.Abstractions.DiscoveryDefinitionDescriptor>
 T public sealed class FolderRewind.Plugin.Abstractions.DiscoveryRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.DiscoveryRequest>
 T public sealed class FolderRewind.Plugin.Abstractions.DiscoveryResult : System.IEquatable<FolderRewind.Plugin.Abstractions.DiscoveryResult>
+T public sealed class FolderRewind.Plugin.Abstractions.FileComparisonLimits : System.IEquatable<FolderRewind.Plugin.Abstractions.FileComparisonLimits>
+T public sealed class FolderRewind.Plugin.Abstractions.FileComparisonProviderDeclaration : System.IEquatable<FolderRewind.Plugin.Abstractions.FileComparisonProviderDeclaration>
+T public sealed class FolderRewind.Plugin.Abstractions.FileComparisonRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.FileComparisonRequest>
+T public sealed class FolderRewind.Plugin.Abstractions.FileComparisonResult : System.IEquatable<FolderRewind.Plugin.Abstractions.FileComparisonResult>
+T public sealed class FolderRewind.Plugin.Abstractions.FileComparisonSide : System.IEquatable<FolderRewind.Plugin.Abstractions.FileComparisonSide>
+T public sealed class FolderRewind.Plugin.Abstractions.FileDiffLine : System.IEquatable<FolderRewind.Plugin.Abstractions.FileDiffLine>
+T public sealed class FolderRewind.Plugin.Abstractions.FileFieldChange : System.IEquatable<FolderRewind.Plugin.Abstractions.FileFieldChange>
 T public sealed class FolderRewind.Plugin.Abstractions.FilePolicyRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.FilePolicyRequest>
 T public sealed class FolderRewind.Plugin.Abstractions.FilePolicyResult : System.IEquatable<FolderRewind.Plugin.Abstractions.FilePolicyResult>
+T public sealed class FolderRewind.Plugin.Abstractions.FileTextFormat : System.IEquatable<FolderRewind.Plugin.Abstractions.FileTextFormat>
 T public sealed class FolderRewind.Plugin.Abstractions.FolderDraft : System.IEquatable<FolderRewind.Plugin.Abstractions.FolderDraft>
 T public sealed class FolderRewind.Plugin.Abstractions.FolderMetadataField : System.IEquatable<FolderRewind.Plugin.Abstractions.FolderMetadataField>
 T public sealed class FolderRewind.Plugin.Abstractions.FolderMetadataRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.FolderMetadataRequest>
@@ -1306,6 +1381,8 @@ T public sealed class FolderRewind.Plugin.Abstractions.MergeLimits : System.IEqu
 T public sealed class FolderRewind.Plugin.Abstractions.MergeOutputGroup : System.IEquatable<FolderRewind.Plugin.Abstractions.MergeOutputGroup>
 T public sealed class FolderRewind.Plugin.Abstractions.MergePathCoverage : System.IEquatable<FolderRewind.Plugin.Abstractions.MergePathCoverage>
 T public sealed class FolderRewind.Plugin.Abstractions.MergePolicyDeclaration : System.IEquatable<FolderRewind.Plugin.Abstractions.MergePolicyDeclaration>
+T public sealed class FolderRewind.Plugin.Abstractions.MergePreviewDescriptor : System.IEquatable<FolderRewind.Plugin.Abstractions.MergePreviewDescriptor>
+T public sealed class FolderRewind.Plugin.Abstractions.MergePreviewSource : System.IEquatable<FolderRewind.Plugin.Abstractions.MergePreviewSource>
 T public sealed class FolderRewind.Plugin.Abstractions.MergeProviderDeclaration : System.IEquatable<FolderRewind.Plugin.Abstractions.MergeProviderDeclaration>
 T public sealed class FolderRewind.Plugin.Abstractions.MergeProviderResult : System.IEquatable<FolderRewind.Plugin.Abstractions.MergeProviderResult>
 T public sealed class FolderRewind.Plugin.Abstractions.MergeSubject : System.IEquatable<FolderRewind.Plugin.Abstractions.MergeSubject>

@@ -10,6 +10,19 @@ namespace FolderRewind.Plugin.Abstractions.Tests;
 public sealed class ContractTests
 {
     [TestMethod]
+    public void LegacyMergeSubjectsKeepTheirSerializedIdentityWithoutPresentation()
+    {
+        var label = new LocalizedText("Text", new Dictionary<string, string>());
+        var subject = new MergeSubject("subject", "group", "input", label, label, [MergeDecisionKind.Ours],
+            false, JsonSerializer.SerializeToElement(0));
+        var legacy = JsonSerializer.SerializeToElement(subject);
+        Assert.IsFalse(legacy.TryGetProperty("Presentation", out _));
+        var presented = subject with { Presentation = new("text-diff/v1", 1, [new(MergeInputSide.Ours, "a.txt")],
+            "a.txt", JsonSerializer.SerializeToElement(0)) };
+        Assert.AreEqual("a.txt", JsonSerializer.SerializeToElement(presented).GetProperty("Presentation").GetProperty("OutputPath").GetString());
+    }
+
+    [TestMethod]
     public void TypedFiltersRoundTripWithoutPromotingLegacyStrings()
     {
         var legacy = JsonSerializer.Deserialize<PathFilterRule>("\"session.lock\"")!;
@@ -54,7 +67,7 @@ public sealed class ContractTests
         Assert.IsTrue(new PluginApiVersion(3, 0).IsSatisfiedBy(new PluginApiVersion(3, 2)));
         Assert.IsFalse(new PluginApiVersion(3, 2).IsSatisfiedBy(new PluginApiVersion(3, 1)));
         Assert.IsFalse(new PluginApiVersion(2, 9).IsSatisfiedBy(new PluginApiVersion(3, 9)));
-        Assert.AreEqual(new PluginApiVersion(3, 25), PluginApiVersion.HostVersion);
+        Assert.AreEqual(new PluginApiVersion(3, 26), PluginApiVersion.HostVersion);
     }
 
     [TestMethod]
