@@ -8903,4 +8903,5 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="FileCompare_ExportB.Text" xml:space="preserve"><value>导出所选版本 B 的文件…</value></data>
   <data name="FileCompare_ExportCandidate.Content" xml:space="preserve"><value>导出完整候选文件…</value></data>
   <data name="FileCompare_ExportDestination" xml:space="preserve"><value>请选择备份来源和备份存储以外的文件夹，且其中没有同名导出文件。</value></data>
+  <data name="FileCompare_ConflictLine" xml:space="preserve"><value>冲突区段，{0}</value></data>
 </root>

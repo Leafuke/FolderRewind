@@ -8903,4 +8903,5 @@ This PC  {1}</value></data>
   <data name="FileCompare_ExportB.Text" xml:space="preserve"><value>Export file from version B…</value></data>
   <data name="FileCompare_ExportCandidate.Content" xml:space="preserve"><value>Export full candidate file…</value></data>
   <data name="FileCompare_ExportDestination" xml:space="preserve"><value>Choose a folder outside the sources and backup storage without an existing export of this name.</value></data>
+  <data name="FileCompare_ConflictLine" xml:space="preserve"><value>Conflict region, {0}</value></data>
 </root>

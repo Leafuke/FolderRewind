@@ -2,12 +2,15 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid ColumnSpacing="8">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border Grid.ColumnSpan="3" Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}" Visibility="{Binding IsAdded, Converter={StaticResource BoolToVisConverter}}"/>
         <Border Grid.ColumnSpan="3" Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}" Visibility="{Binding IsDeleted, Converter={StaticResource BoolToVisConverter}}"/>
+        <Border Grid.ColumnSpan="3" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12" Visibility="{Binding IsOrdinaryModification, Converter={StaticResource BoolToVisConverter}}"/>
+        <Border Width="3" HorizontalAlignment="Left" Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{Binding IsOrdinaryModification, Converter={StaticResource BoolToVisConverter}}"/>
         <Border Grid.ColumnSpan="3" Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" Visibility="{Binding IsConflict, Converter={StaticResource BoolToVisConverter}}"/>
+        <Border Width="3" HorizontalAlignment="Left" Background="{ThemeResource SystemFillColorCautionBrush}" Visibility="{Binding IsConflict, Converter={StaticResource BoolToVisConverter}}"/>
         <TextBlock Text="{Binding Number}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right"/>
-        <TextBlock Grid.Column="1" Text="{Binding Marker}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+        <TextBlock Grid.Column="1" Text="{Binding DisplayMarker}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
         <TextBlock Grid.Column="2" Text="{Binding Text}" FontFamily="Consolas" IsTextSelectionEnabled="True"/>
     </Grid>
 </UserControl>

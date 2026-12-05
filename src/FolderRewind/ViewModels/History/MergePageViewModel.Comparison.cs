@@ -16,6 +16,8 @@ public sealed record MergeDiffLine(string Number, string Marker, string Text, Ch
 {
     public bool IsAdded => Change == ChangeType.Inserted;
     public bool IsDeleted => Change == ChangeType.Deleted;
+    public bool IsOrdinaryModification => Change == ChangeType.Modified && !IsConflict;
+    public string DisplayMarker => IsConflict ? "!" + Marker : Marker;
     public string AccessibleName
     {
         get
@@ -30,6 +32,7 @@ public sealed record MergeDiffLine(string Number, string Marker, string Text, Ch
                 ChangeType.Unchanged => "MergeDiff_Unchanged",
                 _ => "MergeDiff_Text"
             });
+            if (IsConflict) kind = I18n.Format("FileCompare_ConflictLine", kind);
             return I18n.Format("MergeDiff_Line", Number, kind,
                 string.IsNullOrWhiteSpace(Text) ? I18n.GetString("MergeDiff_Blank") : Text);
         }
