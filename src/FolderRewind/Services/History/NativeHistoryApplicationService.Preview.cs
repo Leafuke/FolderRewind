@@ -15,8 +15,12 @@ namespace FolderRewind.Services;
 internal static partial class NativeHistoryApplicationService
 {
     // This is deliberately separate from ExportVersionAsync: its public destination protection stays strict.
-    internal static async Task<HistoricalPreviewWorkspace> PrepareWorldPreviewAsync(BackupConfig expected,
+    internal static Task<HistoricalPreviewWorkspace> PrepareWorldPreviewAsync(BackupConfig expected,
         Guid folderId, VersionId versionId, IProgress<HistoricalPreviewStage>? progress, CancellationToken token)
+        => PrepareHistoricalInputAsync(expected, folderId, versionId, progress, true, token);
+
+    internal static async Task<HistoricalPreviewWorkspace> PrepareHistoricalInputAsync(BackupConfig expected,
+        Guid folderId, VersionId versionId, IProgress<HistoricalPreviewStage>? progress, bool spatial, CancellationToken token)
     {
         var config = ConfigSnapshotMapper.Copy(expected);
         var signature = NativeHistoryConfigLease.Signature(config);
@@ -24,7 +28,7 @@ internal static partial class NativeHistoryApplicationService
         await using var guard = await NativeHistoryConfigLease.EnterInsideOperationAsync(config, signature, operation, token).ConfigureAwait(false);
         var origin = PluginV3ModelMapper.ToSnapshot(config);
         _ = origin.Folders.Single(f => f.FolderId == folderId);
-        if (!PluginV3SpatialPreview.CanPreview(config))
+        if (spatial && !PluginV3SpatialPreview.CanPreview(config))
             throw new HistoricalPreviewUnavailableException(I18n.GetString("Preview_ProviderUnavailable"));
         progress?.Report(HistoricalPreviewStage.Assessing);
         var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(config, token).ConfigureAwait(false);
@@ -32,18 +36,34 @@ internal static partial class NativeHistoryApplicationService
         if (version is null || version.SourceId.Value != folderId || !version.ConfigId.Matches(config.Id))
             throw new HistoricalPreviewUnavailableException(I18n.GetString("Export_IdentityChanged"));
         var partial = version.CaptureScope == CaptureScope.PartialSource || version.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown;
-        var fidelity = partial ? MaterializationFidelity.Partial : MaterializationFidelity.Exact;
+        var fidelity = !spatial || partial ? MaterializationFidelity.Partial : MaterializationFidelity.Exact;
         var engine = HistoryRepresentationRuntimeFactory.Create(config, runtime);
         var graph = await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
         var environment = await BuildEnvironmentAsync(runtime, token).ConfigureAwait(false);
-        var assessment = await engine.AssessVersionAsync(versionId, graph, environment, AssessmentDepth.Fast, fidelity, token).ConfigureAwait(false);
-        if (assessment.Readiness != HistoryReadiness.Ready || assessment.Selected is null)
+        using var verifiedInputs = spatial ? null : new ArchiveRestoreVerificationContext(RestoreArchivePreflightMode.Strict);
+        var assessment = await engine.AssessVersionAsync(versionId, graph, environment, spatial ? AssessmentDepth.Fast : AssessmentDepth.Deep,
+            fidelity, token, verifiedInputs).ConfigureAwait(false);
+        var selected = assessment.Selected;
+        if (!spatial)
+        {
+            if (selected?.Readiness != HistoryReadiness.Ready)
+                selected = assessment.Candidates.Where(candidate => candidate.Readiness == HistoryReadiness.Ready
+                    && candidate.Fidelity is MaterializationFidelity.Partial or MaterializationFidelity.Exact)
+                    .OrderBy(candidate => candidate.Fidelity).ThenBy(candidate => candidate.RepresentationId.ToString(), StringComparer.Ordinal).FirstOrDefault();
+            if (selected is not null)
+            {
+                var byId = graph.ToDictionary(item => item.RepresentationId);
+                graph = History.Merge.ExactReplicaPreparation.Closure(byId[selected.RepresentationId], byId);
+            }
+        }
+        if (selected?.Readiness != HistoryReadiness.Ready)
             throw new HistoricalPreviewUnavailableException(I18n.GetString(assessment.Readiness == HistoryReadiness.PreparationRequired
                 ? "Preview_HistoryDownloadRequired" : "Preview_HistoryUnavailable"), assessment.Readiness == HistoryReadiness.PreparationRequired);
         // Local reads only. This never downloads, creates a History commit, or enters the restore coordinator.
         var root = RequirePreviewRoot(config, runtime.Repository.Paths.RepositoryRoot);
         progress?.Report(HistoricalPreviewStage.Verifying);
-        using var read = await engine.LockVersionAsync(versionId, graph, environment, fidelity, token).ConfigureAwait(false);
+        using var read = await engine.LockVersionAsync(versionId, graph, environment, fidelity, token, verifiedInputs).ConfigureAwait(false);
+        if (!spatial && read.RepresentationId != selected.RepresentationId) throw new InvalidDataException("Fixed comparison representation changed.");
         OwnedPluginTemporaryStorage? storage = null;
         string? directory = null;
         try
@@ -56,7 +76,8 @@ internal static partial class NativeHistoryApplicationService
             await engine.MaterializeAsync(read.RepresentationId, graph, environment, fidelity, directory, token, read.VerificationContext).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             HostArtifactWorkspace.ValidateOwnedDirectory(directory, token);
-            partial |= graph.Single(r => r.RepresentationId == read.RepresentationId).Fidelity != MaterializationFidelity.Exact;
+            var exactFiles = assessment.Candidates.Single(r => r.RepresentationId == read.RepresentationId).Fidelity == MaterializationFidelity.Exact;
+            partial = spatial ? partial || !exactFiles : !exactFiles;
             return new(storage, directory, origin, folderId, version, partial) { RepresentationId = read.RepresentationId };
         }
         catch
