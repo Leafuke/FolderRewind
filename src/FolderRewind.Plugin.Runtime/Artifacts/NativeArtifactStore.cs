@@ -260,10 +260,10 @@ public sealed partial class NativeArtifactStore
             var resultNode = candidate.Artifacts.Single(a => a.ArtifactId == result.Patch.ResultRootArtifactId);
             if (resultNode.Completeness != ArtifactCompleteness.Complete || resultNode.CoreCaptureMode != mode)
                 throw new InvalidDataException("Native Full root must preserve complete Full capture semantics.");
-            if (incrementalInput is null && closure.Reachable.Count != result.Patch.AddedArtifacts.Count)
-                throw new InvalidDataException("Native Full artifacts must be a self-contained new closure.");
-            if (result.RequiresFullVerification && !closure.Reachable.All(id => result.Patch.AddedArtifacts.Any(a => a.ArtifactId == id)))
-                throw new InvalidDataException("Compaction must produce a self-contained new closure.");
+            // All new nodes are reachable. An additional reachable node is an external dependency.
+            if ((incrementalInput is null || incrementalInput.Checkpoint || result.RequiresFullVerification)
+                && closure.Reachable.Count != result.Patch.AddedArtifacts.Count)
+                throw new InvalidDataException("Full captures, checkpoints and compactions require a self-contained new closure.");
             var pending = new NativeArtifactPending(transaction, versionId, representationId, result.Patch.ResultRootArtifactId, "Prepared");
             await SavePendingAsync(pending, token);
             Active.TryAdd(Path.Combine(Root, transaction), config.ConfigId);

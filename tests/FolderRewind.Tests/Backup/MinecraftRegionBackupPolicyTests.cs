@@ -9,6 +9,18 @@ namespace FolderRewind.Tests;
 public sealed class MinecraftRegionBackupPolicyTests
 {
     [TestMethod]
+    public void OrdinaryFoldersUseTheConfiguredScopeUnlessTheyHaveTheirOwnOverride()
+    {
+        var project = new BackupConfig { BackupScope = new() { OwnerId = "com.example.files", ScopeId = "selected" } };
+        var folder = new ManagedFolder();
+        Assert.IsTrue(BackupSourceScopePolicy.HasPluginRestriction(project, folder));
+        folder.BackupScopeOverride = new();
+        Assert.IsFalse(BackupSourceScopePolicy.HasPluginRestriction(project, folder));
+        folder.SourceScope = new() { Mode = BackupSourceScopeMode.Include, IncludePatterns = ["docs/**"] };
+        Assert.IsTrue(BackupSourceScopePolicy.IsPartial(project, folder));
+    }
+
+    [TestMethod]
     public void OnlyEnabledSelectedSourcesUseTheirSavedRegions()
     {
         var project = MinecraftProject();
@@ -16,17 +28,17 @@ public sealed class MinecraftRegionBackupPolicyTests
         var unselected = new ManagedFolder();
         project.SourceFolders = [selected, unselected];
 
-        Assert.IsNull(MinecraftRegionBackupPolicy.SelectPluginScope(project, selected));
+        Assert.IsNull(BackupSourceScopePolicy.SelectPluginScope(project, selected));
         project.MinecraftRegionBackupEnabled = true;
-        Assert.AreSame(selected.MinecraftRegionSelection, MinecraftRegionBackupPolicy.SelectPluginScope(project, selected));
-        Assert.IsNull(MinecraftRegionBackupPolicy.SelectPluginScope(project, unselected));
+        Assert.AreSame(selected.MinecraftRegionSelection, BackupSourceScopePolicy.SelectPluginScope(project, selected));
+        Assert.IsNull(BackupSourceScopePolicy.SelectPluginScope(project, unselected));
 
         project.MinecraftRegionBackupEnabled = false;
-        Assert.IsFalse(MinecraftRegionBackupPolicy.IsPartial(project, selected));
+        Assert.IsFalse(BackupSourceScopePolicy.IsPartial(project, selected));
         Assert.IsNotNull(selected.MinecraftRegionSelection);
         project.MinecraftRegionBackupEnabled = true;
         selected.MinecraftRegionSelection = null;
-        Assert.IsFalse(MinecraftRegionBackupPolicy.IsPartial(project, selected));
+        Assert.IsFalse(BackupSourceScopePolicy.IsPartial(project, selected));
     }
 
     [TestMethod]
@@ -36,16 +48,16 @@ public sealed class MinecraftRegionBackupPolicyTests
         var folder = new ManagedFolder { MinecraftRegionSelection = MapSelection() };
         var oneShot = MapSelection();
         project.OperationBackupScopeOverride = oneShot;
-        Assert.AreSame(oneShot, MinecraftRegionBackupPolicy.SelectPluginScope(project, folder));
+        Assert.AreSame(oneShot, BackupSourceScopePolicy.SelectPluginScope(project, folder));
         Assert.IsFalse(MinecraftRegionBackupPolicy.UsesSavedSelection(project, folder));
 
         project.MinecraftRegionBackupEnabled = true;
         project.OperationBackupScopeOverride = new();
-        Assert.IsFalse(MinecraftRegionBackupPolicy.IsPartial(project, folder));
+        Assert.IsFalse(BackupSourceScopePolicy.IsPartial(project, folder));
         folder.SourceScope = new() { Mode = BackupSourceScopeMode.Include, IncludePatterns = ["world/**"] };
-        Assert.IsTrue(MinecraftRegionBackupPolicy.IsPartial(project, folder));
+        Assert.IsTrue(BackupSourceScopePolicy.IsPartial(project, folder));
         project.OperationBackupScopeOverride = null;
-        Assert.AreSame(folder.MinecraftRegionSelection, MinecraftRegionBackupPolicy.SelectPluginScope(project, folder));
+        Assert.AreSame(folder.MinecraftRegionSelection, BackupSourceScopePolicy.SelectPluginScope(project, folder));
     }
 
     [TestMethod]

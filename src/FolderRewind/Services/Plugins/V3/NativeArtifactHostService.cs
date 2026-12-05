@@ -39,6 +39,7 @@ internal static class NativeArtifactHostService
             {
                 var root = new ArtifactId(Guid.Parse(representation.RepresentationSpecificMetadata["artifactRootId"]));
                 await using var read = await store.OpenLazyAsync(root, token);
+                if (!CanReuseBaseline(config, sourceId, root, read, token)) continue;
                 var evidence = await IncrementalCaptureEvidence.ReadAsync(read, root, token);
                 if (evidence.SourceId != sourceId || evidence.VersionId != version.ToString()
                     || evidence.RepresentationId != representation.RepresentationId.ToString()
@@ -62,12 +63,35 @@ internal static class NativeArtifactHostService
         {
             var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token);
             var workspace = (await history.WorkspaceStore.LoadAsync(token)).Value;
-            if (workspace?.GetSourceState(baseline.SourceId).Relation != History.LocalState.WorkspaceBaselineRelation.Exact) return false;
+            var state = workspace?.GetSourceState(baseline.SourceId);
+            if (state?.Relation != History.LocalState.WorkspaceBaselineRelation.Exact || state.RequiresFullCapture
+                || state.BaseVersionId != baseline.BaseVersionId) return false;
             await using var lease = await Store(config).OpenLazyAsync(new(root), token);
-            return lease.Nodes.All(n => n.ConfigId == config.Id);
+            return CanReuseBaseline(config, baseline.SourceId.Value, new(root), lease, token);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException) { return false; }
     }
+
+    private static bool CanReuseBaseline(BackupConfig config, Guid sourceId, ArtifactId root, NativeArtifactReadLease read, CancellationToken token)
+    {
+        var owner = config.ArtifactTransformPolicy?.Transformer?.PluginId;
+        if (string.IsNullOrWhiteSpace(owner)) return false;
+        var plugin = new PluginId(owner);
+        var runtime = PluginV3RuntimeService.Runtime;
+        var manifest = runtime.GetActiveManifest(plugin);
+        if (manifest is null || read.Nodes.Any(n => n.ConfigId != config.Id || n.FolderId != sourceId
+            || n.Format.OwnerId.Value != owner || !SupportsStoredNode(manifest, n))) return false;
+        var rootStrategy = read.Nodes.Single(n => n.ArtifactId == root).RestoreStrategyId;
+        using var materializer = runtime.TryAcquire<IRestoreMaterializerCapability>(plugin,
+            m => m.RestoreStrategyId == rootStrategy && m is IArtifactFileViewProvider, token);
+        return materializer is not null;
+    }
+
+    private static bool SupportsStoredNode(PluginManifestContract manifest, ArtifactLedgerEntry node) =>
+        manifest.ArtifactFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion)
+        && manifest.RestoreStrategies.Any(s => s.RestoreStrategyId == node.RestoreStrategyId
+            && s.SupportedCompleteness.Contains(node.Completeness)
+            && s.SupportedFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion));
 
     internal static async Task<SourceCaptureBaseline> RevalidateStatisticsAsync(BackupConfig config, SourceCaptureReadLease source,
         SourceCaptureBaseline baseline, System.Collections.Generic.IReadOnlyDictionary<string, SourceCaptureFileState> current, CancellationToken token)
@@ -102,10 +126,7 @@ internal static class NativeArtifactHostService
                 _ = store.Pending(); // fail closed for corrupt intents during update
                 foreach (var node in (await store.Ledger.LoadAsync(token)).Artifacts.Where(a => a.Format.OwnerId.Value == manifest.PluginId.Value))
                 {
-                    if (!manifest.ArtifactFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion)
-                        || !manifest.RestoreStrategies.Any(s => s.RestoreStrategyId == node.RestoreStrategyId
-                            && s.SupportedCompleteness.Contains(node.Completeness)
-                            && s.SupportedFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion)))
+                    if (!SupportsStoredNode(manifest, node))
                         throw new InvalidDataException("Candidate cannot read protected native Artifact format.");
                 }
             }

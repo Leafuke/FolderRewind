@@ -40,7 +40,7 @@ internal static class HistorySourceBoundaryResolver
         ArgumentNullException.ThrowIfNull(originalFolder);
         var (config, folder) = PluginV3ModelMapper.CloneForOperation(originalConfig, originalFolder);
         var savedSelection = MinecraftRegionBackupPolicy.UsesSavedSelection(config, folder);
-        var selectedScope = MinecraftRegionBackupPolicy.SelectPluginScope(config, folder);
+        var selectedScope = BackupSourceScopePolicy.SelectPluginScope(config, folder);
         config.BackupScope = ConfigSnapshotMapper.Copy(selectedScope) ?? new();
         var configSnapshot = PluginV3ModelMapper.ToSnapshot(config);
         var folderId = Guid.Parse(folder.Id);

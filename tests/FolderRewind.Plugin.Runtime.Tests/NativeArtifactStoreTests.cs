@@ -15,6 +15,18 @@ public sealed partial class NativeArtifactStoreTests
     private static readonly ConfigKindRef Kind = new(new(Id.Value), "world");
 
     [TestMethod]
+    public async Task ExplicitCheckpointRejectsInheritedPackEvenWhenProviderDidNotRequestFullVerification()
+    {
+        using var fixture = new Fixture();
+        var (store, root) = await fixture.CaptureAsync();
+        var before = await store.Ledger.LoadAsync();
+        var error = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.CaptureAsync(baseRoot: root, checkpoint: true));
+        StringAssert.Contains(error.Message, "self-contained");
+        Assert.AreEqual(before.Revision, (await store.Ledger.LoadAsync()).Revision);
+        Assert.IsEmpty(store.Pending());
+    }
+
+    [TestMethod]
     public async Task RedirectedStorageCompletesCaptureAndVerifiedReadWhilePinningItsAlias()
     {
         using var fixture = new Fixture();
@@ -575,7 +587,7 @@ public sealed partial class NativeArtifactStoreTests
         public async Task<(NativeArtifactStore Store, ArtifactId Root)> CaptureAsync(bool complete = true, bool diamond = false,
             string? storageRoot = null, string configId = "config", bool validatePrepared = false, ZipCodec? suppliedCodec = null, bool transferPendingOwnership = false, bool borrowedOperation = false, bool discardPrepared = false,
             GraphPlugin? suppliedPlugin = null, bool expectPrepareFailure = false, bool encrypted = false,
-            ArtifactId? baseRoot = null, Action<PreparedNativeArtifact>? observe = null)
+            ArtifactId? baseRoot = null, Action<PreparedNativeArtifact>? observe = null, bool checkpoint = false)
         {
             Directory.CreateDirectory(Root);
             var source = Path.Combine(Root, "primary"); Directory.CreateDirectory(source);
@@ -615,7 +627,7 @@ public sealed partial class NativeArtifactStoreTests
             var prepared = await store.PrepareAsync(runtime, config, Folder, Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), source,
                 new(new(Id, "full"), new Dictionary<string, JsonElement>(), ArtifactTransformFailureBehavior.RequireTransform), encrypted, default,
                 incrementalInput: baseRoot is { } baseline ? new ArtifactIncrementalInput(Guid.NewGuid(), ArtifactCaptureInputKind.ChangesOnly,
-                    "boundary", "size-mtime-v1", "version", "representation", baseline, [], [], [], false) : null, operation: operation);
+                    "boundary", "size-mtime-v1", "version", "representation", baseline, [], [], [], checkpoint) : null, operation: operation);
             var capturedRoot = prepared.Intent.Root;
             await using (prepared)
             {
