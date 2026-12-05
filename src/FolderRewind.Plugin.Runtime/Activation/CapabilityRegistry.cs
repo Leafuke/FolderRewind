@@ -40,6 +40,12 @@ internal sealed class CapabilityRegistrationSet
         foreach (var capability in capabilities)
         {
             var recognized = false;
+            if (capability is IFileComparisonCapability fileComparison)
+            {
+                var identity = new MergeProviderId(pluginId, fileComparison.ProviderId);
+                Add("file-comparison", identity.ToString(), capability);
+                recognized = true;
+            }
             if (capability is IStandaloneSpatialTransferCapability transfer)
             {
                 if (transfer.Kind.OwnerId.Value != pluginId.Value || string.IsNullOrWhiteSpace(transfer.PolicyVersion))

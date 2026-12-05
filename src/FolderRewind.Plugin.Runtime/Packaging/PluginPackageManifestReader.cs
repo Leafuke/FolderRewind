@@ -64,6 +64,9 @@ public static class PluginPackageManifestReader
                 (value.SupportedRestoreModes ?? []).Select(ParseEnum<RestoreMode>).ToArray())).ToArray(),
             dto.HasBackupCompletionObserver)
         {
+            FileComparisonProviders = (dto.FileComparisonProviders ?? []).Select(value => new FileComparisonProviderDeclaration(
+                value.ProviderId, Text(value.DisplayName, value.LocalizedDisplayName),
+                (value.CompatibleConfigKinds ?? []).Select(kind => new ConfigKindRef(new(kind.OwnerId), kind.KindId)).ToArray())).ToArray(),
             MergeProviders = (dto.MergeProviders ?? []).Select(value => new MergeProviderDeclaration(
                 new(pluginId, value.ProviderId), value.ContractVersion, Text(value.DisplayName, value.LocalizedDisplayName),
                 (value.CompatibleConfigKinds ?? []).Select(kind => new ConfigKindRef(new(kind.OwnerId), kind.KindId)).ToArray(),
@@ -131,6 +134,7 @@ public static class PluginPackageManifestReader
         public List<TransformerDto>? ArtifactTransformers { get; set; }
         public List<StrategyDto>? RestoreStrategies { get; set; }
         public List<MergeProviderDto>? MergeProviders { get; set; }
+        public List<FileComparisonProviderDto>? FileComparisonProviders { get; set; }
         public bool HasBackupCompletionObserver { get; set; }
     }
     private sealed class ApiDto { public int Major { get; set; } public int Minor { get; set; } }
@@ -173,6 +177,13 @@ public static class PluginPackageManifestReader
         public List<FormatRangeDto>? SupportedFormats { get; set; }
         public List<string>? SupportedCompleteness { get; set; }
         public List<string>? SupportedRestoreModes { get; set; }
+    }
+    private sealed class FileComparisonProviderDto
+    {
+        public string ProviderId { get; set; } = string.Empty;
+        public string? DisplayName { get; set; }
+        public Dictionary<string, string>? LocalizedDisplayName { get; set; }
+        public List<KindRefDto>? CompatibleConfigKinds { get; set; }
     }
     private sealed class MergeProviderDto
     {

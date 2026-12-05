@@ -24,6 +24,16 @@ public static class PluginManifestContractValidator
         RequireUnique(manifest.ArtifactTransformers.Select(value => value.TransformerId), "Artifact Transformer");
         RequireUnique(manifest.RestoreStrategies.Select(value => value.RestoreStrategyId), "Restore Strategy");
         RequireUnique(manifest.MergeProviders.Select(value => value.ProviderId), "Merge Provider");
+        RequireUnique(manifest.FileComparisonProviders.Select(provider => provider.ProviderId), "File comparison provider");
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.FileComparison) != (manifest.FileComparisonProviders.Count > 0))
+            throw new InvalidDataException("File comparison provider declarations must match the capability.");
+        foreach (var provider in manifest.FileComparisonProviders)
+        {
+            _ = new MergeProviderId(expectedPluginId, provider.ProviderId);
+            if (manifest.RequiredApi.Minor < 26 || provider.CompatibleConfigKinds.Count == 0 || string.IsNullOrWhiteSpace(provider.DisplayName.Default))
+                throw new InvalidDataException("File comparison requires API 3.26, compatible Kinds and a display name.");
+            RequireUnique(provider.CompatibleConfigKinds, "File comparison compatible Kind");
+        }
         if (manifest.Capabilities.Contains(PluginCapabilityKind.BackupRunCoordination) && manifest.RequiredApi.Minor < 18)
             throw new InvalidDataException("Backup run coordination requires API 3.18.");
         if (manifest.Capabilities.Contains(PluginCapabilityKind.StandaloneSpatialTransfer) && manifest.RequiredApi.Minor < 23)
@@ -163,6 +173,9 @@ public static class PluginManifestContractValidator
         {
             throw new InvalidDataException("Runtime capability registrations do not match the static Manifest.");
         }
+        if (!registrations.Capabilities.OfType<IFileComparisonCapability>().Select(provider => provider.ProviderId)
+            .ToHashSet(StringComparer.Ordinal).SetEquals(manifest.FileComparisonProviders.Select(provider => provider.ProviderId)))
+            throw new InvalidDataException("Runtime file comparison providers do not match the manifest.");
         if (registrations.Capabilities.OfType<ISpatialPreviewCapability>()
             .Any(preview => !manifest.ConfigKinds.Any(kind => kind.Kind == preview.Kind)))
             throw new InvalidDataException("Spatial preview Kind is not declared by the Manifest.");
@@ -202,6 +215,7 @@ public static class PluginManifestContractValidator
     {
         if (capability is IBackupRunCoordinationCapability) yield return PluginCapabilityKind.BackupRunCoordination;
         if (capability is IStoppedSourceProtectionCapability) yield return PluginCapabilityKind.StoppedSourceProtection;
+        if (capability is IFileComparisonCapability) yield return PluginCapabilityKind.FileComparison;
         if (capability is IStandaloneSpatialTransferCapability) yield return PluginCapabilityKind.StandaloneSpatialTransfer;
         if (capability is ISpatialComparisonCapability) yield return PluginCapabilityKind.SpatialComparison;
         if (capability is ISpatialScopeSelectionCapability) yield return PluginCapabilityKind.SpatialScopeSelection;
