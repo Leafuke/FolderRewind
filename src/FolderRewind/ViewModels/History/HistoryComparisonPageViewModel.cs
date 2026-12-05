@@ -95,24 +95,10 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
         {
             _config = ConfigService.CurrentConfig.BackupConfigs.First(c => c.Id == navigation.ConfigId);
             var runtime = await NativeHistoryCoreGateway.EnsureReadableAsync(_config, token);
-            var entries = await Task.Run(() => new HistoryPresentationQueryService(runtime)
-                .QuerySourceCatalogAsync(navigation.SourceId, token), token);
+            var catalog = await Task.Run(() => ReadChoicesAsync(runtime, navigation, token), token);
             token.ThrowIfCancellationRequested();
-            var versions = entries.GroupBy(v => v.VersionId).Select(group =>
-            {
-                var item = group.First();
-                var view = new NativeHistoryVersionViewItem(item, navigation.BranchNames);
-                var branches = group.SelectMany(v => v.BranchIds).Distinct()
-                    .Select(id => navigation.BranchNames.GetValueOrDefault(id)).Where(n => !string.IsNullOrEmpty(n));
-                var label = string.Join(" · ", new[] { UserDisplayFormatter.LongDateTime(item.CreatedAtUtc.LocalDateTime),
-                    string.Join(" / ", branches), item.Comment, item.VersionId.ToString()[..8] }.Where(s => s.Length > 0));
-                return new ComparisonVersionChoice(item.VersionId, label, view.ReadinessText, view.CanCompareVersion);
-            }).ToList();
-            SelectedVersion = versions.FirstOrDefault(v => v.Id == navigation.Selected)?.Label ?? navigation.Selected.ToString();
-            _catalog = versions.Where(v => v.Id != navigation.Selected && (!navigation.WithParent || navigation.Parents.Contains(v.Id))).ToArray();
-            if (navigation.WithParent)
-                _catalog = navigation.Parents.Select(id => _catalog.FirstOrDefault(v => v.Id == id)
-                    ?? new ComparisonVersionChoice(id, id.ToString(), I18n.GetString("History_NativeReadiness_Unavailable"), false)).ToArray();
+            SelectedVersion = catalog.SelectedLabel;
+            _catalog = catalog.Choices;
             _versionCount = PageSize;
             RefreshVersions();
             Status = _catalog.Count == 0 ? I18n.GetString("FileCompare_NoReference") : "";
@@ -122,6 +108,32 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
         catch (Exception ex) { Status = ex.Message; }
         finally { IsBusy = false; Notify(); }
         if (navigation.WithParent && navigation.Parents.Count == 1 && CanStart) await StartAsync();
+    }
+
+    private static async Task<(string SelectedLabel, IReadOnlyList<ComparisonVersionChoice> Choices)> ReadChoicesAsync(
+        HistoryRuntime runtime, HistoryComparisonNavigation navigation, CancellationToken token)
+    {
+        var entries = await new HistoryPresentationQueryService(runtime).QuerySourceCatalogAsync(navigation.SourceId, token).ConfigureAwait(false);
+        var versions = new List<ComparisonVersionChoice>();
+        var availability = new Dictionary<string, string>(StringComparer.Ordinal);
+        string selected = navigation.Selected.ToString();
+        var visible = entries.Where(v => !navigation.WithParent || v.VersionId == navigation.Selected || navigation.Parents.Contains(v.VersionId));
+        foreach (var group in visible.GroupBy(v => v.VersionId))
+        {
+            token.ThrowIfCancellationRequested();
+            var item = group.First();
+            var branches = group.SelectMany(v => v.BranchIds).Distinct()
+                .Select(id => navigation.BranchNames.GetValueOrDefault(id)).Where(n => !string.IsNullOrEmpty(n));
+            var label = string.Join(" · ", new[] { UserDisplayFormatter.LongDateTime(item.CreatedAtUtc.LocalDateTime),
+                string.Join(" / ", branches), item.Comment, item.VersionId.ToString()[..8] }.Where(s => s.Length > 0));
+            if (item.VersionId == navigation.Selected) { selected = label; continue; }
+            var key = NativeHistoryVersionViewItem.ReadinessResource(item);
+            if (!availability.TryGetValue(key, out var status)) availability[key] = status = I18n.GetString(key);
+            versions.Add(new(item.VersionId, label, status, item.Readiness == HistoryPresentationReadiness.Ready));
+        }
+        if (!navigation.WithParent) return (selected, versions);
+        return (selected, navigation.Parents.Select(id => versions.FirstOrDefault(v => v.Id == id)
+            ?? new ComparisonVersionChoice(id, id.ToString(), I18n.GetString("History_NativeReadiness_Unavailable"), false)).ToArray());
     }
 
     private void RefreshVersions()

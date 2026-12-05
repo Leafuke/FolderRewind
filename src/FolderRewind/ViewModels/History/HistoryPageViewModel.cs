@@ -1273,7 +1273,9 @@ public sealed class NativeHistoryVersionViewItem(
     public bool CanCompareVersion => !migrationPending && summary.Readiness == HistoryPresentationReadiness.Ready;
     public bool CanCompareParent => CanCompareVersion && !summary.ParentVersionIds.IsEmpty;
     public IReadOnlyList<VersionId> ParentVersionIds => summary.ParentVersionIds;
-    public bool IsPartialBackup => summary.CaptureScope == CaptureScope.PartialSource || summary.Fidelity == MaterializationFidelity.Partial;
+    public bool IsPartialBackup => IsPartial(summary);
+    private static bool IsPartial(TimelineEntrySummary entry)
+        => entry.CaptureScope == CaptureScope.PartialSource || entry.Fidelity == MaterializationFidelity.Partial;
     public bool IsMissing => summary.Readiness is HistoryPresentationReadiness.Unavailable or HistoryPresentationReadiness.PayloadReleased or HistoryPresentationReadiness.MetadataOnly;
     public bool HasLocalFile => _hasLocalFile;
     public bool IsLocalPayloadMissing => _isLocalPayloadMissing;
@@ -1304,16 +1306,17 @@ public sealed class NativeHistoryVersionViewItem(
     public string CloudActionHintText => ReadinessText;
     public string DownloadFromCloudHintText => ReadinessText;
     public HistoryPresentationReadiness Readiness => summary.Readiness;
-    public string ReadinessText => migrationPending ? I18n.GetString("MigrationWizard_HistoryPending") : summary.Readiness switch
+    public string ReadinessText => I18n.GetString(migrationPending ? "MigrationWizard_HistoryPending" : ReadinessResource(summary));
+    internal static string ReadinessResource(TimelineEntrySummary entry) => entry.Readiness switch
     {
-        HistoryPresentationReadiness.Ready => I18n.GetString(IsPartialBackup
-            ? summary.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedPartial" : "History_NativeReadiness_PartialReady"
-            : summary.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedReady" : "History_NativeReadiness_Ready"),
-        HistoryPresentationReadiness.PreparationRequired => I18n.GetString(IsPartialBackup ? "History_NativeReadiness_PartialPreparation" : "History_NativeReadiness_PreparationRequired"),
-        HistoryPresentationReadiness.PluginOrCredentialRequired => I18n.GetString("History_NativeReadiness_PluginRequired"),
-        HistoryPresentationReadiness.PayloadReleased => I18n.GetString("History_NativeReadiness_Released"),
-        HistoryPresentationReadiness.MetadataOnly => I18n.GetString("History_NativeReadiness_MetadataOnly"),
-        _ => I18n.GetString("History_NativeReadiness_Unavailable")
+        HistoryPresentationReadiness.Ready => IsPartial(entry)
+            ? entry.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedPartial" : "History_NativeReadiness_PartialReady"
+            : entry.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedReady" : "History_NativeReadiness_Ready",
+        HistoryPresentationReadiness.PreparationRequired => IsPartial(entry) ? "History_NativeReadiness_PartialPreparation" : "History_NativeReadiness_PreparationRequired",
+        HistoryPresentationReadiness.PluginOrCredentialRequired => "History_NativeReadiness_PluginRequired",
+        HistoryPresentationReadiness.PayloadReleased => "History_NativeReadiness_Released",
+        HistoryPresentationReadiness.MetadataOnly => "History_NativeReadiness_MetadataOnly",
+        _ => "History_NativeReadiness_Unavailable"
     };
     public SemanticStatus ReadinessStatus
     {
