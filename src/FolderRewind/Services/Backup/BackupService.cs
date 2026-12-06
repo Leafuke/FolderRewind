@@ -623,7 +623,8 @@ namespace FolderRewind.Services
                 await run.ReportSourceReadCompletedAsync(sourceId.Value, release.Token).ConfigureAwait(false);
             }
 
-            async Task<SourceCaptureResult> CaptureCoreAsync(BackupMode mode, SourceCaptureBaseline? baseline, bool retryAllowed = true)
+            async Task<SourceCaptureResult> CaptureCoreAsync(BackupMode mode, SourceCaptureBaseline? baseline,
+                string fullReason = "configured_mode", bool retryAllowed = true)
             {
                 for (var attempt = 0; ; attempt++)
                 {
@@ -643,7 +644,7 @@ namespace FolderRewind.Services
                             ? await DoSmartBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, folder.DisplayName,
                                 runtimeConfig, runtimeFolder.SourceScope, comment, task, captureInput, token, coreRun).ConfigureAwait(false)
                             : await DoFullBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, folder.DisplayName,
-                                runtimeConfig, runtimeFolder.SourceScope, comment, task, physicalBinding?.ComparisonRoot,
+                                runtimeConfig, runtimeFolder.SourceScope, fullReason, comment, task, physicalBinding?.ComparisonRoot,
                                 captureInput, token, coreRun).ConfigureAwait(false);
                     }
                     catch (CaptureRejectedException error) when (error.RetryPaths is { } paths && attempt == 0 && retryAllowed
@@ -768,8 +769,9 @@ namespace FolderRewind.Services
                         captureInput = ReadCaptureInput(sourcePath, runtimeConfig, runtimeFolder, sourceId, effectiveBoundary, null, fallback.Token);
                         captureInput.MetadataPaths = v3Session.MetadataPaths;
                         HistoryOperationDiagnostics.Current?.Count("native-independent-full-fallbacks");
-                        Log($"[CaptureInput] phase=independent-full-fallback; reason={transformError.Message}", LogLevel.Warning);
-                        captureResult = await CaptureCoreAsync(BackupMode.Full, null, retryAllowed: false).ConfigureAwait(false);
+                        Log($"[CaptureInput] phase=independent-full-fallback; config={config.Id}; source={sourceId}; "
+                            + DiagnosticPrivacy.ExceptionMetadata(transformError), LogLevel.Warning);
+                        captureResult = await CaptureCoreAsync(BackupMode.Full, null, "native_transform_fallback", retryAllowed: false).ConfigureAwait(false);
                         if (captureResult.BaselineCandidate is { } fallbackStats)
                             captureResult = captureResult.WithBaselineCandidate(fallbackStats with { ExpectedRevision = captureBaseline?.Revision ?? -1 });
                         captureResult = captureResult.WithVersionMetadata([], [new HistoryDiagnostic("plugin.artifact_primary_kept",
@@ -783,7 +785,8 @@ namespace FolderRewind.Services
                 {
                     var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
                     var cacheRevision = (await history.CaptureBaselines.LoadAsync(sourceId, cancellationToken).ConfigureAwait(false))?.Revision ?? -1;
-                    captureResult = await CaptureCoreAsync(BackupMode.Full, null).ConfigureAwait(false);
+                    var fullReason = invocationOptions.ForceFullCapture ? "explicit_full_capture" : "protected_capture_required";
+                    captureResult = await CaptureCoreAsync(BackupMode.Full, null, fullReason).ConfigureAwait(false);
                     if (captureResult.BaselineCandidate is { } fullStats)
                         captureResult = captureResult.WithBaselineCandidate(fullStats with { ExpectedRevision = cacheRevision });
                     success = captureResult.Success;

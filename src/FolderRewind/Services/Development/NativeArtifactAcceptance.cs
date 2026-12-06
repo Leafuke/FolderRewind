@@ -34,7 +34,8 @@ internal static partial class NativeArtifactAcceptance
         bool Incremental = true, int Iterations = 1, bool Lifecycle = false, bool Benchmark = false, int PreviousVersions = 0,
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
         bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
-        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false, bool InteropDuplicateProject = false, bool MixedRetention = false);
+        int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false, bool InteropDuplicateProject = false, bool MixedRetention = false,
+        string? InteropHotkeyMode = null, bool InteropVerifyRestoreSafetySnapshot = false);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -48,6 +49,11 @@ internal static partial class NativeArtifactAcceptance
         var root = Path.GetFullPath(request.Workspace);
         if (!AppRuntimeInfo.IsMsiDistribution || !Path.IsPathFullyQualified(request.Workspace)) return 2;
         if (request.MergeUiSeed && request.Phase != "capture") return 2;
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+        if (request.InteropHotkeyMode is not null && (request.InteropPorts is null || request.Phase != "capture"
+            || request.InteropHotkeyMode is not ("history" or "folder-copy") || request.FolderCopyGameWorld is not null
+            || request.InteropDuplicateProject || request.Encrypted)) return 2;
+#endif
         if (!BackupPathOverlapPolicy.Validate(request.Source, root).IsSafe) return 2;
         if (request.Phase is "capture" or "migration-import")
         {
@@ -60,6 +66,9 @@ internal static partial class NativeArtifactAcceptance
         Environment.SetEnvironmentVariable("FOLDERREWIND_TEST_DATA_ROOT", Path.Combine(root, "appdata"));
         try
         {
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+            KnotLink.MinecraftInteropService.ConfigureGameFixtureEndpoint(Path.Combine(root, "interop"));
+#endif
             ConfigService.Initialize();
             if (!ConfigService.ConfigDirectory.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Acceptance configuration escaped its workspace.");
@@ -112,6 +121,10 @@ internal static partial class NativeArtifactAcceptance
                     if (!request.Incremental) config.ArtifactTransformPolicy = null;
                 }
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+                if (request.InteropHotkeyMode == "folder-copy")
+                    config.StorageMode = BackupStorageMode.FolderCopy;
+                if (request.InteropHotkeyMode is not null)
+                    config.ArtifactTransformPolicy = null;
                 if (request.FolderCopyGameWorld is { } gameWorld)
                 {
                     var directory = Path.GetFullPath(gameWorld);
@@ -171,7 +184,10 @@ internal static partial class NativeArtifactAcceptance
             if (request.InteropPorts is not null)
             {
                 config.ArtifactTransformPolicy = null;
-                config.ConsistencyIntent = PersistedConsistencyIntent.Require;
+                if (config.StorageMode != BackupStorageMode.FolderCopy)
+                    config.ConsistencyIntent = PersistedConsistencyIntent.Require;
+                if (request.InteropVerifyRestoreSafetySnapshot)
+                    config.Archive.BackupBeforeRestore = true;
                 if (request.InteropDuplicateProject)
                 {
                     var second = new BackupConfig { Name = "Second project", DestinationPath = Path.Combine(root, "second-backup"),
@@ -185,8 +201,17 @@ internal static partial class NativeArtifactAcceptance
                 await KnotLink.MinecraftInteropService.StartAsync(deadline.Token);
                 try
                 {
+                    if (request.InteropHotkeyMode is not null)
+                        return await RunInteropHotkeyAsync(config, root, deadline.Token);
                     var done = Path.Combine(root,"interop.done");
                     while (!File.Exists(done)) await Task.Delay(200,deadline.Token);
+                    if (request.InteropVerifyRestoreSafetySnapshot && request.Phase == "capture")
+                    {
+                        var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, deadline.Token);
+                        var snapshots = await history.Query.GetSafetySnapshotsAsync(deadline.Token);
+                        if (snapshots.Count != 1 || snapshots[0].Reason != SafetySnapshotReason.BeforeRestore)
+                            throw new IOException("Restore did not create exactly one independent SafetySnapshot.");
+                    }
                     return 0;
                 }
                 finally { await KnotLink.MinecraftInteropService.StopAsync(); }

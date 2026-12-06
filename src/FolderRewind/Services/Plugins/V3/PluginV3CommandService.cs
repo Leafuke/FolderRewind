@@ -12,6 +12,8 @@ namespace FolderRewind.Services.Plugins.V3;
 
 public static class PluginV3CommandService
 {
+    private const string ActiveWorldBackupCommand = "hotbackup.active-world";
+
     public static void RegisterHotkeys(PluginId pluginId, string pluginName)
     {
         using var lease = PluginV3RuntimeService.Runtime.TryAcquire<IPluginCommandCapability>(
@@ -25,7 +27,8 @@ public static class PluginV3CommandService
         {
             HotkeyManager.RegisterHandler(
                 HotkeyId(command.Id),
-                _ => ExecuteAsync(command.Id, new Dictionary<string, JsonElement>(), CancellationToken.None).AsTask());
+                trigger => ExecuteCoreAsync(command.Id, new Dictionary<string, JsonElement>(),
+                    trigger == HotkeyTrigger.GlobalHotkey, CancellationToken.None).AsTask());
         }
         HotkeyManager.RegisterDefinitions(commands.Select(command => CreateHotkeyDefinition(command, pluginId, pluginName)));
     }
@@ -38,7 +41,7 @@ public static class PluginV3CommandService
         var resourcePrefix = command.Id.PluginId.Value == PluginV3OfflineUpgradeService.MineRewindId
             ? command.Id.CommandId switch
             {
-                "hotbackup.active-world" => "Hotkeys_MineRewind_BackupActive",
+                ActiveWorldBackupCommand => "Hotkeys_MineRewind_BackupActive",
                 "hotrestore.active-world" => "Hotkeys_MineRewind_RestoreActive",
                 _ => null
             }
@@ -63,20 +66,41 @@ public static class PluginV3CommandService
     private static string HotkeyId(PluginCommandId commandId)
         => $"plugin.{commandId.PluginId.Value}.{commandId.CommandId}";
 
-    public static async ValueTask<PluginCommandResult> ExecuteAsync(
+    public static ValueTask<PluginCommandResult> ExecuteAsync(
         PluginCommandId commandId,
         IReadOnlyDictionary<string, JsonElement> arguments,
         CancellationToken cancellationToken = default)
+        => ExecuteCoreAsync(commandId, arguments, fromGlobalHotkey: false, cancellationToken);
+
+    private static async ValueTask<PluginCommandResult> ExecuteCoreAsync(
+        PluginCommandId commandId,
+        IReadOnlyDictionary<string, JsonElement> arguments,
+        bool fromGlobalHotkey,
+        CancellationToken cancellationToken)
     {
         using var lease = PluginV3RuntimeService.Runtime.TryAcquire<IPluginCommandCapability>(
             commandId.PluginId,
             cancellationToken)
             ?? throw new InvalidOperationException("The command owner is not active.");
-        if (!lease.Capability.Commands.Any(value => value.Id == commandId))
-            throw new InvalidOperationException("The active plugin did not declare this command.");
-        return await lease.Capability.ExecuteAsync(
+        var command = lease.Capability.Commands.FirstOrDefault(value => value.Id == commandId)
+            ?? throw new InvalidOperationException("The active plugin did not declare this command.");
+
+        using var hotkeyBackup = fromGlobalHotkey && command.IsGlobalHotkey
+            && commandId.PluginId.Value == PluginV3OfflineUpgradeService.MineRewindId
+            && commandId.CommandId == ActiveWorldBackupCommand
+                ? PluginV3HostServices.HotkeyBackupInvocation.TryCreate(lease.Context)
+                : null;
+        var result = await lease.Capability.ExecuteAsync(
             new PluginCommandRequest(commandId, arguments),
-            lease.Context).ConfigureAwait(false);
+            hotkeyBackup?.Context ?? lease.Context).ConfigureAwait(false);
+
+        if (hotkeyBackup is not null)
+        {
+            foreach (var diagnostic in result.Diagnostics)
+                LogService.LogWarning($"event=minecraft.hotkey; stage=target_selection; reason={DiagnosticPrivacy.Text(diagnostic.Code)}; outcome={result.Outcome}",
+                    nameof(PluginV3CommandService));
+        }
+        return result;
     }
 
     public static async ValueTask<(bool Handled, string Response)> TryExecuteKnotLinkAsync(

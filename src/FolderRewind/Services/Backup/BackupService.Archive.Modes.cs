@@ -26,7 +26,7 @@ namespace FolderRewind.Services
         /// SkipIfUnchanged 短路需同时满足两个前提：确无变更，且缓存引用的上个归档文件仍然存在
         /// （防止基于已被手动删除的 payload 判定"无变化"）。
         /// </remarks>
-        private static async Task<SourceCaptureResult> DoFullBackupAsync(SourceId sourceId, FolderRewind.History.Domain.CaptureScope captureScope, string source, string destDir, SourceCaptureBaseline? baseline, string baseName, BackupConfig config, BackupSourceScope selection, string comment = "", BackupTask? taskToUpdate = null, string? originalSourcePath = null, SourceCaptureInput? captureInput = null, CancellationToken cancellationToken = default, CoreCaptureRun? run = null)
+        private static async Task<SourceCaptureResult> DoFullBackupAsync(SourceId sourceId, FolderRewind.History.Domain.CaptureScope captureScope, string source, string destDir, SourceCaptureBaseline? baseline, string baseName, BackupConfig config, BackupSourceScope selection, string reason, string comment = "", BackupTask? taskToUpdate = null, string? originalSourcePath = null, SourceCaptureInput? captureInput = null, CancellationToken cancellationToken = default, CoreCaptureRun? run = null)
         {
             if (captureScope == FolderRewind.History.Domain.CaptureScope.PartialSource)
             {
@@ -62,6 +62,9 @@ namespace FolderRewind.Services
             {
                 return SourceCaptureResult.Failed(sourceId, captureScope);
             }
+
+            Log($"[ArchiveMode] config={config.Id}; source={sourceId}; mode=Full; requestedMode={config.Archive.Mode}; reason={reason}",
+                LogLevel.Info);
 
             // 1. 直接压缩（带黑名单过滤 + 自定义文件类型排除）
             await using var archiveOwner = new PendingArchive(new(config.Id), Path.Combine(destDir, fileName), taskToUpdate);
@@ -136,7 +139,8 @@ namespace FolderRewind.Services
                     return SourceCaptureResult.Blocked(sourceId, captureScope,
                         I18n.GetString("OperationDiagnostic_CaptureFullRequired"));
                 return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName,
-                    config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
+                    config, selection, "whole_source_recapture", comment, taskToUpdate, captureInput: captureInput,
+                    cancellationToken: cancellationToken, run: run);
             }
             if (baseline is null)
             {
@@ -148,7 +152,9 @@ namespace FolderRewind.Services
                         "Partial capture requires an Exact logical baseline.");
                 }
                 Log(I18n.Format("BackupService_Log_NoBaselineMetadataFallbackFull"), LogLevel.Info);
-                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline: null, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
+                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline: null, baseName,
+                    config, selection, "no_usable_baseline", comment, taskToUpdate, captureInput: captureInput,
+                    cancellationToken: cancellationToken, run: run);
             }
             if (!File.Exists(baseline.PayloadPath))
             {
@@ -161,7 +167,9 @@ namespace FolderRewind.Services
                         expectedBaseVersionId: baseline.BaseVersionId);
                 }
                 Log(I18n.Format("BackupService_Log_NoBaselineMetadataFallbackFull"), LogLevel.Info);
-                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
+                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName,
+                    config, selection, "baseline_payload_missing", comment, taskToUpdate, captureInput: captureInput,
+                    cancellationToken: cancellationToken, run: run);
             }
 
             // 2. 智能备份链长度检查（参考 MineBackup maxSmartBackupsPerFull 逻辑）
@@ -179,7 +187,9 @@ namespace FolderRewind.Services
                         expectedBaseVersionId: baseline.BaseVersionId);
                 }
                 Log(I18n.Format("BackupService_Log_SmartChainLimitReached", maxChain), LogLevel.Info);
-                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName, config, selection, comment, taskToUpdate, captureInput: captureInput, cancellationToken: cancellationToken, run: run);
+                return await DoFullBackupAsync(sourceId, captureScope, source, destDir, baseline, baseName,
+                    config, selection, "smart_chain_limit", comment, taskToUpdate, captureInput: captureInput,
+                    cancellationToken: cancellationToken, run: run);
             }
 
             // 2. 扫描并对比文件（带黑名单过滤）

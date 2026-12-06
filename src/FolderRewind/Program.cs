@@ -37,8 +37,15 @@ internal static class Program
             string identity = "Leafuke.FolderRewind." + (userIdentity.User?.Value ?? Environment.UserName);
 #if NATIVE_ARTIFACT_ACCEPTANCE
             if (AppRuntimeInfo.IsMsiDistribution && Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_DATA_ROOT") is { Length: > 0 } testData)
+            {
+                var testRoot = System.IO.Path.GetFullPath(testData);
                 identity += ".acceptance." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                    System.Text.Encoding.UTF8.GetBytes(System.IO.Path.GetFullPath(testData).ToUpperInvariant())));
+                    System.Text.Encoding.UTF8.GetBytes(testRoot.ToUpperInvariant())));
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+                Services.KnotLink.MinecraftInteropService.ConfigureGameFixtureEndpoint(
+                    System.IO.Path.Combine(testRoot, "FolderRewind", "interop-v3"));
+#endif
+            }
 #endif
             using var instance = SingleInstanceCoordinator.TryAcquire(identity);
             if (instance == null)

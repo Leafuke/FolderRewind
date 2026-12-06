@@ -326,13 +326,28 @@ internal sealed partial class MinecraftInteropService
         Finished(w,r);
     }
 
-    internal static LocalOperation? EnterLocal(string kind,string configId,IReadOnlyList<ManagedFolder> folders, string? operationId = null, bool copy = false)
+    internal static LocalOperation? EnterLocal(string kind, string configId, IReadOnlyList<ManagedFolder> folders,
+        string? operationId = null, bool copy = false, bool diagnoseBackup = false)
     {
+        if (folders.Count == 0) return null;
         var host = Current;
-        if (host is null || Active.Value is not null || folders.Count == 0) return null;
+        if (host is null)
+        {
+            LogRegistration("interop_unavailable");
+            return null;
+        }
+        if (Active.Value is { } active)
+        {
+            LogRegistration("reused", active.Id);
+            return null;
+        }
         var targets = folders.Select(f => configId + "/" + f.Id).ToHashSet(StringComparer.Ordinal);
         var peers = host._bindings.Values.Where(b => targets.Contains(b.Target)).ToArray();
-        if (peers.Length == 0) return null;
+        if (peers.Length == 0)
+        {
+            LogRegistration("no_binding", candidateCount: 0);
+            return null;
+        }
         var id = operationId ?? Guid.NewGuid().ToString("D");
         var target = folders.Count == 1 ? targets.Single() : configId;
         var work = new Work(host,id,kind,target,copy ? null : peers[0].Session, folderCopy: copy);
@@ -340,7 +355,17 @@ internal sealed partial class MinecraftInteropService
         host._work[id] = work;
         Active.Value = work;
         work.Update(s => s["state"] = "running");
+        LogRegistration("registered", id, peers.Length);
         return new(host,work);
+
+        void LogRegistration(string outcome, string? receiptId = null, int? candidateCount = null)
+        {
+            if (!diagnoseBackup) return;
+            var message = $"event=minecraft.backup.registration; outcome={outcome}";
+            if (receiptId is not null) message += $"; operationId={receiptId}";
+            if (candidateCount is int count) message += $"; bindingCandidates={count}";
+            LogService.LogInfo(message, "KnotLink");
+        }
     }
 
     internal sealed class LocalOperation(MinecraftInteropService host, Work work) : IDisposable

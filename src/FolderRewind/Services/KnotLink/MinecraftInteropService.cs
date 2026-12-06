@@ -59,8 +59,11 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
     {
         internal static readonly UnboundSteps Instance = new();
         public ValueTask<CorrelatedStepResult> RequestAsync(Guid operationId, Guid folderId, string physicalRoot,
-            string kind, Guid? releasesStepId, CancellationToken token) =>
-            ValueTask.FromException<CorrelatedStepResult>(new InteropError("stale_binding"));
+            string kind, Guid? releasesStepId, CancellationToken token)
+        {
+            LogBackupStepRejected(operationId, folderId, kind, Current is null ? "interop_unavailable" : "no_work");
+            return ValueTask.FromException<CorrelatedStepResult>(new InteropError("stale_binding"));
+        }
     }
     internal static void InvalidateBindings(PluginId plugin)
     {
@@ -267,10 +270,14 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
                 var target = body.Required("targetRef");
                 var selected = matches.SingleOrDefault(m => Ref(m) == target) ?? throw new InteropError("target_not_found");
                 bool copySupport = (bool?)body["folderCopy"] == true;
-                var binding = _bindings.GetOrAdd(session, _ => new(Guid.NewGuid().ToString("D"),session,target,
+                Binding? proposed = null;
+                var binding = _bindings.GetOrAdd(session, _ => proposed = new(Guid.NewGuid().ToString("D"),session,target,
                     selected.PhysicalRoot, selected.IsContainer, environment, copySupport));
                 if (binding.Target != target || !SameRoot(binding.Root, selected.PhysicalRoot)
                     || binding.Environment != environment || binding.FolderCopy != copySupport) throw new InteropError("stale_binding");
+                if (ReferenceEquals(binding, proposed))
+                    LogService.LogInfo($"event=minecraft.interop.binding; outcome=registered; binding={binding.Id[..8]}; "
+                        + $"environment={environment}", "KnotLink");
                 var bound = WithWindow(new() { ["bindingId"] = binding.Id, ["targetRef"] = target });
                 if (body.ContainsKey("handoffId") && environment == "dedicated" && !binding.Container)
                 {

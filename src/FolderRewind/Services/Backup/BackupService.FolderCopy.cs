@@ -147,7 +147,11 @@ public static partial class BackupService
             {
                 var status = managedJava ? MinecraftInteropService.GetFolderCopyBindingStatusKey(config.Id, folder.Id) : null;
                 if (status is "FolderCopy_PeerUpgrade" or "FolderCopy_AmbiguousBinding")
+                {
+                    var reason = status == "FolderCopy_PeerUpgrade" ? "unsupported_option" : "target_ambiguous";
+                    MinecraftInteropService.LogBackupStepRejected(runId, sourceId, "saveAndFreeze", reason);
                     throw new InvalidOperationException(I18n.GetString(status));
+                }
                 if (status == "FolderCopy_BindingReady") await Stage("FolderCopy_RequestSave");
                 await using var lease = owner is null ? null : await owner.AcquireAsync(resolution, token).ConfigureAwait(false);
                 try
