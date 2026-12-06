@@ -38,12 +38,12 @@ internal static partial class NativeHistoryApplicationService
 
     internal static MinecraftTargetGuard? AcquireInteropGuard(BackupConfig config, Guid id, IReadOnlyList<string> roots, bool readOnly = false)
     {
-        if (roots.Count == 0 || !IsInteropWorld(config) && !Directory.Exists(MinecraftInteropService.GuardDirectory))
+        if (roots.Count == 0 || !IsInteropWorld(config) && !MinecraftInteropService.HasGuardDirectory)
             return null;
         // Remote filesystems are outside the local interoperability contract. Local aliases are resolved by the guard.
         var local = roots.Where(IsLocalTarget).ToArray();
         if (local.Length != roots.Count && IsInteropWorld(config)) throw new IOException(I18n.GetString("Interop_TargetRecoveryBlocked"));
-        return local.Length == 0 ? null : MinecraftTargetGuard.Acquire(MinecraftInteropService.GuardDirectory, GuardDomain(), id, local, readOnly);
+        return local.Length == 0 ? null : MinecraftTargetGuard.Acquire(MinecraftInteropService.RequireGuardDirectory(), GuardDomain(), id, local, readOnly);
     }
 
     private static HistoryRestoreTargetAdmission? AdmitInteropDestination(BackupConfig config,
@@ -103,9 +103,9 @@ internal static partial class NativeHistoryApplicationService
             return new(new(immediate.Guard, borrowed: true), []);
         }
 
-        var guard = proof is not null ? MinecraftTargetGuard.AcquireForReplay(MinecraftInteropService.GuardDirectory, proof.Claim)
-            : IsInteropWorld(config) || Directory.Exists(MinecraftInteropService.GuardDirectory)
-                ? MinecraftTargetGuard.AcquireLegacyRecovery(MinecraftInteropService.GuardDirectory, GuardDomain(), journal.TransactionId.Value, paths)
+        var guard = proof is not null ? MinecraftTargetGuard.AcquireForReplay(MinecraftInteropService.RequireGuardDirectory(), proof.Claim)
+            : IsInteropWorld(config) || MinecraftInteropService.HasGuardDirectory
+                ? MinecraftTargetGuard.AcquireLegacyRecovery(MinecraftInteropService.RequireGuardDirectory(), GuardDomain(), journal.TransactionId.Value, paths)
                 : null;
         if (guard is null) return null;
         var admission = new HistoryRestoreTargetAdmission(guard, borrowed: false);

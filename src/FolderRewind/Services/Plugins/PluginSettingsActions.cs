@@ -413,13 +413,14 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
         if (prefix is null) return;
         try
         {
+            var status = KnotLink.MinecraftInteropService.EndpointStatusKey;
             var text = await Task.Run(() =>
             {
                 var rows = FolderRewind.Interop.MinecraftReceiptQuery.Read(
                     System.IO.Path.Combine(ConfigService.ConfigDirectory, "minecraft-interop-v3"), prefix);
                 var lines = new List<string>
                 {
-                    I18n.GetString(KnotLink.MinecraftInteropService.Current is null ? "Interop_EndpointOffline" : "Interop_EndpointReady")
+                    I18n.GetString(status)
                 };
                 if (rows.Count == 0) lines.Add(I18n.GetString("Interop_NoReceipt"));
                 foreach (var row in rows)
@@ -449,7 +450,24 @@ internal sealed class PluginSettingsActions(SettingsPageViewModel viewModel, Fun
                 }
                 return string.Join(Environment.NewLine + Environment.NewLine, lines);
             }, _token);
-            await ShowMessageAsync(title, text);
+            if (status != KnotLink.MinecraftInteropService.SetupFallbackStatusKey)
+            {
+                await ShowMessageAsync(title, text);
+                return;
+            }
+
+            var choice = await AppDialogService.Default.ShowRequestAsync(new AppDialogRequest
+            {
+                Title = title,
+                Content = text,
+                PrimaryButtonText = I18n.GetString("Interop_MsixGetSetup"),
+                SecondaryButtonText = I18n.GetString("Interop_MsixMigrationGuide"),
+                CloseButtonText = I18n.GetString("Common_Close")
+            }, XamlRoot, _token);
+            if (choice == ContentDialogResult.Primary)
+                await Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/Leafuke/FolderRewind/releases/latest"));
+            else if (choice == ContentDialogResult.Secondary)
+                await Windows.System.Launcher.LaunchUriAsync(new Uri(I18n.GetString("Interop_MsixMigrationGuideUrl")));
         }
         catch (ArgumentException) { await ShowMessageAsync(title, I18n.GetString("Interop_InvalidOperationId")); }
         catch (Exception ex) when (ex is not OperationCanceledException)

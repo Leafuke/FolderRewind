@@ -106,6 +106,111 @@ public sealed class MinecraftTargetAdmissionTests
     }
 
     [TestMethod]
+    public void MigratedWriteStillBlocksWorldOpenAndKeepsItsHandoffProof()
+    {
+        var legacy = Path.Combine(_root, "legacy");
+        var shared = Path.Combine(_root, "shared");
+        var world = Directory.CreateDirectory(Path.Combine(_root, "World")).FullName;
+        var op = Guid.NewGuid();
+        var guard = MinecraftTargetGuard.Acquire(legacy, _domain, op, [world]);
+        try { guard.PrepareOpen(world); }
+        finally { guard.Detach(); }
+
+        MinecraftTargetGuard.MigratePrivateGuards(legacy, shared);
+
+        Assert.IsFalse(File.Exists(Path.Combine(legacy, op + ".json")));
+        Assert.IsFalse(File.Exists(Path.Combine(legacy, op + ".json.open-target")));
+        Assert.ThrowsExactly<InteropError>(() =>
+            MinecraftTargetGuard.Acquire(shared, Guid.NewGuid().ToString("D"), Guid.NewGuid(), [world]));
+        Assert.IsTrue(MinecraftTargetGuard.TryFinishHandoff(shared, _domain, op, [world]));
+        MinecraftTargetGuard.Acquire(shared, _domain, Guid.NewGuid(), [world]).Release();
+    }
+
+    [TestMethod]
+    public void InterruptedMigrationCanResumeBeforeOrAfterCopyingTheProof()
+    {
+        var legacy = Path.Combine(_root, "legacy");
+        var shared = Directory.CreateDirectory(Path.Combine(_root, "shared")).FullName;
+        var world = Directory.CreateDirectory(Path.Combine(_root, "World")).FullName;
+        var op = Guid.NewGuid();
+        var guard = MinecraftTargetGuard.Acquire(legacy, _domain, op, [world]);
+        try { guard.PrepareOpen(world); }
+        finally { guard.Detach(); }
+        var oldRecord = Path.Combine(legacy, op + ".json");
+        var newRecord = Path.Combine(shared, op + ".json");
+        File.Copy(oldRecord, newRecord);
+
+        MinecraftTargetGuard.MigratePrivateGuards(legacy, shared);
+        Assert.IsTrue(File.Exists(newRecord + ".open-target"));
+
+        File.Copy(newRecord, oldRecord);
+        MinecraftTargetGuard.MigratePrivateGuards(legacy, shared);
+        Assert.IsFalse(File.Exists(oldRecord));
+        Assert.IsTrue(MinecraftTargetGuard.TryFinishHandoff(shared, _domain, op, [world]));
+    }
+
+    [TestMethod]
+    public void ConflictingCopiesOfTheSameOperationAreBothPreserved()
+    {
+        var legacy = Path.Combine(_root, "legacy");
+        var shared = Path.Combine(_root, "shared");
+        var world = Directory.CreateDirectory(Path.Combine(_root, "World")).FullName;
+        var operation = Guid.NewGuid();
+        MinecraftTargetGuard.Acquire(legacy, _domain, operation, [world]).Detach();
+        var otherDomain = Guid.NewGuid().ToString("D");
+        MinecraftTargetGuard.Acquire(shared, otherDomain, operation, [world]).Detach();
+        var oldRecord = Path.Combine(legacy, operation + ".json");
+        var newRecord = Path.Combine(shared, operation + ".json");
+        var privateCopy = File.ReadAllText(oldRecord);
+        var sharedCopy = File.ReadAllText(newRecord);
+
+        var error = Assert.ThrowsExactly<InteropError>(() => MinecraftTargetGuard.MigratePrivateGuards(legacy, shared));
+
+        Assert.AreEqual("request_conflict", error.Message);
+        Assert.AreEqual(privateCopy, File.ReadAllText(oldRecord));
+        Assert.AreEqual(sharedCopy, File.ReadAllText(newRecord));
+    }
+
+    [TestMethod]
+    public void MigrationLeavesAnActivePrivateLeaseUntilItsOwnerReleasesIt()
+    {
+        var legacy = Path.Combine(_root, "legacy");
+        var shared = Path.Combine(_root, "shared");
+        var world = Directory.CreateDirectory(Path.Combine(_root, "World")).FullName;
+        var op = Guid.NewGuid();
+        var guard = MinecraftTargetGuard.Acquire(legacy, _domain, op, [world], readOnly: true);
+        try
+        {
+            Assert.ThrowsExactly<IOException>(() => MinecraftTargetGuard.MigratePrivateGuards(legacy, shared));
+            Assert.IsTrue(File.Exists(Path.Combine(legacy, op + ".json")));
+            Assert.IsFalse(File.Exists(Path.Combine(shared, op + ".json")));
+        }
+        finally { guard.Detach(); }
+
+        MinecraftTargetGuard.MigratePrivateGuards(legacy, shared);
+        Assert.IsFalse(File.Exists(Path.Combine(legacy, op + ".json")));
+        Assert.IsFalse(File.Exists(Path.Combine(shared, op + ".json")));
+    }
+
+    [TestMethod]
+    public void OrphanedPrivateOpenProofRequiresRecovery()
+    {
+        var legacy = Path.Combine(_root, "legacy");
+        var shared = Path.Combine(_root, "shared");
+        var world = Directory.CreateDirectory(Path.Combine(_root, "World")).FullName;
+        var op = Guid.NewGuid();
+        var guard = MinecraftTargetGuard.Acquire(legacy, _domain, op, [world]);
+        try { guard.PrepareOpen(world); }
+        finally { guard.Detach(); }
+        var oldRecord = Path.Combine(legacy, op + ".json");
+        File.Delete(oldRecord);
+
+        Assert.ThrowsExactly<InteropError>(() => MinecraftTargetGuard.MigratePrivateGuards(legacy, shared));
+        Assert.IsTrue(File.Exists(oldRecord + ".open-target"));
+        Assert.IsFalse(File.Exists(Path.Combine(shared, op + ".json.open-target")));
+    }
+
+    [TestMethod]
     public void StatusInspectionDoesNotReconcileActiveOperations()
     {
         var id = Guid.NewGuid().ToString("D");

@@ -8498,7 +8498,13 @@ Technical details: job {0}, requested generation {1}, processed generation {2}.<
   <data name="Interop_StatusInput" xml:space="preserve"><value>Enter the operation number shown in the game, or leave it blank to see the ten most recent operations.</value></data>
   <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>For example, 7b2137a0</value></data>
   <data name="Interop_EndpointOffline" xml:space="preserve"><value>The local integration service is unavailable. Saved operation records are still shown.</value></data>
-  <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind’s Minecraft integration service has started.</value></data>
+  <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind is ready to link with Minecraft.</value></data>
+  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>FolderRewind is waiting for the shared Minecraft link folder. Open Minecraft with MineBackup installed, then check the link again.</value></data>
+  <data name="Interop_MsixGuardRecoveryRequired" xml:space="preserve"><value>FolderRewind could not transfer a previous Minecraft operation lock. Keep the affected world closed and check the application log before continuing.</value></data>
+  <data name="Interop_MsixSetupFallback" xml:space="preserve"><value>This MSIX installation could not share the Minecraft link folder with the game. You can link using the FolderRewind Setup edition. Follow the migration guide to bring your projects with you.</value></data>
+  <data name="Interop_MsixGetSetup" xml:space="preserve"><value>Get Setup</value></data>
+  <data name="Interop_MsixMigrationGuide" xml:space="preserve"><value>Migration guide</value></data>
+  <data name="Interop_MsixMigrationGuideUrl" xml:space="preserve"><value>https://folderrewind.top/en/docs/guides/data-migration</value></data>
   <data name="Interop_NoReceipt" xml:space="preserve"><value>No matching record was found. Check the operation number and which software or configuration handled it.</value></data>
   <data name="Interop_TargetRecoveryBlocked" xml:space="preserve"><value>Keep the world closed. Check this restore in History and verify the original target before opening the world.</value></data>
   <data name="Interop_ResultUnknown" xml:space="preserve"><value>The outcome is still unconfirmed. Wait before submitting it again.</value></data>

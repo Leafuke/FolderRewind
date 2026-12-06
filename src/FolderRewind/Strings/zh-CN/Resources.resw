@@ -8498,7 +8498,13 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Interop_StatusInput" xml:space="preserve"><value>输入游戏中显示的操作号，或留空查看最近十项操作。</value></data>
   <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>例如 7b2137a0</value></data>
   <data name="Interop_EndpointOffline" xml:space="preserve"><value>FolderRewind 的 Minecraft 联动服务当前不可用。这里可查看已保存的操作记录。</value></data>
-  <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind 的 Minecraft 联动服务已启动。</value></data>
+  <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind 已准备好与 Minecraft 联动。</value></data>
+  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>FolderRewind 正在等待 Minecraft 联动共享目录。请启动装有 MineBackup 模组的 Minecraft，再检查联动状态。</value></data>
+  <data name="Interop_MsixGuardRecoveryRequired" xml:space="preserve"><value>FolderRewind 无法迁移上一次 Minecraft 操作的锁。请保持受影响的世界关闭，并查看应用日志。</value></data>
+  <data name="Interop_MsixSetupFallback" xml:space="preserve"><value>当前 MSIX 安装环境无法与游戏共享 Minecraft 联动目录。可使用 FolderRewind 的 Setup 安装版进行联动，并按迁移指南带上现有项目。</value></data>
+  <data name="Interop_MsixGetSetup" xml:space="preserve"><value>下载 Setup</value></data>
+  <data name="Interop_MsixMigrationGuide" xml:space="preserve"><value>数据迁移指南</value></data>
+  <data name="Interop_MsixMigrationGuideUrl" xml:space="preserve"><value>https://folderrewind.top/docs/guides/data-migration</value></data>
   <data name="Interop_NoReceipt" xml:space="preserve"><value>没有找到匹配的记录。请核对操作号和当时使用的软件或配置。</value></data>
   <data name="Interop_TargetRecoveryBlocked" xml:space="preserve"><value>请保持世界关闭。在历史记录中检查这次还原，确认原目标安全后再进入世界。</value></data>
   <data name="Interop_ResultUnknown" xml:space="preserve"><value>尚未确认这次操作的结果。请先不要重复提交。</value></data>

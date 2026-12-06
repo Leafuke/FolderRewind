@@ -19,11 +19,6 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
 {
     internal const string AppId = "frmc3";
     internal static MinecraftInteropService? Current { get; private set; }
-    internal static string Root =>
-#if MINECRAFT_COORDINATION_UI_ACCEPTANCE || TEXTREWIND_ACCEPTANCE
-        _fixtureRoot ??
-#endif
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FolderRewind","interop-v3");
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE || TEXTREWIND_ACCEPTANCE
     private static string? _fixtureRoot;
     internal static void ConfigureGameFixtureEndpoint(string directory) => _fixtureRoot = directory;
@@ -83,7 +78,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
     private Task _transport = Task.CompletedTask;
     private Task _recovery = Task.CompletedTask;
     private long _nextRecovery;
-    private string Descriptor => Path.Combine(Root, "endpoints", _instance + ".json");
+    private bool _registered;
 
     internal sealed record Binding(string Id, string Session, string Target, string Root, bool Container, string Environment, bool FolderCopy = false);
     private MinecraftInteropService()
@@ -111,6 +106,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
         var offlineReported = false;
         while (!_token.IsCancellationRequested)
         {
+            string? descriptorPath = null;
             var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Task OnLost(Exception error) { lost.TrySetResult(); return Task.CompletedTask; }
             await using var sender = new SignalSender(AppId, "unused",port:SendPort) { OnErrorAsync = OnLost };
@@ -129,6 +125,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
             };
             try
             {
+                PrepareSharedStorage();
                 await sender.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(5), _token).ConfigureAwait(false);
                 await responder.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(5), _token).ConfigureAwait(false);
                 var query = new JsonObject { ["v"] = 3, ["type"] = "hello", ["rid"] = Guid.NewGuid().ToString("D"),
@@ -139,12 +136,15 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
                 if (response.Required("instanceId") != _instance || response.Required("rid") != query.Required("rid")
                     || response["ok"]?.GetValue<bool>() != true) throw new IOException("Interop route verification failed.");
                 Volatile.Write(ref _sender,sender);
-                RetireExitedDescriptors();
+                var directory = EndpointsDirectory;
+                RetireExitedDescriptors(directory);
                 using var process = Process.GetCurrentProcess();
                 var descriptor = new JsonObject { ["format"] = 1, ["product"] = "folderrewind",
                     ["pid"] = process.Id, ["processStartUtc"] = process.StartTime.ToUniversalTime().ToString("O"),
                     ["domainId"] = DomainId, ["instanceId"] = _instance, ["label"] = "FolderRewind", ["protocolMajor"] = 3 };
-                AtomicFileService.Write(Descriptor, stream => stream.Write(MinecraftWire.Utf8.GetBytes(MinecraftWire.Encode(descriptor))));
+                descriptorPath = Path.Combine(directory, _instance + ".json");
+                AtomicFileService.Write(descriptorPath, stream => stream.Write(MinecraftWire.Utf8.GetBytes(MinecraftWire.Encode(descriptor))));
+                Volatile.Write(ref _registered, true);
                 if (offlineReported) LogService.LogInfo("Minecraft interop connection restored.", "KnotLink");
                 delay = 1;
                 offlineReported = false;
@@ -154,8 +154,15 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
             catch (Exception error) { if (!offlineReported) LogService.LogWarning("Minecraft interop unavailable: " + error.GetType().Name,"KnotLink"); }
             finally
             {
+                Volatile.Write(ref _registered, false);
                 Volatile.Write(ref _sender,null);
-                try { File.Delete(Descriptor); } catch (DirectoryNotFoundException) { }
+                if (descriptorPath is not null)
+                {
+                    try { File.Delete(descriptorPath); }
+                    catch (DirectoryNotFoundException) { }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    { LogService.LogWarning("Minecraft endpoint cleanup failed: " + error.GetType().Name, "KnotLink"); }
+                }
             }
             offlineReported = true;
             try { await Task.Delay(TimeSpan.FromSeconds(delay + Random.Shared.NextDouble()),_token).ConfigureAwait(false); }
@@ -164,9 +171,8 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
         }
     }
 
-    private void RetireExitedDescriptors()
+    private void RetireExitedDescriptors(string directory)
     {
-        var directory = Path.GetDirectoryName(Descriptor)!;
         if (!Directory.Exists(directory)) return;
         foreach (var file in Directory.EnumerateFiles(directory,"*.json"))
         {

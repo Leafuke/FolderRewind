@@ -17,7 +17,6 @@ namespace FolderRewind.Services.KnotLink;
 
 internal sealed partial class MinecraftInteropService
 {
-    internal static string GuardDirectory => Path.Combine(Root,"guards");
     internal string DomainId => _receipts.DomainId;
     private readonly SemaphoreSlim _jobs = new(16);
 

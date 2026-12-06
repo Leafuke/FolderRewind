@@ -8,7 +8,7 @@ using FolderRewind.Services;
 namespace FolderRewind.Interop;
 
 /// <summary>A durable reservation. Disposing process resources must not clear an uncertain restore.</summary>
-internal sealed class MinecraftTargetGuard
+internal sealed partial class MinecraftTargetGuard
 {
     internal sealed record Claim(string DomainId, Guid OperationId, string[] Roots);
     private static readonly object ProcessGate = new();
@@ -47,6 +47,11 @@ internal sealed class MinecraftTargetGuard
         using var directory = new DirectoryPathLease(full, protectFinal: false, allowNetwork: false);
         if (!OperatingSystem.IsWindows()) return Path.TrimEndingDirectorySeparator(directory.PhysicalPath);
         using var handle = WindowsRestoreFileSystem.Open(directory.PhysicalPath, 0x80, 7);
+        return Path.TrimEndingDirectorySeparator(ResolveWindowsPath(handle));
+    }
+
+    internal static string ResolveWindowsPath(SafeFileHandle handle)
+    {
         var buffer = new char[512];
         var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
         if (length >= buffer.Length)
@@ -59,7 +64,7 @@ internal sealed class MinecraftTargetGuard
         if (physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) physical = @"\\" + physical[8..];
         else if (physical.StartsWith(@"\\?\", StringComparison.Ordinal)) physical = physical[4..];
         if (!Path.IsPathFullyQualified(physical)) throw new InteropError("target_unverified");
-        return Path.TrimEndingDirectorySeparator(physical);
+        return physical;
     }
 
     [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
@@ -155,11 +160,7 @@ internal sealed class MinecraftTargetGuard
             bool matched = false;
             foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
             {
-                var other = MinecraftWire.Parse(File.ReadAllText(path, MinecraftWire.Utf8));
-                if (other["format"]?.GetValue<int>() != 1 || other["roots"] is not JsonArray { Count: > 0 } existing ||
-                    !string.Equals(other.Uuid("operationId"), Path.GetFileNameWithoutExtension(path), StringComparison.Ordinal) ||
-                    !Guid.TryParseExact(other.Required("domainId"), "D", out _) || (string?)other["access"] is not (null or "read" or "write"))
-                    throw new InteropError("target_unverified");
+                var other = ReadRecord(path, out var existing);
                 if (path.Equals(guard._path, StringComparison.OrdinalIgnoreCase))
                 {
                     if (!replay || !JsonNode.DeepEquals(record, other)) throw new InteropError("request_conflict");
@@ -167,16 +168,12 @@ internal sealed class MinecraftTargetGuard
                     continue;
                 }
                 var reading = (string?)other["access"] == "read";
-                if (existing.Any(item => item?.GetValue<string>() is not { } value || !Path.IsPathFullyQualified(value)))
-                    throw new InteropError("target_unverified");
                 if (reading && (string?)other["product"] == "folderrewind" && (string?)other["domainId"] == domain &&
                     TryRetireAbandonedRead(path)) continue;
                 if (reading && readOnly) continue;
                 foreach (var item in existing)
                 {
-                    var root = item?.GetValue<string>();
-                    if (root is null || !Path.IsPathFullyQualified(root)) throw new InteropError("target_unverified");
-                    var peerRoot = Canonical(root);
+                    var peerRoot = Canonical(item!.GetValue<string>());
                     if (roots.Any(p => Overlap(peerRoot, p))) throw new InteropError("world_in_use");
                 }
             }
@@ -191,6 +188,19 @@ internal sealed class MinecraftTargetGuard
             catch { guard.Detach(); throw; }
         });
         return guard;
+    }
+
+    private static JsonObject ReadRecord(string path, out JsonArray roots)
+    {
+        var record = MinecraftWire.Parse(File.ReadAllText(path, MinecraftWire.Utf8));
+        if (record["format"]?.GetValue<int>() != 1 || record["roots"] is not JsonArray { Count: > 0 } paths ||
+            !string.Equals(record.Uuid("operationId"), Path.GetFileNameWithoutExtension(path), StringComparison.Ordinal) ||
+            !Guid.TryParseExact(record.Required("domainId"), "D", out _) || (string?)record["access"] is not (null or "read" or "write") ||
+            paths.Any(item => item is not JsonValue value || !value.TryGetValue<string>(out var root) ||
+                root is null || !Path.IsPathFullyQualified(root)))
+            throw new InteropError("target_unverified");
+        roots = paths;
+        return record;
     }
 
     internal void Release()
@@ -224,12 +234,14 @@ internal sealed class MinecraftTargetGuard
         return true;
     }
 
-    private void Locked(Action action)
+    private void Locked(Action action) => Locked(_directory, action);
+
+    private static void Locked(string directory, Action action)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("FolderRewind target admission uses Windows file locks.");
         lock (ProcessGate)
         {
-            using var file = new FileStream(Path.Combine(_directory, "admission.lock"), FileMode.OpenOrCreate,
+            using var file = new FileStream(Path.Combine(directory, "admission.lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.ReadWrite);
             file.Lock(0, 1);
             try { action(); }
