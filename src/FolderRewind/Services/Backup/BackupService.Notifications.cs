@@ -57,7 +57,8 @@ public static partial class BackupService
             && CanOfferRunCancellation(config!, invocationOptions, intent)
             ? new UserBackupRun(operation.OperationId, config!, requestedFolders!.Count == 1 ? requestedFolders[0] : null) : null;
         using var localInterop = !internalCapture && config is not null && requestedFolders is not null
-            ? MinecraftInteropService.EnterLocal(requestedFolders.Count == 1 ? "backup" : "backupAll",config.Id,requestedFolders,copyId,copy) : null;
+            ? MinecraftInteropService.EnterLocal(requestedFolders.Count == 1 ? "backup" : "backupAll", config.Id, requestedFolders,
+                copyId, copy, diagnoseBackup: NativeHistoryApplicationService.IsInteropWorld(config)) : null;
         MinecraftTargetGuard? readGuard = null;
         try
         {

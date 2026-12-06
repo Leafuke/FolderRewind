@@ -7354,7 +7354,8 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="OperationDiagnostic_RestoreRejoinFailed" xml:space="preserve"><value>游戏未能自动重新进入世界。请先查看还原结果，再手动进入世界。</value></data>
   <data name="OperationDiagnostic_ConsistencyRawSource" xml:space="preserve"><value>世界活动锁被占用，未能协调游戏保存；备份可能包含不同保存时刻的数据。请查看日志中的锁文件和协调状态。</value></data>
   <data name="OperationDiagnostic_ConsistencyHandshakeUnavailable" xml:space="preserve"><value>备份时兼容模组未响应握手，无法确认游戏已保存。请检查模组和互联连接，或退出世界后重新备份。</value></data>
-  <data name="OperationDiagnostic_ConsistencySaveTimeout" xml:space="preserve"><value>等待游戏确认保存超时，备份一致性未得到确认。请退出世界后重新备份。</value></data>
+  <data name="OperationDiagnostic_ConsistencySaveTimeout" xml:space="preserve"><value>未能确认游戏已保存世界并冻结写入。请查看任务详情。</value></data>
+  <data name="OperationDiagnostic_FreezeUnconfirmed" xml:space="preserve"><value>未能确认读取存档期间游戏始终冻结写入。请查看任务详情。</value></data>
   <data name="OperationDiagnostic_ConsistencyCoordinationFailed" xml:space="preserve"><value>备份前的游戏保存协调失败，已尽力继续备份。请查看日志，退出世界后重新备份。</value></data>
   <data name="OperationDiagnostic_SnapshotFallback" xml:space="preserve"><value>稳定副本创建失败，已回退到读取原目录。请查看日志，确认文件权限和可用空间后重试。</value></data>
   <data name="OperationDiagnostic_SnapshotLinksSkipped" xml:space="preserve"><value>创建备份副本时跳过了目录内的文件系统链接。请在详情中检查跳过的路径。</value></data>

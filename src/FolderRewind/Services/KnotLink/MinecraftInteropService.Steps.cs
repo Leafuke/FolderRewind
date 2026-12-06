@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -7,6 +8,7 @@ using System.Threading.Tasks;
 using FolderRewind.Interop;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.History.Application;
+using FolderRewind.Models;
 
 namespace FolderRewind.Services.KnotLink;
 
@@ -53,6 +55,7 @@ internal sealed partial class MinecraftInteropService
             internal readonly string Kind = kind;
             internal readonly Guid? Releases = releases;
             internal readonly TaskCompletionSource<CorrelatedStepResult> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal readonly long StartedAt = Environment.TickCount64;
             internal long Deadline = Environment.TickCount64 + 5000;
             internal long LaunchUntil;
             internal bool Claimed;
@@ -122,26 +125,36 @@ internal sealed partial class MinecraftInteropService
             string stepKind, Guid? releasesStepId, CancellationToken cancellationToken)
         {
             if (GuidId != operationId || stepKind is not ("saveAndFreeze" or "thaw" or "saveAndExit" or "open"))
-                throw new InteropError("step_conflict");
+                throw Reject("step_conflict");
             if (stepKind == "saveAndExit" && BeforeCheckoutExit is { } recheck)
                 await recheck().ConfigureAwait(false);
-            var physical = MinecraftTargetGuard.Canonical(physicalRoot);
-            var peers = host._bindings.Values.Where(b => b.Target == ConfigId + "/" + folderId.ToString("D")
-                && SameRoot(MinecraftTargetGuard.Canonical(b.Root), physical)).ToArray();
+            Binding[] peers;
+            try
+            {
+                var physical = MinecraftTargetGuard.Canonical(physicalRoot);
+                peers = host._bindings.Values.Where(b => b.Target == ConfigId + "/" + folderId.ToString("D")
+                    && SameRoot(MinecraftTargetGuard.Canonical(b.Root), physical)).ToArray();
+            }
+            catch (Exception error) when (IsBackupStep(stepKind) && error is
+                (InteropError or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException))
+            {
+                LogBackupStepRejected(GuidId, folderId, stepKind, "target_unverified");
+                throw;
+            }
             // A submitting game has already proved this exact binding. A stale binding from
             // an earlier JVM must neither take its action nor prevent the new owner from saving.
             if (!folderCopy && actionBinding is not null && target == ConfigId + "/" + folderId.ToString("D"))
                 peers = peers.Where(b => b.Session == initiator && b.Id == actionBinding).ToArray();
-            if (peers.Length != 1) throw new InteropError(peers.Length == 0 ? "stale_binding" : "target_ambiguous");
+            if (peers.Length != 1) throw Reject(peers.Length == 0 ? "stale_binding" : "target_ambiguous");
             var peer = peers[0];
-            if (folderCopy && !peer.FolderCopy) throw new InteropError("unsupported_option");
+            if (folderCopy && !peer.FolderCopy) throw Reject("unsupported_option");
             Pending p;
             lock (_gate)
             {
                 if (_step is not null || (stepKind == "open" && (!_eligible || _exited != peer))
                     || (stepKind == "thaw" && (releasesStepId is null || !_acks.TryGetValue(releasesStepId.Value.ToString("D"),out var prior)
                         || prior.Session != peer.Session || prior.Outcome != "frozen")))
-                    throw new InteropError("step_conflict");
+                    throw Reject("step_conflict");
                 if (stepKind == "open")
                 {
                     var guard = NativeHistoryRestoreOrchestrator.Current?.Guard ?? throw new InteropError("target_unverified");
@@ -150,13 +163,20 @@ internal sealed partial class MinecraftInteropService
                 _observers.Add(peer.Session);
                 _step = p = new(peer,stepKind,releasesStepId);
                 Update(s => { s["phase"] = stepKind == "open" ? "postAction" : "waitingGame"; ProjectStep(s,peer.Session); });
+                LogBackupStep(p, "publish", "pending");
             }
+
+            string? interrupted = null;
             try
             {
                 while (true)
                 {
                     var remaining = Volatile.Read(ref p.Deadline) - Environment.TickCount64;
-                    if (remaining <= 0) throw new InteropError("step_expired");
+                    if (remaining <= 0)
+                    {
+                        interrupted = "expired";
+                        throw new InteropError("step_expired");
+                    }
                     try { return await p.Done.Task.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(1000,remaining)), cancellationToken).ConfigureAwait(false); }
                     catch (TimeoutException)
                     {
@@ -165,16 +185,40 @@ internal sealed partial class MinecraftInteropService
                     }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                interrupted = "cancelled";
+                throw;
+            }
             finally
             {
                 lock (_gate)
                 {
+                    if (interrupted is not null)
+                        LogBackupStep(p, p.Claimed ? "ack" : "claim", interrupted);
                     _step = null;
                     if (!p.Claimed && stepKind is "saveAndFreeze" or "saveAndExit")
                         host._bindings.TryRemove(new KeyValuePair<string, Binding>(peer.Session, peer));
                     Update(s => { s.Remove("step"); if (stepKind == "open" && !p.Done.Task.IsCompletedSuccessfully) s["followUp"] = "unconfirmed"; });
                 }
             }
+
+            InteropError Reject(string code)
+            {
+                LogBackupStepRejected(GuidId, folderId, stepKind, code);
+                return new InteropError(code);
+            }
+        }
+
+        private void LogBackupStep(Pending step, string stage, string outcome, bool? continuous = null)
+        {
+            if (!IsBackupStep(step.Kind)) return;
+            var message = $"event=minecraft.backup.step; operationId={Id}; stepId={step.Id}; stepKind={step.Kind}; "
+                + $"stage={stage}; outcome={outcome}; elapsedMs={Environment.TickCount64 - step.StartedAt}; binding={step.Peer.Id[..8]}";
+            if (step.Releases is Guid released) message += $"; releasesStepId={released:D}";
+            if (continuous is bool confirmed) message += confirmed ? "; continuous=true" : "; continuous=false";
+            var level = outcome is "expired" or "failed" or "abandoned" || continuous == false ? LogLevel.Warning : LogLevel.Info;
+            LogService.Log(message, level, "KnotLink");
         }
 
         internal JsonObject Respond(JsonObject body)
@@ -208,6 +252,7 @@ internal sealed partial class MinecraftInteropService
                         Volatile.Write(ref p.Deadline,Environment.TickCount64 + 30000);
                         if (p.Kind == "open") MayHaveOpened = true;
                         Update(s => { ProjectStep(s,session); });
+                        LogBackupStep(p, "claim", "accepted");
                     }
                     var remaining = (p.Kind == "open" ? p.LaunchUntil : p.Deadline) - Environment.TickCount64;
                     if (remaining <= 0) throw new InteropError("step_expired");
@@ -242,9 +287,19 @@ internal sealed partial class MinecraftInteropService
                 },body);
                 _acks.Add(key,(session,outcome,continuous,handoff));
                 p.Done.TrySetResult(new(Guid.Parse(key),outcome,continuous));
+                LogBackupStep(p, "ack", outcome, outcome == "thawed" ? continuous : null);
                 return snapshot;
             }
         }
+    }
+
+    private static bool IsBackupStep(string kind) => kind is "saveAndFreeze" or "thaw";
+
+    internal static void LogBackupStepRejected(Guid operationId, Guid sourceId, string kind, string reason)
+    {
+        if (IsBackupStep(kind))
+            LogService.LogWarning($"event=minecraft.backup.step-rejected; operationId={operationId:D}; sourceId={sourceId:D}; "
+                + $"stepKind={kind}; reason={reason}", "KnotLink");
     }
 
     private JsonObject RespondStep(JsonObject body)

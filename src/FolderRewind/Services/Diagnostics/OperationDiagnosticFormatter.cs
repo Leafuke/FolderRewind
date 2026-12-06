@@ -88,6 +88,7 @@ internal static class OperationDiagnosticFormatter
             "minerewind.consistency_raw_source" => "OperationDiagnostic_ConsistencyRawSource",
             "minerewind.consistency_handshake_unavailable" => "OperationDiagnostic_ConsistencyHandshakeUnavailable",
             "minerewind.consistency_save_timeout" => "OperationDiagnostic_ConsistencySaveTimeout",
+            "minerewind.freeze_unconfirmed" => "OperationDiagnostic_FreezeUnconfirmed",
             "minerewind.consistency_coordination_failed" => "OperationDiagnostic_ConsistencyCoordinationFailed",
             "minerewind.snapshot_fallback" => "OperationDiagnostic_SnapshotFallback",
             "minerewind.snapshot_links_skipped" => "OperationDiagnostic_SnapshotLinksSkipped",
