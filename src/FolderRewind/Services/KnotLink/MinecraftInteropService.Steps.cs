@@ -15,7 +15,7 @@ namespace FolderRewind.Services.KnotLink;
 internal sealed partial class MinecraftInteropService
 {
     internal sealed class Work(MinecraftInteropService host, string id, string kind, string target,
-        string? initiator, string? actionBinding = null, bool folderCopy = false) : ICorrelatedOperationSteps
+        string? initiator, string? actionBinding = null, bool folderCopy = false, bool allowUncoordinatedCopy = false) : ICorrelatedOperationSteps
     {
         internal TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal string Id => id;
@@ -33,6 +33,7 @@ internal sealed partial class MinecraftInteropService
         private readonly HashSet<Guid> _copyThawed = [];
         private readonly HashSet<Guid> _copyReleased = [];
         private readonly HashSet<Guid> _copyFreezeClaimed = [];
+        private readonly HashSet<Guid> _publishedSaves = [];
         internal bool CopyFrozen(Guid source) { lock (_gate) return _copyFrozen.ContainsKey(source); }
         internal string? CopyWorld(Guid source) { lock (_gate) return _copyFrozen.GetValueOrDefault(source); }
         internal bool CopyThawed(Guid source) { lock (_gate) return _copyThawed.Contains(source); }
@@ -124,6 +125,7 @@ internal sealed partial class MinecraftInteropService
         public async ValueTask<CorrelatedStepResult> RequestAsync(Guid operationId, Guid folderId, string physicalRoot,
             string stepKind, Guid? releasesStepId, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (GuidId != operationId || stepKind is not ("saveAndFreeze" or "thaw" or "saveAndExit" or "open"))
                 throw Reject("step_conflict");
             if (stepKind == "saveAndExit" && BeforeCheckoutExit is { } recheck)
@@ -145,6 +147,19 @@ internal sealed partial class MinecraftInteropService
             // an earlier JVM must neither take its action nor prevent the new owner from saving.
             if (!folderCopy && actionBinding is not null && target == ConfigId + "/" + folderId.ToString("D"))
                 peers = peers.Where(b => b.Session == initiator && b.Id == actionBinding).ToArray();
+            if (stepKind == "saveAndFreeze" && releasesStepId is null && (!folderCopy || allowUncoordinatedCopy) && peers.Length <= 1
+                && (peers.Length == 0 || !Volatile.Read(ref host._registered)))
+            {
+                lock (_gate)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (_step is null && !_publishedSaves.Contains(folderId))
+                    {
+                        LogBackupStepRejected(GuidId, folderId, stepKind, peers.Length == 0 ? "no_binding" : "interop_unavailable");
+                        return SaveUnavailable;
+                    }
+                }
+            }
             if (peers.Length != 1) throw Reject(peers.Length == 0 ? "stale_binding" : "target_ambiguous");
             var peer = peers[0];
             if (folderCopy && !peer.FolderCopy) throw Reject("unsupported_option");
@@ -162,6 +177,7 @@ internal sealed partial class MinecraftInteropService
                 }
                 _observers.Add(peer.Session);
                 _step = p = new(peer,stepKind,releasesStepId);
+                if (stepKind == "saveAndFreeze") _publishedSaves.Add(folderId);
                 Update(s => { s["phase"] = stepKind == "open" ? "postAction" : "waitingGame"; ProjectStep(s,peer.Session); });
                 LogBackupStep(p, "publish", "pending");
             }

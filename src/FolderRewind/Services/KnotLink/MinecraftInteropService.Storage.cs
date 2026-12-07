@@ -11,13 +11,16 @@ namespace FolderRewind.Services.KnotLink;
 internal sealed partial class MinecraftInteropService
 {
     private const string SharedStorageUnavailable = "Interop_MsixSharedStorageUnavailable";
+    private const string SharedGuardsUnavailable = "Interop_MsixSharedGuardsUnavailable";
     private const string LegacyGuardRecoveryRequired = "Interop_MsixGuardRecoveryRequired";
     internal const string SetupFallbackStatusKey = "Interop_MsixSetupFallback";
     private const uint NoPackageRedirection = 0x00010000;
     private static readonly Guid LocalAppData = new("f1b32785-6fba-4fcf-9d55-7b8e7f157091");
     private static readonly object StorageGate = new();
-    private static bool _sharedStorageReady;
-    private static string? _storageProblem;
+    private static bool _sharedGuardsReady;
+    private static bool _sharedEndpointsReady;
+    private static string? _guardStorageProblem;
+    private static string? _endpointStorageProblem;
 
     private static bool UsesMsixStorage =>
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE || TEXTREWIND_ACCEPTANCE
@@ -31,8 +34,7 @@ internal sealed partial class MinecraftInteropService
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE || TEXTREWIND_ACCEPTANCE
         _fixtureRoot ??
 #endif
-        (UsesMsixStorage && (SupportsScopedMsixSharing || Volatile.Read(ref _sharedStorageReady))
-            ? SharedMsixRoot : InteropRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
+        (UsesMsixStorage ? SharedMsixRoot : InteropRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
 
     private static string SharedMsixRoot => InteropRoot(GetUnredirectedLocalAppData());
     private static string EndpointsDirectory => Path.Combine(Root, "endpoints");
@@ -44,70 +46,112 @@ internal sealed partial class MinecraftInteropService
 
     internal static string RequireGuardDirectory()
     {
-        PrepareSharedStorage(allowLegacyGuards: true);
+        PrepareGuardStorage();
         return GuardDirectory;
     }
 
-    internal static string EndpointStatusKey => Volatile.Read(ref _storageProblem) switch
+    internal static bool IsEndpointRegistered => Current is { } service && Volatile.Read(ref service._registered);
+
+    internal static string EndpointStatusKey => (Volatile.Read(ref _guardStorageProblem) ?? Volatile.Read(ref _endpointStorageProblem)) switch
     {
-        SharedStorageUnavailable when !SupportsScopedMsixSharing => SetupFallbackStatusKey,
+        SharedStorageUnavailable or SharedGuardsUnavailable when !SupportsScopedMsixSharing => SetupFallbackStatusKey,
         { } problem => problem,
-        _ => Current is { } service && Volatile.Read(ref service._registered)
-            ? "Interop_EndpointReady" : "Interop_EndpointOffline"
+        _ => IsEndpointRegistered ? "Interop_EndpointReady" : "Interop_EndpointOffline"
     };
 
     private static string InteropRoot(string localAppData) => Path.Combine(localAppData, "FolderRewind", "interop-v3");
 
-    private static void PrepareSharedStorage(bool allowLegacyGuards = false)
+    private static void PrepareSharedStorage()
     {
-        if (!UsesMsixStorage || Volatile.Read(ref _sharedStorageReady)) return;
+        PrepareGuardStorage();
+        if (!UsesMsixStorage || Volatile.Read(ref _sharedEndpointsReady)) return;
         lock (StorageGate)
         {
-            if (_sharedStorageReady) return;
-            var problem = SharedStorageUnavailable;
+            if (_sharedEndpointsReady) return;
             try
             {
-                var root = SharedMsixRoot;
-                var physicalRoot = InteropRoot(MinecraftTargetGuard.Canonical(GetUnredirectedLocalAppData()));
-                var legacyRoot = LegacyMsixRoot;
-                VerifySharedDirectory(root, physicalRoot, legacyRoot, "endpoints");
-                VerifySharedDirectory(root, physicalRoot, legacyRoot, "guards");
-                problem = LegacyGuardRecoveryRequired;
-                MinecraftTargetGuard.MigratePrivateGuards(Path.Combine(legacyRoot, "guards"), Path.Combine(root, "guards"));
-                Volatile.Write(ref _storageProblem, null);
-                Volatile.Write(ref _sharedStorageReady, true);
+                VerifySharedDirectory("endpoints");
+                Volatile.Write(ref _endpointStorageProblem, null);
+                Volatile.Write(ref _sharedEndpointsReady, true);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or
-                InteropError or InvalidOperationException or ArgumentException)
+            catch (Exception ex) when (IsStorageError(ex))
             {
-                if (Volatile.Read(ref _storageProblem) != problem)
-                {
-                    var reason = ex is InteropError ? ex.Message : ex.GetType().Name;
-                    LogService.LogWarning($"Minecraft interop storage: {problem} ({reason}).", "KnotLink");
-                }
-                Volatile.Write(ref _storageProblem, problem);
-                // Preserve desktop operations using their old local guards on systems
-                // without scoped sharing. Publication always requires both shared folders.
-                if (allowLegacyGuards && !SupportsScopedMsixSharing && problem == SharedStorageUnavailable) return;
-                throw new IOException(I18n.GetString(problem), ex);
+                ReportStorageProblem(ref _endpointStorageProblem, SharedStorageUnavailable, ex);
+                throw new IOException(I18n.GetString(SharedStorageUnavailable), ex);
             }
         }
     }
 
-    private static void VerifySharedDirectory(string root, string physicalRoot, string legacyRoot, string child)
+    private static void PrepareGuardStorage()
     {
-        var name = $".folderrewind-{Guid.NewGuid():N}.tmp";
-        var path = Path.Combine(root, child, name);
-        AtomicFileService.Write(path, stream => stream.WriteByte(0));
-        try
+        if (!UsesMsixStorage || Volatile.Read(ref _sharedGuardsReady)) return;
+        lock (StorageGate)
         {
-            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var actual = MinecraftTargetGuard.ResolveWindowsPath(file.SafeFileHandle);
-            if (!string.Equals(actual, Path.Combine(physicalRoot, child, name), StringComparison.OrdinalIgnoreCase) ||
-                WindowsRestoreFileSystem.TryIdentity(Path.Combine(legacyRoot, child, name)) is not null)
-                throw new InteropError("storage_redirected");
+            if (_sharedGuardsReady) return;
+            var problem = SharedGuardsUnavailable;
+            try
+            {
+                VerifySharedDirectory("guards");
+                problem = LegacyGuardRecoveryRequired;
+                MinecraftTargetGuard.MigratePrivateGuards(Path.Combine(LegacyMsixRoot, "guards"), Path.Combine(SharedMsixRoot, "guards"));
+                Volatile.Write(ref _guardStorageProblem, null);
+                Volatile.Write(ref _sharedGuardsReady, true);
+            }
+            catch (Exception ex) when (IsStorageError(ex))
+            {
+                ReportStorageProblem(ref _guardStorageProblem, problem, ex);
+                var messageKey = problem == SharedGuardsUnavailable && !SupportsScopedMsixSharing ? SetupFallbackStatusKey : problem;
+                throw new IOException(I18n.GetString(messageKey), ex);
+            }
         }
-        finally { File.Delete(path); }
+    }
+
+    private static bool IsStorageError(Exception error) => error is IOException or UnauthorizedAccessException or ExternalException
+        or InteropError or InvalidOperationException or ArgumentException;
+
+    private static void ReportStorageProblem(ref string? current, string problem, Exception error)
+    {
+        if (Volatile.Read(ref current) != problem)
+        {
+            var reason = error is InteropError ? error.Message : error.GetType().Name;
+            LogService.LogWarning($"Minecraft interop storage: {problem} ({reason}).", "KnotLink");
+        }
+        Volatile.Write(ref current, problem);
+    }
+
+    private static void VerifySharedDirectory(string child)
+    {
+        var localAppData = GetUnredirectedLocalAppData();
+        var root = InteropRoot(localAppData);
+        var physicalRoot = InteropRoot(MinecraftTargetGuard.Canonical(localAppData));
+        var directory = Path.Combine(root, child);
+        var expectedDirectory = Path.Combine(physicalRoot, child);
+        if (SupportsScopedMsixSharing)
+        {
+            Directory.CreateDirectory(root);
+            VerifyDirectoryLocation(root, physicalRoot);
+            Directory.CreateDirectory(directory);
+        }
+
+        // Older packaged apps can create private shadows of missing directories. A failed
+        // probe must leave those directories absent so ordinary file projects can continue.
+        VerifyDirectoryLocation(directory, expectedDirectory);
+        var name = $".folderrewind-{Guid.NewGuid():N}.tmp";
+        using var file = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.ReadWrite,
+            FileShare.Read | FileShare.Delete, bufferSize: 1, FileOptions.DeleteOnClose);
+        var actual = MinecraftTargetGuard.ResolveWindowsPath(file.SafeFileHandle);
+        if (!string.Equals(actual, Path.Combine(expectedDirectory, name), StringComparison.OrdinalIgnoreCase) ||
+            WindowsRestoreFileSystem.TryIdentity(Path.Combine(LegacyMsixRoot, child, name)) is not null)
+            throw new InteropError("storage_redirected");
+    }
+
+    private static void VerifyDirectoryLocation(string path, string expected)
+    {
+        using var directory = WindowsRestoreFileSystem.Open(path, 0x80, 7);
+        WindowsRestoreFileSystem.RequireOrdinary(directory);
+        if (!WindowsRestoreFileSystem.Identity(directory).Directory ||
+            !string.Equals(MinecraftTargetGuard.ResolveWindowsPath(directory), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InteropError("storage_redirected");
     }
 
     private static string GetUnredirectedLocalAppData()

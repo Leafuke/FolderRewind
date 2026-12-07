@@ -54,10 +54,12 @@ flowchart LR
 
 1. 固定发现目录为 Windows `%LOCALAPPDATA%/FolderRewind/interop-v3/endpoints`，macOS `~/Library/Application Support/FolderRewind/interop-v3/endpoints`，Linux 使用 OS 账户数据库所给主目录下 `.local/state/folderrewind/interop-v3/endpoints`。共同目录按账户或 OS known folder 解析，GUI、启动器及 serve 的 HOME/XDG 环境差异不得改变发现和门禁位置。相同机器/用户下的 Java、C++、C# 使用相同约定。
 2. 启用联动的后端先注册应答端，并通过其路由作有界的只读自检，核实回来的正是自己的 instanceId，再原子替换 `<instanceId>.json`。对象必含 `format:1, product, domainId, instanceId, label, protocolMajor:3`。`label` 为可展示的软件配置名，默认产品名。固定 loopback 中继、SDK appId `frmc3`、openSocketId `q.<instanceId>`、signalId `s.<instanceId>.<sessionId>`；地址不取自任意发现文件。SDK 每个应答连接只注册一个键，一个订阅连接也只能订一个键；并存时使用独立连接，不能换键挤掉旧连接。信号端的 send 成功仅为发送尝试。正常退出删除自身记录。仅在能证实该启动身份已经退出时才将其记录视为陈旧；可在详情中核对并清理。单次 HELLO 超时或畸形帧属于暂不可验证，不能据此认定只有另一个候选。已有偏好保持，首次发现可重新检测或让用户显式选一个已核验的候选。
-3. 世界启动、用户诊断、后端文件变化、订阅重连时重新发现；无任务时不轮询任务。HELLO 核实描述文件与实际 endpoint、主版本、插件状态和能力。只读 `match` 对候选提交本机世界目录及环境；后端处理符号链接、大小写、容器子世界及扫描完整性，仅在已配置范围内确定物理身份。路径只用于本地匹配，不进入信号、偏好或常规日志。
+3. 世界启动、用户诊断、后端文件变化、订阅重连时重新发现；无任务时不轮询任务。HELLO 核实描述文件与实际 endpoint、主版本、插件状态和能力。只读 `match` 对候选提交本机世界目录及环境。FolderRewind 逐项核验配置范围与当前世界的物理身份，保留有效直接来源和容器来源。路径只用于本地匹配，不进入信号、偏好或常规日志。
 4. 唯一确切匹配可自动选；多个候选默认在本次世界会话首次手动备份时选择，亦可按世界固定项目。旧偏好仅作为上次使用。模组在世界外保存策略及 `product/domainId/targetRef`；离线、插件未加载、版本不匹配均给出该产品的提示，不能改投。同名候选显示配置名及能在对应软件中对照的域短号。用户选定后先订阅，再 `bind`。两者走不同连接，不能靠调用顺序证明中继已处理订阅；bind 成功及订阅重连后立即 sync 一次。绑定须重新验证 `match` 的结论；匹配过期重新选择。游戏请求恢复若将覆盖兄弟世界，应拒绝，交由用户在软件中明确选择整个来源。
    改选时先解除旧绑定并等待确认，再建立新绑定。专服重启先按原事务的域、目标和交接凭据核对实际占用的非容器世界；旧插件只能用已有的唯一占用核验。交接确认不代替新会话的备份项目选择。
 5. 软件主动任务从所选世界已有绑定取得游戏 session，发出定向提示；游戏可用 `sync` 找回待处理步骤。没有有效绑定时，不发无目标的“保存所有游戏”广播，按原有离线、Prefer、Require 或热还原规则处理。用户主动退出撤销旧动作；还原所需的标题画面/Sidecar 交接保留对原操作的观察。这种受控离开不注册成另一个世界。
+
+FolderRewind 的 Windows MSIX 对 `LocalAppData\FolderRewind\interop-v3` 声明目录级虚拟化排除。包的 `MaxVersionTested` 使用 `10.0.26100.0`。同样的声明在 `10.0.19041.0` 的包兼容配置下可能继续把首装写入重定向到私有目录。主程序分别验证实际 `guards` 与 `endpoints`，并迁移可验证的旧包私有保护记录。只要共享 `guards` 可用，登记失败仍允许按适用的备份一致性规则读取存档。
 
 ## 3. 线协议
 
@@ -83,7 +85,7 @@ flowchart LR
 | type | 请求 | 成功响应 |
 |---|---|---|
 | `hello` | `{}` | `{product,domainId,appVersion,protocolMajor:3,pluginState,pluginVersion?,minecraftInterop,capabilities[],admissionRef,admissionTtlMs}`。pluginState 为 `active/missing/disabled/unavailable/notApplicable`。minecraftInterop 为 `ready/unavailable/upgradePlugin`，按真实联动适配能力填写。Plugin API 可以激活的旧插件也可能要升级。错误主版本只许读兼容提示。 |
-| `match` | `{sessionId,worldRoot,environment}`，environment 为 `integrated/dedicated` | `{targets:[{targetRef,label,scope}]}`，scope 为 `world/container`。FolderRewind 的 label 含项目和来源名，另可提供 projectLabel。旧版标签可用只读 catalog 核实。MineBackup 检出归档目录冲突时返回 `storage_conflict`。不完整观察返回 `target_unverified`。无匹配可返回空数组。 |
+| `match` | `{sessionId,worldRoot,environment}`，environment 为 `integrated/dedicated` | `{targets:[{targetRef,label,scope}]}`，scope 为 `world/container`。FolderRewind 的 label 含项目和来源名，另可提供 projectLabel。旧版标签可用只读 catalog 核实。FolderRewind 按已知世界根验证直接来源和父来源，跳过与该世界无关或无法访问的来源。世界根无法验证时返回 `target_unverified`。无匹配可返回空数组。MineBackup 检出归档目录冲突时返回 `storage_conflict`。 |
 | `bind` / `leave` | bind 为 `{sessionId,targetRef,worldRoot,environment,folderCopy?}`。仅当 hello 的 capabilities 含 `folderCopy` 且客户端支持副本回执时传 `folderCopy:true`；leave 为 `{sessionId,bindingId}` | bind 返回 `{bindingId,targetRef,admissionRef,admissionTtlMs}`，同一实例/会话/目标重复绑定返回已有值；leave 返回 `{}`，重复无害，已受理任务仍归后端。 |
 | `catalog` | `{view,configRef?,targetRef?,backupRef?,cursor?,limit?}` | 目录/单项格式见下。读列表不占写操作槽。 |
 | `submit` | `{operationId,admissionRef,sessionId,bindingId?,kind,targetRef,options}` | `Snapshot`。kind 为 `backup/restore/setImportance/backupAll`。前三者作用于精确目标；backupAll 的 targetRef 为用户显式选出的配置引用。 |
@@ -167,6 +169,8 @@ unresolved 可携带已知的 disk。消费者的“暂时失联/结束前台等
 **活读与解冻。** 二代继续采用从发出保存请求前开始的 150 秒活读窗口和已有 Prefer/Require 规则。v3 游戏端冻结自实际冻结起设 180 秒单调钟硬上限，仅短暂断连不提前解冻；硬上限、世界停止等本地强制清理须记为冻结连续性已失，不能用历史 frozen 回执覆盖；软件端不得按晚到的 ACK 或心跳续租。协调在读取中失效时停止宣称一致性；能降级的普通备份须带持久警告，Require/保护备份不接受不满足证据的输出。凡把游戏冻结作为一致性依据，最后一次活读结束时通过同一冻结步骤的 thaw/continuous 回执或等价的本地可信封存证据确认读取期间保护有效，之后才接纳该输入。证据不够时 Prefer 带持久告警，Require/保护拒绝该输出；已取得有效封存证据后再断线不推翻提交。保护备份可能在压缩进程结束后重新比对源，提前解冻必须以该模式最后一次真正读取世界为准。已封存后慢压缩、校验离线副本、写 History 和云后处理可以继续。Mod 消失与输入仍在活读的交界，继续采用各引擎现有的保守观测，不凭在线心跳声称世界保持不变。
 
 **重开准入。** 预检失败且证实世界未改，或完整回滚且已验证原世界可用，可为原受控交接给出 eligible；数据提交并完成必要恢复也可给出。仅有 `failed/cancelled`、锁状态未知、待恢复或提交后仍需恢复，一律 blocked。外层 Host 的严格停机交接持有原租约时不得发出会与租约冲突的 open。普通热还原、严格停机作业和外部面板需要各自真实的释放证据。
+
+**联动不可用时的桌面备份。** 主程序独立验证世界读保护。在普通桌面备份中，若游戏保存步骤可以确定尚未发布，主程序可通过进程内 `ICorrelatedOperationSteps` 返回空 stepId 和 `unavailable`。普通版本历史允许带提示读取磁盘。允许降级的文件夹副本也可在原目标发布，先封存并复核运行世界的文件内容、身份及目录清单，记录独立的未协调基线。磁盘读取可能包含不同保存时刻的数据。已发布的冻结、未知释放、明确要求一致性的备份和远程副本继续核实各自要求的证据。该进程内结果无需新增 KnotLink 帧字段。
 
 open 的 claim 同时取得后端对该目标的写入排斥，使从获准到实际打开之间不会插入另一笔受管写入；跨重启保留“许可可能已经消费”的收据。受理另一笔覆盖同一目标的写操作时，必须先走相同世界的占用/恢复门禁。双产品各管各的配置域时，绑定只能选出本次联动所有者，不能充当跨产品文件锁。对同一物理目标的协作写入，采用可由两个后端共同遵守的本机目标排斥，或已有可验证的等价存储保护；不能排除竞争的路径停在 blocked，不能声称已允许自动重开。只在联动所涉及的目标/交接区实施，不建立全局事务协调器。脚本启动、CLAIM 超时和旧所有者消失均不足以证明世界已打开或一定不会再打开；未完成的交接需用世界占用、新进程绑定或明确的放弃证据对账。临时动作令牌超时只撤销尚未执行的许可，不得单凭它解除待恢复的磁盘状态。
 

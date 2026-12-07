@@ -5470,7 +5470,7 @@ A cloud copy will be available when the task completes.</value></data>
   <data name="MinecraftGameBackup_Configure" xml:space="preserve"><value>Set up KnotLink</value></data>
   <data name="MinecraftGameBackup_Later" xml:space="preserve"><value>Maybe later</value></data>
   <data name="MinecraftGameBackup_DownloadMod" xml:space="preserve"><value>Download the MineBackup mod</value></data>
-  <data name="MinecraftGameBackup_Connected" xml:space="preserve"><value>KnotLink is connected. Enter the world to check in-game integration.</value></data>
+  <data name="MinecraftGameBackup_Connected" xml:space="preserve"><value>The Minecraft integration service is ready. Enter the world to check its binding.</value></data>
   <data name="MinecraftGameBackup_PluginRequired" xml:space="preserve"><value>Enable MineRewind from the Minecraft starter preset in Settings, then try again.</value></data>
   <data name="MinecraftGameBackup_PresetBusy" xml:space="preserve"><value>Minecraft integration setup is running. Wait for it to finish and try again.</value></data>
   <data name="MinecraftCheck_Open.Text" xml:space="preserve"><value>Check Minecraft integration</value></data>
@@ -5495,6 +5495,9 @@ A cloud copy will be available when the task completes.</value></data>
   <data name="MinecraftCheck_HostNotInitialized" xml:space="preserve"><value>The host connection is not initialized. Check its switch, address, and service.</value></data>
   <data name="MinecraftCheck_SourceAssociation" xml:space="preserve"><value>Check the current project’s source identity and directory. No other world is associated automatically.</value></data>
   <data name="MinecraftCheck_GameUnknown" xml:space="preserve"><value>This check can’t read the mod’s status for this world. Check the mod in-game.</value></data>
+  <data name="MinecraftCheck_GameBound" xml:space="preserve"><value>One world is linked to this source.</value></data>
+  <data name="MinecraftCheck_GameAmbiguous" xml:space="preserve"><value>Multiple worlds are linked to this source. Check the selected project in-game.</value></data>
+  <data name="MinecraftCheck_PluginInteropUnavailable" xml:space="preserve"><value>The active MineRewind plugin lacks the current integration capability. Check the plugin version.</value></data>
   <data name="MinecraftCheck_HotRestoreUnknown" xml:space="preserve"><value>Before an in-game restore, the plugin checks whether the selected world allows that operation.</value></data>
   <data name="MinecraftCheck_ScheduleUnknown" xml:space="preserve"><value>The game-side schedule cannot be queried. Check for duplicate schedules before enabling desktop automation.</value></data>
   <data name="CheckState_NotApplicable" xml:space="preserve"><value>Not applicable</value></data>
@@ -7352,7 +7355,7 @@ Existing backups and branches will be kept. The next backup will read all files 
   <data name="OperationDiagnostic_RestoreMultipleWorlds" xml:space="preserve"><value>Several affected worlds are in use, so restore cannot be coordinated safely. Exit those worlds and try again.</value></data>
   <data name="OperationDiagnostic_RestoreCoordinationFailed" xml:space="preserve"><value>World restore coordination failed. Review the original error in the logs and check the game state and integration connection.</value></data>
   <data name="OperationDiagnostic_RestoreRejoinFailed" xml:space="preserve"><value>The game could not rejoin the world automatically. Check the restore result before joining manually.</value></data>
-  <data name="OperationDiagnostic_ConsistencyRawSource" xml:space="preserve"><value>The world activity lock is in use and a game save could not be coordinated. The backup may span multiple saves. See the log for the lock path and coordination status.</value></data>
+  <data name="OperationDiagnostic_ConsistencyRawSource" xml:space="preserve"><value>The game could not save on request. The save files on disk may omit your latest progress.</value></data>
   <data name="OperationDiagnostic_ConsistencyHandshakeUnavailable" xml:space="preserve"><value>A compatible mod did not answer the backup handshake, so a game save could not be confirmed. Check integration or exit the world and back up again.</value></data>
   <data name="OperationDiagnostic_ConsistencySaveTimeout" xml:space="preserve"><value>Could not confirm that the game saved the world and froze writes. Check the task details.</value></data>
   <data name="OperationDiagnostic_FreezeUnconfirmed" xml:space="preserve"><value>Could not confirm that the game stayed frozen while the backup read the world. Check the task details.</value></data>
@@ -8499,7 +8502,8 @@ Technical details: job {0}, requested generation {1}, processed generation {2}.<
   <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>For example, 7b2137a0</value></data>
   <data name="Interop_EndpointOffline" xml:space="preserve"><value>The local integration service is unavailable. Saved operation records are still shown.</value></data>
   <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind is ready to link with Minecraft.</value></data>
-  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>FolderRewind is waiting for the shared Minecraft link folder. Open Minecraft with MineBackup installed, then check the link again.</value></data>
+  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>The Minecraft link registration folder is unavailable. Check the integration log or use the Setup edition.</value></data>
+  <data name="Interop_MsixSharedGuardsUnavailable" xml:space="preserve"><value>The Minecraft world protection folder is unavailable. Check the integration log or use the Setup edition.</value></data>
   <data name="Interop_MsixGuardRecoveryRequired" xml:space="preserve"><value>FolderRewind could not transfer a previous Minecraft operation lock. Keep the affected world closed and check the application log before continuing.</value></data>
   <data name="Interop_MsixSetupFallback" xml:space="preserve"><value>This MSIX installation could not share the Minecraft link folder with the game. You can link using the FolderRewind Setup edition. Follow the migration guide to bring your projects with you.</value></data>
   <data name="Interop_MsixGetSetup" xml:space="preserve"><value>Get Setup</value></data>

@@ -148,6 +148,81 @@ public sealed class FolderCopySessionTests
     }
 
     [TestMethod]
+    public async Task DiskOnlyCopyUpdatesTheSameSlotAndDoesNotSeedTheNextProtectedBaseline()
+    {
+        Directory.CreateDirectory(Source("world"));
+        File.WriteAllText(Source("world/level.dat"), "metadata");
+        var file = Source("world/region");
+        File.WriteAllText(file, "one");
+        var stamp = File.GetLastWriteTimeUtc(file);
+        Assert.IsTrue((await Run()).Complete);
+        File.WriteAllText(file, "two");
+        File.SetLastWriteTimeUtc(file, stamp);
+        using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        using (var session = FolderCopySession.Open(_request))
+        {
+            await session.SealAsync(default, coordinatedLiveRead: false, uncoordinatedWorld: "world");
+            Assert.IsTrue((await session.InstallAsync()).Complete);
+        }
+        Assert.AreEqual("two", File.ReadAllText(Target("world/region")));
+
+        File.WriteAllText(file, "six");
+        File.SetLastWriteTimeUtc(file, stamp);
+        Assert.IsTrue((await Run()).Complete);
+        Assert.AreEqual("six", File.ReadAllText(Target("world/region")));
+    }
+
+    [TestMethod]
+    public async Task DiskOnlyCopyDoesNotReuseAFormerLiveWorldsStagingAfterTheActiveWorldChanges()
+    {
+        foreach (var world in new[] { "world-a", "world-b" })
+        {
+            Directory.CreateDirectory(Source(world));
+            File.WriteAllText(Source($"{world}/level.dat"), "metadata");
+            File.WriteAllText(Source($"{world}/region"), "one");
+        }
+        var first = Source("world-a/region");
+        var stamp = File.GetLastWriteTimeUtc(first);
+        Assert.IsTrue((await Run()).Complete);
+        File.WriteAllText(first, "two");
+        File.SetLastWriteTimeUtc(first, stamp);
+        using (File.Open(Target("world-a/region"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (var pending = FolderCopySession.Open(_request))
+        {
+            await pending.SealAsync(default, false, "world-a");
+            Assert.IsFalse((await pending.InstallAsync()).Complete);
+        }
+
+        File.WriteAllText(first, "six");
+        File.SetLastWriteTimeUtc(first, stamp);
+        using (var next = FolderCopySession.Open(_request))
+        {
+            await next.SealAsync(default, false, "world-b");
+            Assert.IsTrue((await next.InstallAsync()).Complete);
+        }
+        Assert.AreEqual("six", File.ReadAllText(Target("world-a/region")));
+    }
+
+    [TestMethod]
+    public async Task DiskOnlyCopyRejectsNamespaceChangesBeforeReplacingTheCopy()
+    {
+        Directory.CreateDirectory(Source("world"));
+        File.WriteAllText(Source("world/level.dat"), "metadata");
+        File.WriteAllText(Source("world/region"), "old");
+        File.WriteAllText(Source("sibling"), "sibling");
+        Assert.IsTrue((await Run()).Complete);
+        File.WriteAllText(Source("world/region"), "new");
+        using var session = FolderCopySession.Open(_request with { ForceRead = path =>
+        {
+            if (path == "sibling") File.WriteAllText(Source("world/new-region"), "new file");
+            return true;
+        }});
+        await Assert.ThrowsExactlyAsync<FolderCopyException>(() => session.SealAsync(default, false, "world"));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => session.InstallAsync());
+        Assert.AreEqual("old", File.ReadAllText(Target("world/region")));
+    }
+
+    [TestMethod]
     public async Task PluginRiskViewReadsChangedAfterEnumerationBytesFromTheLocalSealedFile()
     {
         File.WriteAllText(Source("a"), "first");

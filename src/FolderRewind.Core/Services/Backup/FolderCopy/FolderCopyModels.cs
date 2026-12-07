@@ -57,7 +57,8 @@ public sealed class FolderCopyResult
 }
 
 internal sealed record CopyEntry(string Path, bool Directory, long Size, long SourceTicks, string Hash, long TargetTicks, string Identity);
-internal sealed record CopyCandidate(string Path, bool Directory, long Size, long Ticks, string? Hash, string? SealedFile, bool ReadFailed = false);
+internal sealed record CopyCandidate(string Path, bool Directory, long Size, long Ticks, string? Hash, string? SealedFile,
+    bool ReadFailed = false, string? SourceIdentity = null);
 internal sealed record CopyIntent(string Path, string Token, string? OldHash, string? OldIdentity, string NewIdentity,
     long Size, long SourceTicks, string NewHash, string Boundary);
 internal sealed record ConfirmedCopyFile(string Path, string Name, string Identity, long Size, long Ticks, string Hash, string Boundary);

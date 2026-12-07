@@ -1,4 +1,5 @@
 using FolderRewind.Models;
+using FolderRewind.Services.KnotLink;
 using FolderRewind.Services.Plugins.V3;
 using System;
 using System.Collections.Generic;
@@ -25,7 +26,8 @@ namespace FolderRewind.Services
             config?.Kind is { OwnerId: PluginV3OfflineUpgradeService.MineRewindId, KindId: "minecraft-saves" };
 
         internal static bool IsKnotLinkConnected =>
-            ConfigService.CurrentConfig.GlobalSettings.EnableKnotLink && KnotLinkService.IsInitialized;
+            ConfigService.CurrentConfig.GlobalSettings.EnableKnotLink && MinecraftInteropService.IsEndpointRegistered
+            && MinecraftInteropService.IsGamePluginReady();
 
         public static async Task PrepareBasicPluginAsync(CancellationToken ct = default)
         {
@@ -40,12 +42,14 @@ namespace FolderRewind.Services
             if (!await PresetGate.WaitAsync(0, ct)) return PresetBusy();
             try
             {
-                if (IsKnotLinkConnected) return Connected();
                 if (!PluginV3RuntimeService.IsActive(new(PluginV3OfflineUpgradeService.MineRewindId)))
                     return new() { Message = I18n.GetString("MinecraftGameBackup_PluginRequired") };
+                if (!MinecraftInteropService.IsGamePluginReady())
+                    return new() { Message = I18n.GetString("MinecraftCheck_PluginInteropUnavailable") };
+                if (KnotLinkService.IsInitialized) return await ReadEndpointStatusAsync(ct);
 
                 var result = await ExecutePresetAsync(progress, ct, GameBackupActions);
-                if (result.Success && IsKnotLinkConnected) return Connected();
+                if (result.Success) return await ReadEndpointStatusAsync(ct);
 
                 var incomplete = result.Steps.FirstOrDefault(step =>
                     step.Outcome is PluginPresetStepOutcome.Blocked or PluginPresetStepOutcome.Failed);
@@ -111,6 +115,14 @@ namespace FolderRewind.Services
 
         private static MinecraftOnboardingResult Connected() =>
             new() { Success = true, Message = I18n.GetString("MinecraftGameBackup_Connected") };
+
+        private static async Task<MinecraftOnboardingResult> ReadEndpointStatusAsync(CancellationToken token)
+        {
+            var deadline = Environment.TickCount64 + 6000;
+            while (MinecraftInteropService.EndpointStatusKey == "Interop_EndpointOffline" && Environment.TickCount64 < deadline)
+                await Task.Delay(150, token);
+            return IsKnotLinkConnected ? Connected() : new() { Message = I18n.GetString(MinecraftInteropService.EndpointStatusKey) };
+        }
 
         private sealed class InteractiveExternalInstallerConsent : IPluginPresetConsentBroker
         {

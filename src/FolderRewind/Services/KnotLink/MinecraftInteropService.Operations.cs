@@ -326,7 +326,7 @@ internal sealed partial class MinecraftInteropService
     }
 
     internal static LocalOperation? EnterLocal(string kind, string configId, IReadOnlyList<ManagedFolder> folders,
-        string? operationId = null, bool copy = false, bool diagnoseBackup = false)
+        string? operationId = null, bool copy = false, bool diagnoseBackup = false, bool allowUncoordinatedCopy = false)
     {
         if (folders.Count == 0) return null;
         var host = Current;
@@ -349,7 +349,8 @@ internal sealed partial class MinecraftInteropService
         }
         var id = operationId ?? Guid.NewGuid().ToString("D");
         var target = folders.Count == 1 ? targets.Single() : configId;
-        var work = new Work(host,id,kind,target,copy ? null : peers[0].Session, folderCopy: copy);
+        var work = new Work(host,id,kind,target,copy ? null : peers[0].Session, folderCopy: copy,
+            allowUncoordinatedCopy: allowUncoordinatedCopy);
         host._receipts.Reserve(id,new JsonObject { ["origin"] = "host", ["targetRef"] = target },() => Initial(id,kind,target));
         host._work[id] = work;
         Active.Value = work;

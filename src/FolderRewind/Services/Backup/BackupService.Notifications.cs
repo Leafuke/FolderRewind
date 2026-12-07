@@ -56,14 +56,15 @@ public static partial class BackupService
         var userRun = activity is not null && existingOperation is null && preservation is null && handoff is null
             && CanOfferRunCancellation(config!, invocationOptions, intent)
             ? new UserBackupRun(operation.OperationId, config!, requestedFolders!.Count == 1 ? requestedFolders[0] : null) : null;
+        invocationOptions ??= BackupInvocationOptions.Default;
         using var localInterop = !internalCapture && config is not null && requestedFolders is not null
             ? MinecraftInteropService.EnterLocal(requestedFolders.Count == 1 ? "backup" : "backupAll", config.Id, requestedFolders,
-                copyId, copy, diagnoseBackup: NativeHistoryApplicationService.IsInteropWorld(config)) : null;
+                copyId, copy, diagnoseBackup: NativeHistoryApplicationService.IsInteropWorld(config),
+                allowUncoordinatedCopy: CanReadUncoordinatedFolderCopy(config, invocationOptions)) : null;
         MinecraftTargetGuard? readGuard = null;
         try
         {
             if (userRun is not null) await userRun.RegisterAsync().ConfigureAwait(false);
-            invocationOptions ??= BackupInvocationOptions.Default;
             if (!copy && !internalCapture && config is not null && requestedFolders is { Count: > 0 })
                 readGuard = NativeHistoryApplicationService.AcquireInteropGuard(config,
                     MinecraftInteropService.Active.Value?.GuidId ?? Guid.NewGuid(),
@@ -199,6 +200,10 @@ public static partial class BackupService
                 var canceled = result.Outcome == OperationOutcome.Canceled;
                 var failed = result.Outcome is OperationOutcome.Failed or OperationOutcome.Blocked or OperationOutcome.RecoveryRequired;
                 var warning = result.HistoryRecoveryRequired || result.Outcome is OperationOutcome.SuccessWithWarnings or OperationOutcome.CommittedRecoveryRequired;
+                var warningDiagnostics = result.CompletionDiagnostics.Concat(result.SourceOutcomes.SelectMany(s => s.WarningDiagnostics))
+                    .Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
+                var diskOnlyWarning = result.Outcome == OperationOutcome.SuccessWithWarnings && !result.CancellationCleanupFailed
+                    && warningDiagnostics.Length != 0 && warningDiagnostics.All(d => d.Code == "minerewind.consistency_raw_source");
                 if (result.CopyRunId is not null)
                 {
                     var copies = result.SourceOutcomes.Select(s => s.CopyResult).OfType<FolderCopyResult>().ToArray();
@@ -208,14 +213,17 @@ public static partial class BackupService
                     var copyMessage = result.CopyVerification && !failed && !canceled ? I18n.GetString("FolderCopy_Verified")
                         : I18n.Format("FolderCopy_ResultSummary", copies.Sum(c => c.Added + c.Updated),
                             copies.Sum(c => c.Unchanged), copies.Sum(c => c.Retained), issueCount);
+                    if (warningDiagnostics.Length != 0)
+                        copyMessage += Environment.NewLine + string.Join(Environment.NewLine,
+                            warningDiagnostics.Select(OperationDiagnosticFormatter.Describe).Distinct());
                     var copyDetails = string.Join(Environment.NewLine, copyErrors.Append(result.Diagnostic ?? string.Empty).Distinct()).Trim();
                     var outcome = canceled ? NotificationResultKind.Canceled : failed ? NotificationResultKind.Failed
                         : warning ? NotificationResultKind.Warning : result.Outcome == OperationOutcome.NoChanges
                             ? NotificationResultKind.NoChanges : NotificationResultKind.Success;
                     Publish(copyMessage, copyDetails, canceled ? NotificationSeverity.Informational : failed ? NotificationSeverity.Error
                         : warning ? NotificationSeverity.Warning : NotificationSeverity.Success,
-                        failed ? NotificationImportance.Error : warning ? NotificationImportance.Important : NotificationImportance.Info,
-                        "copy:" + result.CopyRunId + ":" + outcome, canceled ? null : !failed, result: outcome, summary: copyMessage);
+                        failed ? NotificationImportance.Error : warning && !diskOnlyWarning ? NotificationImportance.Important : NotificationImportance.Info,
+                        "copy:" + result.CopyRunId + ":" + outcome, canceled || diskOnlyWarning ? null : !failed, result: outcome, summary: copyMessage);
                     return;
                 }
                 var committed = result.CommittedBatch is not null;
@@ -244,13 +252,18 @@ public static partial class BackupService
                 }
                 if (result.CancellationCleanupFailed)
                     reasons.Add(I18n.GetString("BackupTasks_RunCancelCleanupFailed"));
+                if (diskOnlyWarning)
+                {
+                    reasons.Clear();
+                    reasons.Add(I18n.GetString("OperationDiagnostic_ConsistencyRawSource"));
+                }
                 var impact = I18n.GetString(committed ? "Product_HistoryCreated" : result.HistoryRecoveryRequired ? "Product_HistoryUncertain" : "Product_HistoryNotCreated");
                 if (result.HistoryRecoveryRequired)
                     impact += Environment.NewLine + I18n.GetString(result.Outcome == OperationOutcome.RecoveryRequired
                         ? "Setup_RecoveryHelp" : "OperationDiagnostic_BackupHistoryRecovery");
                 var summary = reasons.FirstOrDefault() ?? I18n.GetString("NotificationCenter_Result_" + statusKey);
                 // For a standalone source the first reason is already displayed as the summary.
-                var additionalReasons = _total == 1 && !canceled && result.Outcome != OperationOutcome.NoChanges
+                var additionalReasons = diskOnlyWarning || _total == 1 && !canceled && result.Outcome != OperationOutcome.NoChanges
                     ? reasons.Skip(1) : reasons;
                 var details = string.Join(Environment.NewLine, additionalReasons.Append(impact));
                 var technical = string.Join(Environment.NewLine, result.SourceOutcomes.Select(o =>
@@ -264,13 +277,13 @@ public static partial class BackupService
                 Publish(message, details, canceled ? result.CancellationCleanupFailed ? NotificationSeverity.Warning : NotificationSeverity.Informational
                         : failed || result.HistoryRecoveryRequired ? NotificationSeverity.Error
                         : warning ? NotificationSeverity.Warning : NotificationSeverity.Success,
-                    failed || result.HistoryRecoveryRequired ? NotificationImportance.Error : warning || result.CancellationCleanupFailed ? NotificationImportance.Important : NotificationImportance.Info,
+                    failed || result.HistoryRecoveryRequired ? NotificationImportance.Error : warning && !diskOnlyWarning || result.CancellationCleanupFailed ? NotificationImportance.Important : NotificationImportance.Info,
                     "final:" + statusKey + ":" + message + ":" + details,
-                    canceled ? null : !failed, canceled ? NotificationCategory.Cancellation : NotificationCategory.BusinessResult,
+                    canceled || diskOnlyWarning ? null : !failed, canceled ? NotificationCategory.Cancellation : NotificationCategory.BusinessResult,
                     canceled ? NotificationResultKind.Canceled : result.HistoryRecoveryRequired ? NotificationResultKind.RecoveryRequired
                         : failed ? NotificationResultKind.Failed : warning ? NotificationResultKind.Warning
                         : result.Outcome == OperationOutcome.NoChanges ? NotificationResultKind.NoChanges : NotificationResultKind.Success,
-                    _total == 1 ? null : new(succeeded, unchanged, warnings, failures), technical, recommendation,
+                    _total == 1 || diskOnlyWarning ? null : new(succeeded, unchanged, warnings, failures), technical, recommendation,
                     summary);
             }
             catch (Exception error) { LogService.LogError("Could not publish backup result.", nameof(BackupService), error); }

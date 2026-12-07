@@ -85,7 +85,7 @@ def expect_event(evidence, event, **fields):
     for line in evidence["Events"]:
         values = dict(part.strip().split("=", 1) for part in line.split(";") if "=" in part)
         if all(values.get(key) == value for key, value in expected.items()):
-            return
+            return values
     raise AssertionError((expected, evidence["Events"]))
 
 
@@ -191,10 +191,13 @@ def invoke_hotkey(work, process, query, binding, peer, case, *, before_thaw=None
             operation = evidence["Task"]["OperationId"]
             expect_event(evidence, "operation.completed", type="Backup")
             expect_event(evidence, "minecraft.backup.registration", outcome="no_binding" if peer is None else "registered")
-            expect_event(evidence, "minecraft.backup.step-rejected", stepKind="saveAndFreeze",
-                         reason="no_work" if peer is None else "unsupported_option")
+            rejection = expect_event(evidence, "minecraft.backup.step-rejected", stepKind="saveAndFreeze",
+                                     reason="no_work" if peer is None else "unsupported_option")
             if peer is None:
-                query("get", dict(operationId=operation), error="result_unknown")
+                query("get", dict(operationId=rejection["operationId"]), error="result_unknown")
+                assert evidence["Task"]["IsSuccess"] and evidence["Receipt"]["Outcome"] == "Warning", evidence
+                completed = expect_event(evidence, "operation.completed", type="Backup", outcome="SuccessWithWarnings")
+                assert "minerewind.consistency_raw_source" in completed["warningCodes"].split(","), completed
             else:
                 state = query("get", dict(operationId=operation, sessionId=peer["sessionId"]))
                 assert state["state"] == "finished" and state["result"]["outcome"] == "failed" and state["result"]["updatedFiles"] == 0, state
@@ -296,10 +299,16 @@ def check_hotkey(args, root, ports, children, mode):
             assert observed["Receipt"]["Outcome"] == "Canceled", observed
             assert copy_payload(work) == published and copy_inventory(work, canceled["operationId"]) == inventory
 
+            slot = work / "backup/source"
+            slot_identity = slot.stat().st_ino
+            marker = "disk progress with no linked game"
+            (world / "marker.txt").write_text(marker, encoding="utf-8")
             peer = None
             _, observed = invoke("no-binding")
-            assert observed["Receipt"]["Outcome"] == "Failed", observed
-            assert copy_payload(work) == published and copy_inventory(work, observed["Task"]["OperationId"]) == inventory
+            assert slot.stat().st_ino == slot_identity and (slot / "marker.txt").read_text(encoding="utf-8") == marker
+            assert copy_inventory(work)[0][0][:2] == inventory[0][0][:2]
+            published = copy_payload(work)
+            inventory = copy_inventory(work)
 
             legacy_binding = dict(binding, sessionId=str(uuid.uuid4()))
             del legacy_binding["folderCopy"]
@@ -344,7 +353,12 @@ def check_hotkey(args, root, ports, children, mode):
             assert preferred["Versions"] == 3 and preferred["BranchUpdates"] == 3 and preferred["SafetySnapshots"] == 0, preferred
             assert preferred["Branch"] == baseline["Branch"] and preferred["Version"] == degraded["result"]["backupRef"], preferred
             assert preferred["Relation"] == "Derived", preferred
-            history = preferred
+            query("leave", peer)
+            peer = None
+            (world / "marker.txt").write_text("changed with no linked game", encoding="utf-8")
+            _, observed = invoke("no-binding")
+            history = observed["History"]
+            assert history["Versions"] == 4 and history["BranchUpdates"] == 4 and history["Branch"] == preferred["Branch"], history
 
     if not copy:
         _, observed = invoke("no-active-world")
@@ -388,8 +402,18 @@ def run(args):
         binding = dict(sessionId=session, environment="integrated", worldRoot=str(world))
         target, = query("match", binding)["targets"]
         assert target["scope"] == "world"
+        server_properties = world / "server.properties"
+        server_properties.write_text("level-name=retired-world\n", encoding="utf-8")
+        try:
+            dedicated, = query("match", dict(binding, environment="dedicated"))["targets"]
+            assert dedicated["targetRef"] == target["targetRef"] and dedicated["scope"] == "world", dedicated
+        finally:
+            server_properties.unlink()
         unrelated = root / "other-world"
         unrelated.mkdir()
+        unverified = call(ports[2], instance, "match", dict(binding, worldRoot=str(unrelated)))
+        assert not unverified["ok"] and unverified["error"]["code"] == "target_unverified", unverified
+        (unrelated / "level.dat").write_bytes((world / "level.dat").read_bytes())
         assert query("match", dict(binding, worldRoot=str(unrelated)))["targets"] == []
         target_ref = target["targetRef"]
         bound = query("bind", dict(binding, targetRef=target_ref))

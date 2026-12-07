@@ -56,6 +56,20 @@ jobs:
             -p:PackageCertificateKeyFile= -p:PackageCertificatePassword= -p:PackageCertificateThumbprint= `
             -p:AppxPackageSigningEnabled=false /warnaserror
           if ($LASTEXITCODE) { throw 'MSIX regression build failed.' }
+          $packages = @(Get-ChildItem -LiteralPath "artifacts\appx\$env:TARGET_PLATFORM" -Filter 'FolderRewind_*.msix' -Recurse)
+          if ($packages.Count -ne 1) { throw 'Expected one FolderRewind MSIX to validate.' }
+          $archive = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
+          try {
+            $reader = [IO.StreamReader]::new($archive.GetEntry('AppxManifest.xml').Open())
+            try { [xml]$packed = $reader.ReadToEnd() } finally { $reader.Dispose() }
+          } finally { $archive.Dispose() }
+          [xml]$source = Get-Content -LiteralPath 'src/FolderRewind/Package.appxmanifest' -Raw
+          foreach ($declared in $source.Package.Dependencies.TargetDeviceFamily) {
+            $actual = $packed.Package.Dependencies.TargetDeviceFamily | Where-Object Name -eq $declared.Name
+            if ($actual.MinVersion -ne $declared.MinVersion -or $actual.MaxVersionTested -ne $declared.MaxVersionTested) {
+              throw "The generated MSIX changed $($declared.Name) compatibility metadata."
+            }
+          }
       - name: Clean packaged PRI before diagnostic Setup publish
         env:
           TARGET_PLATFORM: ${{ matrix.platform }}

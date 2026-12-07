@@ -5,11 +5,14 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FolderRewind.Interop;
 using FolderRewind.History.Application;
 using FolderRewind.History.Cloud;
+using FolderRewind.History.Domain;
+using FolderRewind.History.Storage;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Services.Plugins.V3;
 
@@ -38,11 +41,14 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
     internal static readonly AsyncLocal<Work?> Active = new();
     internal static ICorrelatedOperationSteps? Steps => Active.Value ?? (ICorrelatedOperationSteps?)
         (Current is null ? null : UnboundSteps.Instance);
-    internal static ICorrelatedOperationSteps CopySteps => Active.Value ?? (ICorrelatedOperationSteps)UnboundSteps.Instance;
+    internal static ICorrelatedOperationSteps BackupSteps(bool allowUncoordinated) =>
+        Active.Value ?? (ICorrelatedOperationSteps)(allowUncoordinated ? UnboundSteps.Prefer : UnboundSteps.Instance);
+    private static readonly CorrelatedStepResult SaveUnavailable = new(Guid.Empty, "unavailable");
 
     internal static string GetFolderCopyBindingStatusKey(string configId, string folderId)
     {
-        var peers = Current?._bindings.Values.Where(b => b.Target == configId + "/" + folderId).ToArray() ?? [];
+        var peers = IsEndpointRegistered ? Current?._bindings.Values.Where(b => b.Target == configId + "/" + folderId).ToArray() : null;
+        peers ??= [];
         return peers.Length switch
         {
             0 => "FolderCopy_NotBound",
@@ -50,13 +56,27 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
             _ => "FolderCopy_AmbiguousBinding"
         };
     }
-    private sealed class UnboundSteps : ICorrelatedOperationSteps
+    internal static int GameBindingsFor(string configId, string folderId) => IsEndpointRegistered
+        ? Current?._bindings.Values.Count(b => b.Target == configId + "/" + folderId) ?? 0 : 0;
+
+    internal static bool IsGamePluginReady()
+    {
+        using var lease = PluginV3RuntimeService.Runtime.TryAcquire<IKnotLinkIntegrationCapability>(
+            new PluginId(PluginV3OfflineUpgradeService.MineRewindId));
+        return lease?.Capability is ICorrelatedTargetMatcher;
+    }
+
+    private sealed class UnboundSteps(bool allowUncoordinated = false) : ICorrelatedOperationSteps
     {
         internal static readonly UnboundSteps Instance = new();
+        internal static readonly UnboundSteps Prefer = new(allowUncoordinated: true);
         public ValueTask<CorrelatedStepResult> RequestAsync(Guid operationId, Guid folderId, string physicalRoot,
             string kind, Guid? releasesStepId, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             LogBackupStepRejected(operationId, folderId, kind, Current is null ? "interop_unavailable" : "no_work");
+            if (allowUncoordinated && kind == "saveAndFreeze" && releasesStepId is null)
+                return ValueTask.FromResult(SaveUnavailable);
             return ValueTask.FromException<CorrelatedStepResult>(new InteropError("stale_binding"));
         }
     }
@@ -280,7 +300,8 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
                 var binding = _bindings.GetOrAdd(session, _ => proposed = new(Guid.NewGuid().ToString("D"),session,target,
                     selected.PhysicalRoot, selected.IsContainer, environment, copySupport));
                 if (binding.Target != target || !SameRoot(binding.Root, selected.PhysicalRoot)
-                    || binding.Environment != environment || binding.FolderCopy != copySupport) throw new InteropError("stale_binding");
+                    || binding.Container != selected.IsContainer || binding.Environment != environment
+                    || binding.FolderCopy != copySupport) throw new InteropError("stale_binding");
                 if (ReferenceEquals(binding, proposed))
                     LogService.LogInfo($"event=minecraft.interop.binding; outcome=registered; binding={binding.Id[..8]}; "
                         + $"environment={environment}", "KnotLink");
@@ -406,7 +427,31 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
         if (lease?.Capability is not ICorrelatedTargetMatcher matcher) throw new InteropError("plugin_unavailable");
         var match = await matcher.MatchAsync(MinecraftTargetGuard.Canonical(path), lease.Context).ConfigureAwait(false);
         if (!match.Complete) throw new InteropError("target_unverified");
-        return match.Targets;
+        return match.Targets.Where(ContainsManagedWorld).ToArray();
+    }
+
+    private static bool ContainsManagedWorld(CorrelatedTargetMatch match)
+    {
+        try
+        {
+            var (config, folder) = Resolve(Ref(match));
+            if (folder is null) return false;
+            using var copyPath = config.StorageMode == Models.BackupStorageMode.FolderCopy
+                ? FolderCopyFileSystem.Pin(folder.Path) : null;
+            if (!match.IsContainer) return true;
+            var relative = Path.GetRelativePath(MinecraftTargetGuard.Canonical(folder.Path), match.PhysicalRoot)
+                .Replace('\\', '/');
+            if (relative is "." or ".." || Path.IsPathRooted(relative) || relative.StartsWith("../", StringComparison.Ordinal)) return false;
+            var boundary = EffectiveSourceBoundaryFactory.Create(folder.Path, folder.SourceScope, config.Filters);
+            var scope = new HistoryRestoreBoundaryView(new HistoryRestoreSourceBinding(new(match.FolderId), folder.Path, boundary));
+            return scope.MayIntersectDirectory(relative);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+            or InvalidDataException or PathRuleValidationException or RegexMatchTimeoutException
+            || ex is InteropError { Message: "target_not_found" or "target_unverified" })
+        {
+            return false;
+        }
     }
 
     private async Task<bool> ConfirmRestartAsync(Binding binding, CorrelatedTargetMatch selected, string handoffId)

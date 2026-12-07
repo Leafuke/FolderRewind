@@ -71,7 +71,7 @@ public static partial class BackupService
                 lifetime.Token.ThrowIfCancellationRequested();
                 var frozen = snapshot.SourceFolders.Single(f => f.Id == folder.Id);
                 var outcome = await ExecuteFolderCopySourceAsync(snapshot, frozen, folder, runId, protectedRoots,
-                    options.VerifyFolderCopy, options.ResolveFolderCopyConflict, lifetime.Token).ConfigureAwait(false);
+                    options, lifetime.Token).ConfigureAwait(false);
                 outcomes.Add(outcome);
                 if (outcome.OperationOutcome == OperationOutcome.Canceled) break;
             }
@@ -88,9 +88,16 @@ public static partial class BackupService
         };
     }
 
+    internal static bool CanReadUncoordinatedFolderCopy(BackupConfig config, BackupInvocationOptions options) =>
+        config.StorageMode == BackupStorageMode.FolderCopy && config.ConsistencyIntent == PersistedConsistencyIntent.Prefer
+        && (options.Source is BackupInvocationSource.Manual or BackupInvocationSource.Automatic or BackupInvocationSource.PluginHotkey)
+        && !options.VerifyFolderCopy && options.ResolveFolderCopyConflict is null && !options.Protect && !options.RequestSemanticCheckpoint;
+
     private static async Task<BackupSourceExecutionOutcome> ExecuteFolderCopySourceAsync(BackupConfig config, ManagedFolder folder,
-        ManagedFolder displayedFolder, Guid runId, string[] protectedRoots, bool verify, FolderCopyConflict? conflict, CancellationToken token)
+        ManagedFolder displayedFolder, Guid runId, string[] protectedRoots, BackupInvocationOptions options, CancellationToken token)
     {
+        var verify = options.VerifyFolderCopy;
+        var conflict = options.ResolveFolderCopyConflict;
         var sourceId = Guid.Parse(folder.Id);
         var task = new BackupTask
         {
@@ -105,6 +112,8 @@ public static partial class BackupService
         var message = string.Empty;
         string? code = null, destination = null;
         var issues = new List<FolderCopyIssue>();
+        PluginDiagnostic? diskOnlyWarning = null;
+        IReadOnlyList<PluginDiagnostic> warnings = [];
         var work = MinecraftInteropService.Active.Value;
         var owner = PluginV3BackupRunOwner.Current;
         try
@@ -165,10 +174,18 @@ public static partial class BackupService
                             throw new IOException(I18n.GetString("FolderCopy_CoordinationUnavailable"));
                         sharedPrefix = relative == "." ? "" : relative + "/";
                     }
-                    if ((status == "FolderCopy_BindingReady" || lease?.LiveReadDeadline.CanBeCanceled == true) && !protectedRead)
+                    if (lease?.LiveReadDeadline.CanBeCanceled == true && !protectedRead)
                         throw new InvalidOperationException(I18n.GetString("FolderCopy_CoordinationUnavailable"));
                     if (lease?.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) == true)
                         throw new IOException(OperationDiagnosticFormatter.Summary(lease.Diagnostics));
+                    diskOnlyWarning = lease?.Diagnostics.FirstOrDefault(d => d.Code == "minerewind.consistency_raw_source");
+                    string? uncoordinatedWorld = null;
+                    if (diskOnlyWarning is not null)
+                    {
+                        if (!managedJava || guard is null || protectedRead || !CanReadUncoordinatedFolderCopy(config, options)
+                            || !diskOnlyWarning.Arguments.TryGetValue("relativeWorldPath", out uncoordinatedWorld))
+                            throw new IOException(I18n.GetString("FolderCopy_CoordinationUnavailable"));
+                    }
                     using var read = CancellationTokenSource.CreateLinkedTokenSource(token, lease?.LiveReadDeadline ?? default,
                         lease?.CaptureCancellation ?? default, owner?.CaptureCancellation ?? default, owner?.ChannelInvalidation ?? default);
                     await Stage("FolderCopy_Reading");
@@ -184,7 +201,7 @@ public static partial class BackupService
                             await provider.PrepareMetadataRequirementsAsync(read.Token).ConfigureAwait(false);
                             mustRead.UnionWith(provider.MetadataPaths);
                         }
-                        await session.SealAsync(read.Token, coordinatedLiveRead: protectedRead).ConfigureAwait(false);
+                        await session.SealAsync(read.Token, coordinatedLiveRead: protectedRead, uncoordinatedWorld: uncoordinatedWorld).ConfigureAwait(false);
                         if (managedJava && session.RiskPaths.Count != 0)
                         {
                             await using var validator = PluginV3BackupSession.Create(resolution);
@@ -207,7 +224,7 @@ public static partial class BackupService
                         await owner.ReportSourceReadCompletedAsync(sourceId, cleanup.Token).ConfigureAwait(false);
                     }
                 }
-                if (protectedRead && work?.CopyThawed(sourceId) != true)
+                if (work?.CopyReleaseUnknown(sourceId) == true || protectedRead && work?.CopyThawed(sourceId) != true)
                     throw new IOException(I18n.GetString("FolderCopy_ReleaseUnconfirmed"));
             }
             finally { guard?.Release(); }
@@ -215,8 +232,14 @@ public static partial class BackupService
             await Stage(verify ? "FolderCopy_Verifying" : protectedRead ? "FolderCopy_ReleasedInstalling" : "FolderCopy_Installing");
             result = await session.InstallAsync(token).ConfigureAwait(false);
             issues.AddRange(result.Issues);
-            outcome = !result.Complete ? OperationOutcome.Failed : result.Changed ? OperationOutcome.Success : OperationOutcome.NoChanges;
-            if (!result.Complete) code = "copy_incomplete";
+            if (result.Complete)
+            {
+                warnings = OperationDiagnosticFormatter.Snapshot((owner?.DiagnosticsForSource(sourceId) ?? [])
+                    .Concat(diskOnlyWarning is null ? [] : [diskOnlyWarning]).Where(d => d.Severity == DiagnosticSeverity.Warning));
+                outcome = warnings.Count != 0 ? OperationOutcome.SuccessWithWarnings
+                    : result.Changed ? OperationOutcome.Success : OperationOutcome.NoChanges;
+            }
+            else code = "copy_incomplete";
         }
         catch (FolderCopyException error) { issues.Add(error.Issue); code = "copy_incomplete"; }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { outcome = OperationOutcome.Canceled; }
@@ -237,6 +260,7 @@ public static partial class BackupService
             message = I18n.GetString("FolderCopy_ReleaseUnconfirmed");
             code = "game_release_unconfirmed";
             outcome = OperationOutcome.Failed;
+            warnings = [];
         }
         var locked = issues.FirstOrDefault(i => i.Side == "source" && i.Phase == "read" && i.NativeErrorCode is 32 or 33
             && !string.IsNullOrEmpty(i.RelativePath));
@@ -247,7 +271,7 @@ public static partial class BackupService
             message = string.Join(Environment.NewLine, new[] { message, locked is null ? "" : I18n.Format("FolderCopy_SourceLocked", locked.RelativePath) }
                 .Where(line => line.Length > 0).Concat(diagnostics));
         }
-        bool success = outcome is OperationOutcome.Success or OperationOutcome.NoChanges;
+        bool success = outcome is OperationOutcome.Success or OperationOutcome.NoChanges or OperationOutcome.SuccessWithWarnings;
         string summary = verify && success ? I18n.GetString("FolderCopy_Verified")
             : I18n.Format("FolderCopy_ResultSummary", (result?.Added ?? 0) + (result?.Updated ?? 0),
                 result?.Unchanged ?? 0, result?.Retained ?? 0, issues.Count == 0 && outcome == OperationOutcome.Failed ? 1 : issues.Count);
@@ -257,6 +281,7 @@ public static partial class BackupService
             task.IsCanceled = outcome == OperationOutcome.Canceled;
             task.Status = task.IsCanceled ? I18n.GetString("NotificationCenter_Result_Canceled") : summary;
             task.ErrorMessage = message;
+            task.WarningDiagnostics = warnings;
             task.CopyLockedSourcePath = locked?.RelativePath;
             task.CopyConflicts = destination is null ? [] : issues.Where(i => i.ObservedTargetDigest is not null)
                 .Select(i => new FolderCopyConflict(i.RelativePath, i.ObservedTargetDigest!, Path.GetFullPath(destination))
@@ -268,12 +293,15 @@ public static partial class BackupService
             displayedFolder.StatusText = task.Status;
         }).ConfigureAwait(false);
         await SourceBackupReceipt.RecordAsync(config.Id, displayedFolder, task,
-            success ? verify ? "Verified" : result?.Changed == true ? "Copied" : "NoChange" : outcome == OperationOutcome.Canceled ? "Canceled" : "Failed",
-            destination, result?.LastCompleteUtc, summary).ConfigureAwait(false);
+            success ? warnings.Count != 0 ? "Warning" : verify ? "Verified" : result?.Changed == true ? "Copied" : "NoChange"
+                : outcome == OperationOutcome.Canceled ? "Canceled" : "Failed",
+            destination, result?.LastCompleteUtc, warnings.Count == 0 ? summary
+                : summary + Environment.NewLine + OperationDiagnosticFormatter.Summary(warnings)).ConfigureAwait(false);
         return new()
         {
             FolderId = sourceId, FolderName = folder.DisplayName, FolderPath = folder.Path, Task = task, CopyResult = result,
             OperationOutcome = outcome, CopyFailureCode = code, ErrorMessage = message, ErrorSummary = message,
+            WarningDiagnostics = warnings,
             Status = !success ? BackupSourceExecutionStatus.Failed : result?.Changed == true ? BackupSourceExecutionStatus.Copied : BackupSourceExecutionStatus.Reused
         };
 

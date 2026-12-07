@@ -17,6 +17,7 @@ public static class OnboardingRepairPolicy
         ["minecraft.host-plugin-runtime"] = OnboardingRepairTarget.Plugins,
         ["minecraft.knotlink-server"] = OnboardingRepairTarget.KnotLink,
         ["minecraft.host-connection"] = OnboardingRepairTarget.KnotLink,
+        ["minecraft.host-endpoint"] = OnboardingRepairTarget.KnotLink,
         ["minecraft.source-association"] = OnboardingRepairTarget.ProjectContent,
         ["minecraft.game-response"] = OnboardingRepairTarget.MinecraftManualCheck,
         ["minecraft.hot-restore"] = OnboardingRepairTarget.MinecraftManualCheck,

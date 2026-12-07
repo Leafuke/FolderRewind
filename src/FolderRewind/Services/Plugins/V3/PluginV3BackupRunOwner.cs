@@ -100,8 +100,15 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
             using var diagnostics = NotificationOperationScope.EnterChild(c => c with { PluginId = lease.Context.PluginId.Value,
                 Capability = "BackupRunCoordination", CoordinationOperationId = request.OperationId.ToString("D") });
             using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
-            var context = lease.Context with { CorrelatedSteps = copy ? MinecraftInteropService.CopySteps : MinecraftInteropService.Steps };
-            if (copy && kind.OwnerId.Value == PluginV3OfflineUpgradeService.MineRewindId && kind.KindId == "minecraft-saves"
+            var minecraft = NativeHistoryApplicationService.IsInteropWorld(config);
+            var context = lease.Context with
+            {
+                CorrelatedSteps = copy || minecraft && MinecraftInteropService.Current is not null
+                    ? MinecraftInteropService.BackupSteps(copy ? BackupService.CanReadUncoordinatedFolderCopy(config, options)
+                        : request.Intent == ConsistencyIntent.Prefer)
+                    : MinecraftInteropService.Steps
+            };
+            if (copy && minecraft
                 && lease.Capability is not IFolderCopyRunCoordinationCapability) { lease.Dispose(); return null; }
             var session = copy && lease.Capability is IFolderCopyRunCoordinationCapability copyCoordinator
                 ? await copyCoordinator.CreateFolderCopySessionAsync(request, context).ConfigureAwait(false)

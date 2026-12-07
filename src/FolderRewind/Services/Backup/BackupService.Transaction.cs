@@ -365,7 +365,7 @@ public static partial class BackupService
                     var warnings = run.DiagnosticsForSource(Guid.Parse(folder.Id)).Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
                     if (warnings.Length > 0)
                     {
-                        outcome.WarningDiagnostics = outcome.WarningDiagnostics.Concat(warnings).Distinct().ToArray();
+                        outcome.WarningDiagnostics = OperationDiagnosticFormatter.Snapshot(outcome.WarningDiagnostics.Concat(warnings));
                         if (outcome.OperationOutcome == OperationOutcome.Success) outcome.OperationOutcome = OperationOutcome.SuccessWithWarnings;
                     }
                 }

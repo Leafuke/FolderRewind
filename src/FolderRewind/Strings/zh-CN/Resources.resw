@@ -5470,7 +5470,7 @@ Pull Request：{1}</value>
   <data name="MinecraftGameBackup_Configure" xml:space="preserve"><value>配置 KnotLink</value></data>
   <data name="MinecraftGameBackup_Later" xml:space="preserve"><value>之后再说</value></data>
   <data name="MinecraftGameBackup_DownloadMod" xml:space="preserve"><value>下载 MineBackup 模组</value></data>
-  <data name="MinecraftGameBackup_Connected" xml:space="preserve"><value>KnotLink 已连接。请进入世界检查联动。</value></data>
+  <data name="MinecraftGameBackup_Connected" xml:space="preserve"><value>Minecraft 联动服务已就绪。请进入世界检查绑定。</value></data>
   <data name="MinecraftGameBackup_PluginRequired" xml:space="preserve"><value>请先在设置中的 Minecraft 入门预设启用 MineRewind，然后重试。</value></data>
   <data name="MinecraftGameBackup_PresetBusy" xml:space="preserve"><value>正在配置 Minecraft 联动。请等当前操作完成后重试。</value></data>
   <data name="MinecraftCheck_Open.Text" xml:space="preserve"><value>检查 Minecraft 联动</value></data>
@@ -5495,6 +5495,9 @@ Pull Request：{1}</value>
   <data name="MinecraftCheck_HostNotInitialized" xml:space="preserve"><value>宿主连接未初始化，请检查开关、地址和服务。</value></data>
   <data name="MinecraftCheck_SourceAssociation" xml:space="preserve"><value>检查当前项目的来源身份与目录；不会自动关联另一个世界。</value></data>
   <data name="MinecraftCheck_GameUnknown" xml:space="preserve"><value>此检查无法读取所选世界的模组状态。进入该世界后，确认模组已加载并能响应。</value></data>
+  <data name="MinecraftCheck_GameBound" xml:space="preserve"><value>当前来源已有一个世界绑定。</value></data>
+  <data name="MinecraftCheck_GameAmbiguous" xml:space="preserve"><value>当前来源有多个世界绑定。请核对游戏中的项目选择。</value></data>
+  <data name="MinecraftCheck_PluginInteropUnavailable" xml:space="preserve"><value>已运行的 MineRewind 插件缺少当前联动能力。请核对插件版本。</value></data>
   <data name="MinecraftCheck_HotRestoreUnknown" xml:space="preserve"><value>游戏内还原开始前，插件会检查所选世界是否允许这次操作。</value></data>
   <data name="MinecraftCheck_ScheduleUnknown" xml:space="preserve"><value>游戏侧自动计划无法查询。启用桌面计划前，请确认不会与游戏内计划重复。</value></data>
   <data name="CheckState_NotApplicable" xml:space="preserve"><value>不适用</value></data>
@@ -7352,7 +7355,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="OperationDiagnostic_RestoreMultipleWorlds" xml:space="preserve"><value>多个受影响世界仍被占用，无法安全协调还原。请退出这些世界后重试。</value></data>
   <data name="OperationDiagnostic_RestoreCoordinationFailed" xml:space="preserve"><value>世界还原协调失败。请查看日志中的原始异常，并检查游戏状态及互联连接。</value></data>
   <data name="OperationDiagnostic_RestoreRejoinFailed" xml:space="preserve"><value>游戏未能自动重新进入世界。请先查看还原结果，再手动进入世界。</value></data>
-  <data name="OperationDiagnostic_ConsistencyRawSource" xml:space="preserve"><value>世界活动锁被占用，未能协调游戏保存；备份可能包含不同保存时刻的数据。请查看日志中的锁文件和协调状态。</value></data>
+  <data name="OperationDiagnostic_ConsistencyRawSource" xml:space="preserve"><value>未能请游戏立即保存，磁盘上的存档可能不含刚刚的进度。</value></data>
   <data name="OperationDiagnostic_ConsistencyHandshakeUnavailable" xml:space="preserve"><value>备份时兼容模组未响应握手，无法确认游戏已保存。请检查模组和互联连接，或退出世界后重新备份。</value></data>
   <data name="OperationDiagnostic_ConsistencySaveTimeout" xml:space="preserve"><value>未能确认游戏已保存世界并冻结写入。请查看任务详情。</value></data>
   <data name="OperationDiagnostic_FreezeUnconfirmed" xml:space="preserve"><value>未能确认读取存档期间游戏始终冻结写入。请查看任务详情。</value></data>
@@ -8499,7 +8502,8 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>例如 7b2137a0</value></data>
   <data name="Interop_EndpointOffline" xml:space="preserve"><value>FolderRewind 的 Minecraft 联动服务当前不可用。这里可查看已保存的操作记录。</value></data>
   <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind 已准备好与 Minecraft 联动。</value></data>
-  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>FolderRewind 正在等待 Minecraft 联动共享目录。请启动装有 MineBackup 模组的 Minecraft，再检查联动状态。</value></data>
+  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>Minecraft 联动登记目录不可用。请查看联动日志，或使用 Setup 安装版。</value></data>
+  <data name="Interop_MsixSharedGuardsUnavailable" xml:space="preserve"><value>Minecraft 世界保护目录不可用。请查看联动日志，或使用 Setup 安装版。</value></data>
   <data name="Interop_MsixGuardRecoveryRequired" xml:space="preserve"><value>FolderRewind 无法迁移上一次 Minecraft 操作的锁。请保持受影响的世界关闭，并查看应用日志。</value></data>
   <data name="Interop_MsixSetupFallback" xml:space="preserve"><value>当前 MSIX 安装环境无法与游戏共享 Minecraft 联动目录。可使用 FolderRewind 的 Setup 安装版进行联动，并按迁移指南带上现有项目。</value></data>
   <data name="Interop_MsixGetSetup" xml:space="preserve"><value>下载 Setup</value></data>

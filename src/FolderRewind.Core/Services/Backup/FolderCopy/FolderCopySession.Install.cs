@@ -90,7 +90,7 @@ public sealed partial class FolderCopySession
         if (_result.Complete && !_request.VerifyOnly && repair is null)
         {
             var complete = DateTimeOffset.UtcNow;
-            _store.Finish(_sourceIdentity, _request.BoundaryFingerprint, complete);
+            _store.Finish(_sourceIdentity, CaptureFingerprint, complete);
             _result.LastCompleteUtc = complete;
         }
         RecordPhase(_result.Complete ? "complete" : "partial");
@@ -204,7 +204,10 @@ public sealed partial class FolderCopySession
         await PublishAsync(intent, target, token).ConfigureAwait(false);
     }
 
-    private string CaptureBoundary => _sourceIdentity + ":" + _request.BoundaryFingerprint;
+    private string CaptureFingerprint => _uncoordinatedWorldPrefix is null
+        ? _request.BoundaryFingerprint : _request.BoundaryFingerprint + "|uncoordinated-world";
+
+    private string CaptureBoundary => _sourceIdentity + ":" + CaptureFingerprint;
 
     private void ConfirmSealedFiles(string? repair, CancellationToken token)
     {

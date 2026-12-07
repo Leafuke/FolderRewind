@@ -7,6 +7,7 @@ namespace FolderRewind.Services;
 public sealed partial class FolderCopySession
 {
     private readonly List<string> _riskPaths = [];
+    private string? _uncoordinatedWorldPrefix;
     public IReadOnlyList<string> RiskPaths => _riskPaths.AsReadOnly();
 
     public FolderCopyRiskView OpenRiskView(int maximumFiles, long maximumBytes)
@@ -16,23 +17,35 @@ public sealed partial class FolderCopySession
         return Hold(new FolderCopyRiskView(_candidates, _riskPaths, _request, maximumFiles, maximumBytes));
     }
 
-    public async Task SealAsync(CancellationToken token = default, bool coordinatedLiveRead = false)
+    public Task SealAsync(CancellationToken token = default, bool coordinatedLiveRead = false) =>
+        SealAsync(token, coordinatedLiveRead, uncoordinatedWorld: null);
+
+    internal async Task SealAsync(CancellationToken token, bool coordinatedLiveRead, string? uncoordinatedWorld)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_started) throw new InvalidOperationException("Capture already started.");
+        if (uncoordinatedWorld is not null)
+        {
+            if (coordinatedLiveRead || !_request.StrictSeal || _request.VerifyOnly || _request.ResolveConflictPath is not null)
+                throw new InvalidOperationException("This copy requires coordinated or stopped-source evidence.");
+            if (uncoordinatedWorld != ".") _ = Resolve(_source, uncoordinatedWorld);
+            _uncoordinatedWorldPrefix = uncoordinatedWorld == "." ? "" : uncoordinatedWorld + "/";
+            _baselineTrusted = false;
+        }
         _started = true;
-        _store.BeginRun(_request.RunId, _sourceIdentity, _request.BoundaryFingerprint);
+        _store.BeginRun(_request.RunId, _sourceIdentity, CaptureFingerprint);
         _runRecorded = true;
         // A synchronous inventory must leave the UI thread even for a completely unchanged tree.
-        await Task.Run(() => Inventory(token), token).ConfigureAwait(false);
+        await Task.Run(() => Inventory(_candidates, _sourceDirectories, token), token).ConfigureAwait(false);
         foreach (var file in _candidates.Values.Where(c => !c.Directory).ToList())
         {
             token.ThrowIfCancellationRequested();
             var previous = _entries.GetValueOrDefault(file.Path);
             var target = _before.GetValueOrDefault(file.Path);
+            var forceRead = _request.ForceRead?.Invoke(file.Path) == true || _uncoordinatedWorldPrefix is not null;
             if (!_request.VerifyOnly && _confirmed.TryGetValue(file.Path, out var confirmed)
                 && confirmed.Boundary == CaptureBoundary && confirmed.Size == file.Size && confirmed.Ticks == file.Ticks
-                && _request.ForceRead?.Invoke(file.Path) != true)
+                && !forceRead)
             {
                 var saved = Path.Combine(_local, confirmed.Name);
                 if (Inspect(saved) is { Directory: false } local && local.Identity == confirmed.Identity && local.Size == confirmed.Size)
@@ -42,7 +55,7 @@ public sealed partial class FolderCopySession
                 }
             }
             if (!_request.VerifyOnly && _pending.TryGetValue(file.Path, out var intent) && intent.Boundary == CaptureBoundary
-                && intent.SourceTicks == file.Ticks && intent.Size == file.Size && _request.ForceRead?.Invoke(file.Path) != true)
+                && intent.SourceTicks == file.Ticks && intent.Size == file.Size && !forceRead)
             {
                 // Only InstallAsync creates intents. Their bytes passed the original release gate.
                 _candidates[file.Path] = file with { Hash = intent.NewHash };
@@ -52,7 +65,7 @@ public sealed partial class FolderCopySession
                 && previous.Size == file.Size && previous.SourceTicks == file.Ticks && target.Size == previous.Size
                 && target.Ticks == previous.TargetTicks && target.Identity == previous.Identity
                 && !StringComparer.OrdinalIgnoreCase.Equals(_request.ResolveConflictPath, file.Path)
-                && !_pending.ContainsKey(file.Path) && _request.ForceRead?.Invoke(file.Path) != true)
+                && !_pending.ContainsKey(file.Path) && !forceRead)
             {
                 _candidates[file.Path] = file with { Hash = previous.Hash };
                 continue;
@@ -64,13 +77,47 @@ public sealed partial class FolderCopySession
                 _result.Errors.Add(error.Issue);
             }
         }
+        if (_uncoordinatedWorldPrefix is not null)
+            await Task.Run(() => ValidateUncoordinatedInventory(token), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         _sourceHold?.Dispose();
         _sealed = true;
         RecordPhase("sealed");
     }
 
-    private void Inventory(CancellationToken token)
+    private bool IsUncoordinatedWorldFile(string path) => _uncoordinatedWorldPrefix is { } prefix
+        && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+
+    private void ValidateUncoordinatedInventory(CancellationToken token)
+    {
+        var currentFiles = new Dictionary<string, CopyCandidate>(StringComparer.OrdinalIgnoreCase);
+        var currentDirectories = new Dictionary<string, string>(StringComparer.Ordinal);
+        Inventory(currentFiles, currentDirectories, token);
+        var primary = _uncoordinatedWorldPrefix + "level.dat";
+        if (_request.IncludeFile?.Invoke(primary) != false &&
+            (!_candidates.TryGetValue(primary, out var metadata) || metadata.Directory)) Reject(primary);
+        bool InWorldOrAncestor(string path) => IsUncoordinatedWorldFile(path)
+            || _uncoordinatedWorldPrefix!.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase);
+        var actualWorldFiles = currentFiles.Values.Where(item => !item.Directory && IsUncoordinatedWorldFile(item.Path)).ToArray();
+        if (actualWorldFiles.Length != _candidates.Values.Count(item => !item.Directory && IsUncoordinatedWorldFile(item.Path))
+            || !currentDirectories.Where(pair => InWorldOrAncestor(pair.Key)).ToHashSet()
+                .SetEquals(_sourceDirectories.Where(pair => InWorldOrAncestor(pair.Key))))
+            Reject(_uncoordinatedWorldPrefix!.TrimEnd('/'));
+        foreach (var actual in actualWorldFiles)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!_candidates.TryGetValue(actual.Path, out var captured) || captured.Path != actual.Path
+                || captured.Directory || captured.Size != actual.Size || captured.Ticks != actual.Ticks
+                || Inspect(Resolve(_source, actual.Path))?.Identity != captured.SourceIdentity)
+                Reject(actual.Path);
+        }
+
+        static void Reject(string relative) => throw new FolderCopyException(
+            FolderCopyIssue.From("source", "read", relative, new CaptureSourceChangedException(relative)));
+    }
+
+    private void Inventory(Dictionary<string, CopyCandidate> candidates, Dictionary<string, string> sourceDirectories,
+        CancellationToken token)
     {
         var pending = new Stack<string>();
         pending.Push("");
@@ -82,7 +129,7 @@ public sealed partial class FolderCopySession
                 at = relativeDirectory;
                 var path = at.Length == 0 ? _source : Resolve(_source, at);
                 using var guard = Pin(path);
-                if (at.Length != 0 && Key(guard.Identity) != _sourceDirectories[at]) throw new IOException("Source directory changed: " + at);
+                if (at.Length != 0 && Key(guard.Identity) != sourceDirectories[at]) throw new IOException("Source directory changed: " + at);
                 foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
                 {
                     token.ThrowIfCancellationRequested();
@@ -101,7 +148,7 @@ public sealed partial class FolderCopySession
                     if (directory)
                     {
                         using var child = Pin(entry.FullName);
-                        _sourceDirectories.Add(at, Key(child.Identity));
+                        sourceDirectories.Add(at, Key(child.Identity));
                         if (descend) pending.Push(at);
                         if (include) AddDirectory(at);
                     }
@@ -109,11 +156,11 @@ public sealed partial class FolderCopySession
                     {
                         if ((entry.Attributes & (FileAttributes.Encrypted | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
                             _ = Inspect(entry.FullName) ?? throw new IOException("Source file disappeared: " + at);
-                        _candidates.Add(at, new(at, false, ((FileInfo)entry).Length, entry.LastWriteTimeUtc.Ticks, null, null));
+                        candidates.Add(at, new(at, false, ((FileInfo)entry).Length, entry.LastWriteTimeUtc.Ticks, null, null));
                     }
                 }
             }
-            foreach (string entry in _candidates.Keys.ToArray())
+            foreach (string entry in candidates.Keys.ToArray())
             {
                 var parent = entry;
                 while (parent.LastIndexOf('/') is var split && split >= 0)
@@ -122,20 +169,20 @@ public sealed partial class FolderCopySession
                     AddDirectory(parent);
                 }
             }
-            SourceDirectorySnapshot.Validate(_candidates.Values.Where(c => c.Directory).Select(c => c.Path).ToArray(),
-                _candidates.Values.Where(c => !c.Directory).Select(c => c.Path), enforceLimits: false);
+            SourceDirectorySnapshot.Validate(candidates.Values.Where(c => c.Directory).Select(c => c.Path).ToArray(),
+                candidates.Values.Where(c => !c.Directory).Select(c => c.Path), enforceLimits: false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         { throw new FolderCopyException(FolderCopyIssue.From("source", "enumerate", at, error), error); }
 
         void AddDirectory(string path)
         {
-            if (_candidates.TryGetValue(path, out var previous))
+            if (candidates.TryGetValue(path, out var previous))
             {
                 if (previous.Path != path || !previous.Directory) throw new IOException("Ambiguous source path: " + path);
                 return;
             }
-            _candidates.Add(path, new(path, true, 0, 0, "", null));
+            candidates.Add(path, new(path, true, 0, 0, "", null));
         }
     }
 
@@ -155,8 +202,10 @@ public sealed partial class FolderCopySession
                     if (Inspect(Resolve(_source, relativeParent))?.Identity != _sourceDirectories[relativeParent])
                         throw new IOException("Source directory changed during sealing: " + relativeParent);
                 }
-                var shareWriter = coordinatedLiveRead && (_request.CanReadSharedSourceFile?.Invoke(candidate.Path) ?? true);
+                var uncoordinatedLiveRead = IsUncoordinatedWorldFile(candidate.Path);
+                var shareWriter = uncoordinatedLiveRead || coordinatedLiveRead && (_request.CanReadSharedSourceFile?.Invoke(candidate.Path) ?? true);
                 using var input = OpenContent(source, allowConcurrentWriter: shareWriter);
+                var sourceIdentity = uncoordinatedLiveRead ? Key(input.SafeFileHandle) : null;
                 var size = input.Length;
                 var ticks = File.GetLastWriteTimeUtc(input.SafeFileHandle).Ticks;
                 bool risk = attempt > 0 || size != candidate.Size || ticks != candidate.Ticks;
@@ -178,8 +227,15 @@ public sealed partial class FolderCopySession
                 side = "source";
                 if (input.Position != size || input.Length != size || File.GetLastWriteTimeUtc(input.SafeFileHandle).Ticks != ticks)
                     throw new CaptureSourceChangedException(candidate.Path);
+                if (uncoordinatedLiveRead)
+                {
+                    input.Position = 0;
+                    if (await HashAsync(input, token).ConfigureAwait(false) != hash || input.Length != size
+                        || File.GetLastWriteTimeUtc(input.SafeFileHandle).Ticks != ticks || Inspect(source)?.Identity != sourceIdentity)
+                        throw new CaptureSourceChangedException(candidate.Path);
+                }
                 if (risk) _riskPaths.Add(candidate.Path);
-                return candidate with { Size = size, Ticks = ticks, Hash = hash, SealedFile = sealedFile };
+                return candidate with { Size = size, Ticks = ticks, Hash = hash, SealedFile = sealedFile, SourceIdentity = sourceIdentity };
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
