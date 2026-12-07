@@ -22,6 +22,28 @@
           "body": "FolderRewind 1.10.0 has a confirmed issue where some directory structures cause a path error while creating a pre-restore safety backup, blocking the restore. The task queue may show a failed backup, and the Minecraft integration may report that the host rejected the restore request.\n\nOpen Project settings → Restore for the affected project and turn off “Backup before restore”. If you use Quick Restore, also turn off “Safety snapshot before Quick Restore”, then save the settings. These two options are independent.\n\nWith these options disabled, the app will no longer automatically keep an independent recovery point of the state before restoration. Before each restore, create a manual backup, confirm it succeeds, and keep it so you can recover that state if needed. Automatic rollback on restore failure remains enabled.\n\nThis is a temporary workaround. Once a fixed version is released, follow its release instructions to re-enable these options."
         }
       }
+    },
+    {
+      "id": "minecraft-link-1-11-0-to-1-11-1",
+      "revision": "1",
+      "publishedAt": "2026-12-07T18:08:22+08:00",
+      "expiresAt": "2027-03-07T18:08:22+08:00",
+      "channels": ["Store", "Setup", "Sideload", "Developer", "Unknown"],
+      "kind": "criticalCompatibility",
+      "minVersion": "1.11.0.0",
+      "maxVersionExclusive": "1.11.2.0",
+      "locales": {
+        "zh-CN": {
+          "title": "FolderRewind 1.11.0 至 1.11.1 的 Minecraft 联动提醒",
+          "summary": "部分 Microsoft Store 或 MSIX 安装的联动共享目录可能无法使用。游戏可能提示「联动版本不匹配」，软件内发起的备份也可能失败。",
+          "body": "在部分 Microsoft Store 或 MSIX 安装环境中，Windows 会把联动登记写入软件包的私有目录。Minecraft 因此可能找不到 FolderRewind 的联动服务，游戏内可能提示「联动版本不匹配」，软件内也可能提示「正在等待 Minecraft 联动共享目录」。即使已安装对应版本，也可能出现这些提示。\n\n如果遇到共享目录报错，可暂时使用官网提供的 Setup 安装版。请按安装指南迁移项目和备份，保留已有项目、备份和世界保护记录。需要立即备份时，请先在游戏中保存并退出世界，再备份并确认任务成功。\n\n如果游戏提示「无法确认备份目标」，请核对 FolderRewind 中各个 Minecraft 项目的来源，尤其是已经移动、离线或失效的旧来源。直接选择包含 level.dat 的世界目录作为来源可缩小检查范围。"
+        },
+        "en-US": {
+          "title": "Minecraft integration notice for FolderRewind 1.11.0 through 1.11.1",
+          "summary": "Some Microsoft Store and MSIX installations may fail to share the integration directory. Minecraft may report a version mismatch and backups started in FolderRewind may fail.",
+          "body": "On some Microsoft Store and MSIX installations, Windows redirects integration registration into the app package’s private directory. Minecraft may then report a version mismatch and FolderRewind may show that it is waiting for the shared Minecraft link folder. These messages can appear even when the installed versions are compatible.\n\nIf you encounter the shared-folder error, you can temporarily use the Setup edition from the official website. Follow the installation guide to migrate your projects and backups, and keep your existing projects, backups, and world protection records. If you need an immediate backup, save and exit the world first, then run the backup and confirm it succeeded.\n\nIf Minecraft reports that it cannot verify the backup target, review the sources in every Minecraft project, including old sources that have moved, gone offline, or become unavailable. Selecting the world directory containing level.dat limits the scope of the check."
+        }
+      }
     }
   ]
 }
