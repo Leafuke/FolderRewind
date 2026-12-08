@@ -46,13 +46,14 @@ try {
         [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('lib/net10.0/FolderRewind.Plugin.Abstractions.dll'), $assemblyPath)
         if ([Reflection.AssemblyName]::GetAssemblyName($assemblyPath).Version.ToString() -cne '3.0.0.0') { throw 'API 3 assembly identity changed.' }
     } finally { $archive.Dispose() }
-    $source = Get-ApiSourceEvidence $apiRoot $apiRelative
+    $source = Get-ApiSourceEvidence $hostRoot $sourceCommit $apiRelative
     $packageHash = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant()
-    $feed = Join-Path $PluginRoot 'contracts/feed'
-    [void][IO.Directory]::CreateDirectory($feed)
-    $destination = Join-Path $feed $fileName
-    if ((Test-Path -LiteralPath $destination) -and (Get-FileHash -LiteralPath $destination).Hash -ine $packageHash) {
-        throw 'A different package already occupies this immutable SDK version.'
+    $provenancePath = Join-Path $PluginRoot 'contracts/source-manifest.json'
+    if (Test-Path -LiteralPath $provenancePath -PathType Leaf) {
+        $previous = Get-Content -LiteralPath $provenancePath -Raw | ConvertFrom-Json
+        if ($previous.sourceState -ceq 'committed' -and $previous.version -ceq $version -and $previous.packageSha256 -ine $packageHash) {
+            throw 'A different package is already recorded for this immutable SDK version.'
+        }
     }
     $provenance = [ordered]@{
         packageId = 'FolderRewind.Plugin.Abstractions'; version = $version; apiVersion = $apiVersion; assemblyVersion = '3.0.0.0'
@@ -63,8 +64,7 @@ try {
     $projectText = [IO.File]::ReadAllText($pluginProject)
     if ([regex]::Matches($projectText, '<PluginApiPackageVersion\b').Count -ne 1) { throw 'Expected one plugin SDK version declaration.' }
     $projectText = [regex]::Replace($projectText, '(<PluginApiPackageVersion[^>]*>)[^<]+', { param($match) $match.Groups[1].Value + $version })
-    Copy-Item -LiteralPath $download -Destination $destination -Force
-    [IO.File]::WriteAllText((Join-Path $PluginRoot 'contracts/source-manifest.json'), ($provenance | ConvertTo-Json -Depth 8) + "`n", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($provenancePath, ($provenance | ConvertTo-Json -Depth 8) + "`n", [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText($pluginProject, $projectText, [Text.UTF8Encoding]::new($false))
     # After the public package and provenance are in place, ordinary branch CI must use them too.
     $developmentPin = Join-Path $PluginRoot 'contracts/development-host.txt'

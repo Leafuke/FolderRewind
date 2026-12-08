@@ -36,7 +36,7 @@ $metadata = Read-ApiPackage $package
 if ($metadata.version -cne $version -or $metadata.sourceCommit -cne $commit) {
     throw 'SDK package version or repository commit differs from this checkout.'
 }
-$source = Get-ApiSourceEvidence $api $relative
+$source = Get-ApiSourceEvidence $root $commit $relative
 $provenance = [ordered]@{
     packageId = 'FolderRewind.Plugin.Abstractions'
     version = $version

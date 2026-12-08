@@ -18,7 +18,7 @@ $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.
 $baseVersion = [string]$apiProject.Project.PropertyGroup.Version
 $apiVersion = (($baseVersion -split '\.')[0..1] -join '.')
 $version = $baseVersion + '-preview.' + $digest.Substring(0, 16)
-$feed = Join-Path $PluginRoot 'contracts/feed'
+$feed = Join-Path $PluginRoot 'artifacts/sdk/legacy-merge'
 dotnet pack (Join-Path $sourceRoot 'FolderRewind.Plugin.Abstractions.csproj') -c Release -o $feed "-p:PackageVersion=$version"
 if ($LASTEXITCODE) { throw 'Contract pack failed.' }
 $package = Join-Path $feed "FolderRewind.Plugin.Abstractions.$version.nupkg"

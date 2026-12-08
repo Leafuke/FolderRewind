@@ -24,9 +24,34 @@ function Read-ApiPackage([string]$Path) {
     } finally { $archive.Dispose() }
 }
 
-function Get-ApiSourceEvidence([string]$apiRoot, [string]$apiRelative) {
-    $sources = @(Get-ChildItem -LiteralPath $apiRoot -File | Where-Object { $_.Extension -in '.cs', '.csproj', '.md' } | Sort-Object Name | ForEach-Object {
-        [ordered]@{ path = "$apiRelative/$($_.Name)"; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Get-GitBlobSha256([string]$Repository, [string]$Commit, [string]$Path) {
+    $start = [Diagnostics.ProcessStartInfo]::new('git')
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($argument in @('-C', $Repository, 'cat-file', 'blob', ($Commit + ':' + $Path))) {
+        $start.ArgumentList.Add($argument)
+    }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $hash = [Security.Cryptography.SHA256]::HashData($process.StandardOutput.BaseStream)
+        $errorText = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw $errorText }
+        return [Convert]::ToHexString($hash).ToLowerInvariant()
+    } finally { $process.Dispose() }
+}
+
+function Get-ApiSourceEvidence([string]$Repository, [string]$Commit, [string]$ApiRelative) {
+    $paths = @(git -C $Repository ls-tree -r --name-only $Commit -- $ApiRelative)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot list the committed SDK sources.' }
+    $filePattern = '^' + [regex]::Escape($ApiRelative) + '/[^/]+\.(cs|csproj|md)$'
+    [string[]]$files = @($paths | Where-Object { $_ -match $filePattern })
+    if (!$files.Count) { throw 'No committed SDK sources were found.' }
+    [array]::Sort($files, [StringComparer]::Ordinal)
+    $sources = @($files | ForEach-Object {
+        [ordered]@{ path = $_; sha256 = Get-GitBlobSha256 $Repository $Commit $_ }
     })
     $sourceJson = ConvertTo-Json -InputObject $sources -Depth 5 -Compress
     $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($sourceJson))).ToLowerInvariant()
