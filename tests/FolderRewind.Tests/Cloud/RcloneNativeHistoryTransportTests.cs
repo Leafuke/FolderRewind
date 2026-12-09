@@ -58,6 +58,22 @@ public sealed class RcloneNativeHistoryTransportTests
     }
 
     [TestMethod]
+    public async Task FailedPreUploadValidationIsNotReconciledAgainstExistingBytes()
+    {
+        var transport = Transport;
+        var config = new HistoryConfigId("config");
+        byte[] bytes = [1, 2, 3];
+        await transport.CreateDescriptorOnceAsync(config, bytes, default);
+        var guardError = new RcloneProcessException(1, "Fixture could not verify the upload target.");
+        transport.BeforeLocalUpload = _ => Task.FromException(guardError);
+
+        var failure = await Assert.ThrowsExactlyAsync<RcloneProcessException>(() => transport.CreateDescriptorOnceAsync(config, bytes, default));
+
+        Assert.AreSame(guardError, failure);
+        CollectionAssert.AreEqual(bytes, await transport.ReadDescriptorAsync(config, default));
+    }
+
+    [TestMethod]
     public async Task ExistingArtifactConflictFailsVerificationWithoutReplacingRemoteBytes()
     {
         var transport = new RcloneNativeHistoryTransport(_context, verifyAfterUpload: true);

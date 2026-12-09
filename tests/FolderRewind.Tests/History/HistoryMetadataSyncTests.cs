@@ -35,7 +35,8 @@ public sealed class HistoryMetadataSyncTests
         var workspace = new HistoryWorkspace(id, 0, HistoryFixture.SourceStates([], null, null, null));
         await local.WorkspaceStore.SaveAsync(workspace, HistoryWorkspaceStore.MissingRevision);
         var transport = new MemoryTransport();
-        await new HistoryMetadataSyncService(remote, transport).SyncAsync();
+        Assert.IsTrue((await new HistoryMetadataSyncService(remote, transport).SyncAsync()).Succeeded);
+        Assert.AreEqual(1, transport.DescriptorReads, "The transport already verified the descriptor it created.");
         transport.WriteRequests = 0;
         transport.ReadOnly = true;
         var result = await new HistoryMetadataSyncService(local, transport).PullAsync();
@@ -103,12 +104,16 @@ public sealed class HistoryMetadataSyncTests
     private sealed class MemoryTransport : IHistoryMetadataTransport
     {
         public bool ReadOnly { get; set; }
+        public int DescriptorReads { get; private set; }
         public int WriteRequests { get; set; }
         private byte[]? _descriptor;
         private readonly Dictionary<PackId, byte[]> _packs = [];
 
         public Task<byte[]?> ReadDescriptorAsync(HistoryConfigId configId, CancellationToken cancellationToken)
-            => Task.FromResult(_descriptor?.ToArray());
+        {
+            DescriptorReads++;
+            return Task.FromResult(_descriptor?.ToArray());
+        }
 
         public Task CreateDescriptorOnceAsync(
             HistoryConfigId configId, byte[] canonicalBytes, CancellationToken cancellationToken)

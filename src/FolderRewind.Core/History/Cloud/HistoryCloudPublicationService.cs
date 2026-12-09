@@ -79,7 +79,6 @@ public sealed class HistoryCloudPublicationService(HistoryRuntime history, IHist
         if (!allowCreate || recorded is not null || anchor is not null || (await listPacksAllowMissing(token).ConfigureAwait(false)).Count != 0)
             throw new InvalidDataException("[cloud.publication-descriptor-missing] Previously known or nonempty cloud history has lost its descriptor.");
         await transport.CreateDescriptorOnceAsync(history.ConfigId, canonical, token).ConfigureAwait(false);
-        RequireDescriptor(await transport.ReadDescriptorAsync(history.ConfigId, token).ConfigureAwait(false), canonical);
         await RecordAsync(target, null, token).ConfigureAwait(false);
     }
 

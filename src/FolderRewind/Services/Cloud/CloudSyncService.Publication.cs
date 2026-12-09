@@ -57,9 +57,10 @@ public static partial class CloudSyncService
         await publication.PrepareConfirmedAsync(expected, List, true, token);
         return false;
     }
-    private static BackupConfig RecheckPublicationTarget(CloudJobTarget expected)
+    private static BackupConfig RecheckPublicationTarget(CloudJobTarget expected, string? expectedProjectRevision = null)
     {
-        if (!IsFrozenTargetCurrent(expected, out var current) || current is null)
+        if (!IsFrozenTargetCurrent(expected, out var current) || current is null
+            || expectedProjectRevision is not null && current.ConfigRevision != expectedProjectRevision)
             throw RcloneConnectionDiagnostics.InvalidFailure("cloud.target-changed", "CloudJob_TargetChanged");
         RequirePublicationTarget(current);
         return current;
@@ -73,16 +74,17 @@ public static partial class CloudSyncService
     internal static Task PreparePublicationTargetAsync(CloudJobTarget expected, bool allowCreate, CancellationToken token, bool resumeBlockedJobs = true)
         => CheckPublicationTargetAsync(expected, allowCreate ? TargetAction.Initialize : TargetAction.PrepareExisting, token, resumeBlockedJobs);
 
-    private static async Task<bool> CheckPublicationTargetAsync(CloudJobTarget expected, TargetAction action, CancellationToken token, bool resumeBlockedJobs = true)
+    private static async Task<bool> CheckPublicationTargetAsync(CloudJobTarget expected, TargetAction action, CancellationToken token,
+        bool resumeBlockedJobs = true, string? expectedProjectRevision = null)
     {
         await CommandSemaphore.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var current = RecheckPublicationTarget(expected);
+            var current = RecheckPublicationTarget(expected, expectedProjectRevision);
             using var dependency = await AcquireHistoryDependencyAsync(current, token).ConfigureAwait(false);
             var config = await PrepareConnectionAsync(current, token).ConfigureAwait(false);
             using var context = CreateBoundConnection(config) ?? throw new InvalidOperationException(I18n.GetString("CloudSetup_ExplicitConfigRequired"));
-            context.TargetGuard = () => RecheckPublicationTarget(expected);
+            context.TargetGuard = () => RecheckPublicationTarget(expected, expectedProjectRevision);
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(current, token).ConfigureAwait(false);
             var transport = new RcloneNativeHistoryTransport(context, config.Cloud.TimeoutSeconds);
             var publication = new HistoryCloudPublicationService(runtime, transport, context.IsDirectWebDav);
@@ -96,7 +98,7 @@ public static partial class CloudSyncService
             if (!resumeBlockedJobs) return false;
             await using (var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false))
             {
-                RecheckPublicationTarget(expected);
+                RecheckPublicationTarget(expected, expectedProjectRevision);
                 foreach (var job in runtime.CloudJobs.Read().Jobs.Where(job => job.Target == expected && CanResumeAfterInitialization(job)))
                     CloudJobAttempt.RequestRetry(runtime.CloudJobs, job, NotificationOrigins, DateTimeOffset.UtcNow);
             }
@@ -172,16 +174,16 @@ public static partial class CloudSyncService
         return new(target, config.ConfigRevision, reviewedFrom, ready, unavailable, closure.Count, bytes);
     }
 
-    internal static async Task<IReadOnlyList<string>> QueueBackupPublicationAsync(CloudPublicationPlan plan, CancellationToken token)
+    internal static async Task<IReadOnlyList<string>> QueueConfirmedBackupPublicationAsync(CloudPublicationPlan plan, CancellationToken token)
     {
-        var current = RecheckPublicationTarget(plan.Target);
+        await CheckPublicationTargetAsync(plan.Target, TargetAction.Initialize, token, expectedProjectRevision: plan.ProjectRevision).ConfigureAwait(false);
+        var current = RecheckPublicationTarget(plan.Target, plan.ProjectRevision);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(current, token).ConfigureAwait(false);
         var queued = new List<string>();
         try
         {
             await using var gate = await runtime.MutationGate.EnterAsync(token).ConfigureAwait(false);
-            if (RecheckPublicationTarget(plan.Target).ConfigRevision != plan.ProjectRevision)
-                throw RcloneConnectionDiagnostics.InvalidFailure("cloud.target-changed", "CloudJob_TargetChanged");
+            RecheckPublicationTarget(plan.Target, plan.ProjectRevision);
             var packs = (await runtime.Repository.ReadAllPacksAsync(token).ConfigureAwait(false)).ToDictionary(p => p.Pack.PackId);
             var completedDuringReview = runtime.CloudJobs.Read().Jobs
                 .Where(j => !j.Automatic && !j.IsHandoff && !j.MetadataOnly && j.Target == plan.Target

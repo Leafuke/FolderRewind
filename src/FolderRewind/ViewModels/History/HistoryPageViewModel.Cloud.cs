@@ -49,13 +49,10 @@ public sealed partial class HistoryPageViewModel
     {
         var plan = await CloudSyncService.PreviewBackupPublicationAsync(project, version, token);
         if (plan.Versions.Count == 0) throw new InvalidOperationException(I18n.GetString("CloudPublication_NothingToPublish"));
-        var create = await CloudSyncService.NeedsPublicationInitializationAsync(plan.Target, token);
         var summary = CloudSetupViewModel.DescribeBackupPublication(plan, plan.Target.RemoteRoot);
-        if (create) summary += "\n" + I18n.GetString("CloudPublication_CreateNotice");
-        if (!await _interactions.ConfirmAsync(I18n.GetString("HistoryCloud_UploadTitle"), summary,
-            I18n.GetString(create ? "CloudPublication_CreateUpload" : "CloudSetup_Upload.Content"), cancellationToken: token)) return false;
-        await CloudSyncService.PreparePublicationTargetAsync(plan.Target, create, token);
-        var jobs = await CloudSyncService.QueueBackupPublicationAsync(plan, token);
+        var action = I18n.GetString(version is null ? "CloudPublication_Backfill.Content" : "CloudSetup_Upload.Content");
+        if (!await _interactions.ConfirmAsync(I18n.GetString("HistoryCloud_UploadTitle"), summary, action, cancellationToken: token)) return false;
+        var jobs = await CloudSyncService.QueueConfirmedBackupPublicationAsync(plan, token);
         _interactions.Notify(HistoryNotificationKind.Success, I18n.Format("HistoryCloud_Queued", jobs.Count));
         return true;
     }

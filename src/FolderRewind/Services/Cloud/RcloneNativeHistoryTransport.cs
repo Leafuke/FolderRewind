@@ -4,6 +4,7 @@ using FolderRewind.History.Storage;
 using FolderRewind.Plugin.Runtime.Artifacts;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -139,6 +140,12 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         => RcloneConnectionService.RunAsync(context.CreateStartInfo(arguments), _timeout, token);
     private async Task CopyFileAsync(string source, string destination, bool immutable, CancellationToken token, bool payload = false)
     {
+        var start = await PrepareCopyFileAsync(source, destination, immutable, token, payload).ConfigureAwait(false);
+        _ = await RcloneConnectionService.RunAsync(start, _timeout, token).ConfigureAwait(false);
+    }
+
+    private async Task<ProcessStartInfo> PrepareCopyFileAsync(string source, string destination, bool immutable, CancellationToken token, bool payload = false)
+    {
         token.ThrowIfCancellationRequested();
         if (Path.IsPathFullyQualified(source))
         {
@@ -155,7 +162,7 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         if (payload) { arguments.Add("--ignore-checksum"); arguments.Add("--ignore-size"); }
         // copyto 的单文件路径不能仅依赖 --immutable；跳过已存在目标后仍按项目策略检查。
         if (immutable) { arguments.Add("--immutable"); arguments.Add("--ignore-existing"); }
-        _ = await RunAsync(arguments, token).ConfigureAwait(false);
+        return context.CreateStartInfo(arguments);
     }
     private async Task<byte[]> ReadBytesAsync(string remote, CancellationToken token, int maximumBytes = 64 * 1024 * 1024)
         => await RcloneConnectionService.RunBytesAsync(context.CreateStartInfo(["cat", remote]), _timeout, token, maximumBytes).ConfigureAwait(false);
@@ -173,10 +180,32 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
         try
         {
             await File.WriteAllBytesAsync(temporary, bytes, token).ConfigureAwait(false);
-            try { await CopyFileAsync(temporary, remote, true, token).ConfigureAwait(false); }
-            catch (RcloneProcessException) { /* 已发布的同内容事实允许幂等重试，以下回读决定结果。 */ }
-            var existing = await ReadBytesAsync(remote, token, bytes.Length).ConfigureAwait(false);
-            if (!existing.AsSpan().SequenceEqual(bytes)) throw new IOException("Remote immutable history object differs.");
+            var copy = await PrepareCopyFileAsync(temporary, remote, true, token).ConfigureAwait(false);
+            RcloneProcessException? copyFailure = null;
+            try { await RcloneConnectionService.RunAsync(copy, _timeout, token).ConfigureAwait(false); }
+            catch (RcloneProcessException error) { copyFailure = error; }
+
+            // A copy can fail after the remote accepted the bytes. Read back the same key before deciding the outcome.
+            var readBack = context.CreateStartInfo(["cat", remote]);
+            byte[] existing;
+            try
+            {
+                existing = await RcloneConnectionService.RunBytesAsync(readBack, _timeout, token, bytes.Length).ConfigureAwait(false);
+            }
+            catch (IOException verificationError)
+            {
+                if (copyFailure is not null)
+                    throw new RcloneProcessException(copyFailure.ExitCode,
+                        I18n.GetString("CloudHistory_ObjectWriteFailed") + " " + copyFailure.Message,
+                        new AggregateException(copyFailure, verificationError));
+
+                var message = I18n.GetString("CloudHistory_ObjectReadBackFailed") + " " + CloudCommandSecurity.Redact(verificationError.Message);
+                if (verificationError is RcloneProcessException readFailure)
+                    throw new RcloneProcessException(readFailure.ExitCode, message, verificationError);
+                throw new IOException(message, verificationError);
+            }
+            if (!existing.AsSpan().SequenceEqual(bytes))
+                throw new IOException("Remote immutable history object differs.", copyFailure);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
@@ -196,7 +225,12 @@ public sealed class RcloneNativeHistoryTransport(RcloneExecutionContext context,
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 internal partial class RcloneTransportJsonContext : JsonSerializerContext;
 
-public sealed class RcloneProcessException(int exitCode, string message) : IOException(message)
+public sealed class RcloneProcessException : IOException
 {
-    public int ExitCode { get; } = exitCode;
+    public RcloneProcessException(int exitCode, string message) : this(exitCode, message, null) { }
+
+    internal RcloneProcessException(int exitCode, string message, Exception? innerException) : base(message, innerException)
+        => ExitCode = exitCode;
+
+    public int ExitCode { get; }
 }

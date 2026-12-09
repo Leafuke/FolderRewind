@@ -1,7 +1,6 @@
 using FolderRewind.Models;
 using System;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading;
 
 namespace FolderRewind.Services;
@@ -12,6 +11,7 @@ internal sealed class ExternalCommandDiagnostics : IDisposable
     private readonly NotificationOperationScope? _scope;
     private readonly CancellationToken _userCancellation;
     private readonly string _category;
+    private readonly string _command;
     private readonly long _started = Stopwatch.GetTimestamp();
     private readonly Action<string, LogLevel> _publish;
     private int? _exitCode;
@@ -22,7 +22,10 @@ internal sealed class ExternalCommandDiagnostics : IDisposable
     {
         _userCancellation = userCancellation;
         _publish = publish ?? ((message, level) => LogService.Log(message, level, "CloudProcess"));
-        _category = CloudCommandSecurity.DetectOperationCategory(start.ArgumentList.FirstOrDefault() ?? start.Arguments);
+        var commandIndex = start.ArgumentList.Count > 2 && start.ArgumentList[0] == "--config" ? 2 : 0;
+        var command = start.ArgumentList.Count > 0 ? start.ArgumentList[commandIndex] : null;
+        _category = CloudCommandSecurity.DetectOperationCategory(command ?? start.Arguments);
+        _command = command is "cat" or "copyto" or "lsf" ? command : "other";
         if (NotificationOperationScope.Current is { } parent)
         {
             var attempt = parent.NextCommandAttempt();
@@ -44,7 +47,7 @@ internal sealed class ExternalCommandDiagnostics : IDisposable
         if (_userCancellation.IsCancellationRequested && _outcome == "StartFailed") _outcome = "Canceled";
         try
         {
-            _publish(FormattableString.Invariant($"event=cloud.command.completed; category={_category}; outcome={_outcome}; exitCode={_exitCode}; elapsedMs={Stopwatch.GetElapsedTime(_started).TotalMilliseconds:F1}"),
+            _publish(FormattableString.Invariant($"event=cloud.command.completed; category={_category}; command={_command}; outcome={_outcome}; exitCode={_exitCode}; elapsedMs={Stopwatch.GetElapsedTime(_started).TotalMilliseconds:F1}"),
                 _outcome is "Success" or "Canceled" ? LogLevel.Info : LogLevel.Warning);
         }
         catch { /* Diagnostics cannot change process or credential cleanup. */ }

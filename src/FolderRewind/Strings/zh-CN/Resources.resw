@@ -8526,8 +8526,10 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Interop_InvalidOperationId" xml:space="preserve"><value>请输入至少六位的操作号前缀或完整操作号。</value></data>
   <data name="Interop_StatusUnavailable" xml:space="preserve"><value>暂时无法读取操作记录。请稍后重新查看。</value></data>
   <data name="CloudPublication_SelectVersion.Content" xml:space="preserve"><value>选择版本并上传</value></data>
-  <data name="CloudPublication_CreateUpload" xml:space="preserve"><value>创建云端备份库并上传</value></data>
+  <data name="CloudPublication_InitializeIfEmpty" xml:space="preserve"><value>若该项目在此位置尚无云端仓库，也没有历史记录，将先创建仓库。</value></data>
   <data name="CloudPublication_CreateNotice" xml:space="preserve"><value>将在此位置准备此项目的云备份库，然后上传所选版本及其依赖。</value></data>
+  <data name="CloudHistory_ObjectWriteFailed" xml:space="preserve"><value>未能写入云端历史数据。</value></data>
+  <data name="CloudHistory_ObjectReadBackFailed" xml:space="preserve"><value>未能通过回读验证写入的云端历史数据。</value></data>
   <data name="CloudPublication_MoveNotice" xml:space="preserve"><value>原位置：{0}
 新位置：{1}
 现有任务仍指向原位置。</value></data>

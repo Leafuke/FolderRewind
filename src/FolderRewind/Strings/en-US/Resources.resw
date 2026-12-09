@@ -8526,8 +8526,10 @@ Technical details: job {0}, requested generation {1}, processed generation {2}.<
   <data name="Interop_InvalidOperationId" xml:space="preserve"><value>Enter at least six characters of the operation number or the full number.</value></data>
   <data name="Interop_StatusUnavailable" xml:space="preserve"><value>The operation records could not be read. Try again in a moment.</value></data>
   <data name="CloudPublication_SelectVersion.Content" xml:space="preserve"><value>Choose a version to upload</value></data>
-  <data name="CloudPublication_CreateUpload" xml:space="preserve"><value>Create cloud repository and upload</value></data>
+  <data name="CloudPublication_InitializeIfEmpty" xml:space="preserve"><value>If this location has neither a repository nor existing cloud history for this project, a repository will be created first.</value></data>
   <data name="CloudPublication_CreateNotice" xml:space="preserve"><value>Prepare the repository for this project here, then upload the selected versions and their dependencies.</value></data>
+  <data name="CloudHistory_ObjectWriteFailed" xml:space="preserve"><value>Could not write cloud history data.</value></data>
+  <data name="CloudHistory_ObjectReadBackFailed" xml:space="preserve"><value>Could not verify the written cloud history data by reading it back.</value></data>
   <data name="CloudPublication_MoveNotice" xml:space="preserve"><value>Previous location: {0}
 New location: {1}
 Existing jobs keep their original destination.</value></data>

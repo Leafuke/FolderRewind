@@ -64,9 +64,9 @@ public sealed partial class CloudSetupViewModel
             selected, token);
     }
 
-    internal async Task QueueBackupPublicationAsync(CloudPublicationPlan plan, CancellationToken token)
+    private async Task QueueConfirmedBackupPublicationAsync(CloudPublicationPlan plan, CancellationToken token)
     {
-        var jobs = await CloudSyncService.QueueBackupPublicationAsync(plan, token);
+        var jobs = await CloudSyncService.QueueConfirmedBackupPublicationAsync(plan, token);
         ManualJobId = jobs.LastOrDefault();
         Message = I18n.Format("CloudPublication_BackfillQueued", jobs.Count);
         await RefreshJobsAsync(token);
@@ -77,26 +77,23 @@ public sealed partial class CloudSetupViewModel
         {
             var plan = await PreviewBackupPublicationAsync(allVersions, token);
             if (plan.Versions.Count == 0) { Message = I18n.GetString("CloudWizard_NoVersions.Text"); return; }
-            var create = await CloudSyncService.NeedsPublicationInitializationAsync(plan.Target, token);
             var index = allVersions ? -1 : _versions.IndexOf(plan.Versions[0].VersionId);
             var selection = index >= 0 ? Versions[index] : null;
             var summary = string.Join(Environment.NewLine, new[] { ProjectName, selection, DescribeBackupPublication(plan, LocationSummary) }
                 .Where(line => !string.IsNullOrWhiteSpace(line)));
-            var action = I18n.GetString(create ? "CloudPublication_CreateUpload" : "CloudSetup_Upload.Content");
-            if (create) summary += Environment.NewLine + I18n.GetString("CloudPublication_CreateNotice");
+            var action = I18n.GetString(allVersions ? "CloudPublication_Backfill.Content" : "CloudSetup_Upload.Content");
             if (!await confirm(summary, action)) return;
-            token.ThrowIfCancellationRequested();
-            await CloudSyncService.PreparePublicationTargetAsync(plan.Target, create, token);
-            await QueueBackupPublicationAsync(plan, token);
+            await QueueConfirmedBackupPublicationAsync(plan, token);
         });
 
     internal static string DescribeBackupPublication(CloudPublicationPlan plan, string location)
     {
         var summary = I18n.Format("CloudPublication_BackfillPreview", plan.Versions.Count, plan.UnavailableVersions, plan.Representations,
             location);
-        return summary + "\n" + (plan.EstimatedBytes is { } bytes
+        var size = plan.EstimatedBytes is { } bytes
             ? I18n.Format("CloudPublication_BackfillSize", UserDisplayFormatter.Number(bytes / 1024d / 1024d, 1))
-            : I18n.GetString("CloudPublication_BackfillSizeUnknown"));
+            : I18n.GetString("CloudPublication_BackfillSizeUnknown");
+        return summary + "\n" + size + "\n" + I18n.GetString("CloudPublication_InitializeIfEmpty");
     }
 
     private static string CloudPayloadEvidence(HistoryCloudJob job)

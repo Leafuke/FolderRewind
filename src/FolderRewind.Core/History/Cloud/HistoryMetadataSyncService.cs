@@ -39,20 +39,18 @@ public sealed class HistoryMetadataSyncService
         {
             var descriptor = await _transport.ReadDescriptorAsync(_history.ConfigId, cancellationToken)
                 .ConfigureAwait(false);
+            var canonical = HistoryRepositoryDescriptor.Create(_history.ConfigId).ToCanonicalBytes();
             if (descriptor is null && allowCreation)
             {
-                var canonical = HistoryRepositoryDescriptor.Create(_history.ConfigId).ToCanonicalBytes();
                 await _transport.CreateDescriptorOnceAsync(_history.ConfigId, canonical, cancellationToken)
                     .ConfigureAwait(false);
-                descriptor = await _transport.ReadDescriptorAsync(_history.ConfigId, cancellationToken)
-                    .ConfigureAwait(false);
+                descriptor = canonical;
             }
             if (descriptor is null)
                 return Result(HistoryMetadataSyncStatus.RemoteRepositoryIncomplete, downloaded, uploaded,
                     "[cloud.publication-descriptor-missing] Remote history descriptor is missing.");
             var remoteDescriptor = HistoryRepositoryDescriptor.Parse(descriptor);
-            if (remoteDescriptor.ConfigId != _history.ConfigId
-                || !descriptor.AsSpan().SequenceEqual(HistoryRepositoryDescriptor.Create(_history.ConfigId).ToCanonicalBytes()))
+            if (remoteDescriptor.ConfigId != _history.ConfigId || !descriptor.AsSpan().SequenceEqual(canonical))
             {
                 return Result(HistoryMetadataSyncStatus.IntegrityConflict, downloaded, uploaded, "Remote descriptor identity or canonical bytes differ.");
             }

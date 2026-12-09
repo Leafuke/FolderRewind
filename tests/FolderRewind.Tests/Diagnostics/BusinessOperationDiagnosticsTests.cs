@@ -46,7 +46,11 @@ public sealed class BusinessOperationDiagnosticsTests
     public void CommandProjectionOmitsArgumentsAndSeparatesTimeoutFromUserCancellation()
     {
         using var operation = new NotificationOperationScope(new(NotificationTargetKind.CloudProject, "job"), context: new("job", "Cloud", JobId: "job", JobAttempt: 2));
-        var start = new ProcessStartInfo("rclone"); start.ArgumentList.Add("copy"); start.ArgumentList.Add("bare-fixture-secret");
+        var start = new ProcessStartInfo("rclone");
+        start.ArgumentList.Add("--config");
+        start.ArgumentList.Add("fixture-config-secret");
+        start.ArgumentList.Add("copyto");
+        start.ArgumentList.Add("bare-fixture-secret");
         var records = new List<(string Text, LogLevel Level, LogOperationContext Context)>();
         void Publish(string text, LogLevel level) => records.Add((text, level, NotificationOperationScope.Current!.Capture()));
         using (var command = new ExternalCommandDiagnostics(start, default, Publish)) command.Complete(null, true, true);
@@ -55,12 +59,14 @@ public sealed class BusinessOperationDiagnosticsTests
         { cancellation.Cancel(); command.Complete(null, true, true); }
         using (var command = new ExternalCommandDiagnostics(start, default, Publish)) command.Complete(12, false, false);
         StringAssert.Contains(records[0].Text, "outcome=TimedOut");
+        StringAssert.Contains(records[0].Text, "category=transfer; command=copyto");
         StringAssert.Contains(records[1].Text, "outcome=Canceled");
         StringAssert.Contains(records[2].Text, "exitCode=12");
         Assert.AreEqual(LogLevel.Info, records[1].Level);
         CollectionAssert.AreEqual(new int?[] { 1, 2, 3 }, records.Select(r => r.Context.CommandAttempt).ToArray());
         Assert.IsTrue(records.All(r => r.Context.OperationId == "job" && r.Context.JobAttempt == 2));
         Assert.IsFalse(records.Any(r => r.Text.Contains("bare-fixture-secret", StringComparison.Ordinal)));
+        Assert.IsFalse(records.Any(r => r.Text.Contains("fixture-config-secret", StringComparison.Ordinal)));
         Assert.AreSame(operation, NotificationOperationScope.Current);
     }
 
