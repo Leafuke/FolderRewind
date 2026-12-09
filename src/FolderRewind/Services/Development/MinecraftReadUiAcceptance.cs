@@ -1,5 +1,7 @@
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
 using FolderRewind.Controls;
+using FolderRewind.History.Application;
+using FolderRewind.History.Domain;
 using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Activation;
@@ -46,14 +48,34 @@ internal static class MinecraftReadUiAcceptance
                 PluginInstallProvenance.Manual, request.RootElement.GetProperty("sha256").GetString());
             if (!installed.Success || !(await PluginV3PackageService.SetEnabledAsync(new("com.folderrewind.minerewind"), true)).Success)
                 throw new IOException("Candidate installation or activation failed.");
+            var complexNbt = request.RootElement.TryGetProperty("complexNbt", out var complex) && complex.GetBoolean();
             var world = Path.Combine(root, "fixture-world"); Directory.CreateDirectory(Path.Combine(world, "region"));
-            WriteLevel(Path.Combine(world, "level.dat"));
+            WriteLevel(Path.Combine(world, "level.dat"), complexNbt);
             for (var x = -1; x <= 1; x++) for (var z = -1; z <= 1; z++)
                 await File.WriteAllBytesAsync(Path.Combine(world, "region", $"r.{x}.{z}.mca"), new byte[8192]);
             var folder = new ManagedFolder { Id = Guid.NewGuid().ToString(), Path = world, DisplayName = "MineRewind phase 2" };
             var config = new BackupConfig { Id = Guid.NewGuid().ToString(), Name = "Read UI fixture", DestinationPath = Path.Combine(root, "repository"),
                 Kind = new() { OwnerId = "com.folderrewind.minerewind", KindId = "minecraft-saves" } };
-            config.SourceFolders.Add(folder); ConfigService.CurrentConfig.BackupConfigs.Add(config);
+            config.SourceFolders.Add(folder);
+            if (request.RootElement.TryGetProperty("legacyFolderCopy", out var legacyCopy) && legacyCopy.GetBoolean())
+            {
+                await VerifyLegacyFolderCopyAsync(config, folder);
+                await WriteAsync("legacy-folder-copy", "PASS");
+            }
+            else if (complexNbt && request.RootElement.TryGetProperty("archiveCaptures", out var captures) && captures.GetBoolean())
+            {
+                await VerifyArchiveCapturesAsync(config, folder, root);
+                await WriteAsync("archive-captures", "PASS");
+            }
+            else ConfigService.CurrentConfig.BackupConfigs.Add(config);
+            if (complexNbt)
+            {
+                var local = LocalWorld.Select(PluginV3ModelMapper.ToSnapshot(config).Kind, "Fixture world", world);
+                var information = await Task.Run(() => StandaloneWorldTools.ReadInformationAsync(local, default));
+                if (!information.Contains("Phase 2 NBT", StringComparison.Ordinal) || !information.Contains("3465", StringComparison.Ordinal))
+                    throw new InvalidDataException("Standalone details did not display the complex world metadata.");
+                await WriteAsync("standalone-details", information);
+            }
             var delayed = new DelayedMetadata();
             var delayedConfig = new BackupConfig { Id = Guid.NewGuid().ToString(), Name = "Delayed metadata",
                 Kind = new() { OwnerId = delayed.Id.Value, KindId = "metadata" } };
@@ -167,7 +189,71 @@ internal static class MinecraftReadUiAcceptance
         }
         catch (Exception error) { await File.WriteAllTextAsync(Path.Combine(root, "read-ui-error.txt"), error.ToString()); }
     }
-    private static void WriteLevel(string path)
+
+    private static async Task VerifyLegacyFolderCopyAsync(BackupConfig config, ManagedFolder folder)
+    {
+        using (var provider = PluginV3RuntimeService.Runtime.TryAcquire<IVersionMetadataProviderCapability>(new("com.folderrewind.minerewind")))
+            if (provider is null) throw new InvalidOperationException("The legacy fixture must provide version metadata.");
+
+        await File.WriteAllTextAsync(Path.Combine(folder.Path, "session.lock"), "Fixture world");
+        config.StorageMode = BackupStorageMode.FolderCopy;
+        await BackupSetupCoordinator.CommitAsync([config]);
+        var source = Path.Combine(folder.Path, "level.dat");
+        var target = Path.Combine(config.DestinationPath, folder.CopyFolderName!, "level.dat");
+        var first = await BackupService.BackupConfigAsync(config);
+        if (!first.IsSuccessful || !first.CopyChanged || !File.ReadAllBytes(source).SequenceEqual(File.ReadAllBytes(target)))
+            throw new IOException("The initial Folder Copy did not capture level.dat.");
+
+        using (File.Open(source, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var unchanged = await BackupService.BackupConfigAsync(config);
+            if (!unchanged.IsSuccessful || unchanged.CopyChanged)
+                throw new IOException("An unchanged level.dat was reread during Folder Copy.");
+        }
+    }
+
+    private static async Task VerifyArchiveCapturesAsync(BackupConfig config, ManagedFolder folder, string root)
+    {
+        config.Archive.SkipIfUnchanged = false;
+        await BackupSetupCoordinator.CommitAsync([config]);
+        var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config);
+        var expectedLevel = await File.ReadAllBytesAsync(Path.Combine(folder.Path, "level.dat"));
+        foreach (var mode in new[] { BackupSourceReadMode.DirectOnly, BackupSourceReadMode.AlwaysCopy })
+        {
+            config.Archive.SourceReadMode = mode;
+            config.Archive.Mode = BackupMode.Full;
+            await VerifyAsync(RepresentationKind.CoreFull);
+
+            var changed = new byte[64 * 1024];
+            new Random(74).NextBytes(changed);
+            await File.WriteAllBytesAsync(Path.Combine(folder.Path, $"added-{mode}.bin"), changed);
+            config.Archive.Mode = BackupMode.Smart;
+            await VerifyAsync(RepresentationKind.CoreSmartDelta);
+        }
+
+        async Task VerifyAsync(RepresentationKind kind)
+        {
+            var result = await BackupService.BackupConfigAsync(config);
+            if (!result.CreatedNewArchive || result.HasWarnings)
+                throw new IOException($"{config.Archive.SourceReadMode} {kind} capture returned {result.Outcome}.");
+
+            var current = (await history.WorkspaceStore.LoadAsync()).Value!.SourceBaselines.Single().BaseVersionId;
+            var representations = await history.Query.GetAllRepresentationsAsync();
+            var captured = representations.Single(representation => representation.VersionId == current);
+            if (captured.Kind != kind) throw new IOException($"Expected {kind}, received {captured.Kind}.");
+            var metadata = await history.Query.GetVersionMetadataSnapshotsAsync(current);
+            if (metadata.Any(item => item.SchemaId == "minecraft.world")) throw new IOException("Captured unused world metadata.");
+
+            var extracted = Path.Combine(root, $"restore-{config.Archive.SourceReadMode}-{kind}");
+            await HistoryRepresentationRuntimeFactory.Create(config, history).MaterializeAsync(captured.RepresentationId, representations,
+                await NativeHistoryApplicationService.BuildEnvironmentAsync(history, default), MaterializationFidelity.Exact, extracted);
+            var restoredLevel = await File.ReadAllBytesAsync(Path.Combine(extracted, "level.dat"));
+            if (!expectedLevel.SequenceEqual(restoredLevel))
+                throw new IOException($"{kind} restore changed level.dat.");
+        }
+    }
+
+    private static void WriteLevel(string path, bool complexNbt)
     {
         using var output = File.Create(path);
         void Number(long value, int count) { Span<byte> bytes = stackalloc byte[8]; BinaryPrimitives.WriteInt64BigEndian(bytes, value); output.Write(bytes[(8 - count)..]); }
@@ -176,6 +262,15 @@ internal static class MinecraftReadUiAcceptance
         Tag(10, ""); Tag(10, "Data"); Tag(8, "LevelName"); String("Phase 2 NBT");
         Tag(3, "GameType"); Number(1, 4); Tag(4, "RandomSeed"); Number(42, 8);
         Tag(4, "Time"); Number(48000, 8); Tag(3, "DataVersion"); Number(3465, 4);
+        if (complexNbt)
+        {
+            const int modCompounds = 100;
+            const int modEntries = 175_711;
+            for (var i = 0; i < modCompounds; i++) Tag(10, "mod_data");
+            for (var i = 0; i < modCompounds; i++) output.WriteByte(0);
+            Tag(9, "mod_entries"); output.WriteByte(3); Number(modEntries, 4);
+            for (var i = 0; i < modEntries; i++) Number(i, 4);
+        }
         output.WriteByte(0); output.WriteByte(0);
     }
     private sealed class NoWrites : IPluginActivationStore

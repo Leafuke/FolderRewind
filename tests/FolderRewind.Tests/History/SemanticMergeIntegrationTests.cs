@@ -41,6 +41,9 @@ public sealed class SemanticMergeIntegrationTests
         var manifest = PluginPackageManifestReader.Parse(File.ReadAllBytes(Path.Combine(extraction, "manifest.json"))).Contract;
         using var loaded = PluginAssemblyLoader.Load(new(manifest.PluginId, extraction, manifest.EntryAssembly, manifest.EntryType, manifest.RequiredApi));
         var resolver = await Resolver.Create(loaded.Instance, manifest, hash, smart ? "terrain-first" : null);
+        using var metadataProvider = resolver.Runtime.TryAcquire<IVersionMetadataProviderCapability>(manifest.PluginId,
+            c => c.Kind == resolver.Binding.Kind);
+        Assert.IsNull(metadataProvider);
         var legacyRules = new[] { "session.lock", "**/session.lock", "voxy/**", "**/distanthorizons.sqlite", "**/distanthorizons.sqlite-shm", "**/distanthorizons.sqlite-wal", "*.log" }
             .Concat(blocked ? ["region/*.mca"] : Array.Empty<string>()).ToArray();
         PathFilterRule[] typedRules = [new("session.lock", PathFilterTarget.File), new("voxy", PathFilterTarget.Directory),
@@ -51,10 +54,11 @@ public sealed class SemanticMergeIntegrationTests
             Boundary = typed ? EffectiveSourceBoundarySnapshot.CreateTyped(EffectiveBoundaryScopeMode.All, [], EffectiveBoundaryFilterMode.Blacklist, typedRules, false)
                 : new(EffectiveBoundaryScopeMode.All, [], EffectiveBoundaryFilterMode.Blacklist, legacyRules, false) };
         SemanticMergeEngine Engine(HistoryRuntime history) => new(history.MergeSessions, resolver.Binding, resolver);
+        var levelDat = LevelDat();
         await fixture.SeedAsync((root, side) =>
         {
             Directory.CreateDirectory(Path.Combine(root, "region"));
-            File.WriteAllBytes(Path.Combine(root, "level.dat"), LevelDat());
+            File.WriteAllBytes(Path.Combine(root, "level.dat"), levelDat);
             var bytes = Region(side == 1 ? 2 : 1, side == 2 ? 3 : 1, smart);
             if (side != 2) bytes = bytes[..(12288 + 4 + BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(12288)))];
             File.WriteAllBytes(Path.Combine(root, "region", "r.0.0.mca"), bytes);
@@ -69,21 +73,7 @@ public sealed class SemanticMergeIntegrationTests
         Assert.AreEqual(smart ? RepresentationKind.CoreSmartDelta : RepresentationKind.CoreFull, fixture.Ours.NewRepresentations.Single().Kind);
         await fixture.ReopenAsync();
         var restore = fixture.Restore(); var engine = Engine(fixture.History);
-        async Task<IReadOnlyList<VersionMetadataSnapshot>> CaptureMetadata(SourceVersion version, string staging, CancellationToken token)
-        {
-            using var lease = resolver.Runtime.TryAcquire<IVersionMetadataProviderCapability>(manifest.PluginId,
-                c => c.Kind == resolver.Binding.Kind, token);
-            Assert.IsNotNull(lease);
-            var folder = new FolderSnapshot(Guid.NewGuid(), fixture.Target, "World", new Dictionary<StateOwnerId, ProviderStateSnapshot>());
-            var config = new ConfigSnapshot(fixture.Config.ToString(), new("fixture-v1"), resolver.Binding.Kind, "Test",
-                [folder], new Dictionary<StateOwnerId, ProviderStateSnapshot>());
-            var captured = await lease.Capability.CaptureAsync(new(config, folder, new MetadataSource(staging)), lease.Context);
-            Assert.IsEmpty(captured.Diagnostics);
-            Assert.HasCount(1, captured.Snapshots);
-            return captured.Snapshots.Select(m => new VersionMetadataCandidate(manifest.PluginId.Value,
-                m.SchemaId, m.SchemaVersion, m.Payload).ToSnapshot(version)).ToArray();
-        }
-        var builder = new HistoryMergeCommitBuilder(fixture.History, restore, fixture.Archives, fixture.Archives, CaptureMetadata, engine);
+        var builder = new HistoryMergeCommitBuilder(fixture.History, restore, fixture.Archives, fixture.Archives, semantic: engine);
         if (blocked)
         {
             var row = fixture.History.MergeSessions.QuerySemanticChanges(fixture.Session, "", "Unresolved", 0, 100).Rows.Single(r => r.Conflict.SemanticSubject?.IsBlocked == true);
@@ -97,11 +87,9 @@ public sealed class SemanticMergeIntegrationTests
         }
         Assert.AreEqual(2, fixture.History.MergeSessions.QuerySemanticChanges(fixture.Session, "", "Automatic", 0, 100).Rows.Count(r => r.Conflict.SemanticSubject is not null));
         var prepared = await builder.BuildAsync(fixture.Session);
-        var metadata = prepared.Facts.OfType<VersionMetadataSnapshot>().Single();
-        Assert.AreEqual(prepared.Sources.Single().Version.CreatedAtUtc, metadata.CapturedAtUtc);
-        Assert.AreEqual("Metadata World", metadata.Payload.GetProperty("levelName").GetString());
         Assert.IsEmpty(prepared.Sources.Single().RequiredAbsentPaths, "Core file inventories do not establish complete directory absence.");
         File.WriteAllText(Path.Combine(fixture.Target, "debug.log"), "keep excluded live content");
+        CollectionAssert.AreEqual(levelDat, File.ReadAllBytes(Path.Combine(prepared.Sources.Single().StagingDirectory, "level.dat")));
         CollectionAssert.AreEqual(Region(2, 3, smart), File.ReadAllBytes(Path.Combine(prepared.Sources.Single().StagingDirectory, "region", "r.0.0.mca")));
         if (smart)
         {
@@ -113,23 +101,14 @@ public sealed class SemanticMergeIntegrationTests
         }
         var result = await new HistoryMergeApplyService(fixture.History, restore, builder, provider: engine.Descriptor).ApplyAsync(fixture.Session, ready: prepared);
         Assert.IsTrue(result.Succeeded, result.Diagnostic);
-        Assert.AreEqual(metadata.MetadataSnapshotId,
-            (await fixture.History.Query.GetVersionMetadataSnapshotsAsync(metadata.VersionId)).Single().MetadataSnapshotId);
+        var snapshots = await fixture.History.Query.GetVersionMetadataSnapshotsAsync(prepared.Sources.Single().Version.VersionId);
+        Assert.IsFalse(snapshots.Any(snapshot => snapshot.ProducerPluginId == manifest.PluginId.Value));
         Assert.AreEqual("keep excluded live content", File.ReadAllText(Path.Combine(fixture.Target, "debug.log")));
+        CollectionAssert.AreEqual(levelDat, File.ReadAllBytes(Path.Combine(fixture.Target, "level.dat")));
         CollectionAssert.AreEqual(Region(2, 3, smart), File.ReadAllBytes(Path.Combine(fixture.Target, "region", "r.0.0.mca")));
         if (smart) CollectionAssert.AreEqual(Region(20, 20), File.ReadAllBytes(Path.Combine(fixture.Target, "entities", "r.0.0.mca")));
         Assert.IsTrue((await resolver.Runtime.DeactivateAsync(manifest.PluginId)).Success);
         // Extracted assemblies live under this test build's bin tree, separate from user plugin state.
-    }
-
-    private sealed class MetadataSource(string staging) : IVersionMetadataSourceView
-    {
-        public ValueTask<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Assert.AreEqual("level.dat", relativePath);
-            return ValueTask.FromResult<Stream>(File.OpenRead(Path.Combine(staging, relativePath)));
-        }
     }
 
     private static byte[] LevelDat()
