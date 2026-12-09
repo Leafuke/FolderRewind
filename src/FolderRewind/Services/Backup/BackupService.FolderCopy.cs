@@ -136,14 +136,12 @@ public static partial class BackupService
             var required = resolution.CopyExclusions is { } exclusions
                 ? new HistoryRestoreTreeScope(new(new(sourceId), folder.Path, exclusions)) : null;
             string? sharedPrefix = null;
-            var mustRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var request = new FolderCopyRequest(config.Id, folder.Id, folder.Path, config.DestinationPath, slot,
                 Path.Combine(ConfigService.ConfigDirectory, "folder-copies"),
                 resolution.EffectiveBoundary.Fingerprint + "|" + resolution.CopyExclusions?.Fingerprint)
             {
                 RunId = runId, ProtectedRoots = protectedRoots, VerifyOnly = verify, StrictSeal = managedJava,
                 ResolveConflictPath = conflict?.RelativePath, ExpectedTargetDigest = conflict?.ObservedTargetDigest,
-                ForceRead = mustRead.Contains,
                 CanReadSharedSourceFile = path => sharedPrefix is not null && path.StartsWith(sharedPrefix, StringComparison.OrdinalIgnoreCase),
                 IncludeFile = path => scope.Includes(path) && (required?.Includes(path) ?? true),
                 IncludeDirectory = path => scope.Includes(path, true) && (required?.Includes(path, true) ?? true),
@@ -197,9 +195,6 @@ public static partial class BackupService
                             if (live.IsBlocked || live.EffectiveBoundary.Fingerprint != resolution.EffectiveBoundary.Fingerprint
                                 || live.CopyExclusions?.Fingerprint != resolution.CopyExclusions?.Fingerprint)
                                 throw new IOException(I18n.GetString("FolderCopy_CoordinationUnavailable"));
-                            await using var provider = PluginV3BackupSession.Create(live);
-                            await provider.PrepareMetadataRequirementsAsync(read.Token).ConfigureAwait(false);
-                            mustRead.UnionWith(provider.MetadataPaths);
                         }
                         await session.SealAsync(read.Token, coordinatedLiveRead: protectedRead, uncoordinatedWorld: uncoordinatedWorld).ConfigureAwait(false);
                         if (managedJava && session.RiskPaths.Count != 0)

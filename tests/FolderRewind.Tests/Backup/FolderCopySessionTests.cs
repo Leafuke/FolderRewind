@@ -100,16 +100,24 @@ public sealed class FolderCopySessionTests
     }
 
     [TestMethod]
-    public async Task DeepVerificationInvalidatesFastKeyForSameSizeSameTimeSourceChanges()
+    [DataRow("a")]
+    [DataRow("level.dat")]
+    public async Task DeepVerificationInvalidatesFastKeyForSameSizeSameTimeSourceChanges(string name)
     {
-        File.WriteAllText(Source("a"), "aaaa");
+        File.WriteAllText(Source(name), "aaaa");
         await Run();
-        var sourceTime = File.GetLastWriteTimeUtc(Source("a"));
-        File.WriteAllText(Source("a"), "bbbb");
-        File.SetLastWriteTimeUtc(Source("a"), sourceTime);
+        var sourceTime = File.GetLastWriteTimeUtc(Source(name));
+        File.WriteAllText(Source(name), "bbbb");
+        File.SetLastWriteTimeUtc(Source(name), sourceTime);
+        using (File.Open(Source(name), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var unchanged = await Run();
+            Assert.IsTrue(unchanged.Complete);
+            Assert.AreEqual(1, unchanged.Unchanged);
+        }
         Assert.IsFalse((await Run(_request with { VerifyOnly = true })).Complete);
         Assert.AreEqual(1, (await Run()).Updated);
-        Assert.AreEqual("bbbb", File.ReadAllText(Target("a")));
+        Assert.AreEqual("bbbb", File.ReadAllText(Target(name)));
     }
 
     [TestMethod]
