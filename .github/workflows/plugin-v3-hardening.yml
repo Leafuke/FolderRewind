@@ -177,6 +177,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_api && github.ref_name == github.event.repository.default_branch
     needs: [contracts-runtime-host, plugin-candidate, release-build]
     runs-on: windows-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/setup-dotnet@v6.1.0
         with:
@@ -185,10 +189,15 @@ jobs:
         with:
           name: plugin-api-candidate
           path: feed
+      - name: Log in to NuGet with OIDC
+        id: nuget_login
+        uses: NuGet/login@v1
+        with:
+          user: Leafuke
       - name: Push the tested package without replacing existing versions
         shell: pwsh
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
         run: |
           if (-not $env:NUGET_API_KEY) { throw 'NUGET_API_KEY is not configured.' }
           $packages = @(Get-ChildItem feed -Filter '*.nupkg' -File)
