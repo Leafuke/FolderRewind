@@ -476,3 +476,9 @@ FolderRewind 在 hello 中声明 `branchCheckout`，match 逐目标给出同名�
 `hello` 能力及 `match` 目标标志分别声明 `branchBackupCatalog`、`cloudUpload`、`cloudHistoryPull`。目录视图 `branchBackups` 接收绑定会话、绑定标识、目标和可选 `branchId`。省略分支时取当前活动分支。第一项给出 `activeBranch`、`activeName`、`branchId`、`name`、`divergent` 和 `revision`。其余各项为所选来源各有效末端的可达历史，按版本去重。分页游标校验查询及结果修订。备份条目的 `ready` 表示本机数据及依赖已准备。原 `backups` 查询继续返回来源级目录。
 
 `submit` 的 `cloudUpload` 只接受 `options.backupRef`，`cloudHistoryPull` 使用空选项，两者均要求当前直接世界绑定。连接由绑定项目选择。前者持久关联云任务，成功回执包括精确备份、归档、元数据和索引状态；后者只拉取项目历史，回执以 `packs` 为单位报告 `imported` 和 `conflicts`。两种任务均无游戏操作步骤。同一操作编号沿用既有回执；通过 `get` 可重新核对云上传任务的终态。
+
+### 还原时自动准备云端归档
+
+`hello` 的 `restoreCloud` 和 `match` 的同名目标标志共同声明能力。支持该能力的目录可在 `backups` 或 `branchBackups` 条目上返回 `cloudRestorable: true`。这表示已知云副本可作为还原候选，提交后仍需核验。缺省视为 false。`local`、`ready` 和 `latest` 保持原有含义。
+
+当前世界的指定版本还原可随 `backupRef` 发送 `allowCloudDownload: true`。主程序持久化原操作的受理回执后，在后台准备并校验所需归档。校验成功后复核原世界与绑定，再派发 `saveAndExit`。准备阶段的失败保留 `disk: untouched`，可使用 `cloud_unavailable`、`restore_cloud_download_failed` 或 `restore_verification_failed`。成功回执中的 `backupRef` 沿用原请求的引用。兼容行为由 `restoreCloud` 声明控制，沿用现有帧和操作种类。
