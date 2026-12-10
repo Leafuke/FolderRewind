@@ -162,7 +162,8 @@ public sealed partial class NativeArtifactStore
     public async Task<PreparedNativeArtifact> PrepareAsync(PluginRuntimeManager runtime, ConfigSnapshot config,
         FolderSnapshot folder, string versionId, string representationId, string primaryDirectory,
         ArtifactTransformPolicy policy, bool encrypted, CancellationToken token, ArtifactIncrementalInput? incrementalInput = null, Func<bool, byte[]>? hostCaptureEvidence = null,
-        NativeArtifactPrimaryInput? primaryInput = null, PluginOperationLease? operation = null)
+        NativeArtifactPrimaryInput? primaryInput = null, PluginOperationLease? operation = null,
+        Func<NativeArtifactReadLease?, CancellationToken, Task>? validateCaptureInput = null)
     {
         var held = await EnterAsync(token);
         PluginOperationLease? lease = null;
@@ -195,6 +196,11 @@ public sealed partial class NativeArtifactStore
             }
             if (mode == CoreCaptureMode.Smart && baselineRead is null)
                 throw new InvalidDataException("Changes-only input requires an explicit readable baseline.");
+            // The Host and the transformer inspect the same protected root. The store owns this
+            // lease and its extraction budget through candidate verification; the callback does
+            // not acquire the store gate again or take ownership of the lease.
+            if (validateCaptureInput is not null)
+                await validateCaptureInput(baselineRead, token).ConfigureAwait(false);
             var transaction = Guid.NewGuid().ToString("N");
             staging = Ledger.CreateStagingArea(transaction, ArtifactTransformLimits.Default.MaximumFiles, ArtifactTransformLimits.Default.MaximumBytes);
             var handle = primaryInput?.Content ?? new ArtifactContentHandle(Guid.NewGuid().ToString("N"));

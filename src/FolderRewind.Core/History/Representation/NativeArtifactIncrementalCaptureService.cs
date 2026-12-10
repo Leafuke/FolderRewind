@@ -39,37 +39,44 @@ public sealed class NativeArtifactIncrementalCaptureService(PluginRuntimeManager
         if (!physical.Select(f => f.RelativePath).ToHashSet(StringComparer.Ordinal)
             .SetEquals(plan.Input.AddedFiles.Concat(plan.Input.ModifiedFiles)))
             throw new InvalidDataException("Primary inventory differs from the Host change set.");
-        var expected = new Dictionary<string, ArtifactFileEntry>(StringComparer.Ordinal);
-        if (plan.Input.BaseRootArtifactId is { } baseRoot)
+        IncrementalCaptureEvidence? captureEvidence = null;
+        byte[] evidenceBytes = [];
+        async Task ValidateCaptureInputAsync(NativeArtifactReadLease? baseline, CancellationToken cancellationToken)
         {
-            await using var baseline = await store.OpenLazyAsync(baseRoot, token);
-            var evidence = await IncrementalCaptureEvidence.ReadAsync(baseline, baseRoot, token);
-            if (evidence.VersionId != plan.Input.BaseVersionId || evidence.RepresentationId != plan.Input.BaseRepresentationId
-                || evidence.BoundaryFingerprint != plan.Input.BoundaryFingerprint)
-                throw new InvalidDataException("Baseline evidence binding mismatch.");
-            foreach (var file in evidence.Files) expected.Add(file.RelativePath, file);
+            var expected = new Dictionary<string, ArtifactFileEntry>(StringComparer.Ordinal);
+            if (plan.Input.BaseRootArtifactId is { } baseRoot)
+            {
+                if (baseline is null) throw new InvalidDataException("The selected baseline is unavailable.");
+                var evidence = await IncrementalCaptureEvidence.ReadAsync(baseline, baseRoot, cancellationToken);
+                if (evidence.VersionId != plan.Input.BaseVersionId || evidence.RepresentationId != plan.Input.BaseRepresentationId
+                    || evidence.BoundaryFingerprint != plan.Input.BoundaryFingerprint)
+                    throw new InvalidDataException("Baseline evidence binding mismatch.");
+                foreach (var file in evidence.Files) expected.Add(file.RelativePath, file);
+            }
+            foreach (var path in plan.Input.DeletedFiles) if (!expected.Remove(path)) throw new InvalidDataException("Deletion has no baseline.");
+            foreach (var file in physical)
+            {
+                if (!plan.FileStates.TryGetValue(file.RelativePath, out var stat) || stat.Size != file.Length)
+                    throw new InvalidDataException("Captured bytes differ from the file-state witness.");
+                expected[file.RelativePath] = file;
+            }
+            if (!expected.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(plan.FileStates.Keys)) throw new InvalidDataException("Incomplete logical Source state.");
+            captureEvidence = new IncrementalCaptureEvidence(IncrementalCaptureEvidence.CurrentSchema, config.ConfigId, folder.FolderId, version.ToString(), representation.ToString(),
+                plan.Input.BoundaryFingerprint, plan.Input.DetectionPolicy, expected.Values.OrderBy(f => f.RelativePath, StringComparer.Ordinal).ToArray(),
+                plan.FileStates, plan.Input.Checkpoint ? 0 : checked((plan.Baseline?.ConsecutiveSmartCaptures ?? 0) + 1))
+                { Directories = plan.Directories };
+            evidenceBytes = JsonSerializer.SerializeToUtf8Bytes(captureEvidence);
         }
-        foreach (var path in plan.Input.DeletedFiles) if (!expected.Remove(path)) throw new InvalidDataException("Deletion has no baseline.");
-        foreach (var file in physical)
-        {
-            if (!plan.FileStates.TryGetValue(file.RelativePath, out var stat) || stat.Size != file.Length)
-                throw new InvalidDataException("Captured bytes differ from the file-state witness.");
-            expected[file.RelativePath] = file;
-        }
-        if (!expected.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(plan.FileStates.Keys)) throw new InvalidDataException("Incomplete logical Source state.");
-        var document = new IncrementalCaptureEvidence(IncrementalCaptureEvidence.CurrentSchema, config.ConfigId, folder.FolderId, version.ToString(), representation.ToString(),
-            plan.Input.BoundaryFingerprint, plan.Input.DetectionPolicy, expected.Values.OrderBy(f => f.RelativePath, StringComparer.Ordinal).ToArray(),
-            plan.FileStates, plan.Input.Checkpoint ? 0 : checked((plan.Baseline?.ConsecutiveSmartCaptures ?? 0) + 1))
-            { Directories = plan.Directories };
-        var evidenceBytes = JsonSerializer.SerializeToUtf8Bytes(document);
         PreparedNativeArtifact prepared;
         using (Services.HistoryOperationDiagnostics.Current?.Measure("native-conversion"))
             prepared = await store.PrepareAsync(plugins, config, folder, version.ToString(), representation.ToString(), primary,
                 policy, encrypted, token, plan.Input,
-                repacked => JsonSerializer.SerializeToUtf8Bytes(repacked ? document with { CapturesSinceCheckpoint = 0 } : document), new(new("primary"), readPrimary), captureOperation);
+                repacked => JsonSerializer.SerializeToUtf8Bytes(repacked ? captureEvidence! with { CapturesSinceCheckpoint = 0 } : captureEvidence),
+                new(new("primary"), readPrimary), captureOperation, ValidateCaptureInputAsync);
         await using var preparedLifetime = prepared;
         try
         {
+            var document = captureEvidence ?? throw new InvalidDataException("Capture evidence was not validated.");
             if (prepared.RequiresFullVerification)
             { document = document with { CapturesSinceCheckpoint = 0 }; evidenceBytes = JsonSerializer.SerializeToUtf8Bytes(document); }
             using (Services.HistoryOperationDiagnostics.Current?.Measure("native-envelope-seal"))

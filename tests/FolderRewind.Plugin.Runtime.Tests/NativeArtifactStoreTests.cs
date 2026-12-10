@@ -15,6 +15,42 @@ public sealed partial class NativeArtifactStoreTests
     private static readonly ConfigKindRef Kind = new(new(Id.Value), "world");
 
     [TestMethod]
+    public async Task CaptureSharesVerifiedBaselineRootUntilTransformEndsAndReleasesItOnRejection()
+    {
+        using var fixture = new Fixture();
+        var codec = new ZipCodec();
+        var (store, root) = await fixture.CaptureAsync(suppliedCodec: codec);
+        int start = codec.Unpacks;
+        async Task ReadRoot(NativeArtifactReadLease? lease, CancellationToken token)
+        {
+            var node = lease!.Artifacts.Single(a => a.ArtifactId == root);
+            await using var stream = await lease.Read.OpenReadAsync(node.Content, "root.txt", token);
+            using var reader = new StreamReader(stream);
+            Assert.AreEqual("root bytes", await reader.ReadToEndAsync(token));
+        }
+        bool transformed = false;
+        var plugin = new GraphPlugin(false) { InspectInputsAsync = async (request, token) =>
+        {
+            var node = request.ReadableArtifacts.Single(a => a.ArtifactId == root);
+            await using var stream = await request.ArtifactRead.OpenReadAsync(node.Content, "root.txt", token);
+            Assert.AreEqual('r', (char)stream.ReadByte());
+            Assert.AreEqual(start + 1, codec.Unpacks, "Host evidence and plugin access must decode the old root only once.");
+            transformed = true;
+        } };
+        await fixture.CaptureAsync(baseRoot: root, suppliedCodec: codec, suppliedPlugin: plugin, validateCaptureInput: ReadRoot);
+        Assert.IsTrue(transformed);
+        var revision = (await store.Ledger.LoadAsync()).Revision;
+        transformed = false;
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.CaptureAsync(baseRoot: root, suppliedCodec: codec, suppliedPlugin: plugin,
+            validateCaptureInput: async (lease, token) => { await ReadRoot(lease, token); throw new InvalidDataException("Wrong evidence identity."); }));
+        Assert.IsFalse(transformed);
+        Assert.AreEqual(revision, (await store.Ledger.LoadAsync()).Revision);
+        Assert.IsEmpty(store.Pending());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var gate = await store.EnterAsync(timeout.Token);
+    }
+
+    [TestMethod]
     public async Task ExplicitCheckpointRejectsInheritedPackEvenWhenProviderDidNotRequestFullVerification()
     {
         using var fixture = new Fixture();
@@ -587,7 +623,8 @@ public sealed partial class NativeArtifactStoreTests
         public async Task<(NativeArtifactStore Store, ArtifactId Root)> CaptureAsync(bool complete = true, bool diamond = false,
             string? storageRoot = null, string configId = "config", bool validatePrepared = false, ZipCodec? suppliedCodec = null, bool transferPendingOwnership = false, bool borrowedOperation = false, bool discardPrepared = false,
             GraphPlugin? suppliedPlugin = null, bool expectPrepareFailure = false, bool encrypted = false,
-            ArtifactId? baseRoot = null, Action<PreparedNativeArtifact>? observe = null, bool checkpoint = false)
+            ArtifactId? baseRoot = null, Action<PreparedNativeArtifact>? observe = null, bool checkpoint = false,
+            Func<NativeArtifactReadLease?, CancellationToken, Task>? validateCaptureInput = null)
         {
             Directory.CreateDirectory(Root);
             var source = Path.Combine(Root, "primary"); Directory.CreateDirectory(source);
@@ -627,7 +664,8 @@ public sealed partial class NativeArtifactStoreTests
             var prepared = await store.PrepareAsync(runtime, config, Folder, Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), source,
                 new(new(Id, "full"), new Dictionary<string, JsonElement>(), ArtifactTransformFailureBehavior.RequireTransform), encrypted, default,
                 incrementalInput: baseRoot is { } baseline ? new ArtifactIncrementalInput(Guid.NewGuid(), ArtifactCaptureInputKind.ChangesOnly,
-                    "boundary", "size-mtime-v1", "version", "representation", baseline, [], [], [], checkpoint) : null, operation: operation);
+                    "boundary", "size-mtime-v1", "version", "representation", baseline, [], [], [], checkpoint) : null,
+                operation: operation, validateCaptureInput: validateCaptureInput);
             var capturedRoot = prepared.Intent.Root;
             await using (prepared)
             {
@@ -666,6 +704,7 @@ public sealed partial class NativeArtifactStoreTests
     private sealed class GraphPlugin(bool diamond) : IFolderRewindPlugin, IBackupArtifactTransformerCapability, IRestoreMaterializerCapability
     {
         internal Action<ArtifactTransformRequest>? BeforeTransform { get; set; }
+        internal Func<ArtifactTransformRequest, CancellationToken, Task>? InspectInputsAsync { get; init; }
         internal bool FailWithOpenStream { get; init; }
         internal Stream? HeldStream { get; private set; }
         public ArtifactTransformerId TransformerId => new(Id, "full");
@@ -678,6 +717,7 @@ public sealed partial class NativeArtifactStoreTests
         public async ValueTask<ArtifactTransformResult> TransformAsync(ArtifactTransformRequest request, PluginInvocationContext context)
         {
             BeforeTransform?.Invoke(request);
+            if (InspectInputsAsync is not null) await InspectInputsAsync(request, context.OperationCancellation);
             if (FailWithOpenStream)
             {
                 var unfinished = await request.Staging.CreateArtifactAsync(default);
