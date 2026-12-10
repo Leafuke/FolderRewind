@@ -14,6 +14,7 @@ dotnet test ./tests/FolderRewind.Plugin.Runtime.Tests/FolderRewind.Plugin.Runtim
 Host、还原、空间页与 UI 的性能测量使用下列入口，按其参数指定隔离夹具与输出目录。
 
 - `Run-CoreSmartBenchmark.ps1`：固定合成数据的 Full/Smart 与扫描分析。
+- `scripts/test/Compare-TextRewindCapturePerformance.ps1` 接受 `-CompressionOnlyExecutable`、`-ReuseExecutable`、`-PluginPackage`、`-ExpectedSha256` 和新的 `-RunDirectory`。以同一插件、LZMA2 等级 1 和 1,000 文件 / 100 MB 夹具，依次运行 B/C、C/B、B/C，核对四次完整恢复、12 个普通 Smart 步骤的捕获耗时和 7-Zip 调用次数。B、C 都使用带 Native Artifact 验收入口的隔离构建。
 - `Run-RestorePerformance.ps1`、`Run-RestoreServiceComparison.ps1`：隔离还原比较。
 - `scripts/test/Test-RedundancyCleanupPerformance.ps1`：冻结程序集的三轮清理对比，包括内存/重新加载状态的区块删除、对象导入临时空间和 History 索引占用。只报告对应工作量与中位数，不代表完整备份吞吐。
 - `RetentionPerformanceBenchmarkTests.MeasureAutomaticPruningWithoutArchiveReconstruction`：自动维护的活动链、闭合旧链和 Pin 依赖链；3/6/12 层、各三轮，记录现有诊断计数、耗时与分配，验证自动维护不压缩、不解包。设置 `FOLDERREWIND_TEST_7Z` 和尚不存在的绝对输出目录 `FOLDERREWIND_MAINTENANCE_OUTPUT`，用 `dotnet test ./tests/FolderRewind.Tests/FolderRewind.Tests.csproj -c Release --filter 'TestCategory=PerformanceBenchmark&FullyQualifiedName~MeasureAutomaticPruningWithoutArchiveReconstruction'` 显式运行。

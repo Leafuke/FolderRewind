@@ -7,6 +7,7 @@ param(
     [string]$BaselinePackage,
     [string]$BaselineSha256,
     [string]$SevenZip,
+    [ValidateSet(0,5,20)][int[]]$BenchmarkIntervals = @(0,5,20),
     [ValidateSet('UiSeed','Semantics','Storage','Benchmark','Crash','All')][string]$Scenario = 'All'
 )
 $ErrorActionPreference = 'Stop'
@@ -84,7 +85,7 @@ if ($Scenario -in 'Crash','All') {
 if ($Scenario -in 'Benchmark','All') {
     $summaries = @()
     $reference = $null
-    foreach ($interval in 0,5,20) {
+    foreach ($interval in $BenchmarkIntervals) {
         $name = "small-$interval"
         Invoke-Probe $name benchmark @{ checkpointInterval = $interval; iterations = 21 }
         $report = Get-Content -LiteralPath (Join-Path $run "$name/benchmark-results.json") -Raw | ConvertFrom-Json
