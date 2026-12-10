@@ -735,7 +735,8 @@ internal static partial class NativeHistoryApplicationService
 internal sealed class SevenZipHistoryArchiveBackend : SevenZipArchiveProcessBackend
 {
     internal SevenZipHistoryArchiveBackend(BackupConfig config, bool freezeInput = false) : base(
-        Executable(freezeInput), Credential(config, freezeInput), config.IsEncrypted, BackupService.InternalRestoreMarkerDirectoryName) { }
+        Executable(freezeInput), Credential(config, freezeInput), config.IsEncrypted, BackupService.InternalRestoreMarkerDirectoryName,
+        (config.Archive.Method, config.Archive.CompressionLevel)) { }
     private static Func<string?> Executable(bool freeze)
     {
         string? Resolve() => SevenZipExecutableLocator.Resolve(ConfigService.CurrentConfig?.GlobalSettings?.SevenZipPath);

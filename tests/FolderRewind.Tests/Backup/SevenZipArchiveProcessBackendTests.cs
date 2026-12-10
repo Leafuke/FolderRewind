@@ -13,6 +13,39 @@ namespace FolderRewind.Tests;
 public sealed class SevenZipArchiveProcessBackendTests
 {
     [TestMethod]
+    [DataRow("LZMA2", 1)]
+    [DataRow("Deflate", 7)]
+    public async Task NativeEnvelopeCreationUsesProjectCodecAndReadingDoesNotUseCurrentCompression(string method, int level)
+    {
+        var executable = SevenZipExecutableLocator.Resolve(Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_7Z"));
+        if (executable is null) Assert.Inconclusive("Set FOLDERREWIND_TEST_7Z for real-process tests.");
+        var root = Directory.CreateTempSubdirectory("NativeCodec-").FullName;
+        try
+        {
+            var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+            var bytes = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 20000).Select(i => $"line-{i % 107}/{i % 19}\n")));
+            await File.WriteAllBytesAsync(Path.Combine(source, "data.txt"), bytes);
+            var expected = Path.Combine(root, "expected.7z");
+            var archive = Path.Combine(root, "candidate.7z");
+            var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "a", expected, Path.Combine(source, "*"), $"-mx={level}", "-m0=" + method, "-y" })
+                start.ArgumentList.Add(arg);
+            using var process = Process.Start(start)!;
+            await process.WaitForExitAsync();
+            Assert.AreEqual(0, process.ExitCode);
+            var writer = new SevenZipArchiveProcessBackend(() => executable, () => null, false, ".marker", (method, level));
+            await writer.PackAsync(source, archive, false, default);
+            CollectionAssert.AreEqual(await File.ReadAllBytesAsync(expected), await File.ReadAllBytesAsync(archive));
+
+            var reader = new SevenZipArchiveProcessBackend(() => executable, () => null, false, ".marker", ("unknown", -1));
+            var restored = Path.Combine(root, "restored");
+            await reader.UnpackAsync(archive, restored, false, default);
+            CollectionAssert.AreEqual(bytes, await File.ReadAllBytesAsync(Path.Combine(restored, "data.txt")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
     public async Task UnsafeArchiveDiagnosticsReachVerificationAndExtractionWithoutRevealingPaths()
     {
         var executable = SevenZipExecutableLocator.Resolve(Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_7Z"));

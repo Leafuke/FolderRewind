@@ -16,7 +16,8 @@ namespace FolderRewind.Services;
 
 // Shared by the application and real-process integration tests.
 internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<string?> credential,
-    bool encrypted, string restoreMarkerDirectory) : IArchiveRepresentationBackend, IHistoryChainRewriteArchiveBackend, IArchiveRestorePreflightBackend,
+    bool encrypted, string restoreMarkerDirectory, (string Method, int Level)? envelopeCompression = null)
+    : IArchiveRepresentationBackend, IHistoryChainRewriteArchiveBackend, IArchiveRestorePreflightBackend,
     FolderRewind.Plugin.Runtime.Artifacts.IConcurrentArtifactEnvelopeCodec, FolderRewind.Plugin.Runtime.Artifacts.IBoundedArtifactEnvelopeCodec
 {
     private readonly Dictionary<string, ArchiveSafeListing> _safeListings = new(StringComparer.OrdinalIgnoreCase);
@@ -74,7 +75,7 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(payload))!);
         if (File.Exists(payload)) throw new IOException("Envelope output already exists.");
-        var result = await RunAsync("a", payload, null, source, token, protectHeaders: true).ConfigureAwait(false);
+        var result = await RunAsync("a", payload, null, source, token, protectHeaders: true, compression: envelopeCompression).ConfigureAwait(false);
         if (!result.Success) throw new InvalidDataException(result.Diagnostic);
     }
     public Task UnpackAsync(string payload, string target, bool requiresEncryption, long maximumBytes,
@@ -368,7 +369,8 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
         string archivePath,
         string? outputDirectory,
         string? workingDirectory,
-        CancellationToken cancellationToken, string? includeList = null, bool protectHeaders = false)
+        CancellationToken cancellationToken, string? includeList = null, bool protectHeaders = false,
+        (string Method, int Level)? compression = null)
     {
         var executable = executablePath();
         if (string.IsNullOrWhiteSpace(executable))
@@ -402,6 +404,16 @@ internal class SevenZipArchiveProcessBackend(Func<string?> executablePath, Func<
             start.ArgumentList.Add("-r-");
         }
         if (operation == "a") start.ArgumentList.Add(Path.Combine(Path.GetFullPath(workingDirectory!), "*"));
+        if (compression is { } settings)
+        {
+            if (!ArchiveCompressionPolicy.TryNormalizeMethod(settings.Method, out var method))
+                throw new InvalidDataException("Unsupported Native archive compression method.");
+            var (minimum, maximum) = ArchiveCompressionPolicy.GetLevelRange(method);
+            if (settings.Level < minimum || settings.Level > maximum)
+                throw new InvalidDataException("Invalid Native archive compression level.");
+            start.ArgumentList.Add(FormattableString.Invariant($"-mx={settings.Level}"));
+            start.ArgumentList.Add("-m0=" + method);
+        }
         if (operation == "a" && encrypted && protectHeaders) start.ArgumentList.Add("-mhe=on");
         if (HistoryMaintenanceExecution.Current is { } profile && operation is "a" or "t" or "x")
             start.ArgumentList.Add("-mmt=" + profile.Threads);
