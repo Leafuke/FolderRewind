@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>FolderRewind</RootNamespace>
-    <Version>1.11.2.0</Version>
+    <Version>1.11.3.0</Version>
     <ApplicationIcon>Assets\MsiApp.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
@@ -55,15 +55,13 @@
   <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(ConfigurationRepairAcceptance)'=='true'">
     <DefineConstants>$(DefineConstants);CONFIGURATION_REPAIR_ACCEPTANCE</DefineConstants>
   </PropertyGroup>
-  <Target Name="ValidateConfigurationRepairAcceptance" BeforeTargets="PrepareForBuild"
-          Condition="'$(ConfigurationRepairAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+  <Target Name="ValidateConfigurationRepairAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(ConfigurationRepairAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
     <Error Text="Configuration repair acceptance requires both FolderRewindFaultInjection=true and NativeArtifactAcceptance=true." />
   </Target>
   <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(CloudCredentialUiAcceptance)'=='true'">
     <DefineConstants>$(DefineConstants);CLOUD_CREDENTIAL_UI_ACCEPTANCE</DefineConstants>
   </PropertyGroup>
-  <Target Name="ValidateCloudCredentialUiAcceptance" BeforeTargets="PrepareForBuild"
-          Condition="'$(CloudCredentialUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+  <Target Name="ValidateCloudCredentialUiAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(CloudCredentialUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
     <Error Text="Cloud credential UI acceptance requires both FolderRewindFaultInjection=true and NativeArtifactAcceptance=true." />
   </Target>
   <PropertyGroup Condition="'$(FolderRewindDistributionChannel)'=='Msi'">
@@ -82,15 +80,13 @@
   <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(MinecraftCoordinationUiAcceptance)'=='true'">
     <DefineConstants>$(DefineConstants);MINECRAFT_COORDINATION_UI_ACCEPTANCE</DefineConstants>
   </PropertyGroup>
-  <Target Name="ValidateMinecraftCoordinationUiAcceptance" BeforeTargets="PrepareForBuild"
-          Condition="'$(MinecraftCoordinationUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+  <Target Name="ValidateMinecraftCoordinationUiAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(MinecraftCoordinationUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
     <Error Text="Minecraft coordination UI acceptance requires isolated fault-injection and Native acceptance output." />
   </Target>
   <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(MinecraftRealUiAcceptance)'=='true'">
     <DefineConstants>$(DefineConstants);MINECRAFT_REAL_UI_ACCEPTANCE</DefineConstants>
   </PropertyGroup>
-  <Target Name="ValidateMinecraftRealUiAcceptance" BeforeTargets="PrepareForBuild"
-          Condition="'$(MinecraftRealUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+  <Target Name="ValidateMinecraftRealUiAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(MinecraftRealUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
     <Error Text="Minecraft real UI acceptance requires isolated fault-injection and Native acceptance output." />
   </Target>
 
@@ -175,18 +171,13 @@
     Microsoft.UI.Xaml/Themes/themeresources.xaml in an unpackaged build. Always
     restore the merged index after Publish so local and CI MSI payloads behave alike.
   -->
-  <Target Name="UseMergedResourceIndexForMsiPublish"
-          AfterTargets="Publish"
-          Condition="'$(FolderRewindDistributionChannel)'=='Msi'">
+  <Target Name="UseMergedResourceIndexForMsiPublish" AfterTargets="Publish" Condition="'$(FolderRewindDistributionChannel)'=='Msi'">
     <PropertyGroup>
       <_MsiMergedPri>$(TargetDir)$(AssemblyName).pri</_MsiMergedPri>
       <_MsiPublishedPri>$(PublishDir)$(AssemblyName).pri</_MsiPublishedPri>
     </PropertyGroup>
-    <Error Condition="!Exists('$(_MsiMergedPri)')"
-           Text="The dependency-merged MSI resource index was not generated: $(_MsiMergedPri)" />
-    <Copy SourceFiles="$(_MsiMergedPri)"
-          DestinationFiles="$(_MsiPublishedPri)"
-          SkipUnchangedFiles="false" />
+    <Error Condition="!Exists('$(_MsiMergedPri)')" Text="The dependency-merged MSI resource index was not generated: $(_MsiMergedPri)" />
+    <Copy SourceFiles="$(_MsiMergedPri)" DestinationFiles="$(_MsiPublishedPri)" SkipUnchangedFiles="false" />
   </Target>
 
   <ItemGroup>
@@ -277,7 +268,7 @@
       GitHub Actions 通过环境变量 SIDELOAD_CERT_PASSWORD 提供密码，再由这里接入 MSBuild。
     -->
     <PackageCertificatePassword Condition="'$(PackageCertificatePassword)'=='' and '$(SIDELOAD_CERT_PASSWORD)'!=''">$(SIDELOAD_CERT_PASSWORD)</PackageCertificatePassword>
-    <PackageCertificateThumbprint>883C19BCC7CF69295C8CC4081629EC13FF18934A</PackageCertificateThumbprint>
+    <PackageCertificateThumbprint>F232CFF3EC52AB817F4827E579432F52D06440F0</PackageCertificateThumbprint>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FolderRewind.Core/FolderRewind.Core.csproj" GlobalPropertiesToRemove="Version;AssemblyVersion;FileVersion;InformationalVersion" />
