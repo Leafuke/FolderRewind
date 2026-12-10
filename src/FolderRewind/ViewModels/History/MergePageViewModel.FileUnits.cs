@@ -60,14 +60,19 @@ public sealed partial class MergePageViewModel
     private IReadOnlyDictionary<MergeInputSide, MergeFilePreview>? _unitSides;
     private CancellationTokenSource? _unitRead;
     private bool _showUnitCandidate;
+    private bool _hasUnitCandidate;
     public bool UnitCandidateMode
     {
-        get => FileOverridden || _showUnitCandidate;
+        get => FileOverridden || (_hasUnitCandidate && _showUnitCandidate);
         set { if (SetProperty(ref _showUnitCandidate,value)) Notify(); }
     }
-    public bool ShowUnitEditor => !UnitCandidateMode && !FileOverridden;
-    public bool ShowUnitResult => UnitCandidateMode || FileOverridden;
-    public bool CanSwitchUnitView => !FileOverridden;
+    public bool ShowUnitEditor => !FileOverridden && !ShowUnitResult;
+    public bool ShowUnitResult => _hasUnitCandidate && UnitCandidateMode;
+    public bool CanSwitchUnitView => _hasUnitCandidate && !FileOverridden;
+    public string UnitTargetHeading => I18n.Format("MergeUnits_TargetHeading", OursLabel);
+    public string UnitSourceHeading => I18n.Format("MergeUnits_SourceHeading", TheirsLabel);
+    public string UnitPendingText => SelectedChange?.File is { Manual: false } file && file.Decided < file.Required
+        ? I18n.Format("MergeUnits_Pending", file.Required - file.Decided) : "";
     public bool CanRevokeFile => CanResolve && FileOverridden;
     public bool CanChooseFile => CanResolve && !FileOverridden && Units.Any(u => !u.Row.Automatic);
     public bool CanChooseUnit => CanResolve && !FileOverridden && CurrentUnit is { Row.Automatic: false };
@@ -93,9 +98,10 @@ public sealed partial class MergePageViewModel
     {
         _unitRead?.Cancel(); _unitRead?.Dispose(); _unitRead = null;
         _currentUnit = null; _unitSides = null; Units = [];
+        _hasUnitCandidate = false;
         UnitBaseText = ""; UnitOursText = ""; UnitTheirsText = "";
     }
-    private void ShowFileUnits(MergeChangeItem row, IReadOnlyList<MergeReviewRow> rows, SemanticFilePreview preview)
+    private void ShowFileUnits(IReadOnlyList<MergeReviewRow> rows, SemanticFilePreview preview)
     {
         PreviewNotice = "";
         _unitSides = preview.Sides;
@@ -103,7 +109,9 @@ public sealed partial class MergePageViewModel
         _currentUnit = Units.FirstOrDefault(u => u.Row.Conflict.Id == _lastUnitId)
             ?? Units.FirstOrDefault(u => u.Row.Resolution is null) ?? Units.FirstOrDefault();
         _lastUnitId = _currentUnit?.Row.Conflict.Id;
-        CandidateText = preview.Candidate is { } candidate ? Contents(candidate) : I18n.Format("MergeUnits_Pending", row.File!.Required-row.File.Decided);
+        _hasUnitCandidate = preview.Candidate is not null;
+        if (!_hasUnitCandidate) _showUnitCandidate = false;
+        CandidateText = preview.Candidate is { } candidate ? Contents(candidate) : "";
         CanExportCandidate = preview.Candidate is { Kind: not (MergePreviewKind.Missing or MergePreviewKind.Unavailable) };
         RefreshUnitContent();
     }

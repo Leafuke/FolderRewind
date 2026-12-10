@@ -202,6 +202,7 @@ function Show-UnitEditor {
     Wait-Element 'MergeUnitPicker'
 }
 function Show-UnitResult {
+    Ready 'MergeUnitExport'
     if (!(Visible 'MergeUnitCandidateContent')) { Click 'MergeUnitPreviewToggle' }
     Wait-Element 'MergeUnitCandidateContent'
 }
@@ -221,8 +222,10 @@ function Assert-Candidate([string]$Expected) {
     Ready 'MergeUnitExport'
 }
 function Assert-Pending([int]$Remaining) {
-    Show-UnitResult
-    Wait-Condition { (Value 'MergeUnitCandidateContent').Contains("还有 ${Remaining} 项待决定") } 'incomplete candidate notice'
+    Text-In 'MergeUnitPending' "还有 ${Remaining} 项待决定"
+    Ready 'MergeUnitPicker'; Ready 'MergeUnitUseOurs'; Ready 'MergeUnitUseTheirs'; Ready 'MergeUnitUseBase'
+    if (Visible 'MergeUnitCandidateContent') { throw 'A partial file displayed a content pane for an unavailable candidate.' }
+    Ui @('wait-for','MergeUnitPreviewToggle','-p','IsEnabled','--value','False') | Out-Null
     Ui @('wait-for','MergeUnitExport','-p','IsEnabled','--value','False') | Out-Null
     Ui @('wait-for','MergeWorkspace_Generate','-p','IsEnabled','--value','False') | Out-Null
 }

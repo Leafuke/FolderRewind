@@ -8949,4 +8949,6 @@ This PC  {1}</value></data>
   <data name="MergeUnits_BaseValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Base content for this decision</value></data>
   <data name="MergeUnits_OursValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Target content for this decision</value></data>
   <data name="MergeUnits_TheirsValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Source content for this decision</value></data>
+  <data name="MergeUnits_TargetHeading" xml:space="preserve"><value>Target · {0}</value></data>
+  <data name="MergeUnits_SourceHeading" xml:space="preserve"><value>Source · {0}</value></data>
 </root>

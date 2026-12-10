@@ -23,8 +23,16 @@
         </Grid>
         <Grid Grid.Row="1" RowSpacing="8">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <ToggleButton x:Uid="MergeUnits_Preview" IsChecked="{Binding UnitCandidateMode, Mode=TwoWay}" IsEnabled="{Binding CanSwitchUnitView}"
-                          AutomationProperties.AutomationId="MergeUnitPreviewToggle"/>
+            <StackPanel Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ToggleButton x:Uid="MergeUnits_Preview" IsChecked="{Binding UnitCandidateMode, Mode=TwoWay}" IsEnabled="{Binding CanSwitchUnitView}"
+                                  AutomationProperties.AutomationId="MergeUnitPreviewToggle"/>
+                    <Button x:Uid="FileCompare_ExportCandidate" IsEnabled="{Binding CanExportCandidate}" Click="ExportCandidate" AutomationProperties.AutomationId="MergeUnitExport"/>
+                </StackPanel>
+                <TextBlock Text="{Binding UnitPendingText}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                           Visibility="{Binding UnitPendingText, Converter={StaticResource StringNullOrEmptyToVisConverter}}"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="MergeUnitPending"/>
+            </StackPanel>
             <ScrollViewer Grid.Row="1" Visibility="{Binding ShowUnitEditor, Converter={StaticResource BoolToVisConverter}}"
                           HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="12" Padding="0,0,8,8">
@@ -39,12 +47,12 @@
                             <Button x:Uid="MergeUnits_UseBase" HorizontalAlignment="Stretch" IsEnabled="{Binding CanUseUnitBase}" Click="UseBase" AutomationProperties.AutomationId="MergeUnitUseBase"/>
                         </StackPanel>
                         <StackPanel x:Name="OursPanel" Grid.Column="1" Spacing="6">
-                            <TextBlock Text="{Binding OursComparisonName}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding UnitTargetHeading}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
                             <TextBox x:Uid="MergeUnits_OursValue" Text="{Binding UnitOursText, Mode=OneWay}" FontFamily="Consolas" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" MaxHeight="160" AutomationProperties.AutomationId="MergeUnitOursValue"/>
                             <Button x:Uid="MergeUnits_UseOurs" HorizontalAlignment="Stretch" IsEnabled="{Binding CanUseUnitOurs}" Click="UseOurs" AutomationProperties.AutomationId="MergeUnitUseOurs"/>
                         </StackPanel>
                         <StackPanel x:Name="TheirsPanel" Grid.Column="2" Spacing="6">
-                            <TextBlock Text="{Binding TheirsComparisonName}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding UnitSourceHeading}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
                             <TextBox x:Uid="MergeUnits_TheirsValue" Text="{Binding UnitTheirsText, Mode=OneWay}" FontFamily="Consolas" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" MaxHeight="160" AutomationProperties.AutomationId="MergeUnitTheirsValue"/>
                             <Button x:Uid="MergeUnits_UseTheirs" HorizontalAlignment="Stretch" IsEnabled="{Binding CanUseUnitTheirs}" Click="UseTheirs" AutomationProperties.AutomationId="MergeUnitUseTheirs"/>
                         </StackPanel>
@@ -52,11 +60,9 @@
                     <Button x:Uid="MergeUnits_Clear" IsEnabled="{Binding CanClearUnit}" Click="ClearUnit" AutomationProperties.AutomationId="MergeUnitClear"/>
                 </StackPanel>
             </ScrollViewer>
-            <Grid Grid.Row="1" RowSpacing="8" Visibility="{Binding ShowUnitResult, Converter={StaticResource BoolToVisConverter}}">
-                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <TextBox x:Uid="FileCompare_CandidateContent" Text="{Binding CandidateText, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.AutomationId="MergeUnitCandidateContent"/>
-                <Button Grid.Row="1" x:Uid="FileCompare_ExportCandidate" HorizontalAlignment="Left" IsEnabled="{Binding CanExportCandidate}" Click="ExportCandidate" AutomationProperties.AutomationId="MergeUnitExport"/>
-            </Grid>
+            <TextBox Grid.Row="1" x:Uid="FileCompare_CandidateContent" Text="{Binding CandidateText, Mode=OneWay}" IsReadOnly="True"
+                     Visibility="{Binding ShowUnitResult, Converter={StaticResource BoolToVisConverter}}"
+                     FontFamily="Consolas" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.AutomationId="MergeUnitCandidateContent"/>
         </Grid>
     </Grid>
 </UserControl>

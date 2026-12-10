@@ -179,7 +179,7 @@ public sealed partial class MergePageViewModel
                     if (!_active || SelectedChange?.Id != row.Id || session.Id != State.Session?.Id
                         || session.Plan.Revision != State.Session.Plan.Revision || session.Revision != State.Session.Revision) return;
                     if (units is null) ShowSemanticPreview(view);
-                    else ShowFileUnits(row, units, view);
+                    else ShowFileUnits(units, view);
                     Notify(); return;
                 }
                 PreviewNotice = I18n.PickBest(subject.Description.Translations, subject.Description.Default) ?? subject.Description.Default;

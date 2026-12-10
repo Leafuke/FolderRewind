@@ -8949,4 +8949,6 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="MergeUnits_BaseValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>此项的共同基点内容</value></data>
   <data name="MergeUnits_OursValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>此项的目标侧内容</value></data>
   <data name="MergeUnits_TheirsValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>此项的来源侧内容</value></data>
+  <data name="MergeUnits_TargetHeading" xml:space="preserve"><value>目标 · {0}</value></data>
+  <data name="MergeUnits_SourceHeading" xml:space="preserve"><value>来源 · {0}</value></data>
 </root>
