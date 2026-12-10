@@ -44,8 +44,8 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
         if (!Directory.Exists(root)) return;
         foreach (var path in Directory.EnumerateFiles(root, "restore-preparation.json", SearchOption.AllDirectories))
         {
-            var record = JsonSerializer.Deserialize<HistoryRestorePreparationRecord>(File.ReadAllBytes(path), JsonOptions)
-                ?? throw new InvalidDataException("Restore preparation record is empty.");
+            var record = ReadListedPreparation(root, path);
+            if (record is null) continue;
             if (record.FormatVersion != 1 || record.Workspaces.IsDefaultOrEmpty
                 || record.Workspaces.Any(w => w is null || w.Location is null
                     || !Path.IsPathFullyQualified(w.Location.Container) || !Path.IsPathFullyQualified(w.Location.Target))
@@ -59,6 +59,39 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             if (!File.Exists(Path.Combine(directory, FileName))) RequireNoPreparationRollbackMaterial(record.Workspaces);
         }
     }
+    // Cleanup removes a completed preparation outside the configuration gate. An
+    // enumerated path can disappear before it is opened; only the durable handoff
+    // for this exact repository, transaction and immutable execution plan supersedes it.
+    internal static HistoryRestorePreparationRecord? ReadListedPreparation(string root, string path, HistoryConfigId? expectedConfig = null)
+    {
+        FileStream stream;
+        try { stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+        catch (FileNotFoundException)
+        {
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            var journalPath = Path.Combine(directory, FileName);
+            if (!File.Exists(journalPath)) throw;
+            var journal = JsonSerializer.Deserialize<HistoryRestoreTransactionJournal>(File.ReadAllBytes(journalPath), JsonOptions);
+            ValidateJournalEnvelope(journal, journalPath);
+            if (journal is not { ProtocolVersion: 2 or 3 or 4, Phase: HistoryRestoreTransactionPhase.Complete, CleanupCommitted: not null, FileSystemPlan: { } plan })
+                throw new InvalidDataException("Missing restore preparation without a completed execution handoff; preserve data.");
+            var transactions = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            var paths = new HistoryRepositoryPaths(Path.GetDirectoryName(transactions)!);
+            if (!StringComparer.OrdinalIgnoreCase.Equals(transactions, paths.TransactionsRoot)
+                || !StringComparer.OrdinalIgnoreCase.Equals(directory, paths.GetTransactionDirectory(journal.TransactionId))
+                || !StringComparer.OrdinalIgnoreCase.Equals(plan.Path, Path.Combine(directory, "restore-plan.json")))
+                throw new InvalidDataException("Restore preparation handoff points outside its transaction; preserve data.");
+            var config = HistoryRepositoryDescriptor.Parse(File.ReadAllBytes(paths.DescriptorPath)).ConfigId;
+            if (config != journal.ExpectedWorkspace.ConfigId || expectedConfig is { } expected && expected != config)
+                throw new InvalidDataException("Restore preparation handoff belongs to another configuration; preserve data.");
+            if (journal.Workspaces.IsDefaultOrEmpty || journal.Workspaces.Any(w => w?.Location is null))
+                throw new InvalidDataException("Restore preparation handoff has no valid workspace registrations.");
+            ValidatePlanLocations(HistoryRestoreFileSystemPlanStore.Load(plan, journal.TransactionId), journal.Workspaces);
+            return null;
+        }
+        using (stream) return JsonSerializer.Deserialize<HistoryRestorePreparationRecord>(stream, JsonOptions)
+            ?? throw new InvalidDataException("Restore preparation record is empty.");
+    }
     private void RecoverPreparationRecords()
     {
         var root = _runtime.Repository.Paths.TransactionsRoot;
@@ -67,8 +100,8 @@ internal sealed partial class HistoryRestoreTransactionJournalStore
             HistoryRestorePreparationRecord? record = null;
             try
             {
-                record = JsonSerializer.Deserialize<HistoryRestorePreparationRecord>(File.ReadAllBytes(path), JsonOptions)
-                    ?? throw new InvalidDataException("Restore preparation record is empty.");
+                record = ReadListedPreparation(root, path, _runtime.ConfigId);
+                if (record is null) continue;
                 ValidatePreparationRecord(record, path);
                 if (HistoryRestorePreparationSession.OwnsPreparation(record.TransactionId, root)) continue;
                 if (File.Exists(GetPath(record.TransactionId))) continue;

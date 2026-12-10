@@ -14,6 +14,52 @@ namespace FolderRewind.Tests;
 public sealed class HistoryRestorePreparationCleanupTests
 {
     [TestMethod]
+    public async Task ListedPreparationCanDisappearOnlyAfterItsOwnVerifiedCompletion()
+    {
+        await using var f = await RestorePreparationFixture.CreateAsync();
+        var result = await f.Restore(new ShapeMaterializer()).RestoreVersionAsync(f.Version.VersionId, new(f.Source, f.Target),
+            f.Expected, HistoryRestoreApplyMode.Clean);
+        Assert.IsTrue(result.Succeeded, result.Diagnostic);
+        await f.History.DrainRestoreCleanupAsync();
+        var root = f.History.Repository.Paths.TransactionsRoot;
+        var journalPath = Directory.GetFiles(root, "restore-journal.json", SearchOption.AllDirectories).Single();
+        var directory = Path.GetDirectoryName(journalPath)!;
+        var listed = Path.Combine(directory, "restore-preparation.json");
+        Assert.IsFalse(File.Exists(listed));
+        // Replay the exact enumeration/open interleaving without a scheduler race.
+        Assert.IsNull(HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed, f.Config));
+        Assert.IsNull(HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed));
+        Assert.ThrowsExactly<InvalidDataException>(() => HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed, new HistoryConfigId("other")));
+        Assert.ThrowsExactly<InvalidDataException>(() => HistoryRestoreTransactionJournalStore.ReadListedPreparation(Path.Combine(f.Root, "other", "transactions"), listed));
+
+        var originalJournal = File.ReadAllBytes(journalPath);
+        var foreign = System.Text.Json.Nodes.JsonNode.Parse(originalJournal)!;
+        foreign["expectedWorkspace"]!["configId"] = "other";
+        foreign["desiredWorkspace"]!["configId"] = "other";
+        File.WriteAllText(journalPath, foreign.ToJsonString());
+        Assert.ThrowsExactly<InvalidDataException>(() => HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed));
+        File.WriteAllBytes(journalPath, originalJournal);
+        var planPath = Path.Combine(directory, "restore-plan.json");
+        File.AppendAllText(planPath, " ");
+        Assert.ThrowsExactly<InvalidDataException>(() => HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed));
+        File.WriteAllText(listed, "{");
+        Assert.ThrowsExactly<JsonException>(() => HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed));
+    }
+
+    [TestMethod]
+    public async Task VanishedPreparationWithoutCompletedJournalStillBlocks()
+    {
+        await using var f = await RestorePreparationFixture.CreateAsync();
+        var pending = f.CreateLegacyPreparation();
+        var root = f.History.Repository.Paths.TransactionsRoot;
+        var listed = f.Journals.PreparationPath(pending.TransactionId);
+        Assert.ThrowsExactly<InvalidDataException>(() => HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed, f.Config));
+        File.Delete(Path.Combine(f.Journals.TransactionDirectory(pending.TransactionId), "restore-journal.json"));
+        Assert.ThrowsExactly<FileNotFoundException>(() => HistoryRestoreTransactionJournalStore.ReadListedPreparation(root, listed, f.Config));
+        Assert.IsTrue(Directory.Exists(pending.Workspaces.Single().Location.Container));
+    }
+
+    [TestMethod]
     [DataRow("null")]
     [DataRow("envelope")]
     public async Task DamagedCompletedJournalCannotAuthorizePreparationCleanup(string damage)
