@@ -26,6 +26,8 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<string, MergeOutputGroup> _groups = new(StringComparer.Ordinal);
     private readonly List<(string Group, MergePreviewDescriptor Descriptor)> _presentations = [];
+    private readonly Dictionary<string, HashSet<int>> _unitOrders = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _groupSizes = new(StringComparer.Ordinal);
     private readonly MergeTreeManifest[] _sides;
     private readonly Dictionary<string, (SemanticMergeStream Stream, string Path)> _data = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _dataLengths = new(StringComparer.Ordinal);
@@ -125,6 +127,13 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
                         throw new InvalidDataException("Invalid merge preview descriptor.");
                     if (presentation.RendererId == "text-diff/v1" && presentation.SchemaVersion == 1)
                         ValidateTextPresentation(presentation);
+                    if (presentation.RendererId == "text-diff/v2")
+                    {
+                        var order = ValidateTextUnit(subject, presentation);
+                        if (!_unitOrders.TryGetValue(subject.GroupId, out var orders))
+                            _unitOrders.Add(subject.GroupId, orders = []);
+                        if (!orders.Add(order)) throw new InvalidDataException("Duplicate text unit order.");
+                    }
                     SemanticMergeSourceView.Canonical(presentation.OutputPath);
                     foreach (var reference in presentation.Sources)
                     {
@@ -152,6 +161,7 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
                     ImmutableSortedDictionary<string, MergeFileValue>.Empty, ImmutableSortedDictionary<string, MergeFileValue>.Empty,
                     ImmutableSortedDictionary<string, MergeFileValue>.Empty)
                 { SemanticSubject = subject });
+                _groupSizes[subject.GroupId] = _groupSizes.GetValueOrDefault(subject.GroupId) + 1;
             }
             _store.AddSemanticConflicts(_session, conflicts); _subjects += subjects.Count; return ValueTask.CompletedTask;
         }
@@ -209,13 +219,17 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
             throw new InvalidDataException("Merge path budget or case ownership conflict.");
         var inputs = paths.Where(p => p.Input).Select(p => p.Path).ToHashSet(StringComparer.Ordinal);
         var owners = paths.ToDictionary(p => p.Path, StringComparer.Ordinal);
+        var pathCounts = paths.GroupBy(path => path.Group).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        foreach (var (group, orders) in _unitOrders)
+            if (orders.Count != _groupSizes[group] || orders.Max() != orders.Count - 1 || pathCounts.GetValueOrDefault(group) != 1)
+                throw new InvalidDataException("A text file requires one exclusive path and contiguous unit positions.");
         foreach (var (group, presentation) in _presentations)
         {
             if (!owners.TryGetValue(presentation.OutputPath, out var output) || !output.Output || output.Group != group
                 || presentation.Sources.Any(s => !owners.TryGetValue(s.RelativePath, out var input) || !input.Input || input.Group != group))
                 throw new InvalidDataException("Merge preview references a path outside its output group.");
         }
-        if (_groups.Keys.Any(id => !paths.Any(path => path.Group == id))
+        if (_groups.Keys.Any(id => !pathCounts.ContainsKey(id))
             || paths.Any(p => p.Output && _files.Contains(p.Path) && !p.Input))
             throw new InvalidDataException("Merge group did not claim the files it replaces.");
         var outputs = paths.Where(p => p.Output).Select(p => p.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -259,6 +273,35 @@ internal sealed class SemanticMergePlanWriter : IMergePlanWriter, IDisposable
             }
         }
         bool Boolean(string name) => data.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False;
+    }
+
+    private static int ValidateTextUnit(MergeSubject subject, MergePreviewDescriptor descriptor)
+    {
+        ValidateTextPresentation(descriptor);
+        var data = descriptor.Data;
+        if (descriptor.SchemaVersion != 2 || subject.IsBlocked || descriptor.Sources.Count != 3
+            || descriptor.Sources.Any(s => s.RelativePath != descriptor.OutputPath)
+            || !data.TryGetProperty("unitOrder", out var ordinal) || ordinal.ValueKind != JsonValueKind.Number
+            || !ordinal.TryGetInt32(out var order) || order is < 0 or >= 4096
+            || !data.TryGetProperty("unitKind", out var kind) || kind.ValueKind != JsonValueKind.String
+            || kind.GetString() is not ("line" or "json" or "encoding" or "lineEndings" or "finalNewline" or "whole-file" or "automatic")
+            || (kind.GetString() == "automatic") != subject.IsAutomatic
+            || subject.CanOverrideAutomatic || subject.AllowedDecisions.Any(d => d is not (MergeDecisionKind.Ours or MergeDecisionKind.Theirs or MergeDecisionKind.Base))
+            || data.GetProperty("conflicts").GetArrayLength() > 1)
+            throw new InvalidDataException("Invalid text decision unit.");
+        if (kind.GetString() is "encoding" or "lineEndings" or "finalNewline")
+        {
+            if (!data.TryGetProperty("formats", out var formats) || formats.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Text format values are missing.");
+            foreach (var side in new[] { "base", "ours", "theirs" })
+                if (!formats.TryGetProperty(side, out var value) || value.ValueKind != JsonValueKind.Object
+                    || !value.TryGetProperty("encoding", out var encoding) || encoding.ValueKind != JsonValueKind.String
+                    || !value.TryGetProperty("lineEndings", out var lineEndings) || lineEndings.ValueKind != JsonValueKind.String
+                    || !value.TryGetProperty("hasBom", out var bom) || bom.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                    || !value.TryGetProperty("hasFinalNewline", out var final) || final.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new InvalidDataException("A file format decision needs three complete format values.");
+        }
+        return order;
     }
     public void Dispose()
     {

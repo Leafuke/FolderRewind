@@ -213,6 +213,8 @@ public sealed class HistoryMergeService(HistoryRuntime history, HistoryRestoreSe
             await input.CopyToAsync(output, token).ConfigureAwait(false); output.Flush(true);
         }
         var manifest = await MergeTreeManifest.ReadAsync(root, _ => true, token).ConfigureAwait(false);
+        if (conflict.IsTextUnit)
+            return history.MergeSessions.SetGroupFile(session, conflict, manifest.Files["content"]);
         return history.MergeSessions.Resolve(session, new(session.Plan.Revision, conflict.Id, conflict.InputSignature,
             MergeResolutionChoice.Manual, manifest.Files["content"]));
     }

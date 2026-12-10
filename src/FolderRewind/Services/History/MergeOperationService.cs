@@ -208,7 +208,15 @@ internal sealed partial class MergeOperationService
     {
         var original = RequireSession();
         var session = await Core.ImportManualAsync(original, conflict, path, token).ConfigureAwait(false);
-        SetSession(session, true, new(original, session, [conflict.Id])); Refresh();
+        if (conflict.IsTextUnit) { _undo = null; Review = null; }
+        SetSession(session, true, conflict.IsTextUnit ? null : new(original, session, [conflict.Id])); Refresh();
+    });
+    public Task ClearGroupFileAsync(MergeConflict representative) => Run(MergeOperationStage.Saving, _ =>
+    {
+        var session = Runtime!.MergeSessions.ClearGroupFile(RequireSession(), representative);
+        _undo = null; Review = null;
+        SetSession(session, true); Refresh();
+        return Task.CompletedTask;
     });
     private void NormalizeRecoveredResult()
     {

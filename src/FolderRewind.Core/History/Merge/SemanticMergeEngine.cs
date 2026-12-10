@@ -160,13 +160,15 @@ public sealed class SemanticMergeEngine(MergeSessionStore store, SemanticMergeBi
         finally { HistoryRestoreTransactionJournalStore.CleanupStaging([scratch]); }
     }
 
-    private sealed record ChoiceState(bool Ready, string? Identity, IReadOnlyList<(string Path, MergeFileValue File)> ManualFiles);
+    private sealed record ChoiceState(bool Ready, string? Identity, IReadOnlyList<(string Path, MergeFileValue File)> ManualFiles,
+        MergeFileValue? WholeFile = null);
 
     private ChoiceState CandidateChoices(MergeSession session, SourceId source, string group, CancellationToken token)
     {
         if (!store.HasGroupPresentation(session, source, group)) return new(true, null, []);
         string? after = null;
         var manual = new List<(string, MergeFileValue)>();
+        var wholeFile = store.GetGroupManual(session, source, group);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         while (true)
         {
@@ -175,6 +177,9 @@ public sealed class SemanticMergeEngine(MergeSessionStore store, SemanticMergeBi
             foreach (var (conflict, resolution) in page)
             {
                 if (resolution is null) return new(false, null, []);
+                if (conflict.IsTextUnit && (wholeFile is not null || resolution.Choice == MergeResolutionChoice.Manual)
+                    && (wholeFile is null || resolution.Choice != MergeResolutionChoice.Manual || resolution.Manual != wholeFile))
+                    throw new InvalidDataException("Inconsistent whole-file override.");
                 hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { conflict.InputSignature, resolution.Choice,
                     Digest = resolution.Manual?.Digest, Length = resolution.Manual?.Length }));
                 if (conflict.SemanticSubject?.Presentation is not { } descriptor) continue;
@@ -185,7 +190,7 @@ public sealed class SemanticMergeEngine(MergeSessionStore store, SemanticMergeBi
             if (page.Count < 500) break;
             after = page[^1].Conflict.Id;
         }
-        return new(true, Convert.ToHexString(hash.GetHashAndReset()), manual);
+        return new(true, Convert.ToHexString(hash.GetHashAndReset()), manual, wholeFile);
     }
 
     private async Task<(MergeTreeManifest Tree, ImmutableArray<PluginDiagnostic> Diagnostics)> ComposeGroupAsync(
@@ -200,9 +205,24 @@ public sealed class SemanticMergeEngine(MergeSessionStore store, SemanticMergeBi
         using var decisions = new DecisionReader(store, session, id, group.GroupId, token);
         using var output = new SemanticMergeOutputWorkspace(Path.Combine(resultRoot, "semantic-" + Guid.NewGuid().ToString("N")), inputs,
             paths.Where(p => p.Input).Select(p => p.Path), paths.Where(p => p.Output).Select(p => p.Path), token, budget);
-        var notices = RequireSuccess(await Task.Run(async () => await invocation.Provider.BuildAsync(new(request, group, decisions), output,
-            invocation.Context with { OperationCancellation = token }).ConfigureAwait(false), token).ConfigureAwait(false));
+        ImmutableArray<PluginDiagnostic> notices = [];
+        if (choices.WholeFile is { } imported)
+        {
+            var path = paths.Single(p => p.Input && p.Output).Path;
+            using var verified = new SemanticMergeSourceView(MergeTreeManifest.Empty, store.SessionDirectory(session.Id), token);
+            await using var input = await verified.OpenVerifiedAsync(imported, token).ConfigureAwait(false);
+            await using var destination = await output.OpenWriteAsync(path, token).ConfigureAwait(false);
+            await input.CopyToAsync(destination, token).ConfigureAwait(false);
+        }
+        else
+        {
+            notices = RequireSuccess(await Task.Run(async () => await invocation.Provider.BuildAsync(new(request, group, decisions), output,
+                invocation.Context with { OperationCancellation = token }).ConfigureAwait(false), token).ConfigureAwait(false));
+        }
         var composed = await output.CompleteAsync().ConfigureAwait(false);
+        if (choices.WholeFile is { } expected && (composed.Files.Count != 1
+            || composed.Files.Values.Single().Digest != expected.Digest || composed.Files.Values.Single().Length != expected.Length))
+            throw new InvalidDataException("Whole-file override differs from the imported bytes.");
         foreach (var (path, manual) in choices.ManualFiles)
             if (!composed.Files.TryGetValue(path, out var result) || result.Digest != manual.Digest || result.Length != manual.Length)
                 throw new InvalidDataException("Manual merge output differs from the imported file.");

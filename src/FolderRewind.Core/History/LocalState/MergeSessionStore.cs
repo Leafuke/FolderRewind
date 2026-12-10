@@ -63,7 +63,7 @@ public sealed partial class MergeSessionStore
             db.Open();
             using var version = db.CreateCommand(); version.CommandText = "PRAGMA user_version";
             var schema = Convert.ToInt32(version.ExecuteScalar());
-            if (schema is < 0 or > 5) throw new InvalidDataException("Unsupported Merge Session schema; preserve artifacts.");
+            if (schema is < 0 or > 6) throw new InvalidDataException("Unsupported Merge Session schema; preserve artifacts.");
             if (existed)
             {
                 using var check = db.CreateCommand();
@@ -82,11 +82,16 @@ public sealed partial class MergeSessionStore
                 using var settings = db.CreateCommand(); settings.CommandText = "PRAGMA synchronous=FULL; PRAGMA busy_timeout=30000"; settings.ExecuteNonQuery();
                 if (schema >= 3) RequireSemanticSchema(db);
                 if (schema >= 4) RequireSpatialSchema(db);
-                if (schema == 5)
+                if (schema >= 5)
                 {
                     using var table = Command(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='semantic_candidates'");
                     if (Convert.ToInt32(table.ExecuteScalar()) != 1) throw new InvalidDataException("Semantic candidate table is missing.");
-                    return db;
+                    if (schema == 6)
+                    {
+                        using var overrides = Command(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='semantic_override_units'");
+                        if (Convert.ToInt32(overrides.ExecuteScalar()) != 1) throw new InvalidDataException("File override journal is missing.");
+                        return db;
+                    }
                 }
             }
             using var command = db.CreateCommand(); command.CommandText = """
@@ -111,7 +116,8 @@ public sealed partial class MergeSessionStore
                 CREATE INDEX IF NOT EXISTS spatial_subjects_window ON spatial_subjects(session,plan,world,layer,minx,maxx,miny,maxy);
                 CREATE TABLE IF NOT EXISTS semantic_candidates(session TEXT NOT NULL, plan TEXT NOT NULL, source TEXT NOT NULL, groupid TEXT NOT NULL, choices TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(session,plan,source,groupid,choices));
                 CREATE INDEX IF NOT EXISTS semantic_presented_group ON conflicts(session,revision,json_extract(data,'$.subject.sourceId'),json_extract(data,'$.semanticSubject.groupId')) WHERE json_type(data,'$.semanticSubject.presentation')='object';
-                PRAGMA user_version=5;
+                CREATE TABLE IF NOT EXISTS semantic_override_units(session TEXT NOT NULL, plan TEXT NOT NULL, id TEXT NOT NULL, prior TEXT, PRIMARY KEY(session,plan,id));
+                PRAGMA user_version=6;
                 COMMIT;
                 """; command.ExecuteNonQuery(); return db;
         }
@@ -378,6 +384,9 @@ public sealed partial class MergeSessionStore
         if (resolutions.Count == 0) return session;
         if (session.State is not (MergeSessionState.Resolving or MergeSessionState.Ready)) throw new InvalidOperationException("Session cannot accept resolutions.");
         using var db = Open(); using var tx = db.BeginTransaction();
+        using (var covered = Command(db, "SELECT 1 FROM semantic_override_units WHERE session=$s AND plan=$p AND id IN (SELECT value FROM json_each($ids)) LIMIT 1",
+            ("$s", session.Id.ToString()), ("$p", session.Plan.Revision.ToString()), ("$ids", Encode(resolutions.Keys.ToArray()))))
+            if (covered.ExecuteScalar() is not null) throw new InvalidOperationException("Clear the whole-file override before editing individual decisions.");
         foreach (var pair in resolutions)
         {
         var resolution = pair.Value;
@@ -414,10 +423,17 @@ public sealed partial class MergeSessionStore
         using (var update = Command(db, "UPDATE conflicts SET resolution=$d WHERE session=$s AND revision=$r AND id=$id",
             ("$d", Encode(resolution)), ("$s", session.Id.ToString()), ("$r", session.Plan.Revision.ToString()), ("$id", resolution.ConflictId))) update.ExecuteNonQuery();
         }
-        using var unresolved = Command(db, "SELECT COUNT(*) FROM conflicts WHERE session=$s AND revision=$r AND resolution IS NULL",
+        var next = AdvanceResolutionRevision(db, session);
+        tx.Commit(); ResolutionTransactionCount++; return next;
+    }
+
+    private static MergeSession AdvanceResolutionRevision(SqliteConnection db, MergeSession session)
+    {
+        using var unresolved = Command(db, "SELECT 1 FROM conflicts WHERE session=$s AND revision=$r AND resolution IS NULL LIMIT 1",
             ("$s", session.Id.ToString()), ("$r", session.Plan.Revision.ToString()));
-        var next = session with { Revision = session.Revision + 1, State = (long)unresolved.ExecuteScalar()! == 0 ? MergeSessionState.Ready : MergeSessionState.Resolving };
-        Cas(db, session, next); tx.Commit(); ResolutionTransactionCount++; return next;
+        var next = session with { Revision = checked(session.Revision + 1), State = unresolved.ExecuteScalar() is null ? MergeSessionState.Ready : MergeSessionState.Resolving };
+        Cas(db, session, next);
+        return next;
     }
     // Caller holds the Runtime gate. Keep every published payload, even for completed sessions.
     public void CleanupTerminalArtifacts(LocalReplicaCatalog catalog)

@@ -371,6 +371,7 @@ FodyWeavers.xsd
 /.agents
 /FolderRewind-Site/
 /FolderRewind-Plugin-Minecraft/
+/FolderRewind-Plugin-Text/
 /FolderRewind-Plugin-Catalog/
 /folderrewind-official-templates/
 /src/FolderRewind/Assets/*

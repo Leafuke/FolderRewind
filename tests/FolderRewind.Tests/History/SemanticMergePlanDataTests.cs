@@ -11,6 +11,85 @@ namespace FolderRewind.Tests;
 public sealed class SemanticMergePlanDataTests
 {
     [TestMethod]
+    public async Task FileOverrideRestoresPartialDecisionsAcrossPagesAndReimports()
+    {
+        using var fixture = new PlanFixture();
+        const string path = "notes.md";
+        var tree = MergeTreeManifest.Create(new Dictionary<string, MergeFileValue> { [path] = new(path, "input", 5) });
+        using var writer = fixture.Writer(tree: tree);
+        var text = new LocalizedText(path, new Dictionary<string, string>());
+        var state = JsonSerializer.SerializeToElement(new { });
+        await writer.AddGroupAsync(new("file", text, state), default);
+        await writer.ClaimPathsAsync("file", [path], [path], default);
+        var sides = Enum.GetValues<MergeInputSide>().Select(side => new MergePreviewSource(side, path)).ToArray();
+        foreach (var page in Enumerable.Range(0, 501).Chunk(500))
+        {
+            var units = page.Select(i => new MergeSubject("unit-" + i, "file", "input-" + i, text, text,
+                [MergeDecisionKind.Ours, MergeDecisionKind.Theirs, MergeDecisionKind.Base], false, state)
+            {
+                Presentation = new("text-diff/v2", 2, sides, path, JsonSerializer.SerializeToElement(new
+                {
+                    mode = "line", unitKind = "line", unitOrder = i, truncated = false, formatConflict = false,
+                    conflicts = new[] { new { baseStart = i + 1, baseCount = 1 } }
+                }))
+            }).ToArray();
+            await writer.AddSubjectsAsync(units, default);
+        }
+        await writer.CompleteAsync();
+        var store = fixture.Store;
+        var session = store.Update(fixture.LastSession!, MergeSessionState.Resolving);
+        var first = store.ConflictPage(session).First().Conflict;
+        var source = first.Subject.SourceId;
+        var choice = new MergeResolution(session.Plan.Revision, first.Id, first.InputSignature, MergeResolutionChoice.Base);
+        session = store.Resolve(session, choice);
+        Assert.AreEqual(500, store.ConflictCounts(session).Unresolved);
+        async Task<MergeFileValue> OwnedFile(string value)
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(store.SessionDirectory(session.Id), Guid.NewGuid().ToString("N"))).FullName;
+            await File.WriteAllTextAsync(Path.Combine(directory, "content"), value);
+            return (await MergeTreeManifest.ReadAsync(directory, _ => true, default)).Files["content"];
+        }
+        session = store.SetGroupFile(session, first, await OwnedFile("first import"));
+        Assert.AreEqual(MergeSessionState.Ready, session.State);
+        var last = await OwnedFile("second import");
+        session = store.SetGroupFile(session, first, last);
+        var reopened = store.Load(session.Id);
+        Assert.AreEqual(last, store.GetGroupManual(reopened, source, "file"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => store.Resolve(reopened, choice));
+        session = store.ClearGroupFile(reopened, first);
+        Assert.IsNull(store.GetGroupManual(session, source, "file"));
+        Assert.AreEqual(choice, store.GetConflict(session, first.Id).Resolution);
+        Assert.AreEqual(500, store.ConflictCounts(session).Unresolved);
+        Assert.AreEqual(MergeSessionState.Resolving, session.State);
+        Assert.Throws<InvalidOperationException>(() => store.ClearGroupFile(reopened, first));
+    }
+
+    [TestMethod]
+    [DataRow(0, true)]
+    [DataRow(1, false)]
+    public async Task TextUnitPlanRejectsExtraOutputOrMissingFirstUnit(int order, bool extraPath)
+    {
+        using var fixture = new PlanFixture();
+        const string path = "notes.md";
+        var tree = MergeTreeManifest.Create(new Dictionary<string, MergeFileValue> { [path] = new(path, "input", 5) });
+        using var writer = fixture.Writer(tree: tree);
+        var title = new LocalizedText(path, new Dictionary<string, string>());
+        var state = JsonSerializer.SerializeToElement(new { });
+        await writer.AddGroupAsync(new("file", title, state), default);
+        await writer.ClaimPathsAsync("file", [path], extraPath ? [path, "other.txt"] : [path], default);
+        var sides = Enum.GetValues<MergeInputSide>().Select(side => new MergePreviewSource(side, path)).ToArray();
+        await writer.AddSubjectsAsync([new MergeSubject("unit", "file", "identity", title, title, [], true, state)
+        {
+            Presentation = new("text-diff/v2", 2, sides, path, JsonSerializer.SerializeToElement(new
+            {
+                mode = "line", unitKind = "automatic", unitOrder = order, truncated = false, formatConflict = false,
+                conflicts = Array.Empty<object>()
+            }))
+        }], default);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => writer.CompleteAsync());
+    }
+
+    [TestMethod]
     [DataRow("own", "own", true)]
     [DataRow("other", "own", false)]
     [DataRow("own", "other", false)]
