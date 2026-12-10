@@ -5828,6 +5828,9 @@ Overwrite restore: write the backup files and keep other files.</value></data>
   <data name="Restore_Progress" xml:space="preserve"><value>Verifying and restoring…</value></data>
   <data name="History_OperationProgress" xml:space="preserve"><value>Working…</value></data>
   <data name="Restore_NotReady" xml:space="preserve"><value>This version cannot be restored yet. Check local files or download its cloud copy.</value></data>
+  <data name="Restore_CloudDownloadConfirmation" xml:space="preserve"><value>FolderRewind will download and verify the missing backup data before restoring this version.</value></data>
+  <data name="Restore_CloudDownloadUnavailable" xml:space="preserve"><value>Automatic cloud download is unavailable. Check the project’s cloud connection and the restore download setting.</value></data>
+  <data name="Restore_CloudDownloadFailed" xml:space="preserve"><value>Could not download the backup data needed for this restore. Check the cloud connection and application log.</value></data>
   <data name="Restore_ScopeAll" xml:space="preserve"><value>Entire folder</value></data>
   <data name="Restore_ScopeRules" xml:space="preserve"><value>Scope rules: {0} · Filter rules: {1}</value></data>
   <data name="CloudSetup_DialogTitle" xml:space="preserve"><value>Cloud connection</value></data>

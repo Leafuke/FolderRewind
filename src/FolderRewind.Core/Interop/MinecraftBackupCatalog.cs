@@ -9,7 +9,7 @@ internal static class MinecraftBackupCatalog
     // Leave space for the items wrapper, cursor and response envelope.
     internal const int PageBudget = MinecraftWire.MaxBytes - 1024;
 
-    internal static JsonObject CreateEntry(TimelineEntrySummary version)
+    internal static JsonObject CreateEntry(TimelineEntrySummary version, bool allowCloudRestore = false)
     {
         var entry = new JsonObject
         {
@@ -22,6 +22,8 @@ internal static class MinecraftBackupCatalog
             ["completeness"] = version.CaptureScope == CaptureScope.FullSource ? "complete" : "partial",
             ["comment"] = version.Comment
         };
+        if (allowCloudRestore && !version.IsReleased && version.Readiness == HistoryPresentationReadiness.PreparationRequired)
+            entry["cloudRestorable"] = true;
         try
         {
             MinecraftWire.Encode(entry, PageBudget - 1);

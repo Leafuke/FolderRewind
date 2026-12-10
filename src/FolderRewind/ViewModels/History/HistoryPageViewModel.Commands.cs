@@ -656,7 +656,9 @@ public sealed partial class HistoryPageViewModel
         }
 
         var preview = await NativeHistoryApplicationService.PreviewVersionRestoreAsync(config, folder, item.VersionId, cancellationToken);
-        if (preview.Assessment.Readiness != HistoryReadiness.Ready || preview.Assessment.Selected is null)
+        var prepareCloud = preview.Assessment.Readiness == HistoryReadiness.PreparationRequired
+            && NativeHistoryApplicationService.CanDownloadBeforeRestore(config);
+        if ((!prepareCloud && preview.Assessment.Readiness != HistoryReadiness.Ready) || preview.Assessment.Selected is null)
         {
             _interactions.Notify(HistoryNotificationKind.Warning, GetReadinessMessage(preview.Assessment.Readiness));
             return;
@@ -665,6 +667,7 @@ public sealed partial class HistoryPageViewModel
         var currentBoundary = EffectiveSourceBoundaryFactory.Create(folder.Path, folder.SourceScope, config.Filters);
         var risk = I18n.GetString(config.Archive.BackupBeforeRestore ? "Restore_SafetyEnabled" : "Restore_SafetyDisabled");
         if (boundary.Fingerprint != currentBoundary.Fingerprint) risk += "\n" + I18n.GetString("Restore_BoundaryDifference");
+        if (prepareCloud) risk += "\n" + I18n.GetString("Restore_CloudDownloadConfirmation");
         var fields = ReviewFields(folder.DisplayName, item.DateDisplay + " " + item.TimeDisplay, item.Comment, folder.Path).ToList();
         var restrictedLegacy = preview.Version.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown;
         fields.Add(new(I18n.GetString("Restore_FieldScope"), restrictedLegacy
@@ -679,13 +682,17 @@ public sealed partial class HistoryPageViewModel
         SetOperationStatus("Restore_Progress");
         if (NotificationOperationScope.Current is { } notification)
             notification.Target = notification.Target with { ConfigId = config.Id, FolderId = folder.Id, VersionId = item.VersionId.ToString() };
-        var result = await NativeHistoryApplicationService.RestoreVersionAsync(
-            config,
-            folder,
-            item.VersionId,
-            mode.Value,
-            cancellationToken,
-            expectedConfigSignature: preview.ConfigSignature);
+        HistoryRestoreResult result;
+        try
+        {
+            result = await NativeHistoryApplicationService.RestoreVersionWithCloudAsync(
+                config, folder, item.VersionId, mode.Value, cancellationToken, preview.ConfigSignature);
+        }
+        catch (NativeHistoryApplicationService.RestorePreflightException failure)
+        {
+            _interactions.NotifyRestoreCompleted(folder.DisplayName, false, NormalizeDiagnostic(failure.Message));
+            return;
+        }
         _interactions.NotifyRestoreCompleted(
             folder.DisplayName,
             result?.Succeeded == true,

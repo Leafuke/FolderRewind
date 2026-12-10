@@ -65,10 +65,11 @@ internal sealed partial class MinecraftInteropService
             var reachable = HistoryCheckpointGraph.ReachableCheckpoints(checkpoints, ctx.Source,
                 branch.Tips.Where(t => !t.IsDeleted && t.TargetCheckpointId.HasValue).Select(t => t.TargetCheckpointId!.Value));
             var versions = await new HistoryPresentationQueryService(ctx.History).QuerySourceCatalogAsync(ctx.Source, _token).ConfigureAwait(false);
+            var allowCloudRestore = NativeHistoryApplicationService.CanDownloadBeforeRestore(ctx.Config);
             rows.AddRange(versions.Where(v => v.CheckpointId is { } checkpoint && reachable.Contains(checkpoint))
                 .OrderByDescending(v => v.CreatedAtUtc).ThenBy(v => v.CheckpointId!.Value.Value)
                 .DistinctBy(v => v.VersionId).OrderBy(v => v.VersionId.Value)
-                .Select(MinecraftBackupCatalog.CreateEntry));
+                .Select(version => MinecraftBackupCatalog.CreateEntry(version, allowCloudRestore)));
         }
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         digest.AppendData(MinecraftWire.Utf8.GetBytes(ctx.Stamp));
@@ -188,7 +189,7 @@ internal sealed partial class MinecraftInteropService
         context = await Validate().ConfigureAwait(false);
         await CheckDepartureAsync(context).ConfigureAwait(false);
         string? exitError = null;
-        work.BeforeCheckoutExit = async () =>
+        work.BeforeWorldExit = async () =>
         {
             try
             {

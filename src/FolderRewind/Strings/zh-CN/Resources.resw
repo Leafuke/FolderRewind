@@ -5828,6 +5828,9 @@ Pull Request：{1}</value>
   <data name="Restore_Progress" xml:space="preserve"><value>正在校验并还原，请稍候…</value></data>
   <data name="History_OperationProgress" xml:space="preserve"><value>正在处理…</value></data>
   <data name="Restore_NotReady" xml:space="preserve"><value>此版本暂时无法还原，请检查本地文件或下载云副本。</value></data>
+  <data name="Restore_CloudDownloadConfirmation" xml:space="preserve"><value>FolderRewind 会在还原此版本前下载并验证缺失的备份数据。</value></data>
+  <data name="Restore_CloudDownloadUnavailable" xml:space="preserve"><value>当前无法自动下载云备份。请检查项目的云连接和还原下载设置。</value></data>
+  <data name="Restore_CloudDownloadFailed" xml:space="preserve"><value>无法下载此次还原所需的备份数据。请检查云连接和应用日志。</value></data>
   <data name="Restore_ScopeAll" xml:space="preserve"><value>整个目录</value></data>
   <data name="Restore_ScopeRules" xml:space="preserve"><value>{0} 条范围规则，{1} 条筛选规则</value></data>
   <data name="CloudSetup_DialogTitle" xml:space="preserve"><value>云连接</value></data>

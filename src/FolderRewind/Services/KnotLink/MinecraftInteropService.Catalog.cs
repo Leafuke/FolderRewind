@@ -16,7 +16,7 @@ namespace FolderRewind.Services.KnotLink;
 
 internal sealed partial class MinecraftInteropService
 {
-    private static readonly string[] Supported = ["backup","catalog","branchCheckout","branchBackupCatalog","cloudUpload","cloudHistoryPull","hotBackup","restoreIntegrated","restoreSidecar",
+    private static readonly string[] Supported = ["backup","catalog","branchCheckout","branchBackupCatalog","cloudUpload","cloudHistoryPull","restoreCloud","hotBackup","restoreIntegrated","restoreSidecar",
         "protect","importance","backupAll","selectedRegions","restorePreservePaths","preservePlayerData","backupOverrides","folderCopy"];
 
     private static BackupConfig[] Configs() => ConfigService.CurrentConfig?.BackupConfigs
@@ -75,7 +75,8 @@ internal sealed partial class MinecraftInteropService
                         ?? throw new InteropError("stale_ref");
                     return MinecraftBackupCatalog.CreateEntry(selected);
                 }
-                return Page(body,versions.Select(MinecraftBackupCatalog.CreateEntry));
+                var allowCloudRestore = NativeHistoryApplicationService.CanDownloadBeforeRestore(c);
+                return Page(body,versions.Select(version => MinecraftBackupCatalog.CreateEntry(version, allowCloudRestore)));
             default: throw new InteropError("unsupported_option");
         }
     }

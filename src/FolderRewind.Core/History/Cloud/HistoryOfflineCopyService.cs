@@ -18,6 +18,7 @@ namespace FolderRewind.History.Cloud;
 internal sealed record HistoryOfflineCopyPlan(SourceVersion Version, VersionRepresentation Selected,
     ImmutableArray<VersionRepresentation> Closure, ImmutableArray<RecoveryPayloadPreview> Missing)
 {
+    internal MaterializationFidelity Fidelity { get; init; } = HistoryRecoveryPreview.FidelityFor(Version);
     internal long? EstimatedBytes => Missing.Any(item => item.DownloadBytes is null)
         ? null : Missing.Aggregate(0L, (total, item) => checked(total + item.DownloadBytes!.Value));
 }
@@ -27,13 +28,13 @@ internal sealed class HistoryOfflineCopyService(HistoryRuntime history, Represen
     Func<VersionRepresentation, string, bool, CancellationToken, Task<bool>>? verifyNativeStorage = null)
 {
     internal async Task<HistoryOfflineCopyPlan?> PreviewAsync(VersionId versionId, CancellationToken token,
-        RepresentationId? selectedId = null)
+        RepresentationId? selectedId = null, MaterializationFidelity? requestedFidelity = null)
     {
         var version = await history.Query.GetVersionAsync(versionId, token).ConfigureAwait(false);
         if (version is null) return null;
         var graph = (await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false)).ToDictionary(item => item.RepresentationId);
         var environment = await environmentFactory(token).ConfigureAwait(false);
-        var fidelity = HistoryRecoveryPreview.FidelityFor(version);
+        var fidelity = requestedFidelity ?? HistoryRecoveryPreview.FidelityFor(version);
         var assessment = await representations.AssessVersionAsync(versionId, graph.Values.ToArray(),
             environment, AssessmentDepth.Fast, fidelity, token).ConfigureAwait(false);
         var exactChoice = selectedId ?? history.Offline.Read().Pins.SingleOrDefault(pin => pin.VersionId == versionId)?.RepresentationId;
@@ -54,7 +55,7 @@ internal sealed class HistoryOfflineCopyService(HistoryRuntime history, Represen
                 if (!CloudReplicas(item, environment).Any()) { retrievable = false; break; }
                 missing.Add(new(item.RepresentationId, Estimate(item, environment)));
             }
-            if (retrievable) return new(version, candidate, closure, missing.ToImmutable());
+            if (retrievable) return new(version, candidate, closure, missing.ToImmutable()) { Fidelity = fidelity };
         }
         return null;
     }
@@ -78,7 +79,7 @@ internal sealed class HistoryOfflineCopyService(HistoryRuntime history, Represen
         var current = await environmentFactory(token).ConfigureAwait(false);
         // Supply the exact closure to prevent a different alternate representation from certifying this pin.
         var assessed = await representations.AssessVersionAsync(plan.Version.VersionId, plan.Closure,
-            current, AssessmentDepth.Deep, HistoryRecoveryPreview.FidelityFor(plan.Version), token).ConfigureAwait(false);
+            current, AssessmentDepth.Deep, plan.Fidelity, token).ConfigureAwait(false);
         var status = assessed is { Readiness: HistoryReadiness.Ready, Selected: { } ok }
             && ok.RepresentationId == plan.Selected.RepresentationId ? HistoryOfflineStatus.Ready : HistoryOfflineStatus.FilesPresent;
         if (status == HistoryOfflineStatus.FilesPresent)

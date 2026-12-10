@@ -415,6 +415,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
             ["branchBackupCatalog"] = !match.IsContainer && config.StorageMode == FolderRewind.Models.BackupStorageMode.VersionHistory,
             ["cloudUpload"] = cloud.Upload,
             ["cloudHistoryPull"] = cloud.Pull,
+            ["restoreCloud"] = cloud.Pull && NativeHistoryApplicationService.CanDownloadBeforeRestore(config),
             ["branchCheckout"] = !match.IsContainer && config.StorageMode == FolderRewind.Models.BackupStorageMode.VersionHistory
                 && NativeHistoryRestoreOrchestrator.IsCoordinatorAvailable(config, out _),
             ["label"] = config.Name + " / " + folder!.DisplayName, ["scope"] = match.IsContainer ? "container" : "world" };

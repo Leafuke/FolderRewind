@@ -138,20 +138,61 @@ internal sealed partial class MinecraftInteropService
                     execute = w => ExecuteCheckoutAsync(w, bound, branch, update, preview);
                     break;
                 case "restore":
-                    options.Only("explicitTarget","backupRef","mode","preservePlayerData","preservePaths","whitelist");
+                    options.Only("explicitTarget","backupRef","mode","preservePlayerData","preservePaths","whitelist","allowCloudDownload");
                     var backupRef = options.Uuid("backupRef");
+                    var versionId = new VersionId(Guid.Parse(backupRef));
+                    var download = (bool?)options["allowCloudDownload"] == true;
                     var mode = ((string?)options["mode"] ?? "clean") switch
                     {
                         "clean" => BackupService.RestoreMode.Clean, "overwrite" => BackupService.RestoreMode.Overwrite,
                         _ => throw new InteropError("unsupported_option")
                     };
-                    var prepared = await NativeHistoryApplicationService.PrepareVersionRestoreAsync(config,folder!,
-                        new VersionId(Guid.Parse(backupRef)),mode,_token).ConfigureAwait(false);
-                    if (prepared.Target is not { } pinned) throw new InteropError("stale_ref");
-                    queued["effectiveMode"] = pinned.EffectiveMode.ToString().ToLowerInvariant();
                     var restore = new RestoreRequestOptions { PreservePlayerDataOverride = (bool?)options["preservePlayerData"],
                         RestoreWhitelist = Strings(options,"whitelist"), RestorePreservePaths = RestorePreservePaths.Normalize(Strings(options,"preservePaths")),
-                        Mode = (string?)queued["effectiveMode"] };
+                        Mode = mode.ToString().ToLowerInvariant() };
+                    if (download)
+                    {
+                        if (explicitTarget || bound is null || bound.Target != targetRef)
+                            throw new InteropError("unsupported_option");
+                        var selection = bound;
+                        void RecheckBinding()
+                        {
+                            if (!_bindings.TryGetValue(session, out var current) || current.Id != selection.Id
+                                || current.Target != targetRef || !SameRoot(current.Root, selection.Root)
+                                || NativeHistoryConfigLease.Signature(Resolve(targetRef).Config) != signature)
+                                throw new InteropError("stale_binding");
+                        }
+                        execute = async w =>
+                        {
+                            var preparedForRestore = false;
+                            try
+                            {
+                                RecheckBinding();
+                                var result = await NativeHistoryApplicationService.RestoreVersionWithCloudAsync(config, folder!,
+                                    versionId, mode, _token, signature, restore, target =>
+                                    {
+                                        RecheckBinding();
+                                        w.BeforeWorldExit = () => { RecheckBinding(); return Task.CompletedTask; };
+                                        w.Update(s => s["effectiveMode"] = target.EffectiveMode.ToString().ToLowerInvariant());
+                                        preparedForRestore = true;
+                                    }).ConfigureAwait(false);
+                                FinishRestore(w, result, backupRef);
+                            }
+                            catch (NativeHistoryApplicationService.RestorePreflightException e)
+                            {
+                                throw new InteropError(e.Code);
+                            }
+                            catch (OperationCanceledException) when (!preparedForRestore)
+                            {
+                                Finished(w, new() { ["outcome"] = "cancelled", ["backupRef"] = backupRef });
+                            }
+                        };
+                        break;
+                    }
+                    var prepared = await NativeHistoryApplicationService.PrepareVersionRestoreAsync(config,folder!,
+                        versionId,mode,_token).ConfigureAwait(false);
+                    if (prepared.Target is not { } pinned) throw new InteropError("stale_ref");
+                    queued["effectiveMode"] = pinned.EffectiveMode.ToString().ToLowerInvariant();
                     execute = async w =>
                     {
                         var r = await NativeHistoryApplicationService.ExecutePreparedRestoreAsync(config,folder!,pinned,_token,restore)

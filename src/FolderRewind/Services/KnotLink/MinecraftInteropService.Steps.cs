@@ -21,7 +21,7 @@ internal sealed partial class MinecraftInteropService
         internal string Id => id;
         internal Guid GuidId => Guid.Parse(id);
         internal string Kind => kind;
-        internal Func<Task>? BeforeCheckoutExit { get; set; }
+        internal Func<Task>? BeforeWorldExit { get; set; }
         internal string ConfigId => target.Split('/')[0];
         internal bool MayHaveOpened { get; private set; }
         internal bool OpenConfirmed { get; private set; }
@@ -128,7 +128,7 @@ internal sealed partial class MinecraftInteropService
             cancellationToken.ThrowIfCancellationRequested();
             if (GuidId != operationId || stepKind is not ("saveAndFreeze" or "thaw" or "saveAndExit" or "open"))
                 throw Reject("step_conflict");
-            if (stepKind == "saveAndExit" && BeforeCheckoutExit is { } recheck)
+            if (stepKind == "saveAndExit" && BeforeWorldExit is { } recheck)
                 await recheck().ConfigureAwait(false);
             Binding[] peers;
             try

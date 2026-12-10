@@ -14,6 +14,19 @@
         <toolkit:SettingsCard x:Uid="CloudConnections_SettingsCard">
             <Button x:Uid="CloudConnections_Open" Click="OnOpenCloudConnections" AutomationProperties.AutomationId="SettingsCloudConnections"/>
         </toolkit:SettingsCard>
+        <toolkit:SettingsCard>
+            <toolkit:SettingsCard.Header>
+                <TextBlock x:Name="RestoreCloudDownloadLabel" x:Uid="SettingsPage_AutoDownloadMissingCloudBackupsBeforeRestore"
+                           Style="{StaticResource SettingsHeaderTextStyle}" />
+            </toolkit:SettingsCard.Header>
+            <toolkit:SettingsCard.Description>
+                <TextBlock x:Uid="SettingsPage_AutoDownloadMissingCloudBackupsBeforeRestoreDesc"
+                           Style="{StaticResource SettingsDescriptionStyle}" />
+            </toolkit:SettingsCard.Description>
+            <ToggleSwitch AutomationProperties.AutomationId="SettingsRestoreCloudDownload"
+                          AutomationProperties.LabeledBy="{x:Bind RestoreCloudDownloadLabel, Mode=OneTime}"
+                          IsOn="{x:Bind ViewModel.AutoDownloadMissingCloudBackupsBeforeRestore, Mode=TwoWay}" />
+        </toolkit:SettingsCard>
 
         <!-- 运行环境 -->
         <toolkit:SettingsExpander Expanded="OnEnvironmentExpanded" x:Name="RuntimeEnvironmentExpander" IsExpanded="False" AutomationProperties.AutomationId="RuntimeEnvironmentExpander" x:Uid="SettingsPage_EnvironmentExpander">
