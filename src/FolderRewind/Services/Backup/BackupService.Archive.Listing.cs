@@ -128,10 +128,8 @@ public static partial class BackupService
             // A selective 7z extraction also decodes earlier data in the selected solid blocks.
             if (!isCopy && !string.Equals(format, "zip", StringComparison.OrdinalIgnoreCase) && listing.IsSolid != false)
             {
-                if (listing.IsSolid != true) return _streams;
-                var blocks = selected.Select(path => listing.Files[path].SolidBlock).ToHashSet();
-                if (blocks.Contains(null)) return _streams;
-                DecodedBytes = listing.Files.Values.Where(entry => blocks.Contains(entry.SolidBlock)).Sum(entry => entry.Size);
+                if (!listing.TryGetSolidDecodedBytes(selected, out var bytesToDecode)) return _streams;
+                DecodedBytes = bytesToDecode;
             }
             else if (!isCopy) DecodedBytes = selected.Sum(path => listing.Files[path].Size);
             if (DecodedBytes > maximumBytes) { DecodedBytes = 0; return _streams; }

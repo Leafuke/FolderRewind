@@ -35,7 +35,7 @@ internal static partial class NativeArtifactAcceptance
         bool ExperimentalDelivery = false, string? MigrationBundle = null, string? BaselinePackage = null, bool TypedFilters = false,
         bool MergeUiSeed = false, bool CoordinationLifecycle = false, string? CoordinationDeadline = null, bool CoordinationReview = false,
         int[]? InteropPorts = null, string? FolderCopyGameWorld = null, bool MinecraftRegionUpgrade = false, bool InteropDuplicateProject = false, bool MixedRetention = false,
-        string? InteropHotkeyMode = null, bool InteropVerifyRestoreSafetySnapshot = false);
+        string? InteropHotkeyMode = null, bool InteropVerifyRestoreSafetySnapshot = false, bool MergeUiEmptyRegion = false);
     private static string? _crashAt;
     internal static Action<string>? Observation;
     internal static void Observe(string phase)
@@ -48,7 +48,7 @@ internal static partial class NativeArtifactAcceptance
         var request = JsonSerializer.Deserialize<Request>(await File.ReadAllTextAsync(requestPath))!;
         var root = Path.GetFullPath(request.Workspace);
         if (!AppRuntimeInfo.IsMsiDistribution || !Path.IsPathFullyQualified(request.Workspace)) return 2;
-        if (request.MergeUiSeed && request.Phase != "capture") return 2;
+        if (request.MergeUiSeed && request.Phase != "capture" || request.MergeUiEmptyRegion && !request.MergeUiSeed) return 2;
 #if MINECRAFT_COORDINATION_UI_ACCEPTANCE
         if (request.InteropHotkeyMode is not null && (request.InteropPorts is null || request.Phase != "capture"
             || request.InteropHotkeyMode is not ("history" or "folder-copy") || request.FolderCopyGameWorld is not null
@@ -221,7 +221,7 @@ internal static partial class NativeArtifactAcceptance
             if (request.CoordinationLifecycle) return await RunCoordinationLifecycleAsync(config, root);
 #endif
             if (request.MixedRetention) return await RunMixedRetentionAsync(config, root, request.Phase);
-            if (request.MergeUiSeed) return await SeedMergeUiAsync(config, root);
+            if (request.MergeUiSeed) return await SeedMergeUiAsync(config, root, request.MergeUiEmptyRegion);
             if (request.TypedFilters) return await RunTypedFilterMergeAsync(config, root);
             if (request.ExperimentalDelivery && request.Phase == "capture") return await RunExperimentalDeliveryAsync(config, root);
             if (request.Benchmark) return await RunBenchmarkAsync(request, config, root);

@@ -4,9 +4,11 @@ param(
     [Parameter(Mandatory)][string]$Source,
     [Parameter(Mandatory)][string]$PluginPackage,
     [Parameter(Mandatory)][string]$SevenZip,
-    [switch]$DecisionRegression
+    [switch]$DecisionRegression,
+    [switch]$EmptyRegion
 )
 $ErrorActionPreference = 'Stop'
+if ($DecisionRegression -and $EmptyRegion) { throw 'Choose one decision fixture.' }
 $exe = [IO.Path]::GetFullPath($Executable)
 $run = [IO.Path]::GetFullPath($RunDirectory)
 $source = [IO.Path]::GetFullPath($Source)
@@ -25,7 +27,7 @@ $requestPath = Join-Path $parent ((Split-Path -Leaf $run) + '-request.json')
 if (Test-Path -LiteralPath $requestPath) { throw "Request already exists: $requestPath" }
 $sha = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
 [ordered]@{ Workspace=$run; Phase='capture'; Package=$package; PackageSha256=$sha; SevenZip=$sevenZip;
-    Source=$source; SourceId=[guid]::NewGuid().ToString(); Encrypted=$false; MergeUiSeed=$true } |
+    Source=$source; SourceId=[guid]::NewGuid().ToString(); Encrypted=$false; MergeUiSeed=$true; MergeUiEmptyRegion=$EmptyRegion.IsPresent } |
     ConvertTo-Json | Set-Content -LiteralPath $requestPath -Encoding utf8
 $seed = Start-Process -FilePath $exe -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -ArgumentList @('--native-artifact-acceptance', ('"' + $requestPath + '"')) -WindowStyle Hidden -PassThru -Wait
 if ($seed.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $run 'merge-ui-seed.json'))) { throw "Isolated seed failed (exit $($seed.ExitCode)); inspect $run." }
@@ -78,6 +80,39 @@ try {
     if ($main.Count -ne 1) { throw 'Cannot identify a unique fixture main window.' }
     $hwnd = $main[0].hwnd
     Capture '01-merge-setup.png'
+    if ($EmptyRegion) {
+        $seedData = Wait-File 'merge-ui-seed.json'
+        $regionPath = Join-Path $run $seedData.region
+        if ((Get-Item -LiteralPath $regionPath).Length -eq 0) { throw 'The target branch must start with saved chunks.' }
+        Ui @('invoke','MergeWorkspace_Analyze')
+        Ui @('wait-for','MergeWorkspace_Generate','-p','IsEnabled','--value','False','-t','180000')
+        Ui @('wait-for','MergeChangeList','-t','30000')
+        $tree = Invoke-Checked @('ui','inspect','MergeChangeList','-w',"$hwnd",'--depth','5','--on','local','--json') | ConvertFrom-Json
+        $items = @(Nodes $tree.windows.elements | Where-Object { $_.type -eq 'ListItem' -and $_.name -match '^(区域（|Region \()' })
+        if ($items.Count -ne 1) { throw 'Expected exactly one zero-byte region decision.' }
+        Ui @('invoke',$items[0].selector,'--action','select')
+        Ui @('wait-for','MergeAdoptTheirs','-p','IsEnabled','--value','True','-t','10000')
+        $details = Invoke-Checked @('ui','inspect','-w',"$hwnd",'--depth','16','--on','local','--json') | ConvertFrom-Json
+        if (!(Nodes $details.windows.elements | Where-Object { $_.type -eq 'Text' -and $_.name -match '已清空为 0 字节|has zero-byte files' })) {
+            throw 'The review does not explain the zero-byte region decision.'
+        }
+        Capture '02-empty-region-review.png'
+        Ui @('invoke','MergeAdoptTheirs')
+        Ui @('wait-for','MergeWorkspace_Generate','-p','IsEnabled','--value','True','-t','30000')
+        Ui @('invoke','MergeWorkspace_Generate')
+        Ui @('wait-for','MergeWorkspace_ApplyReviewed','-p','IsEnabled','--value','True','-t','90000')
+        Capture '03-empty-region-candidate.png'
+        Ui @('invoke','MergeWorkspace_ApplyReviewed')
+        Ui @('wait-for','MergeWorkspace_ViewResult','-t','90000')
+        if ((Get-Item -LiteralPath $regionPath).Length -ne 0) { throw 'Applied region did not preserve the chosen empty file.' }
+        Set-Content -LiteralPath (Join-Path $run 'merge-ui-finish.request') -Value 'finish'
+        $observation = Wait-File 'merge-ui-observation.json' 60
+        Set-Content -LiteralPath (Join-Path $run 'merge-ui-exit.request') -Value 'exit'
+        if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0) { throw 'Isolated application did not finish normally.' }
+        [ordered]@{status='PASS'; pluginSha256=$sha; reviewedRegions=$items.Count; appliedRegionLength=0; observation=$observation.status} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'merge-ui-results.json') -Encoding utf8
+        return
+    }
     Set-Content -LiteralPath (Join-Path $run 'hold-merge-history') -Value 'hold'
     Ui @('invoke','MergeWorkspace_Analyze')
     Wait-File 'merge-history-entered' 25
@@ -184,6 +219,11 @@ try {
     if (!$process.WaitForExit(60000)) { throw 'Isolated application did not finish shutdown within 60 seconds.' }
     if ($result.status -ne 'PASS') { throw 'Some actual progress stages were not observed; see merge-ui-results.json.' }
 } finally {
+    if ($EmptyRegion -and !$process.HasExited) {
+        Set-Content -LiteralPath (Join-Path $run 'merge-ui-finish.request') -Value 'finish'
+        Set-Content -LiteralPath (Join-Path $run 'merge-ui-exit.request') -Value 'exit'
+        if (!$process.WaitForExit(15000)) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue }
+    }
     try { Invoke-Checked @('ui','yield','--on','local','--json') | Out-Null } catch { Write-Warning "Could not release UI workflow: $_" }
     $env:WINAPP_UI_WORKFLOW_ID = $oldWorkflow
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace FolderRewind.Services;
@@ -13,6 +14,18 @@ internal sealed record ArchiveFileListingEntry(string RelativePath, long Size)
 internal sealed record ArchiveSafeListing(IReadOnlyDictionary<string, ArchiveFileListingEntry> Files, IReadOnlyList<string> Directories)
 {
     internal bool? IsSolid { get; init; }
+
+    internal bool TryGetSolidDecodedBytes(IReadOnlyList<string> selected, out long bytes)
+    {
+        bytes = 0;
+        if (IsSolid != true) return false;
+        // Empty members are extracted too, but have no compressed block to decode.
+        var blocks = selected.Select(path => Files[path]).Where(entry => entry.Size != 0)
+            .Select(entry => entry.SolidBlock).ToHashSet();
+        if (blocks.Contains(null)) return false;
+        if (blocks.Count != 0) bytes = Files.Values.Where(entry => blocks.Contains(entry.SolidBlock)).Sum(entry => entry.Size);
+        return true;
+    }
 }
 
 internal enum ArchiveListingParseFailureReason
