@@ -66,7 +66,7 @@ public sealed partial class MergePageViewModel
     public bool CanAdoptTheirs => CanChoose(MergeResolutionChoice.Theirs);
     public bool CanAdoptBase => CanChoose(MergeResolutionChoice.Base);
     public bool CanDelete => CanChoose(MergeResolutionChoice.Delete);
-    public bool CanClear => CanAdopt && SelectedDecisions().Any(c => c.Resolution is not null);
+    public bool CanClear => CanAdopt && SelectedDecisions().Any(c => c.File?.Decided > 0 || c.Resolution is not null);
     public bool CanUndo => CanResolve && Operations?.CanUndo == true;
     public bool CanNext => IsListAvailable && _unresolved > 0;
     public string RecomputeSummary => Operations?.RecomputeSummary ?? "";
@@ -75,8 +75,8 @@ public sealed partial class MergePageViewModel
         && c.SemanticSubject is null && c.Theirs.IsEmpty && c.TheirsDirectories.IsEmpty
         ? I18n.GetString("MergeWorkspace_AdoptDeletion") : HasSemanticFile ? SemanticChoiceLabel(TheirsLabel) : I18n.GetString("MergeWorkspace_Adopt") + " " + TheirsLabel;
     private MergeChangeItem[] SelectedDecisions() => _selection.Values.Where(c => c.CanCheck).ToArray();
-    private void AddRow(MergeConflict conflict, MergeResolution? resolution, bool automatic)
-        => Changes.Add(new(conflict, resolution, automatic));
+    private void AddRow(MergeReviewRow row)
+        => Changes.Add(new(row.Conflict, row.Resolution, row.Automatic) { File = row.File });
     private void FilterChanged()
     {
         ++_loadGeneration; _filterPending = true; IsLoadingChanges = false;
@@ -103,7 +103,7 @@ public sealed partial class MergePageViewModel
         {
             var page = await Task.Run(() => Operations.QueryChanges(session, search, filter, offset, 100));
             if (!_active || generation != _loadGeneration || session.Revision != State.Session?.Revision) return;
-            foreach (var row in page.Rows) AddRow(row.Conflict, row.Resolution, row.Automatic);
+            foreach (var row in page.Rows) AddRow(row);
             _matching = page.Matching; Notify(); SelectionUpdated?.Invoke();
         }
         catch (Exception ex) { ReportError(ex); }
@@ -111,24 +111,31 @@ public sealed partial class MergePageViewModel
     }
     public Task ClearAsync()
     {
-        if (!CanClear || Operations is null) return Task.CompletedTask;
-        var ids = SelectedDecisions().Select(c => c.Id).ToArray();
-        return SaveDecisionsAsync(() => Operations.ClearAsync(ids));
+        if (!CanClear || Operations is null || State.Session is not { } session) return Task.CompletedTask;
+        var selected = SelectedDecisions();
+        return SaveDecisionsAsync(async () =>
+        {
+            var rows = await ExpandSelectedAsync(session, selected);
+            await Operations.ClearAsync(rows.Select(c => c.Id).ToArray());
+        });
     }
     public async Task NextAsync()
     {
         if (!CanNext || Operations?.Runtime is not { } runtime || State.Session is not { } session) return;
+        if (ShowUnitFile && NextUnitInFile()) return;
         var revision = CurrentSelectionRevision;
         var search = Search; var selectedId = SelectedChange?.Id;
         var currentPath = SelectedChange?.Path ?? "";
         var next = await Task.Run(() =>
         {
+            if (_groupedFiles) return runtime.MergeSessions.NextFileReview(session, search, selectedId);
             if (session.Plan.SemanticProvider is not null) return runtime.MergeSessions.NextSemanticConflict(session, search, selectedId);
             var candidates = runtime.MergeSessions.ConflictIndex(session, search).Where(c => !c.Resolved)
                 .OrderBy(c => c.Path, StringComparer.Ordinal).ToArray();
             return candidates.FirstOrDefault(c => StringComparer.Ordinal.Compare(c.Path, currentPath) > 0).Id ?? candidates.FirstOrDefault().Id;
         });
         if (next is null || !_active || revision != CurrentSelectionRevision || search != Search) return;
+        _lastUnitId = null; UnitCandidateMode = false;
         ClearSelection(); _filter = "Unresolved";
         ViewState = ViewState with { Filter = _filter };
         await ReloadChangesAsync();
@@ -147,6 +154,7 @@ public sealed partial class MergePageViewModel
         OursLines.Clear(); TheirsLines.Clear();
         BaseText = ""; OursInfo = ""; TheirsInfo = ""; PreviewNotice = "";
         CandidateText = ""; CanExportCandidate = false; RangeSummary = ""; Locations = [];
+        ResetUnitPreview();
     }
     partial void SelectionChanged()
     {
@@ -166,10 +174,12 @@ public sealed partial class MergePageViewModel
                 if (HasSemanticFile && Operations is { } operations && State.Session is { } session)
                 {
                     var view = await Task.Run(() => SemanticFilePreview.ReadAsync(operations.Config, session, conflict, token), token);
+                    var units = row.IsFileGroup ? await Task.Run(() => operations.Runtime!.MergeSessions.FileUnitsFor(session, conflict, token), token) : null;
                     token.ThrowIfCancellationRequested();
                     if (!_active || SelectedChange?.Id != row.Id || session.Id != State.Session?.Id
                         || session.Plan.Revision != State.Session.Plan.Revision || session.Revision != State.Session.Revision) return;
-                    ShowSemanticPreview(view);
+                    if (units is null) ShowSemanticPreview(view);
+                    else ShowFileUnits(row, units, view);
                     Notify(); return;
                 }
                 PreviewNotice = I18n.PickBest(subject.Description.Translations, subject.Description.Default) ?? subject.Description.Default;

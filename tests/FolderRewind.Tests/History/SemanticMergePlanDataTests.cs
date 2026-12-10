@@ -43,6 +43,16 @@ public sealed class SemanticMergePlanDataTests
         var choice = new MergeResolution(session.Plan.Revision, first.Id, first.InputSignature, MergeResolutionChoice.Base);
         session = store.Resolve(session, choice);
         Assert.AreEqual(500, store.ConflictCounts(session).Unresolved);
+        var files = store.QueryFileReview(session, path, "Unresolved", 0, 1);
+        Assert.AreEqual(1, files.Matching);
+        Assert.AreEqual(500, files.Unresolved);
+        var file = files.Rows.Single();
+        Assert.AreEqual(new MergeFileReviewCount(501, 1, false), file.File);
+        Assert.AreEqual(file.Conflict.Id, store.NextFileReview(session, path, file.Conflict.Id));
+        var ordered = store.FileUnitsFor(session, file.Conflict);
+        CollectionAssert.AreEqual(Enumerable.Range(0, 501).ToArray(), ordered.Select(x =>
+            x.Conflict.SemanticSubject!.Presentation!.Data.GetProperty("unitOrder").GetInt32()).ToArray());
+        Assert.IsEmpty(store.QueryFileReview(session, path, "All", 1, 1).Rows);
         async Task<MergeFileValue> OwnedFile(string value)
         {
             var directory = Directory.CreateDirectory(Path.Combine(store.SessionDirectory(session.Id), Guid.NewGuid().ToString("N"))).FullName;
@@ -55,9 +65,13 @@ public sealed class SemanticMergePlanDataTests
         session = store.SetGroupFile(session, first, last);
         var reopened = store.Load(session.Id);
         Assert.AreEqual(last, store.GetGroupManual(reopened, source, "file"));
+        Assert.AreEqual(1, store.ReviewDecisions(reopened).OtherDecisions);
+        Assert.AreEqual(new MergeFileReviewCount(501, 501, true),store.QueryFileReview(reopened,path,"Resolved",0,1).Rows.Single().File);
+        Assert.IsNull(store.NextFileReview(reopened,path,null));
         Assert.ThrowsExactly<InvalidOperationException>(() => store.Resolve(reopened, choice));
         session = store.ClearGroupFile(reopened, first);
         Assert.IsNull(store.GetGroupManual(session, source, "file"));
+        Assert.AreEqual(new MergeFileReviewCount(501,1,false),store.QueryFileReview(session,path,"Unresolved",0,1).Rows.Single().File);
         Assert.AreEqual(choice, store.GetConflict(session, first.Id).Resolution);
         Assert.AreEqual(500, store.ConflictCounts(session).Unresolved);
         Assert.AreEqual(MergeSessionState.Resolving, session.State);

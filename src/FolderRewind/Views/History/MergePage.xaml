@@ -225,6 +225,7 @@
                         <TextBlock Text="{Binding EmptyDetailHint}" Style="{StaticResource MergeCaptionStyle}" TextAlignment="Center"/>
                     </StackPanel>
                 </Border>
+                <controls:MergeFileReview Grid.Row="1" Visibility="{Binding ShowUnitFile, Converter={StaticResource BoolToVisConverter}}"/>
                 <Grid x:Name="SingleDetailLayout" Grid.Row="1" RowSpacing="12" Visibility="{Binding ShowDetails, Converter={StaticResource BoolToVisConverter}}">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="ComparisonContentRow" Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <StackPanel Spacing="4">

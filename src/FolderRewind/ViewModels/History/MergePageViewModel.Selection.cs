@@ -92,7 +92,7 @@ public sealed partial class MergePageViewModel
             _selection.Clear(); _restoreSelection = false;
             foreach (var value in rows)
             {
-                var row = new MergeChangeItem(value.Conflict, value.Resolution, value.Automatic);
+                var row = new MergeChangeItem(value.Conflict, value.Resolution, value.Automatic) { File = value.File };
                 if (row.CanCheck) _selection[row.Id] = row;
             }
             PublishSelection();
@@ -115,6 +115,7 @@ public sealed partial class MergePageViewModel
         var semanticId = HasSemanticFile ? SelectedChange?.Id : null;
         CancelPreview();
         _savingDecisions = true;
+        Notify();
         try
         {
             await ExecuteAsync(save);

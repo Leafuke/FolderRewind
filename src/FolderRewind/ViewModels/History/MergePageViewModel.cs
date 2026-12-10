@@ -18,8 +18,11 @@ public sealed record MergeSessionChoice(Guid Id, string Label);
 public sealed record MergeMethodChoice(string Name, string Description, SemanticMergeBinding? Binding);
 public sealed class MergeChangeItem(MergeConflict conflict, MergeResolution? resolution, bool automatic = false) : ViewModelBase
 {
+    internal MergeFileReviewCount? File { get; init; }
+    public bool IsFileGroup => File is not null;
     public bool IsAutomatic { get; } = automatic;
-    public bool CanCheck => (!IsAutomatic || Conflict.SemanticSubject?.CanOverrideAutomatic == true) && Conflict.SemanticSubject?.IsBlocked != true;
+    public bool CanCheck => File is { } file ? file.Required > 0 && !file.Manual
+        : (!IsAutomatic || Conflict.SemanticSubject?.CanOverrideAutomatic == true) && Conflict.SemanticSubject?.IsBlocked != true;
     public MergeConflict Conflict { get; } = conflict;
     public MergeResolution? Resolution { get; } = resolution;
     public string Id => Conflict.Id;
@@ -27,13 +30,16 @@ public sealed class MergeChangeItem(MergeConflict conflict, MergeResolution? res
     {
         get
         {
+            if (IsFileGroup) return Conflict.SemanticSubject!.Presentation!.OutputPath;
             if (Conflict.SemanticSubject is { } subject) return I18n.PickBest(subject.DisplayName.Translations, subject.DisplayName.Default) ?? subject.DisplayName.Default;
             if (Conflict.Subject.Paths.IsEmpty) return I18n.GetString("Merge_WholeSource");
             var directories = Conflict.BaseDirectories.Concat(Conflict.OursDirectories).Concat(Conflict.TheirsDirectories).ToHashSet(StringComparer.Ordinal);
             return string.Join("\n", Conflict.Subject.Paths.Select(path => directories.Contains(path) ? path + "/" : path));
         }
     }
-    public string Description => Conflict.SemanticSubject?.IsBlocked == true ? I18n.GetString("Merge_BlockedSubject")
+    public string Description => File is { Manual: true } ? I18n.GetString("MergeUnits_Override")
+        : File is { Required: > 0 } progress ? I18n.Format("MergeUnits_Progress", progress.Decided, progress.Required)
+        : Conflict.SemanticSubject?.IsBlocked == true ? I18n.GetString("Merge_BlockedSubject")
         : IsAutomatic ? I18n.GetString("MergeWorkspace_Automatic") : I18n.GetString("Merge_Conflict_" + Conflict.Kind) + " · "
         + (Resolution is null ? I18n.GetString("MergeWorkspace_Unresolved") : I18n.GetString("Merge_" + Resolution.Choice));
 }
@@ -45,6 +51,7 @@ public sealed partial class MergePageViewModel : ViewModelBase
     private bool _active;
     private bool _switchingSession;
     private long _loadGeneration;
+    private bool _groupedFiles;
     private string? _loadedRevision;
     private string? _localError;
     private bool _showCompleted;
@@ -105,12 +112,12 @@ public sealed partial class MergePageViewModel : ViewModelBase
     public string Error => _localError ?? State.Error ?? ((State.Result?.MergeDiagnostic ?? State.Session?.Diagnostic) is { } d
         ? I18n.GetString("Merge_Diagnostic_" + d.Code) + "\n" + I18n.GetString(d.NextActionKey) + "\n" + d.Detail : "");
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
-    public string CountLabel => string.Format(I18n.GetString("MergeWorkspace_Count"), _total, _unresolved);
+    public string CountLabel => I18n.Format(_groupedFiles ? "MergeUnits_FileCount" : "MergeWorkspace_Count", _total, _unresolved);
     public bool ShowCompleted { get => _showCompleted; set { if (SetProperty(ref _showCompleted, value)) RefreshSessions(); } }
     public MergeChangeItem? SelectedChange => SelectionCount == 1 ? _selection.Values.First() : null;
     public string SelectedPath => SelectedChange?.Path ?? "";
     public string SelectedDescription => SelectedChange?.Description ?? "";
-    public bool CanImport => CanAdopt && ShowImportAction;
+    public bool CanImport => (ShowUnitFile ? CanResolve : CanAdopt) && ShowImportAction;
     public event Action? ContentChanged;
 
     public async Task InitializeAsync(MergeNavigationParameter parameter)
@@ -198,7 +205,8 @@ public sealed partial class MergePageViewModel : ViewModelBase
             var scrollOffset = ViewState.ScrollOffset;
             ContentChanging?.Invoke();
             Changes.Clear();
-            foreach (var row in page?.Rows ?? []) AddRow(row.Conflict, row.Resolution, row.Automatic);
+            foreach (var row in page?.Rows ?? []) AddRow(row);
+            _groupedFiles = page?.Grouped == true;
             _total = page?.Total ?? 0; _unresolved = page?.Unresolved ?? 0; _matching = page?.Matching ?? 0;
             _loadedRevision = session is null ? "" : $"{session.Id}:{session.Revision}";
             if (_selectionRevision != CurrentSelectionRevision) _selection.Clear();
@@ -268,7 +276,11 @@ public sealed partial class MergePageViewModel : ViewModelBase
         if (!CanResolve || Operations is null || State.Session is not { } session) return Task.CompletedTask;
         var selected = SelectedDecisions();
         if (!CanChoose(choice) || selected.Length == 0) return Task.CompletedTask;
-        return SaveDecisionsAsync(() => Operations.ResolveAsync(selected.Select(c => new MergeResolution(session.Plan.Revision, c.Id, c.Conflict.InputSignature, choice)).ToArray()));
+        return SaveDecisionsAsync(async () =>
+        {
+            var rows = await ExpandSelectedAsync(session, selected);
+            await Operations.ResolveAsync(rows.Select(c => new MergeResolution(session.Plan.Revision, c.Id, c.InputSignature, choice)).ToArray());
+        });
     }
     partial void SelectionChanged();
     partial void CancelPreview();

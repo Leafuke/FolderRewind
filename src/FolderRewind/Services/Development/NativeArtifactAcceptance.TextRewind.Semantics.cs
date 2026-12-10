@@ -87,10 +87,20 @@ internal static partial class NativeArtifactAcceptance
         var restore = await NativeHistoryApplicationService.CreateRestoreServiceAsync(config);
         var service = NativeHistoryApplicationService.MergeCore(history, restore, session);
         var conflicts = service.AllConflicts(session).Select(row => row.Conflict).ToArray();
-        var conflict = conflicts.Single(c => c.SemanticSubject?.Presentation?.OutputPath == path);
-        var unresolved = await SemanticFilePreview.ReadAsync(config, session, conflict, token);
-        if (unresolved.Candidate is not null || unresolved.Descriptor.Data.GetProperty("conflicts").GetArrayLength() < 2)
-            throw new InvalidDataException("Expected two unresolved text conflict sections.");
+        MergeConflict[] Units(string file) => store.FileUnitsFor(session, conflicts.First(c => c.SemanticSubject?.Presentation?.OutputPath == file), token)
+            .Select(unit => unit.Conflict).ToArray();
+        void Choose(MergeConflict unit, MergeResolutionChoice choice)
+            => session = store.Resolve(session, new(session.Plan.Revision, unit.Id, unit.InputSignature, choice));
+        async Task CheckIncompleteAsync(MergeConflict unit)
+        {
+            var pending = await SemanticFilePreview.ReadAsync(config, session, unit, token);
+            if (pending.Candidate is not null || session.State == MergeSessionState.Ready)
+                throw new InvalidDataException("An incomplete group offered a candidate or a ready session.");
+            using var output = new MemoryStream();
+            try { await SemanticFilePreview.ExportCandidateAsync(config, session, unit, output, token); }
+            catch (InvalidOperationException) when (output.Length == 0) { return; }
+            throw new InvalidDataException("Export succeeded for an incomplete group.");
+        }
 
         async Task<string> CheckCandidateAsync(MergeConflict selected, byte[] expected)
         {
@@ -105,48 +115,72 @@ internal static partial class NativeArtifactAcceptance
             if (!actual.SequenceEqual(expected)) throw new InvalidDataException("Candidate export changed bytes.");
             return Convert.ToHexString(SHA256.HashData(actual));
         }
+        var text = Units(path);
         var preferencesPath = Field("jsonConflictPath");
-        var preferences = conflicts.Single(c => c.SemanticSubject?.Presentation?.OutputPath == preferencesPath);
-        var beforeChoice = await SemanticFilePreview.ReadAsync(config, session, preferences, token);
-        var preferenceConflicts = beforeChoice.Descriptor.Data.GetProperty("conflicts").EnumerateArray().ToArray();
-        if (beforeChoice.Candidate is not null || beforeChoice.Descriptor.Data.GetProperty("mode").GetString() != "json"
-            || preferenceConflicts.Length != 1 || preferenceConflicts[0].GetProperty("pointer").GetString() != Field("jsonConflictPointer"))
-            throw new InvalidDataException("Expected a single JSON conflict for the entire plugins array.");
-        var oursJson = Encoding.UTF8.GetBytes(Field("expectedConflictJson"));
-        var theirsJson = Encoding.UTF8.GetBytes(Field("expectedSourceConflictJson"));
-        session = store.Resolve(session, new(session.Plan.Revision, preferences.Id, preferences.InputSignature, MergeResolutionChoice.Ours));
-        var oursPreviewSha = await CheckCandidateAsync(preferences, oursJson);
-        session = store.Resolve(session, new(session.Plan.Revision, preferences.Id, preferences.InputSignature, MergeResolutionChoice.Theirs));
-        var theirsPreviewSha = await CheckCandidateAsync(preferences, theirsJson);
-        session = store.Resolve(session, new(session.Plan.Revision, preferences.Id, preferences.InputSignature, MergeResolutionChoice.Ours));
-        foreach (var (choice, expectedFile) in new[] { (MergeResolutionChoice.Ours, "expectedOursFile"), (MergeResolutionChoice.Theirs, "expectedTheirsFile") })
-        {
-            session = store.Resolve(session, new(session.Plan.Revision, conflict.Id, conflict.InputSignature, choice));
-            await CheckCandidateAsync(conflict, await File.ReadAllBytesAsync(Field(expectedFile), token));
-        }
+        var jsonUnits = Units(preferencesPath);
+        var formatUnits = Units(Field("formatPath")).ToDictionary(c => c.SemanticSubject!.Presentation!.Data.GetProperty("unitKind").GetString()!);
+        var fallback = Units(Field("fallbackPath")).Single();
+        if (text.Length != 2 || jsonUnits.Length != 2 || formatUnits.Count != 4 || !conflicts.Any(c => c.IsTextUnit))
+            throw new InvalidDataException("Expected independent text, JSON and formatting decisions.");
+        var filePage = store.QueryFileReview(session, path, "Unresolved", 0, 100);
+        if (filePage.Matching != 1 || filePage.Rows.Single().File is not { Required: 2, Decided: 0 })
+            throw new InvalidDataException("The file list split or omitted decisions from a single file.");
+        await CheckIncompleteAsync(text[0]);
+        var mixed = await File.ReadAllBytesAsync(Field("expectedMixedFile"), token);
+        Choose(text[0], MergeResolutionChoice.Ours);
+        await CheckIncompleteAsync(text[0]);
+        Choose(text[1], MergeResolutionChoice.Theirs);
+        var mixedSha = await CheckCandidateAsync(text[0], mixed);
+        var grouped = store.QueryFileReview(session, path, "Resolved", 0, 1);
+        if (grouped.Rows.Single().File is not { Required: 2, Decided: 2, Manual: false })
+            throw new InvalidDataException("Resolved file progress lost an individual choice.");
+        session = store.SetResolutions(session, text.ToDictionary(c => c.Id, c => (MergeResolution?)new MergeResolution(session.Plan.Revision,c.Id,c.InputSignature,MergeResolutionChoice.Ours)));
+        await CheckCandidateAsync(text[0], await File.ReadAllBytesAsync(Field("expectedOursFile"), token));
+        Choose(text[1], MergeResolutionChoice.Theirs);
         var manualBytes = await File.ReadAllBytesAsync(Field("manualFile"), token);
-        var firstImport = Path.Combine(root, "semantics-manual-first.txt");
-        var firstBytes = Encoding.UTF8.GetBytes("First import\r\n");
-        await File.WriteAllBytesAsync(firstImport, firstBytes, token);
-        session = await service.ImportManualAsync(session, conflict, firstImport, token);
-        await CheckCandidateAsync(conflict, firstBytes);
-        session = await service.ImportManualAsync(session, conflict, Field("manualFile"), token);
+        session = await service.ImportManualAsync(session,text[0],Field("manualFile"),token);
         session = store.Load(session.Id);
-        await CheckCandidateAsync(conflict, manualBytes);
-        if (await CheckCandidateAsync(preferences, oursJson) != oursPreviewSha)
-            throw new InvalidDataException("The resumed JSON choice produced a different candidate.");
+        await CheckCandidateAsync(text[1],manualBytes);
+        if (store.QueryFileReview(session,path,"Resolved",0,1).Rows.Single().File is not { Manual: true }
+            || store.ReviewDecisions(session).OtherDecisions != 1)
+            throw new InvalidDataException("A single imported file must count as one decision.");
+        session = store.ClearGroupFile(session,text[0]);
+        if (await CheckCandidateAsync(text[0],mixed) != mixedSha) throw new InvalidDataException("Removing the import did not restore the mixed decisions.");
+        session = store.SetResolutions(session, new System.Collections.Generic.Dictionary<string,MergeResolution?> { [text[1].Id] = null });
+        await CheckIncompleteAsync(text[0]);
+        Choose(text[1], MergeResolutionChoice.Theirs);
+        string? Pointer(MergeConflict c) => c.SemanticSubject!.Presentation!.Data.GetProperty("conflicts")[0].GetProperty("pointer").GetString();
+        Choose(jsonUnits.Single(c => Pointer(c) == Field("jsonConflictPointer")),MergeResolutionChoice.Ours);
+        Choose(jsonUnits.Single(c => Pointer(c) == Field("secondJsonPointer")),MergeResolutionChoice.Theirs);
+        var mixedJson = Encoding.UTF8.GetBytes(Field("expectedConflictJson"));
+        var jsonSha = await CheckCandidateAsync(jsonUnits[0],mixedJson);
+        Choose(formatUnits["line"], MergeResolutionChoice.Theirs);
+        Choose(formatUnits["encoding"], MergeResolutionChoice.Ours);
+        Choose(formatUnits["lineEndings"], MergeResolutionChoice.Base);
+        Choose(formatUnits["finalNewline"], MergeResolutionChoice.Ours);
+        var formatBytes = await File.ReadAllBytesAsync(Field("expectedFormatFile"),token);
+        var formatSha = await CheckCandidateAsync(formatUnits["line"],formatBytes);
+        Choose(fallback, MergeResolutionChoice.Base);
+        await CheckCandidateAsync(fallback,"name: base\n"u8.ToArray());
+        session = await service.ImportManualAsync(session,fallback,Field("manualConfigFile"),token);
+        var fallbackBytes = await File.ReadAllBytesAsync(Field("manualConfigFile"),token);
+        var fallbackSha = await CheckCandidateAsync(fallback,fallbackBytes);
+        session = store.Load(session.Id);
+        if (session.State != MergeSessionState.Ready) throw new InvalidDataException("All decisions were saved but the session is incomplete.");
         var review = await NativeHistoryApplicationService.PrepareMergeReviewAsync(config, session, _ => { }, token);
         var applied = await NativeHistoryApplicationService.ApplyMergeAsync(config, session, token, review);
         var expectedJson = Encoding.UTF8.GetBytes(Field("expectedJson"));
         async Task<string> CheckTreeAsync(string directory)
         {
-            if (!(await File.ReadAllBytesAsync(Path.Combine(directory, path), token)).SequenceEqual(manualBytes)
-                || !(await File.ReadAllBytesAsync(Path.Combine(directory, "settings.json"), token)).SequenceEqual(expectedJson))
-                throw new InvalidDataException("Applied content differs from the candidate or reformatted unchanged JSON.");
-            var bytes = await File.ReadAllBytesAsync(Path.Combine(directory, preferencesPath), token);
+            if (!(await File.ReadAllBytesAsync(Path.Combine(directory, path), token)).SequenceEqual(mixed)
+                || !(await File.ReadAllBytesAsync(Path.Combine(directory, "settings.json"), token)).SequenceEqual(expectedJson)
+                || !(await File.ReadAllBytesAsync(Path.Combine(directory,Field("formatPath")),token)).SequenceEqual(formatBytes)
+                || !(await File.ReadAllBytesAsync(Path.Combine(directory,Field("fallbackPath")),token)).SequenceEqual(fallbackBytes))
+                throw new InvalidDataException("Committed content differs from a verified file candidate.");
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(directory,preferencesPath),token);
             var sha = Convert.ToHexString(SHA256.HashData(bytes));
-            if (!bytes.SequenceEqual(oursJson) || sha != oursPreviewSha)
-                throw new InvalidDataException("The plugins array choice or an independent JSON field changed after preview.");
+            if (!bytes.SequenceEqual(mixedJson) || sha != jsonSha)
+                throw new InvalidDataException("The final JSON file differs from the mixed field candidate.");
             return sha;
         }
         if (!applied.Succeeded) throw new InvalidDataException(applied.Diagnostic);
@@ -156,11 +190,11 @@ internal static partial class NativeArtifactAcceptance
         var restoredJsonSha = await CheckTreeAsync(restored.DirectoryPath);
         await File.WriteAllTextAsync(Path.Combine(root, "textrewind-semantics-result.json"), JsonSerializer.Serialize(new
         {
-            success = true, sourceId = source.ToString(), resultVersion = version.ToString(), manualSha256 = Convert.ToHexString(SHA256.HashData(manualBytes)),
+            success = true, sourceId = source.ToString(), resultVersion = version.ToString(), mixedTextSha256 = mixedSha,
             parentsCompared = mergeVersion.ParentVersionIds.Length, workspaceUnchangedDuringComparison = true,
-            jsonConflict = new { path = preferencesPath, pointer = Field("jsonConflictPointer"),
-                oursPreviewSha256 = oursPreviewSha, theirsPreviewSha256 = theirsPreviewSha,
-                appliedSha256 = appliedJsonSha, restoredSha256 = restoredJsonSha }
+            jsonConflict = new { path = preferencesPath, pointers = jsonUnits.Select(Pointer), candidateSha256 = jsonSha,
+                appliedSha256 = appliedJsonSha, restoredSha256 = restoredJsonSha },
+            formatSha256 = formatSha, manualFallbackSha256 = fallbackSha
         }), token);
     }
 }

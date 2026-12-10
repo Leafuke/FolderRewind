@@ -59,13 +59,14 @@ internal sealed record SemanticFilePreview(MergePreviewDescriptor Descriptor, IR
             var absent = !tree.Files.ContainsKey(presentation.OutputPath);
             inputs.Add(side, new(version!.VersionId!.Value.ToString(), tree.InputRepresentationId!.Value.ToString(),
                 file is not null ? MergePathPresence.Present : absent ? MergePathPresence.Absent : MergePathPresence.Unknown, root, file));
-            sides.Add(side, await MergeFilePreview.ReadVerifiedAsync(file, root, token).ConfigureAwait(false));
+            sides.Add(side, await MergeFilePreview.ReadVerifiedAsync(file, root, token, persisted.IsTextUnit).ConfigureAwait(false));
         }
         var binding = session.Plan.SemanticProvider ?? throw new InvalidDataException("Merge provider is unavailable.");
         var providerOptions = PluginV3FileComparison.Options(binding.Kind).Where(item => item.PluginId == binding.ProviderId.PluginId
             && item.PackageSha256 == binding.PackageSha256 && item.Version == binding.PluginVersion).ToArray();
         var comparisonProvider = providerOptions.Length == 1 ? providerOptions[0] : providerOptions.SingleOrDefault(item => item.LocalId == binding.ProviderId.ProviderId);
-        var comparison = comparisonProvider is null ? null : await PluginV3FileComparison.CompareAsync(comparisonProvider, binding.Kind, source.Plan.SourceId.Value,
+        // v2 describes precisely which ranges or fields to read from the three verified inputs.
+        var comparison = persisted.IsTextUnit || comparisonProvider is null ? null : await PluginV3FileComparison.CompareAsync(comparisonProvider, binding.Kind, source.Plan.SourceId.Value,
             presentation.OutputPath, inputs[MergeInputSide.Ours], inputs[MergeInputSide.Theirs], token).ConfigureAwait(false);
         var engine = NativeHistoryApplicationService.MergeEngine(runtime, binding)!;
         var candidate = await engine.PreviewCandidateAsync(session, source, subject, token).ConfigureAwait(false);

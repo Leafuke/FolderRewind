@@ -8920,4 +8920,33 @@ This PC  {1}</value></data>
   <data name="MergeReview_FileCounts" xml:space="preserve"><value>The working folder will change in {1} places ({2} deleted, {3} added, {4} modified or structurally changed). There are {5} changes from the target branch.
 {0} decisions saved.</value></data>
   <data name="MergeReview_FileValidation" xml:space="preserve"><value>The candidate file inventory and content digests have been verified.</value></data>
+  <data name="MergeUnits_Override" xml:space="preserve"><value>Using the imported file</value></data>
+  <data name="MergeUnits_Progress" xml:space="preserve"><value>{0} of {1} decisions made</value></data>
+  <data name="MergeUnits_FileCount" xml:space="preserve"><value>{0} changed items · {1} pending decisions</value></data>
+  <data name="MergeUnits_Line" xml:space="preserve"><value>Line {0}</value></data>
+  <data name="MergeUnits_Kind_encoding" xml:space="preserve"><value>Encoding and BOM</value></data>
+  <data name="MergeUnits_Kind_lineEndings" xml:space="preserve"><value>Line endings</value></data>
+  <data name="MergeUnits_Kind_finalNewline" xml:space="preserve"><value>Final newline</value></data>
+  <data name="MergeUnits_Kind_whole-file" xml:space="preserve"><value>Whole file</value></data>
+  <data name="MergeUnits_Kind_automatic" xml:space="preserve"><value>Automatic merge</value></data>
+  <data name="MergeUnits_Absent" xml:space="preserve"><value>Absent on this side</value></data>
+  <data name="MergeUnits_EmptyRange" xml:space="preserve"><value>No lines here</value></data>
+  <data name="MergeUnits_Limited" xml:space="preserve"><value>This content is outside the preview range.</value></data>
+  <data name="MergeUnits_Pending" xml:space="preserve"><value>{0} decisions remain. Complete them to preview or export the whole file.</value></data>
+  <data name="MergeUnits_FileActions.Content" xml:space="preserve"><value>File actions</value></data>
+  <data name="MergeUnits_AllOurs.Text" xml:space="preserve"><value>Use target for all decisions in this file</value></data>
+  <data name="MergeUnits_AllTheirs.Text" xml:space="preserve"><value>Use source for all decisions in this file</value></data>
+  <data name="MergeUnits_AllBase.Text" xml:space="preserve"><value>Use base for all decisions in this file</value></data>
+  <data name="MergeUnits_Import.Text" xml:space="preserve"><value>Import a resolved file…</value></data>
+  <data name="MergeUnits_Revoke.Text" xml:space="preserve"><value>Remove imported file and restore individual decisions</value></data>
+  <data name="MergeUnits_Preview.Content" xml:space="preserve"><value>Preview merge result</value></data>
+  <data name="MergeUnits_Picker.Header" xml:space="preserve"><value>Decision</value></data>
+  <data name="MergeUnits_BaseLabel.Text" xml:space="preserve"><value>Common base</value></data>
+  <data name="MergeUnits_UseBase.Content" xml:space="preserve"><value>Use base</value></data>
+  <data name="MergeUnits_UseOurs.Content" xml:space="preserve"><value>Use target</value></data>
+  <data name="MergeUnits_UseTheirs.Content" xml:space="preserve"><value>Use source</value></data>
+  <data name="MergeUnits_Clear.Content" xml:space="preserve"><value>Clear this decision</value></data>
+  <data name="MergeUnits_BaseValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Base content for this decision</value></data>
+  <data name="MergeUnits_OursValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Target content for this decision</value></data>
+  <data name="MergeUnits_TheirsValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Source content for this decision</value></data>
 </root>

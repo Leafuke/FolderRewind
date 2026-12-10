@@ -13,8 +13,8 @@ public sealed record MergeConflictLocation(string Label, int? Ours, int? Theirs,
 
 public sealed partial class MergePageViewModel
 {
-    private MergePreviewDescriptor? SemanticDescriptor => SelectedChange?.Conflict.SemanticSubject?.Presentation is
-        { SchemaVersion: 1, RendererId: "text-diff/v1", Data.ValueKind: JsonValueKind.Object } descriptor ? descriptor : null;
+    private MergePreviewDescriptor? SemanticDescriptor => SelectedChange?.Conflict.SemanticSubject?.Presentation is { Data.ValueKind: JsonValueKind.Object } descriptor
+        && descriptor is { SchemaVersion: 1, RendererId: "text-diff/v1" } or { SchemaVersion: 2, RendererId: "text-diff/v2" } ? descriptor : null;
     public bool HasSemanticFile => SemanticDescriptor is not null;
     public string CandidateText { get; private set; } = "";
     public bool CanExportCandidate { get; private set; }

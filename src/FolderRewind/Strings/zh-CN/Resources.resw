@@ -8920,4 +8920,33 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="MergeReview_FileCounts" xml:space="preserve"><value>当前文件夹将有 {1} 项变化，其中删除 {2} 项、新增 {3} 项、修改或结构变化 {4} 项。相对目标分支有 {5} 项变化。
 已保存 {0} 项处理决定。</value></data>
   <data name="MergeReview_FileValidation" xml:space="preserve"><value>候选版本的文件清单和内容摘要已通过校验。</value></data>
+  <data name="MergeUnits_Override" xml:space="preserve"><value>已采用导入的完整文件</value></data>
+  <data name="MergeUnits_Progress" xml:space="preserve"><value>已决定 {0} / {1} 项</value></data>
+  <data name="MergeUnits_FileCount" xml:space="preserve"><value>{0} 个变更项目 · {1} 项待决定</value></data>
+  <data name="MergeUnits_Line" xml:space="preserve"><value>行 {0}</value></data>
+  <data name="MergeUnits_Kind_encoding" xml:space="preserve"><value>编码与 BOM</value></data>
+  <data name="MergeUnits_Kind_lineEndings" xml:space="preserve"><value>行尾格式</value></data>
+  <data name="MergeUnits_Kind_finalNewline" xml:space="preserve"><value>文件末尾换行</value></data>
+  <data name="MergeUnits_Kind_whole-file" xml:space="preserve"><value>完整文件</value></data>
+  <data name="MergeUnits_Kind_automatic" xml:space="preserve"><value>自动合并</value></data>
+  <data name="MergeUnits_Absent" xml:space="preserve"><value>该侧没有此内容</value></data>
+  <data name="MergeUnits_EmptyRange" xml:space="preserve"><value>此处没有行</value></data>
+  <data name="MergeUnits_Limited" xml:space="preserve"><value>此处内容超出预览范围。</value></data>
+  <data name="MergeUnits_Pending" xml:space="preserve"><value>还有 {0} 项待决定。全部处理后即可预览或导出完整文件。</value></data>
+  <data name="MergeUnits_FileActions.Content" xml:space="preserve"><value>文件操作</value></data>
+  <data name="MergeUnits_AllOurs.Text" xml:space="preserve"><value>所有处理项采用目标侧</value></data>
+  <data name="MergeUnits_AllTheirs.Text" xml:space="preserve"><value>所有处理项采用来源侧</value></data>
+  <data name="MergeUnits_AllBase.Text" xml:space="preserve"><value>所有处理项采用基点</value></data>
+  <data name="MergeUnits_Import.Text" xml:space="preserve"><value>导入已解决的完整文件…</value></data>
+  <data name="MergeUnits_Revoke.Text" xml:space="preserve"><value>撤销整文件导入，恢复逐项决定</value></data>
+  <data name="MergeUnits_Preview.Content" xml:space="preserve"><value>预览合并结果</value></data>
+  <data name="MergeUnits_Picker.Header" xml:space="preserve"><value>处理项</value></data>
+  <data name="MergeUnits_BaseLabel.Text" xml:space="preserve"><value>共同基点</value></data>
+  <data name="MergeUnits_UseBase.Content" xml:space="preserve"><value>采用基点</value></data>
+  <data name="MergeUnits_UseOurs.Content" xml:space="preserve"><value>采用目标侧</value></data>
+  <data name="MergeUnits_UseTheirs.Content" xml:space="preserve"><value>采用来源侧</value></data>
+  <data name="MergeUnits_Clear.Content" xml:space="preserve"><value>清除此项决定</value></data>
+  <data name="MergeUnits_BaseValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>此项的共同基点内容</value></data>
+  <data name="MergeUnits_OursValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>此项的目标侧内容</value></data>
+  <data name="MergeUnits_TheirsValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>此项的来源侧内容</value></data>
 </root>

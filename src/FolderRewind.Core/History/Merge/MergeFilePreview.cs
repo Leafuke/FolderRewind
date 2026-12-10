@@ -27,17 +27,18 @@ public sealed record MergeFilePreview(MergePreviewKind Kind, string Text, long L
         catch (UnauthorizedAccessException) { return new(MergePreviewKind.Unavailable, "", file.Length); }
     }
 
-    internal static async Task<MergeFilePreview> ReadVerifiedAsync(MergeFileValue? file, string ownedRoot, CancellationToken token)
+    internal static async Task<MergeFilePreview> ReadVerifiedAsync(MergeFileValue? file, string ownedRoot, CancellationToken token, bool forFileUnits = false)
     {
         if (file is null) return new(MergePreviewKind.Missing, "", 0);
         using var view = new SemanticMergeSourceView(MergeTreeManifest.Empty, ownedRoot, token);
         await using var input = await view.OpenVerifiedAsync(file, token).ConfigureAwait(false);
-        return (await ReadStreamAsync(input, token).ConfigureAwait(false)) with { ContentDigest = file.Digest };
+        // A small decision range may lie past the whole-file preview's line limit.
+        return (await ReadStreamAsync(input, token, forFileUnits ? 2 * 1024 * 1024 : 512 * 1024,
+            forFileUnits ? int.MaxValue : 5000).ConfigureAwait(false)) with { ContentDigest = file.Digest };
     }
 
-    private static async Task<MergeFilePreview> ReadStreamAsync(Stream input, CancellationToken token)
+    private static async Task<MergeFilePreview> ReadStreamAsync(Stream input, CancellationToken token, int maxBytes = 512 * 1024, int maxLines = 5000)
     {
-        const int maxBytes = 512 * 1024;
         if (input.Length == 0) return new(MergePreviewKind.Empty, "", 0, "UTF-8") { TextFormat = new("UTF-8", false, "None", false) };
         var bytes = new byte[(int)Math.Min(input.Length, maxBytes)];
         await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
@@ -60,14 +61,14 @@ public sealed record MergeFilePreview(MergePreviewKind Kind, string Text, long L
         catch (DecoderFallbackException) { return new(MergePreviewKind.Binary, "", input.Length); }
         if (text.Any(c => c == '\0' || (char.IsControl(c) && c is not ('\r' or '\n' or '\t'))))
             return new(MergePreviewKind.Binary, "", input.Length);
-        var decodedFormat = DescribeFormat(text, encoding, skip > 0, out var displayEnd);
+        var decodedFormat = DescribeFormat(text, encoding, skip > 0, maxLines, out var displayEnd);
         var format = limited ? null : decodedFormat;
         if (displayEnd < text.Length) { text = text[..displayEnd]; limited = true; }
         return new(limited ? MergePreviewKind.Limited : text.Length == 0 ? MergePreviewKind.Empty : MergePreviewKind.Text,
             text, input.Length, encoding.WebName) { TextFormat = format };
     }
 
-    private static FileTextFormat DescribeFormat(string text, Encoding encoding, bool bom, out int displayEnd)
+    private static FileTextFormat DescribeFormat(string text, Encoding encoding, bool bom, int maxLines, out int displayEnd)
     {
         var crlf = false; var cr = false; var lf = false;
         int breaks = 0; displayEnd = text.Length;
@@ -80,7 +81,7 @@ public sealed record MergeFilePreview(MergePreviewKind Kind, string Text, long L
             }
             else if (text[i] == '\n') lf = true;
             else continue;
-            if (++breaks == 5000) displayEnd = i + 1;
+            if (++breaks == maxLines) displayEnd = i + 1;
         }
         var endings = new List<string>(3);
         if (lf) endings.Add("LF");

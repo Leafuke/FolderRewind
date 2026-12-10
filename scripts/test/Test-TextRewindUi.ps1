@@ -197,8 +197,36 @@ function Native-Capture($Known,[string]$Type) {
 }
 function Settings-Backup { Manager; Click 'FolderManagerConfigSettings'; Click 'ConfigSettingsTabBackup'; Wait-Element 'SemanticBackupEnable' }
 function Merge-File([string]$Path=$fixture.relativePath) { Select-Item ('MergeFile_'+(Vid $fixture.sourceId)+'_'+$Path) }
-function Pane([string]$Label) { if ((Value 'MergePreviewPane') -ne $Label) { Choose-Option 'MergePreviewPane' ('^'+[regex]::Escape($Label)+'$') } }
-function Narrow-Comparison([switch]$Merge) {
+function Show-UnitEditor {
+    if (Visible 'MergeUnitCandidateContent') { Ready 'MergeUnitPreviewToggle'; Click 'MergeUnitPreviewToggle' }
+    Wait-Element 'MergeUnitPicker'
+}
+function Show-UnitResult {
+    if (!(Visible 'MergeUnitCandidateContent')) { Click 'MergeUnitPreviewToggle' }
+    Wait-Element 'MergeUnitCandidateContent'
+}
+function Unit-Choice([string]$Title) {
+    Show-UnitEditor
+    Wait-Condition { (Value 'MergeUnitPicker').Length -gt 0 } 'populated file decisions'
+    if ((Value 'MergeUnitPicker') -notmatch ('^'+[regex]::Escape($Title)+' ·')) {
+        Choose-Option 'MergeUnitPicker' ('^'+[regex]::Escape($Title)+' ·')
+    }
+}
+function File-Action([string]$Action) {
+    Click 'MergeUnitFileMenu'; Ready $Action; Click $Action
+}
+function Assert-Candidate([string]$Expected) {
+    Show-UnitResult
+    Wait-Condition { (Normalize-Lines (Value 'MergeUnitCandidateContent')).EndsWith((Normalize-Lines $Expected)) } 'exact current candidate preview' 90
+    Ready 'MergeUnitExport'
+}
+function Assert-Pending([int]$Remaining) {
+    Show-UnitResult
+    Wait-Condition { (Value 'MergeUnitCandidateContent').Contains("还有 ${Remaining} 项待决定") } 'incomplete candidate notice'
+    Ui @('wait-for','MergeUnitExport','-p','IsEnabled','--value','False') | Out-Null
+    Ui @('wait-for','MergeWorkspace_Generate','-p','IsEnabled','--value','False') | Out-Null
+}
+function Narrow-Comparison([switch]$Merge,[switch]$Editor) {
     # WinApp CLI drives the controls. Size only the verified fixture window for the responsive-layout evidence.
     if (!('TextRewindFixtureWindow' -as [type])) {
         Add-Type -TypeDefinition @'
@@ -230,19 +258,26 @@ public static class TextRewindFixtureWindow {
         if (![TextRewindFixtureWindow]::SetWindowPos($window,[IntPtr]::Zero,0,0,$width,($bounds.Bottom-$bounds.Top),6)) { throw 'Cannot resize the fixture window.' }
         $client=[TextRewindFixtureWindow+Rect]::new()
         [void][TextRewindFixtureWindow]::GetClientRect($window,[ref]$client)
-        $dimensionsFile=if($Merge){'compact-merge-size.json'}else{'compact-size.json'}
+        $dimensionsFile=if($Editor){'compact-items-size.json'}elseif($Merge){'compact-merge-size.json'}else{'compact-size.json'}
         @{dpi=$dpi;clientWidth=$client.Right;clientDipWidth=($client.Right * 96 / $dpi);maximized=$maximized} |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output $dimensionsFile) -Encoding utf8
         if ($Merge) {
-            Wait-Condition { (Visible 'BackToFiles') -or ((Visible 'MergeChangeList') -and !(Visible 'MergeCandidateContent')) } 'compact merge layout'
+            $content=if($Editor){'MergeUnitPicker'}else{'MergeUnitCandidateContent'}
+            Wait-Condition { (Visible 'BackToFiles') -or ((Visible 'MergeChangeList') -and !(Visible $content)) } 'compact merge layout'
             if (!(Visible 'BackToFiles')) {
                 $id='MergeFile_'+(Vid $fixture.sourceId)+'_'+$fixture.relativePath
                 Ui @('focus',$id) | Out-Null
                 Ui @('send-keys','enter','--via','send-input') | Out-Null
             }
-            Wait-Element 'BackToFiles'; Wait-Element 'MergeCandidateContent'
-            Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($manualText) } 'compact complete manual preview'
-            Shot '13a-compact-merge-candidate'
+            Wait-Element 'BackToFiles'; Wait-Element $content
+            if ($Editor) {
+                Shot '09b-compact-item'
+                Ui @('scroll-into-view','MergeUnitUseTheirs') | Out-Null
+                Shot '09c-compact-source-choice'
+            } else {
+                Wait-Condition { (Normalize-Lines (Value 'MergeUnitCandidateContent')).EndsWith($manualText) } 'compact complete manual preview'
+                Shot '13a-compact-merge-candidate'
+            }
         } else {
             Wait-Element 'HistoryComparisonBackToFiles'
             Shot '03b-compact-file-diff'
@@ -261,10 +296,7 @@ public static class TextRewindFixtureWindow {
     }
 }
 function Normalize-Lines([string]$Text) { $Text.Replace("`r`n", "`n").Replace("`r", "`n") }
-function Candidate([string]$Expected) {
-    Pane '合并结果预览'; Wait-Element 'MergeCandidateContent'
-    Wait-Condition { (Value 'MergeCandidateContent').Contains($Expected) } 'candidate content built from the current resolution' 90
-}
+
 try {
     Launch
     Plugins
@@ -333,44 +365,27 @@ try {
     Click 'HistoryBranchMoreActions'; Click 'HistoryBranchMerge'; Ready 'MergeWorkspace_Analyze'
     Choose-Option 'Merge_Method' '文本与 JSON'
     Click 'MergeWorkspace_Analyze'; Wait-Element 'MergeChangeList' 120000; Merge-File
-    Pane '冲突与字段位置'; Wait-Element 'MergeConflictRanges'
-    Wait-Condition { @((Tree 'MergeConflictRanges') | Where-Object type -eq 'ListItem').Count -ge 2 } 'two conflicts in the file'
-    Shot '09-conflict-locations'
-    Pane '共同基点'; Wait-Element 'MergeBaseContent'; Shot '10-common-base'
-    Pane '比较双方'; Ready 'MergeAdoptOurs'; Click 'MergeAdoptOurs'
-    Candidate $fixture.oursOnlyLine
-    if (!(Value 'MergeCandidateContent').Contains($fixture.theirsOnlyLine)) { throw 'Taking target conflicts lost an independent source edit.' }
-    if ($fixture.expectedOursFile) {
-        $expected = Normalize-Lines ([IO.File]::ReadAllText((Require-InFixture $fixture.expectedOursFile)))
-        if (!(Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($expected)) { throw 'Candidate differs from expected target-conflict composition.' }
-    }
-    Shot '11-target-conflict-candidate'
-    Pane '比较双方'; Click 'MergeAdoptTheirs'; Candidate $fixture.theirsOnlyLine
-    if (!(Value 'MergeCandidateContent').Contains($fixture.oursOnlyLine)) { throw 'Taking source conflicts lost an independent target edit.' }
-    if ($fixture.expectedTheirsFile) {
-        $expected = Normalize-Lines ([IO.File]::ReadAllText((Require-InFixture $fixture.expectedTheirsFile)))
-        if (!(Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($expected)) { throw 'Candidate differs from expected source-conflict composition.' }
-    }
-    Shot '12-source-conflict-candidate'
-    Click 'MergeWorkspace_ImportAction'; Choose-File $manual
+    $priorPacks=Packs; $beforeDecisions=Tree-Digest
+    $savedRow='MergeFile_'+(Vid $fixture.sourceId)+'_'+$fixture.relativePath
+    if (@((Tree 'MergeChangeList') | Where-Object automationId -eq $savedRow).Count -ne 1) { throw 'Expected a single file row for multiple text decisions.' }
+    $mixedText=Normalize-Lines ([IO.File]::ReadAllText((Require-InFixture $fixture.expectedMixedFile)))
+    Unit-Choice '行 4'
+    Wait-Condition { (Value 'MergeUnitOursValue') -eq $fixture.expectedOldLine -and (Value 'MergeUnitTheirsValue') -eq $fixture.expectedNewLine -and (Value 'MergeUnitBaseValue') -eq 'tool setup' } 'first conflict shows the three fixed ranges'
+    Shot '09-three-way-item'
+    Narrow-Comparison -Merge -Editor
+    Ready 'MergeUnitUseOurs'; Click 'MergeUnitUseOurs'; Text-In 'MergeFileProgress' '1 / 2'
+    Assert-Pending 1; Shot '10-partial-no-export'
+    Unit-Choice '行 7'; Ready 'MergeUnitUseTheirs'; Click 'MergeUnitUseTheirs'
+    Assert-Candidate $mixedText; Shot '11-mixed-text'
+    File-Action 'MergeUnitsAllOurs'; Assert-Candidate ([IO.File]::ReadAllText((Require-InFixture $fixture.expectedOursFile)))
+    Unit-Choice '行 7'; Ready 'MergeUnitClear'; Click 'MergeUnitClear'; Assert-Pending 1
+    if ((Packs) -ne $priorPacks -or (Tree-Digest) -ne $beforeDecisions) { throw 'Changing partial decisions modified live content or published history.' }
+    Unit-Choice '行 7'; Click 'MergeUnitUseTheirs'; Assert-Candidate $mixedText
+    File-Action 'MergeUnitsImport'; Choose-File $manual
     $manualText=Normalize-Lines ([IO.File]::ReadAllText($manual))
-    Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($manualText) } 'manual file candidate' 90
-    Shot '13-manual-result'
+    Wait-Condition { (Normalize-Lines (Value 'MergeUnitCandidateContent')).EndsWith($manualText) } 'whole-file import overrides all units' 90
+    Shot '12-file-override'
     Narrow-Comparison -Merge
-    if ($fixture.jsonConflictPath) {
-        Merge-File $fixture.jsonConflictPath; Pane '冲突与字段位置'
-        Text-In 'MergeConflictRanges' $fixture.jsonConflictPointer
-        $fields=@((Tree 'MergeConflictRanges') | Where-Object { $_.type -eq 'ListItem' -and $_.name.Contains($fixture.jsonConflictPointer) })
-        if ($fields.Count -ne 1) { throw 'The conflicting JSON field should appear once in its navigation list.' }
-        Shot '13b-json-array-conflict'
-        Pane '比较双方'; Click 'MergeAdoptTheirs'; Pane '合并结果预览'
-        Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith((Normalize-Lines $fixture.expectedSourceConflictJson)) } 'source JSON array and both independent fields'
-        Shot '13c-json-source-candidate'
-        Pane '比较双方'; Click 'MergeAdoptOurs'; Pane '合并结果预览'
-        Wait-Condition { (Normalize-Lines (Value 'MergeCandidateContent')).EndsWith((Normalize-Lines $fixture.expectedConflictJson)) } 'target JSON array and both independent fields'
-        Shot '13d-json-target-candidate'
-        Pass 'Located the conflicting JSON array, reviewed both real candidates and retained both independent fields'
-    }
     Close-App; Launch; Open-TextHistory; Branch $fixture.sourceBranchName
     Click 'HistoryBranchMoreActions'; Click 'HistoryBranchMerge'
     $savedRow = 'MergeFile_'+(Vid $fixture.sourceId)+'_'+$fixture.relativePath
@@ -385,13 +400,38 @@ try {
         if (Visible 'SessionPicker') { Ui @('send-keys','escape','--via','send-input') | Out-Null }
     }
     Wait-Element 'MergeChangeList'; Merge-File
-    Candidate ($manualText.Split("`n")[0])
-    if (!(Normalize-Lines (Value 'MergeCandidateContent')).EndsWith($manualText)) { throw 'Manual resolution did not survive restart.' }
+    Assert-Candidate $manualText
+    File-Action 'MergeUnitsRevoke'; Assert-Candidate $mixedText; Shot '13-restored-mixed-decisions'
+    Merge-File $fixture.jsonConflictPath
+    Unit-Choice $fixture.jsonConflictPointer
+    Wait-Condition { (Value 'MergeUnitBaseValue') -eq '["core"]' -and (Value 'MergeUnitOursValue') -eq '["core","spell"]' -and (Value 'MergeUnitTheirsValue') -eq '["core","sync"]' } 'JSON arrays shown without unrelated fields'
+    Click 'MergeUnitUseOurs'; Assert-Pending 1
+    Unit-Choice $fixture.secondJsonPointer
+    Wait-Condition { (Value 'MergeUnitOursValue') -eq '"dark"' -and (Value 'MergeUnitTheirsValue') -eq '"auto"' } 'nested JSON field on each side'
+    Shot '13b-json-field'; Click 'MergeUnitUseTheirs'
+    Assert-Candidate $fixture.expectedConflictJson; Shot '13c-json-mixed'
+    Merge-File $fixture.formatPath
+    Unit-Choice '行 1'; Click 'MergeUnitUseTheirs'
+    Unit-Choice '编码与 BOM'
+    Wait-Condition { (Value 'MergeUnitOursValue').Contains('有 BOM') -and (Value 'MergeUnitBaseValue').Contains('无 BOM') -and (Value 'MergeUnitTheirsValue').Contains('UTF-16') } 'encoding and BOM are independently presented'
+    Shot '13d-encoding'; Click 'MergeUnitUseOurs'
+    Unit-Choice '行尾格式'
+    Wait-Condition { (Value 'MergeUnitBaseValue') -eq 'LF' -and (Value 'MergeUnitOursValue') -eq 'CRLF' -and (Value 'MergeUnitTheirsValue') -eq 'CR' } 'line endings of all three sides'
+    Click 'MergeUnitUseBase'
+    Unit-Choice '文件末尾换行'; Click 'MergeUnitUseOurs'
+    Assert-Candidate ([IO.File]::ReadAllText((Require-InFixture $fixture.expectedFormatFile))); Shot '13e-format-candidate'
+    Merge-File $fixture.fallbackPath
+    Unit-Choice '完整文件'; Click 'MergeUnitUseBase'; Assert-Candidate "name: base`n"
+    File-Action 'MergeUnitsImport'; Choose-File (Require-InFixture $fixture.manualConfigFile)
+    Assert-Candidate ([IO.File]::ReadAllText((Require-InFixture $fixture.manualConfigFile)))
+    Pass 'Mixed line and JSON decisions, verified independent format choices, group override/reopen/revoke and partial-state guards'
     Ready 'MergeWorkspace_Generate'; Click 'MergeWorkspace_Generate'; Ready 'MergeWorkspace_ApplyReviewed'
     Text-In 'MergeReviewedValidation' '文件清单和内容摘要已通过校验'
     $beforeMerge=Known-Packs
     Shot '14-reviewed-changes'; Click 'MergeWorkspace_ApplyReviewed'; Wait-Element 'MergeWorkspace_ReturnHistory' 120000
-    if ((Get-FileHash -LiteralPath $readme).Hash -ne (Get-FileHash -LiteralPath $manual).Hash) { throw 'Committed bytes differ from the imported file.' }
+    foreach ($pair in @(@($readme,$fixture.expectedMixedFile), @((Join-Path $source $fixture.formatPath),$fixture.expectedFormatFile), @((Join-Path $source $fixture.fallbackPath),$fixture.manualConfigFile))) {
+        if ((Get-FileHash -LiteralPath $pair[0]).Hash -ne (Get-FileHash -LiteralPath (Require-InFixture $pair[1])).Hash) { throw "Committed bytes differ from candidate: $($pair[0])" }
+    }
     if ($fixture.expectedJson) {
         $jsonHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($fixture.expectedJson)))
         if ((Get-FileHash -LiteralPath (Join-Path $source 'settings.json')).Hash -ne $jsonHash) { throw 'Committed JSON differs from the expected lossless composition.' }
@@ -413,16 +453,14 @@ try {
     Click 'MergeWorkspace_ReturnHistory'; Branch $fixture.mergeVersionBranchName
     Version-Menu $committed[0].versionId 'Parent'; Select-Item ('HistoryReference_'+(Vid $fixture.referenceVersionId))
     Click 'HistoryComparisonStart'; Wait-Element 'HistoryComparisonFiles' 120000; Select-Item ('HistoryFile_'+$fixture.relativePath)
-    $manualLine=@($manualText.Split("`n") | Where-Object { $_.Trim().Length -gt 0 })[-1]
-    Text-In 'HistoryComparisonRightDiff' $manualLine
-    Text-In 'HistoryComparisonRightFormat' '有 BOM'
+    Text-In 'HistoryComparisonRightDiff' 'tool start --safe'
     Shot '15b-read-committed-history'
     if ($fixture.jsonConflictPath) {
         Select-Item ('HistoryFile_'+$fixture.jsonConflictPath)
         Text-In 'HistoryComparisonRightDiff' $fixture.expectedConflictJson.TrimEnd()
         Shot '15c-read-committed-json'
     }
-    Pass 'Reviewed conflicting and independent edits, reopened persisted Manual, and verified committed bytes'
+    Pass 'Read committed mixed results from the new two-parent history version'
 
     Settings-Backup
     if ((Value 'SemanticBackupEnable') -ne 'Off') { throw 'Storage was implicitly enabled.' }

@@ -94,9 +94,13 @@ public sealed partial class MergeSessionStore
     {
         using var db = Open();
         using var counts = Command(db, """
-            SELECT COUNT(*), COALESCE(SUM(COALESCE(json_array_length(data,'$.semanticSubject.spatialLocations'),0)>0),0)
-            FROM conflicts WHERE session=$s AND revision=$r AND resolution IS NOT NULL
-            AND json_extract(resolution,'$.choice') <> $automatic AND NOT COALESCE(json_extract(data,'$.automaticDisplayOnly'),0)
+            SELECT COUNT(*),COALESCE(SUM(spatial),0) FROM (
+                SELECT MAX(COALESCE(json_array_length(c.data,'$.semanticSubject.spatialLocations'),0)>0) AS spatial
+                FROM conflicts c LEFT JOIN semantic_override_units u ON u.session=c.session AND u.plan=c.revision AND u.id=c.id
+                WHERE c.session=$s AND c.revision=$r AND c.resolution IS NOT NULL
+                    AND json_extract(c.resolution,'$.choice')<>$automatic AND NOT COALESCE(json_extract(c.data,'$.automaticDisplayOnly'),0)
+                GROUP BY json_extract(c.data,'$.subject.sourceId'),u.id IS NOT NULL,
+                    CASE WHEN u.id IS NULL THEN c.id ELSE json_extract(c.data,'$.semanticSubject.groupId') END)
             """, ("$s", session.Id.ToString()), ("$r", session.Plan.Revision.ToString()), ("$automatic", (int)MergeResolutionChoice.Automatic));
         int total, map;
         using (var reader = counts.ExecuteReader())

@@ -31,18 +31,22 @@ internal static partial class NativeArtifactAcceptance
         const string baseRun = "tool start", oursRun = "tool start --local", theirsRun = "tool start --safe";
         const string maintenance = "维护：每周检查", oursOnly = "维护：每月归档", cleanup = "清理：手动清理", theirsOnly = "清理：保留日志";
         const string baseJson = "{\"theme\":\"light\",  \"fontSize\":12, \"scale\":1.0}\n";
-        const string basePreferences = "{\"plugins\":[\"core\"],  \"language\":\"en\", \"fontSize\":12, \"scale\":1.0}\n";
-        const string oursPreferences = "{\"plugins\":[\"core\",\"spell\"],  \"language\":\"zh\", \"fontSize\":12, \"scale\":1.0}\n";
-        const string theirsPreferences = "{\"plugins\":[\"core\",\"sync\"],  \"language\":\"en\", \"fontSize\":14, \"scale\":1.0}\n";
-        const string expectedConflictJson = "{\"plugins\":[\"core\",\"spell\"],  \"language\":\"zh\", \"fontSize\":14, \"scale\":1.0}\n";
-        const string expectedSourceConflictJson = "{\"plugins\":[\"core\",\"sync\"],  \"language\":\"zh\", \"fontSize\":14, \"scale\":1.0}\n";
+        const string basePreferences = "{\"plugins\":[\"core\"],  \"ui\":{\"theme\":\"light\"}, \"language\":\"en\", \"fontSize\":12, \"scale\":1.0}\n";
+        const string oursPreferences = "{\"plugins\":[\"core\",\"spell\"],  \"ui\":{\"theme\":\"dark\"}, \"language\":\"zh\", \"fontSize\":12, \"scale\":1.0}\n";
+        const string theirsPreferences = "{\"plugins\":[\"core\",\"sync\"],  \"ui\":{\"theme\":\"auto\"}, \"language\":\"en\", \"fontSize\":14, \"scale\":1.0}\n";
+        const string expectedConflictJson = "{\"plugins\":[\"core\",\"spell\"],  \"ui\":{\"theme\":\"auto\"}, \"language\":\"zh\", \"fontSize\":14, \"scale\":1.0}\n";
         const string jsonConflictPath = "preferences.json";
         var preferences = Path.Combine(source, jsonConflictPath);
         var readme = Path.Combine(source, "README.md");
         var settings = Path.Combine(source, "settings.json");
+        const string formatPath = "format-merge.txt", fallbackPath = "settings.yaml";
+        var formatMerge = Path.Combine(source, formatPath);
+        var fallback = Path.Combine(source, fallbackPath);
         await File.WriteAllTextAsync(readme, TextReadme(baseCommand, baseRun, maintenance, cleanup));
         await File.WriteAllTextAsync(settings, baseJson);
         await File.WriteAllTextAsync(preferences, basePreferences);
+        await File.WriteAllTextAsync(formatMerge, "start\nanchor\n");
+        await File.WriteAllTextAsync(fallback, "name: base\n");
         await File.WriteAllTextAsync(Path.Combine(source, "format.txt"), "编码示例\n");
         await File.WriteAllTextAsync(Path.Combine(source, "notes.txt"), "这个文件稍后删除。\n");
         Directory.CreateDirectory(Path.Combine(source, "logs"));
@@ -85,6 +89,8 @@ internal static partial class NativeArtifactAcceptance
         await File.WriteAllTextAsync(readme, TextReadme(oursCommand, oursRun, oursOnly, cleanup));
         await File.WriteAllTextAsync(settings, baseJson.Replace("light", "dark", StringComparison.Ordinal));
         await File.WriteAllTextAsync(preferences, oursPreferences);
+        await File.WriteAllTextAsync(formatMerge, "OURS\r\nanchor", new UTF8Encoding(true));
+        await File.WriteAllTextAsync(fallback, "name: target\n");
         var ours = await TextCaptureAsync(config, history);
         var oursTip = await ActiveAsync();
         var main = await history.Query.GetBranchUpdateAsync(oursTip) ?? throw new IOException("Missing active branch.");
@@ -92,6 +98,8 @@ internal static partial class NativeArtifactAcceptance
         await File.WriteAllTextAsync(readme, TextReadme(theirsCommand, theirsRun, maintenance, theirsOnly));
         await File.WriteAllTextAsync(settings, baseJson.Replace(":12", ":14", StringComparison.Ordinal));
         await File.WriteAllTextAsync(preferences, theirsPreferences);
+        await File.WriteAllTextAsync(formatMerge, "THEIRS\ranchor\r", new UnicodeEncoding(false,true));
+        await File.WriteAllTextAsync(fallback, "name: source\n");
         await File.WriteAllTextAsync(Path.Combine(source, "format.txt"), "编码示例\n", new UTF8Encoding(true));
         await File.WriteAllBytesAsync(Path.Combine(source, "binary.dat"), [0, 17, 34, 0, 128, 255, 1]);
         var theirs = await TextCaptureAsync(config, history);
@@ -100,9 +108,15 @@ internal static partial class NativeArtifactAcceptance
         var expectedOursFile = Path.Combine(root, "expected-ours.md");
         var expectedTheirsFile = Path.Combine(root, "expected-theirs.md");
         var manualFile = Path.Combine(root, "manual.md");
+        var expectedMixedFile = Path.Combine(root, "expected-mixed.md");
+        var expectedFormatFile = Path.Combine(root, "expected-format.txt");
+        var manualConfigFile = Path.Combine(root, "manual-config.yaml");
         await File.WriteAllTextAsync(expectedOursFile, TextReadme(oursCommand, oursRun, oursOnly, theirsOnly));
         await File.WriteAllTextAsync(expectedTheirsFile, TextReadme(theirsCommand, theirsRun, oursOnly, theirsOnly));
         await File.WriteAllTextAsync(manualFile, "# 项目笔记\r\n\r\n手动解决后的安装和运行说明。", new UTF8Encoding(true));
+        await File.WriteAllTextAsync(expectedMixedFile, TextReadme(oursCommand, theirsRun, oursOnly, theirsOnly));
+        await File.WriteAllTextAsync(expectedFormatFile, "THEIRS\nanchor", new UTF8Encoding(true));
+        await File.WriteAllTextAsync(manualConfigFile, "name: 手工配置\r\n", new UTF8Encoding(true));
         var data = new
         {
             configId = config.Id, configName = config.Name, sourceId = sourceId.ToString(), sourcePath = source,
@@ -111,9 +125,10 @@ internal static partial class NativeArtifactAcceptance
             mergeVersionId = mergeVersion.ToString(), mergeVersionBranchName = main.Name, otherParentVersionId = secondParent.VersionId.ToString(),
             rangeReferenceVersionId = unfiltered.VersionId.ToString(), rangeComparedVersionId = filtered.VersionId.ToString(), unknownVersionId = unknown.ToString(),
             relativePath = "README.md", expectedOldLine = oursCommand, expectedNewLine = theirsCommand,
-            oursOnlyLine = oursOnly, theirsOnlyLine = theirsOnly, expectedOursFile, expectedTheirsFile, manualFile,
+            oursOnlyLine = oursOnly, theirsOnlyLine = theirsOnly, expectedOursFile, expectedTheirsFile, manualFile, expectedMixedFile,
+            formatPath, expectedFormatFile, fallbackPath, manualConfigFile,
             expectedJson = "{\"theme\":\"dark\",  \"fontSize\":14, \"scale\":1.0}\n", jsonPointer = "/theme",
-            jsonConflictPath, jsonConflictPointer = "/plugins", expectedConflictJson, expectedSourceConflictJson,
+            jsonConflictPath, jsonConflictPointer = "/plugins", secondJsonPointer = "/ui/theme", expectedConflictJson,
             pluginId = TextPluginId, initialTreeDigest = await TextTreeDigestAsync(source)
         };
         await File.WriteAllTextAsync(Path.Combine(root, "textrewind-ui.json"), JsonSerializer.Serialize(data, TextJson));

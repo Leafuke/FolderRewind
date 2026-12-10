@@ -14,12 +14,13 @@ public sealed partial class MergePageViewModel
     public bool ShowOperationNotice => !IsBusy && (State.Notice is not null
         || State.Result is not null && !ShowCompletion
         || State.Session?.State is MergeSessionState.Preparing or MergeSessionState.Applying or MergeSessionState.Stale or MergeSessionState.Abandoned);
-    public bool ShowDetails => SelectedChange is not null;
+    public bool ShowDetails => SelectedChange is not null && !ShowUnitFile;
     public bool ShowEmptyDetails => SelectionCount == 0;
     public bool ShowEmptyList => Changes.Count == 0;
     public bool ShowBatchActions => SelectionCount > 1;
     public bool ShowFileActions => SelectedChange is { CanCheck: true };
-    public bool ShowImportAction => SelectedChange is { CanCheck: true, Conflict.CanImportFile: true } && (!SelectedChange.IsAutomatic || HasSemanticFile);
+    public bool ShowImportAction => ShowUnitFile ? SelectedChange!.Conflict.CanImportFile
+        : SelectedChange is { CanCheck: true, Conflict.CanImportFile: true } && (!SelectedChange.IsAutomatic || HasSemanticFile);
     public bool HasComparisonLines => OursLines.Count > 0 || TheirsLines.Count > 0;
     public bool HasOursInfo => !string.IsNullOrEmpty(OursInfo);
     public bool HasTheirsInfo => !string.IsNullOrEmpty(TheirsInfo);
