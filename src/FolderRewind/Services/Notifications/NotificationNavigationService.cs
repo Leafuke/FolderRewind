@@ -24,6 +24,11 @@ internal static class NotificationNavigationService
     }
     public static void RequestDetails(string id) => DetailsRequested?.Invoke(id);
 
+    internal static ManagedFolder? FindSource(BackupConfig config, string folderId) =>
+        Guid.TryParse(folderId, out var sourceId) && sourceId != Guid.Empty
+            ? config.SourceFolders.FirstOrDefault(f => Guid.TryParse(f.Id, out var id) && id == sourceId)
+            : null;
+
     public static bool IsTargetAvailable(NotificationTarget? target)
     {
         if (target is null || target.Kind == NotificationTargetKind.None) return false;
@@ -38,7 +43,7 @@ internal static class NotificationNavigationService
             NotificationTargetKind.Tasks => target.TaskId is null && target.OperationId is null
                 || BackupService.ActiveTasks.Any(t => target.TaskId is { } id ? t.TaskId == id : t.OperationId == target.OperationId)
                 || config is not null && target.RunId is not null,
-            NotificationTargetKind.History => config is not null && (target.FolderId is null || config.SourceFolders.Any(f => f.Id == target.FolderId)),
+            NotificationTargetKind.History => config is not null && (target.FolderId is null || FindSource(config, target.FolderId) is not null),
             NotificationTargetKind.Configuration or NotificationTargetKind.CloudProject or NotificationTargetKind.FolderManager => config is not null,
             _ => false
         };
@@ -51,7 +56,7 @@ internal static class NotificationNavigationService
         if (target.Kind is NotificationTargetKind.AnnouncementDetails or NotificationTargetKind.ApplicationUpdate) return NavigationStatus.Available;
         var config = ConfigService.CurrentConfig?.BackupConfigs.FirstOrDefault(c => c.Id == target.ConfigId);
         if (target.ConfigId is not null && config is null) return NavigationStatus.ProjectMissing;
-        if (target.FolderId is not null && config is not null && !config.SourceFolders.Any(f => f.Id == target.FolderId)) return NavigationStatus.SourceMissing;
+        if (target.FolderId is not null && config is not null && FindSource(config, target.FolderId) is null) return NavigationStatus.SourceMissing;
         if (IsTargetAvailable(target)) return NavigationStatus.Available;
         if (target.HistoryCreated == false) return NavigationStatus.NoHistoryCreated;
         return target.RunId is not null || target.VersionId is not null ? NavigationStatus.HistoryUnavailable
@@ -95,7 +100,7 @@ internal static class NotificationNavigationService
         if (target.Kind == NotificationTargetKind.History)
         {
             if (config is null) return Unavailable();
-            if (target.FolderId is not null && !config.SourceFolders.Any(f => f.Id == target.FolderId)) return Unavailable();
+            if (target.FolderId is not null && FindSource(config, target.FolderId) is null) return Unavailable();
             return NavigationService.NavigateTo("History", new NotificationNavigationParameter(target));
         }
         if (target.Kind == NotificationTargetKind.CloudProject)
