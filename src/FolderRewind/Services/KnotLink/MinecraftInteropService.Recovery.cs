@@ -28,21 +28,25 @@ internal sealed partial class MinecraftInteropService
             if (_work.ContainsKey(id) || intent["options"] is not JsonObject options || (bool?)options["protect"] == true) continue;
             try
             {
-                var configId = snapshot.Required("targetRef").Split('/')[0];
+                var backupAll = snapshot.Required("kind") == "backupAll";
+                var targetRef = snapshot.Required("targetRef");
+                var configId = targetRef;
+                var sourceId = Guid.Empty;
+                if (!backupAll && !TryParseSourceTargetRef(targetRef, out configId, out sourceId)) continue;
                 if (!NativeHistoryCoreGateway.TryGetRuntime(new(configId),out var runtime) || runtime is null) continue;
                 var run = await runtime.Query.GetRunAsync(new RunId(Guid.Parse(id)),_token).ConfigureAwait(false);
                 if (run is null) continue;
                 var sources = run.SourceResults;
                 var r = new JsonObject { ["outcome"] = run.Outcome is BackupRunOutcome.Completed or BackupRunOutcome.NoChange ? "succeeded" : "failed" };
                 if ((string?)r["outcome"] == "failed") r["code"] = "operation_failed";
-                if (snapshot.Required("kind") == "backupAll")
+                if (backupAll)
                     r["counts"] = new JsonObject { ["created"] = sources.Count(s => s.Outcome == BackupRunSourceOutcome.Captured),
                         ["unchanged"] = sources.Count(s => s.Outcome == BackupRunSourceOutcome.Reused),
                         ["failed"] = sources.Count(s => s.Outcome is BackupRunSourceOutcome.Failed or BackupRunSourceOutcome.Unavailable),
                         ["cancelled"] = 0 };
                 else
                 {
-                    if (sources.Length != 1 || configId + "/" + sources[0].SourceId.Value.ToString("D") != snapshot.Required("targetRef")) continue;
+                    if (sources.Length != 1 || sources[0].SourceId.Value != sourceId) continue;
                     var src = sources[0];
                     if ((string?)r["outcome"] == "succeeded")
                     {

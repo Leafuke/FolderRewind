@@ -28,10 +28,9 @@ internal sealed partial class MinecraftInteropService
         var configs = Configs();
         if (entireConfig)
             return (configs.SingleOrDefault(c => c.Id == target) ?? throw new InteropError("target_not_found"),null);
-        var slash = target.LastIndexOf('/');
-        if (slash < 1) throw new InteropError("target_not_found");
-        var config = configs.SingleOrDefault(c => c.Id == target[..slash]) ?? throw new InteropError("target_not_found");
-        var folder = config.SourceFolders.SingleOrDefault(f => f.Id.Equals(target[(slash + 1)..],StringComparison.OrdinalIgnoreCase))
+        if (!TryParseSourceTargetRef(target, out var configId, out var sourceId)) throw new InteropError("target_not_found");
+        var config = configs.SingleOrDefault(c => c.Id == configId) ?? throw new InteropError("target_not_found");
+        var folder = config.SourceFolders.SingleOrDefault(f => Guid.TryParse(f.Id, out var id) && id == sourceId)
             ?? throw new InteropError("target_not_found");
         return (config,folder);
     }
@@ -52,7 +51,7 @@ internal sealed partial class MinecraftInteropService
             case "config":
                 var config = Resolve(body.Required("configRef"),true).Config;
                 if (view == "config") return new() { ["configRef"] = config.Id, ["label"] = config.Name };
-                return Page(body, config.SourceFolders.Select(f => new JsonObject { ["targetRef"] = config.Id + "/" + f.Id,
+                return Page(body, config.SourceFolders.Select(f => new JsonObject { ["targetRef"] = SourceTargetRef(config.Id, Guid.Parse(f.Id)),
                     ["label"] = f.DisplayName, ["scope"] = System.IO.File.Exists(System.IO.Path.Combine(f.Path,"level.dat")) ? "world" : "container" }));
             case "importance":
             case "latest":

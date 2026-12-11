@@ -14,7 +14,7 @@ namespace FolderRewind.Services.KnotLink;
 
 internal sealed partial class MinecraftInteropService
 {
-    internal sealed class Work(MinecraftInteropService host, string id, string kind, string target,
+    internal sealed class Work(MinecraftInteropService host, string id, string kind, string configId, string target,
         string? initiator, string? actionBinding = null, bool folderCopy = false, bool allowUncoordinatedCopy = false) : ICorrelatedOperationSteps
     {
         internal TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -22,7 +22,7 @@ internal sealed partial class MinecraftInteropService
         internal Guid GuidId => Guid.Parse(id);
         internal string Kind => kind;
         internal Func<Task>? BeforeWorldExit { get; set; }
-        internal string ConfigId => target.Split('/')[0];
+        internal string ConfigId => configId;
         internal bool MayHaveOpened { get; private set; }
         internal bool OpenConfirmed { get; private set; }
         internal bool MustKeepGuard { get; private set; }
@@ -130,11 +130,12 @@ internal sealed partial class MinecraftInteropService
                 throw Reject("step_conflict");
             if (stepKind == "saveAndExit" && BeforeWorldExit is { } recheck)
                 await recheck().ConfigureAwait(false);
+            var sourceTarget = SourceTargetRef(ConfigId, folderId);
             Binding[] peers;
             try
             {
                 var physical = MinecraftTargetGuard.Canonical(physicalRoot);
-                peers = host._bindings.Values.Where(b => b.Target == ConfigId + "/" + folderId.ToString("D")
+                peers = host._bindings.Values.Where(b => b.Target == sourceTarget
                     && SameRoot(MinecraftTargetGuard.Canonical(b.Root), physical)).ToArray();
             }
             catch (Exception error) when (IsBackupStep(stepKind) && error is
@@ -145,7 +146,7 @@ internal sealed partial class MinecraftInteropService
             }
             // A submitting game has already proved this exact binding. A stale binding from
             // an earlier JVM must neither take its action nor prevent the new owner from saving.
-            if (!folderCopy && actionBinding is not null && target == ConfigId + "/" + folderId.ToString("D"))
+            if (!folderCopy && actionBinding is not null && target == sourceTarget)
                 peers = peers.Where(b => b.Session == initiator && b.Id == actionBinding).ToArray();
             if (stepKind == "saveAndFreeze" && releasesStepId is null && (!folderCopy || allowUncoordinatedCopy) && peers.Length <= 1
                 && (peers.Length == 0 || !Volatile.Read(ref host._registered)))

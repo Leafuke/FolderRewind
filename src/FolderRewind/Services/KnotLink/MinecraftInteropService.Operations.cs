@@ -37,7 +37,8 @@ internal sealed partial class MinecraftInteropService
         var id = body.Uuid("operationId");
         var session = body.Uuid("sessionId");
         var kind = body.Required("kind");
-        var targetRef = body.Required("targetRef");
+        var requestedTarget = body.Required("targetRef");
+        var targetRef = kind == "backupAll" ? requestedTarget : NormalizeSourceTargetRef(requestedTarget);
         var options = body["options"] as JsonObject ?? throw new InteropError("invalid_message");
         var intent = (JsonObject)body.DeepClone();
         intent.Remove("admissionRef"); intent.Remove("bindingId");
@@ -65,7 +66,8 @@ internal sealed partial class MinecraftInteropService
                 throw new InteropError("unsupported_option");
             var signature = NativeHistoryConfigLease.Signature(config);
             Func<Work,Task> execute;
-            var queued = Initial(id,kind,targetRef);
+            // Retain the submitted reference in the receipt. Peers treat that reference as opaque.
+            var queued = Initial(id,kind,requestedTarget);
             switch (kind)
             {
                 case "backup":
@@ -223,7 +225,7 @@ internal sealed partial class MinecraftInteropService
                     return queued;
                 });
                 if (!reserved.New) return reserved.Snapshot;
-                var work = new Work(this,id,kind,targetRef,session,bound?.Target == targetRef ? bound.Id : null, copy);
+                var work = new Work(this,id,kind,config.Id,targetRef,session,bound?.Target == targetRef ? bound.Id : null, copy);
                 _work[id] = work;
                 var job = Task.Run(async () =>
                 {
@@ -381,7 +383,7 @@ internal sealed partial class MinecraftInteropService
             LogRegistration("reused", active.Id);
             return null;
         }
-        var targets = folders.Select(f => configId + "/" + f.Id).ToHashSet(StringComparer.Ordinal);
+        var targets = folders.Select(f => SourceTargetRef(configId, Guid.Parse(f.Id))).ToHashSet(StringComparer.Ordinal);
         var peers = host._bindings.Values.Where(b => targets.Contains(b.Target)).ToArray();
         if (peers.Length == 0)
         {
@@ -390,7 +392,7 @@ internal sealed partial class MinecraftInteropService
         }
         var id = operationId ?? Guid.NewGuid().ToString("D");
         var target = folders.Count == 1 ? targets.Single() : configId;
-        var work = new Work(host,id,kind,target,copy ? null : peers[0].Session, folderCopy: copy,
+        var work = new Work(host,id,kind,configId,target,copy ? null : peers[0].Session, folderCopy: copy,
             allowUncoordinatedCopy: allowUncoordinatedCopy);
         host._receipts.Reserve(id,new JsonObject { ["origin"] = "host", ["targetRef"] = target },() => Initial(id,kind,target));
         host._work[id] = work;

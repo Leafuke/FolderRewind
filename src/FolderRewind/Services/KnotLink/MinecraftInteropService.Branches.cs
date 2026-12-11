@@ -46,7 +46,7 @@ internal sealed partial class MinecraftInteropService
     {
         body.Only("view", "sessionId", "bindingId", "targetRef", "branchId", "cursor", "limit");
         var bound = RequireBinding(body);
-        if (body.Required("targetRef") != bound.Target) throw new InteropError("stale_binding");
+        if (NormalizeSourceTargetRef(body.Required("targetRef")) != bound.Target) throw new InteropError("stale_binding");
         var ctx = await ReadBranchContextAsync(bound).ConfigureAwait(false);
         var active = ctx.Workspace.GetSourceState(ctx.Source).ActiveBranchId;
         var selected = body.ContainsKey("branchId") ? new BranchId(Guid.Parse(body.Uuid("branchId"))) : active;
@@ -85,7 +85,7 @@ internal sealed partial class MinecraftInteropService
         body.Only("view","sessionId","bindingId","targetRef","branchId","updateId","cursor","limit","browseOnly");
         bool browseOnly = !preview && (bool?)body["browseOnly"] == true;
         var binding = RequireBinding(body);
-        if (body.Required("targetRef") != binding.Target) throw new InteropError("stale_binding");
+        if (NormalizeSourceTargetRef(body.Required("targetRef")) != binding.Target) throw new InteropError("stale_binding");
         var context = await ReadBranchContextAsync(binding).ConfigureAwait(false);
         var branches = (await context.History.Query.GetBranchesAsync(_token).ConfigureAwait(false)).Branches
             .Where(b => !b.IsDeleted && b.Tips.Any(t => t.SourceId == context.Source))

@@ -47,7 +47,8 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
 
     internal static string GetFolderCopyBindingStatusKey(string configId, string folderId)
     {
-        var peers = IsEndpointRegistered ? Current?._bindings.Values.Where(b => b.Target == configId + "/" + folderId).ToArray() : null;
+        var peers = IsEndpointRegistered && Guid.TryParse(folderId, out var sourceId)
+            ? Current?._bindings.Values.Where(b => b.Target == SourceTargetRef(configId, sourceId)).ToArray() : null;
         peers ??= [];
         return peers.Length switch
         {
@@ -56,8 +57,9 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
             _ => "FolderCopy_AmbiguousBinding"
         };
     }
-    internal static int GameBindingsFor(string configId, string folderId) => IsEndpointRegistered
-        ? Current?._bindings.Values.Count(b => b.Target == configId + "/" + folderId) ?? 0 : 0;
+    internal static int GameBindingsFor(string configId, string folderId) =>
+        IsEndpointRegistered && Guid.TryParse(folderId, out var sourceId)
+            ? Current?._bindings.Values.Count(b => b.Target == SourceTargetRef(configId, sourceId)) ?? 0 : 0;
 
     internal static bool IsGamePluginReady()
     {
@@ -381,7 +383,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
 
     private JsonObject ReadCloudUpload(string id, JsonObject snapshot)
     {
-        var configId = snapshot.Required("targetRef").Split('/')[0];
+        if (!TryParseSourceTargetRef(snapshot.Required("targetRef"), out var configId, out _)) return snapshot;
         if (!NativeHistoryCoreGateway.TryGetRuntime(new(configId), out var runtime) || runtime is null) return snapshot;
         var job = runtime.CloudJobs.Read().Jobs.FirstOrDefault(j => j.JobId == snapshot.Required("cloudJobId"));
         if (job is null) return snapshot;
@@ -406,7 +408,23 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
         _ => null
     };
 
-    private static string Ref(CorrelatedTargetMatch m) => m.ConfigId + "/" + m.FolderId.ToString("D");
+    private static string SourceTargetRef(string configId, Guid sourceId) => $"{configId}/{sourceId:D}";
+
+    private static bool TryParseSourceTargetRef(string targetRef, out string configId, out Guid sourceId)
+    {
+        configId = string.Empty;
+        sourceId = Guid.Empty;
+        var separator = targetRef.LastIndexOf('/');
+        if (separator < 1 || !Guid.TryParse(targetRef.AsSpan(separator + 1), out sourceId) || sourceId == Guid.Empty)
+            return false;
+        configId = targetRef[..separator];
+        return true;
+    }
+
+    private static string NormalizeSourceTargetRef(string targetRef) =>
+        TryParseSourceTargetRef(targetRef, out var configId, out var sourceId) ? SourceTargetRef(configId, sourceId) : targetRef;
+
+    private static string Ref(CorrelatedTargetMatch m) => SourceTargetRef(m.ConfigId, m.FolderId);
     private static JsonObject DescribeTarget(CorrelatedTargetMatch match)
     {
         var (config, folder) = Resolve(Ref(match));
@@ -460,7 +478,7 @@ internal sealed partial class MinecraftInteropService : IAsyncDisposable
         var operation = _receipts.FindRestartedOperation(handoffId);
         if (operation is null) return false;
         var snapshot = _receipts.Get(operation);
-        if (snapshot.Required("kind") is not ("restore" or "checkout") || snapshot.Required("targetRef") != binding.Target ||
+        if (snapshot.Required("kind") is not ("restore" or "checkout") || NormalizeSourceTargetRef(snapshot.Required("targetRef")) != binding.Target ||
             (string?)snapshot["followUp"] != "scriptStarted" || (bool?)snapshot["recoveryPending"] != false) return false;
         if ((bool?)snapshot["handoffConfirmed"] == true) return true;
         using var lease = PluginV3RuntimeService.Runtime.TryAcquire<IKnotLinkIntegrationCapability>(
