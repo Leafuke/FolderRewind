@@ -8,7 +8,7 @@ using FolderRewind.Services;
 namespace FolderRewind.Interop;
 
 /// <summary>A durable reservation. Disposing process resources must not clear an uncertain restore.</summary>
-internal sealed partial class MinecraftTargetGuard
+internal sealed class MinecraftTargetGuard
 {
     internal sealed record Claim(string DomainId, Guid OperationId, string[] Roots);
     private static readonly object ProcessGate = new();

@@ -52,14 +52,16 @@ flowchart LR
 
 ### 发现与选择
 
-1. 固定发现目录为 Windows `%LOCALAPPDATA%/FolderRewind/interop-v3/endpoints`，macOS `~/Library/Application Support/FolderRewind/interop-v3/endpoints`，Linux 使用 OS 账户数据库所给主目录下 `.local/state/folderrewind/interop-v3/endpoints`。共同目录按账户或 OS known folder 解析，GUI、启动器及 serve 的 HOME/XDG 环境差异不得改变发现和门禁位置。相同机器/用户下的 Java、C++、C# 使用相同约定。
+1. FolderRewind 1.11.4 和 MineBackup-Mod 4.0.2+ 的 Windows 主目录为 `%USERPROFILE%/FolderRewind/interop-v3`。一代 MineBackup 在 Windows 上使用 `%LOCALAPPDATA%/FolderRewind/interop-v3`。发现记录位于相应的 `endpoints` 子目录。macOS 使用 `~/Library/Application Support/FolderRewind/interop-v3`，Linux 使用 OS 账户数据库给出的主目录下的 `.local/state/folderrewind/interop-v3`。
 2. 启用联动的后端先注册应答端，并通过其路由作有界的只读自检，核实回来的正是自己的 instanceId，再原子替换 `<instanceId>.json`。对象必含 `format:1, product, domainId, instanceId, label, protocolMajor:3`。`label` 为可展示的软件配置名，默认产品名。固定 loopback 中继、SDK appId `frmc3`、openSocketId `q.<instanceId>`、signalId `s.<instanceId>.<sessionId>`；地址不取自任意发现文件。SDK 每个应答连接只注册一个键，一个订阅连接也只能订一个键；并存时使用独立连接，不能换键挤掉旧连接。信号端的 send 成功仅为发送尝试。正常退出删除自身记录。仅在能证实该启动身份已经退出时才将其记录视为陈旧；可在详情中核对并清理。单次 HELLO 超时或畸形帧属于暂不可验证，不能据此认定只有另一个候选。已有偏好保持，首次发现可重新检测或让用户显式选一个已核验的候选。
 3. 世界启动、用户诊断、后端文件变化、订阅重连时重新发现；无任务时不轮询任务。HELLO 核实描述文件与实际 endpoint、主版本、插件状态和能力。只读 `match` 对候选提交本机世界目录及环境。FolderRewind 逐项核验配置范围与当前世界的物理身份，保留有效直接来源和容器来源。路径只用于本地匹配，不进入信号、偏好或常规日志。
 4. 唯一确切匹配可自动选；多个候选默认在本次世界会话首次手动备份时选择，亦可按世界固定项目。旧偏好仅作为上次使用。模组在世界外保存策略及 `product/domainId/targetRef`；离线、插件未加载、版本不匹配均给出该产品的提示，不能改投。同名候选显示配置名及能在对应软件中对照的域短号。用户选定后先订阅，再 `bind`。两者走不同连接，不能靠调用顺序证明中继已处理订阅；bind 成功及订阅重连后立即 sync 一次。绑定须重新验证 `match` 的结论；匹配过期重新选择。游戏请求恢复若将覆盖兄弟世界，应拒绝，交由用户在软件中明确选择整个来源。
    改选时先解除旧绑定并等待确认，再建立新绑定。专服重启先按原事务的域、目标和交接凭据核对实际占用的非容器世界；旧插件只能用已有的唯一占用核验。交接确认不代替新会话的备份项目选择。
 5. 软件主动任务从所选世界已有绑定取得游戏 session，发出定向提示；游戏可用 `sync` 找回待处理步骤。没有有效绑定时，不发无目标的“保存所有游戏”广播，按原有离线、Prefer、Require 或热还原规则处理。用户主动退出撤销旧动作；还原所需的标题画面/Sidecar 交接保留对原操作的观察。这种受控离开不注册成另一个世界。
 
-FolderRewind 的 Windows MSIX 对 `LocalAppData\FolderRewind\interop-v3` 声明目录级虚拟化排除。包的 `MaxVersionTested` 使用 `10.0.26100.0`。同样的声明在 `10.0.19041.0` 的包兼容配置下可能继续把首装写入重定向到私有目录。主程序分别验证实际 `guards` 与 `endpoints`，并迁移可验证的旧包私有保护记录。只要共享 `guards` 可用，登记失败仍允许按适用的备份一致性规则读取存档。
+Windows 模组初次发现时优先扫描新版目录。没有登记，或其中的端点均被中继明确判定为离线时，到旧目录查找一代 MineBackup。绑定、回执和重进使用所选端点对应的目录。新版目录的标记只保存在模组本地，KnotLink 帧格式沿用 v3。
+
+FolderRewind 1.11.4 的 MSIX 和 Setup 均直接使用 `%USERPROFILE%/FolderRewind/interop-v3`。升级前请先完成正在进行的还原和重进，并为 FolderRewind 1.11.4 安装配套模组。
 
 ## 3. 线协议
 
@@ -182,7 +184,7 @@ open 的 claim 同时取得后端对该目标的写入排斥，使从获准到�
 
 配置域锁解决同一后端的任务竞争。对实际目标另以路径位置、已存在的目录/父目录身份与有效范围判交叠，必须覆盖别名、父子目录和目录换位。范围不能证明互不相交时按交叠处理。v3 参与者使用同一用户持久 state 下的小型目标占用记录，或能被全部参与者同时遵守的等价锁。最小实现用一个短时跨进程文件锁串行执行“比较交叠并登记/撤销”，耗时备份和文件操作不持这个短锁。记录包含 product/domainId、operationId、目标位置和物理证据、阶段以及交接代次；所有者按条件更新/删除，不通过 PID 消失或超时自动清理不确定写入。严禁把本机门禁写进存档或当成用户认证。
 
-共同目录为 Windows/macOS 上第 2 节目录的同级 `guards`，Linux 为同一个 OS 账户主目录下 `.local/state/folderrewind/interop-v3/guards`，忽略进程自己的 XDG_STATE_HOME。对规范覆盖的受管世界，GUI、serve、CLI、自动或恢复入口对交叠范围的写入以及自动重开的许可均经过此准入，原有引擎事务/文件锁继续负责业务安全。活读在等待/发生冲突时遵守引擎原有一致性策略；跨产品存在未决写入时禁止把受影响读取声称为一致输入。重入安全快照借用父操作权，子备份不完成父还原。恢复者使用原目标登记，不能清除他人的交接。在切换配置、软件退出或收据过期后，仍可能被写入的目标继续保持门禁；运营者通过可验证的恢复或交接结果解除。跨平台实现至少约定相同锁文件及字节范围：`guards/admission.lock` 的第 0 字节、长度 1，Windows 用互斥字节范围锁，POSIX 用 fcntl 进程间写锁，进程内另行串行。每笔记录在同一锁下持久原子替换，进入副作用前确认写入可恢复。无法获得所有参与者共同遵守的保护时，拒绝该目标的冲突写/无人值守重开，说明需要先停用竞争入口。
+共同目录为第 2 节所选发现目录的同级 `guards`。同一笔操作始终使用同一目录。对规范覆盖的受管世界，GUI、serve、CLI、自动或恢复入口对交叠范围的写入以及自动重开的许可均经过此准入，原有引擎事务/文件锁继续负责业务安全。活读在等待/发生冲突时遵守引擎原有一致性策略；跨产品存在未决写入时禁止把受影响读取声称为一致输入。重入安全快照借用父操作权，子备份不完成父还原。恢复者使用原目标登记，不能清除他人的交接。在切换配置、软件退出或收据过期后，仍可能被写入的目标继续保持门禁；运营者通过可验证的恢复或交接结果解除。跨平台实现至少约定相同锁文件及字节范围：`guards/admission.lock` 的第 0 字节、长度 1，Windows 用互斥字节范围锁，POSIX 用 fcntl 进程间写锁，进程内另行串行。每笔记录在同一锁下持久原子替换，进入副作用前确认写入可恢复。无法获得所有参与者共同遵守的保护时，拒绝该目标的冲突写/无人值守重开，说明需要先停用竞争入口。
 
 严格 Handoff 还要求受支持的固定 NTFS、已有普通 session.lock、可验证环境、有效范围与持有租约的后端操作兼容；一代目录换位后旧目录中的锁不代表新目标。普通恢复不能冒充严格模式。现存普通 Host journal 的回放以及一代可能变更但缺少持久恢复结论的路径，都是实施门槛。每笔回放重新验证同一目的地并取得写入排斥；原物理身份被允许的交换替换时，只接受原事务记载并可核验的后继身份，否则停在恢复待办。一代没有等价证据时保留 unresolved，不能靠最近归档或遗留 staging 名称清除保护。[Host 回放入口](../../src/FolderRewind.Core/History/Application/HistoryRestoreTransactionJournal.cs) · [还原服务调用顺序](../../src/FolderRewind/Services/History/NativeHistoryApplicationService.cs)
 

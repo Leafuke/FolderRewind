@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>FolderRewind</RootNamespace>
-    <Version>1.11.3.0</Version>
+    <Version>1.11.4.0</Version>
     <ApplicationIcon>Assets\MsiApp.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
@@ -27,6 +27,7 @@
     <EnabledXamlOptionalChanges Condition="'$(EnabledXamlOptionalChanges)'=='' and '$(FolderRewindEnableXaml231Optimizations)'=='true' and $([MSBuild]::VersionGreaterThanOrEquals('$(FolderRewindWindowsAppSdkVersion)', '2.3.1'))">$(FolderRewindXaml231OptionalChanges)</EnabledXamlOptionalChanges>
     <!-- 普通开发和 Store/侧载构建仍为打包应用；MSI 发布在工作流中显式传入 Msi。 -->
     <FolderRewindDistributionChannel Condition="'$(FolderRewindDistributionChannel)'==''">Packaged</FolderRewindDistributionChannel>
+    <SevenZipExecutable Condition="'$(SevenZipExecutable)'=='' and '$(SevenZipPayloadRoot)'!=''">$(SevenZipPayloadRoot)/$(Platform)/payload/7za.exe</SevenZipExecutable>
     <SevenZipExecutable Condition="'$(SevenZipExecutable)'==''">$(FolderRewindRepositoryRoot)7za.exe</SevenZipExecutable>
   </PropertyGroup>
 
@@ -64,6 +65,10 @@
   <Target Name="ValidateCloudCredentialUiAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(CloudCredentialUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
     <Error Text="Cloud credential UI acceptance requires both FolderRewindFaultInjection=true and NativeArtifactAcceptance=true." />
   </Target>
+  <!-- Include .NET in the x64 and ARM64 Store packages. Windows App SDK keeps its framework package. -->
+  <PropertyGroup Condition="'$(Configuration)'=='Release' and '$(FolderRewindDistributionChannel)'=='Packaged'">
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(FolderRewindDistributionChannel)'=='Msi'">
     <DefineConstants>$(DefineConstants);FOLDERREWIND_MSI</DefineConstants>
     <ApplicationIcon>Assets\MsiApp.ico</ApplicationIcon>
