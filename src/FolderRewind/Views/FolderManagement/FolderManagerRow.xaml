@@ -19,7 +19,8 @@
                 </Border>
                 <!-- 封面图片 -->
                 <controls:AsyncFileImage DecodeDip="56" SourcePath="{x:Bind Folder.CoverImagePath, Mode=OneWay}"
-                                         FallbackSourcePath="{x:Bind Folder.DefaultCoverImagePath, Mode=OneWay}" Stretch="UniformToFill"/>
+                                         FallbackSourcePath="{x:Bind Folder.DefaultCoverImagePath, Mode=OneWay}"
+                                         DiscoveredSourcePath="{x:Bind Folder.DiscoveredCoverImagePath, Mode=OneWay}" Stretch="UniformToFill"/>
             </Grid>
         </Button>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">

@@ -117,7 +117,16 @@ public sealed partial class FolderManagerPageViewModel
         {
             if (project is null || !Configs.Contains(project) || !project.SourceFolders.Contains(folder) || folder.Description == text) return;
             var before = folder.Description;
-            await ConfigEditTransaction.ApplyAsync(() => folder.Description = text, () => folder.Description = before,
+            var wasInitialized = folder.HasInitializedDescription;
+            await ConfigEditTransaction.ApplyAsync(() =>
+            {
+                folder.Description = text;
+                if (IsBedrockProject(project)) folder.HasInitializedDescription = true;
+            }, () =>
+            {
+                folder.Description = before;
+                folder.HasInitializedDescription = wasInitialized;
+            },
                 () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"));
         }
         catch (Exception error)

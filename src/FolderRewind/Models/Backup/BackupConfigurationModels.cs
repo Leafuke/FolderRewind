@@ -253,7 +253,11 @@ namespace FolderRewind.Models
             set
             {
                 var safeValue = value ?? string.Empty;
-                if (SetProperty(ref _path, safeValue)) OnPropertyChanged(nameof(DefaultCoverImagePath));
+                if (SetProperty(ref _path, safeValue))
+                {
+                    DiscoveredCoverImagePath = null;
+                    OnPropertyChanged(nameof(DefaultCoverImagePath));
+                }
                 if (string.IsNullOrEmpty(_displayName)) DisplayName = System.IO.Path.GetFileName(safeValue);
             }
         }
@@ -265,6 +269,18 @@ namespace FolderRewind.Models
         public string? CopyFolderName { get => _copyFolderName; set => SetProperty(ref _copyFolderName, value); }
 
         public string Description { get => _description; set => SetProperty(ref _description, value ?? string.Empty); }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool HasInitializedDescription { get; set; }
+
+        private string? _discoveredCoverImagePath;
+
+        [JsonIgnore]
+        public string? DiscoveredCoverImagePath
+        {
+            get => _discoveredCoverImagePath;
+            set => SetProperty(ref _discoveredCoverImagePath, value);
+        }
 
         public bool IsFavorite { get => _isFavorite; set => SetProperty(ref _isFavorite, value); }
 

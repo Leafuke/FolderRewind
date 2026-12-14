@@ -93,6 +93,7 @@ namespace FolderRewind.ViewModels
 
                 HookCurrentFoldersChanged(_currentConfig);
                 RefreshCurrentFoldersView();
+                RefreshBedrockFolderMetadata();
 
                 // 这里只持久化配置选择；文件夹选择由显式用户操作触发。
                 PersistManagerSelection(_currentConfig?.Id, null);
@@ -146,6 +147,8 @@ namespace FolderRewind.ViewModels
             RefreshConfigsView();
             if (_currentConfig is not null && !Configs.Contains(_currentConfig))
                 CurrentConfig = FindConfigById(_currentConfig.Id) ?? Configs.FirstOrDefault();
+            else
+                RefreshBedrockFolderMetadata();
         }
 
         public void Deactivate()
@@ -157,6 +160,7 @@ namespace FolderRewind.ViewModels
 
             // 与 Activate 成对解绑，防止重复回调与内存滞留。
             _isActive = false;
+            CancelBedrockFolderMetadata();
             _currentFoldersRefreshPending = false;
             _context.InvalidatePending();
 
@@ -630,6 +634,7 @@ namespace FolderRewind.ViewModels
                 _currentFoldersRefreshPending = false;
                 if (!_isActive) return;
                 RefreshCurrentFoldersView();
+                RefreshBedrockFolderMetadata();
 
                 // 当前选中文件夹被删/移出后，立刻清空选择避免悬挂引用。
                 if (_selectedFolder != null && (CurrentConfig == null || !CurrentConfig.SourceFolders.Contains(_selectedFolder)))

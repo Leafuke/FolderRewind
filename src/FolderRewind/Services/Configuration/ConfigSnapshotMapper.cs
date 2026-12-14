@@ -256,6 +256,7 @@ internal static class ConfigSnapshotMapper
         DisplayName = value.DisplayName,
         CopyFolderName = value.CopyFolderName,
         Description = value.Description,
+        HasInitializedDescription = value.HasInitializedDescription,
         IsFavorite = value.IsFavorite,
         CoverImagePath = value.CoverImagePath,
         SourceScope = Copy(value.SourceScope),

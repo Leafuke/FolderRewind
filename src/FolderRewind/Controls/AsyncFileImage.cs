@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics.Imaging;
@@ -17,11 +18,9 @@ public sealed partial class AsyncFileImage : UserControl
     public static readonly DependencyProperty SourcePathProperty = DependencyProperty.Register(nameof(SourcePath), typeof(string),
         typeof(AsyncFileImage), new PropertyMetadata(null, (owner, _) => ((AsyncFileImage)owner).Reload(true)));
     public static readonly DependencyProperty FallbackSourcePathProperty = DependencyProperty.Register(nameof(FallbackSourcePath), typeof(string),
-        typeof(AsyncFileImage), new PropertyMetadata(null, (owner, _) =>
-        {
-            var control = (AsyncFileImage)owner;
-            if (string.IsNullOrWhiteSpace(control.SourcePath)) control.Reload(true);
-        }));
+        typeof(AsyncFileImage), new PropertyMetadata(null, (owner, _) => ((AsyncFileImage)owner).Reload(true)));
+    public static readonly DependencyProperty DiscoveredSourcePathProperty = DependencyProperty.Register(nameof(DiscoveredSourcePath), typeof(string),
+        typeof(AsyncFileImage), new PropertyMetadata(null, (owner, _) => ((AsyncFileImage)owner).Reload(true)));
     public static readonly DependencyProperty DecodeDipProperty = DependencyProperty.Register(nameof(DecodeDip), typeof(double),
         typeof(AsyncFileImage), new PropertyMetadata(0d, (owner, _) => ((AsyncFileImage)owner).Reload(false)));
     public static readonly DependencyProperty ReloadVersionProperty = DependencyProperty.Register(nameof(ReloadVersion), typeof(int),
@@ -32,6 +31,7 @@ public sealed partial class AsyncFileImage : UserControl
         { var control = (AsyncFileImage)owner; control._image.Stretch = (Stretch)args.NewValue; control.Reload(false); }));
     public string? SourcePath { get => (string?)GetValue(SourcePathProperty); set => SetValue(SourcePathProperty, value); }
     public string? FallbackSourcePath { get => (string?)GetValue(FallbackSourcePathProperty); set => SetValue(FallbackSourcePathProperty, value); }
+    public string? DiscoveredSourcePath { get => (string?)GetValue(DiscoveredSourcePathProperty); set => SetValue(DiscoveredSourcePathProperty, value); }
     public double DecodeDip { get => (double)GetValue(DecodeDipProperty); set => SetValue(DecodeDipProperty, value); }
     public Stretch Stretch { get => (Stretch)GetValue(StretchProperty); set => SetValue(StretchProperty, value); }
 
@@ -77,32 +77,49 @@ public sealed partial class AsyncFileImage : UserControl
     {
         Cancel();
         if (clear) _image.Source = null;
-        var path = string.IsNullOrWhiteSpace(SourcePath) ? FallbackSourcePath : SourcePath;
-        if (!_loaded || string.IsNullOrWhiteSpace(path)) return;
+        if (!_loaded) return;
+        var paths = new[] { SourcePath, FallbackSourcePath, DiscoveredSourcePath }
+            .OfType<string>().Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (paths.Length == 0) return;
         _lastScale = XamlRoot?.RasterizationScale ?? 1;
         var width = Math.Max(1, (int)Math.Ceiling((DecodeDip > 0 ? DecodeDip : ActualWidth) * _lastScale));
         var height = Math.Max(1, (int)Math.Ceiling((DecodeDip > 0 ? DecodeDip : ActualHeight) * _lastScale));
         _load = new CancellationTokenSource();
-        _ = LoadAsync(path, width, height, _generation, _load.Token);
+        _ = LoadAsync(paths, width, height, _generation, _load.Token);
     }
 
-    private async Task LoadAsync(string path, int width, int height, long generation, CancellationToken token)
+    private async Task LoadAsync(string[] paths, int width, int height, long generation, CancellationToken token)
     {
         try
         {
             await Task.Delay(100, token);
+            foreach (var path in paths)
+            {
+                if (token.IsCancellationRequested || generation != _generation) return;
+                if (await TryLoadAsync(path, width, height, generation, token)) return;
+            }
+            if (!token.IsCancellationRequested && generation == _generation) _image.Source = null;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task<bool> TryLoadAsync(string path, int width, int height, long generation, CancellationToken token)
+    {
+        try
+        {
             var stamp = await Task.Run(() =>
             {
                 var file = new FileInfo(path);
                 return file.Exists ? (Path: file.FullName, file.Length, Ticks: file.LastWriteTimeUtc.Ticks) : default;
             }, token);
-            if (stamp.Path is null || token.IsCancellationRequested || generation != _generation) return;
+            if (stamp.Path is null || token.IsCancellationRequested || generation != _generation) return false;
             var key = $"{stamp.Path}|{stamp.Length}|{stamp.Ticks}|{width}|{height}|{Stretch}";
             if (Cache.TryGetValue(key, out var cached))
             {
                 Recent.Remove(cached); Recent.AddFirst(cached);
                 _image.Source = cached.Value.Image;
-                return;
+                return true;
             }
             var bytes = await Task.Run(() => File.ReadAllBytesAsync(stamp.Path, token), token);
             using var memory = new MemoryStream(bytes, writable: false);
@@ -115,25 +132,27 @@ public sealed partial class AsyncFileImage : UserControl
             factor = Math.Min(1, factor);
             var decodeWidth = Math.Max(1, (int)Math.Ceiling(decoder.PixelWidth * factor));
             var decodeHeight = Math.Max(1, (int)Math.Ceiling(decoder.PixelHeight * factor));
-            if (token.IsCancellationRequested || generation != _generation) return;
+            if (token.IsCancellationRequested || generation != _generation) return false;
             var bitmap = new BitmapImage { DecodePixelWidth = decodeWidth, DecodePixelHeight = decodeHeight };
             stream.Seek(0);
             await bitmap.SetSourceAsync(stream).AsTask(token);
-            if (token.IsCancellationRequested || generation != _generation || !_loaded) return;
+            if (token.IsCancellationRequested || generation != _generation || !_loaded) return false;
             _image.Source = bitmap;
             var cost = (long)decodeWidth * decodeHeight * 4;
-            if (cost > CacheLimit) return;
+            if (cost > CacheLimit) return true;
             if (Cache.Remove(key, out var existing)) { Recent.Remove(existing); _cacheBytes -= existing.Value.Bytes; }
             var node = Recent.AddFirst(new CacheItem(key, bitmap, cost));
             Cache.Add(key, node); _cacheBytes += cost;
             while (_cacheBytes > CacheLimit && Recent.Last is { } last)
             { Cache.Remove(last.Value.Key); _cacheBytes -= last.Value.Bytes; Recent.RemoveLast(); }
+            return true;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
         catch (Exception error)
         {
             if (!token.IsCancellationRequested && generation == _generation)
                 System.Diagnostics.Debug.WriteLine($"Image load failed: {error.Message}");
+            return false;
         }
     }
 }
