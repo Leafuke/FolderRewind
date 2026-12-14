@@ -151,6 +151,12 @@ namespace FolderRewind.Views
                 pageTag = old?.JobId is null ? "ConfigSettings" : "Tasks";
                 parameter = old?.JobId is null ? new FolderRewind.Models.ConfigSettingsNavigationParameter(id, "Cloud") : old;
             }
+            if (pageTag == "Settings" && parameter is NavigationService.SettingsPluginsTarget)
+            {
+                pageTag = "PluginCenter";
+                parameter = new PluginCenterNavigation { Tab = 1 };
+            }
+            if (pageTag == "PluginCenter") parameter ??= new PluginCenterNavigation();
             Type? pageType = pageTag switch
             {
                 "Home" => typeof(HomePage),
@@ -166,6 +172,7 @@ namespace FolderRewind.Views
                 "HistoryComparison" => typeof(HistoryComparisonPage),
                 "Logs" => typeof(LogPage),
                 "Settings" => typeof(SettingsPage),
+                "PluginCenter" => typeof(PluginStorePage),
                 "GameDiscovery" => typeof(GameDiscoveryPage),
                 "BackupSetup" => typeof(BackupSetupPage),
                 "ConfigSettings" => typeof(ConfigSettingsPage),
@@ -216,7 +223,7 @@ namespace FolderRewind.Views
                 }
 
                 // 2. 同步左侧导航栏的选中状态 (解决你提到的不同步问题)
-                UpdateNavSelection(pageTag);
+                UpdateNavSelection(pageTag == "PluginCenter" ? "Settings" : pageTag);
 
                 // 3. 同步页面标题区状态。
 
@@ -387,7 +394,7 @@ namespace FolderRewind.Views
             if (sourcePageType == typeof(MergePage)) return "Merge";
             if (sourcePageType == typeof(HistoryComparisonPage)) return "HistoryComparison";
             if (sourcePageType == typeof(LogPage)) return "Logs";
-            if (sourcePageType == typeof(SettingsPage)) return "Settings";
+            if (sourcePageType == typeof(SettingsPage) || sourcePageType == typeof(PluginStorePage)) return "Settings";
             if (sourcePageType == typeof(GameDiscoveryPage)) return "GameDiscovery";
             if (sourcePageType == typeof(BackupSetupPage)) return "BackupSetup";
             if (sourcePageType == typeof(ConfigSettingsPage)) return "ConfigSettings";

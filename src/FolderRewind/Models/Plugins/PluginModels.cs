@@ -62,6 +62,18 @@ namespace FolderRewind.Models
         public string Description { get; set; } = string.Empty;
 
         [JsonIgnore]
+        public FolderRewind.Plugin.Runtime.Packaging.PluginInstallProvenance Provenance { get; init; }
+
+        [JsonIgnore]
+        public string? RequiredApi { get; init; }
+
+        [JsonIgnore]
+        public string Architectures { get; init; } = string.Empty;
+
+        [JsonIgnore]
+        public string? PackageSha256 { get; init; }
+
+        [JsonIgnore]
         public string InstallPath { get; set; } = string.Empty;
 
         [JsonIgnore]

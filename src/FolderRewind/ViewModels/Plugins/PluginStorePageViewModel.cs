@@ -1,272 +1,235 @@
-using CommunityToolkit.Mvvm.Input;
+using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using FolderRewind.Services.Plugins.V3;
 using System;
-using System.Collections.ObjectModel;
-using System.Collections.Specialized;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace FolderRewind.ViewModels;
 
+// Kept in the Frame history, without retaining a page or its event subscriptions.
+internal sealed class PluginCenterNavigation
+{
+    public int Tab { get; set; }
+    public string Search { get; set; } = "";
+    public double Offset { get; set; }
+    public string? DetailId { get; init; }
+    public PluginStoreService.PluginStoreLoadResult? Catalog { get; set; }
+}
+
 public sealed class PluginStorePageViewModel : ViewModelBase
 {
     private readonly PluginStoreOperationController _operations;
-    private readonly IRelayCommand[] _commands;
-    private bool _isActive;
-    private bool _hasAutoLoaded;
-    private string _statusMessage = string.Empty;
-    private string _releaseSummary = string.Empty;
-    private string? _pendingEnablePluginId;
-    private bool _canEnableManualNow;
-
+    private CancellationTokenSource? _session;
+    private bool _loading;
+    private string _loadError = "";
+    private string _message = "";
+    private PluginCenterNavigation _state = new();
     public PluginStorePageViewModel()
     {
-        _operations = new(ReportUnexpectedError);
-        LoadCommand = PageCommand(LoadAssetsAsync);
-        InstallCommand = new AsyncRelayCommand<PluginStoreAssetItem>(
-            item => item is null ? Task.CompletedTask : RunAsync((ct, current) => InstallAsync(item, ct, current), item),
-            item => item is not null && CanLoad && item.CanInstall);
-        EnableCommand = new AsyncRelayCommand<PluginStoreAssetItem>(
-            item => item is null || !item.CanEnableNow ? Task.CompletedTask : RunAsync((ct, current) => EnableInstalledAsync(item, ct, current), item),
-            item => item is not null && CanLoad && item.CanEnableNow && item.CanOperate);
-        InstallManualCommand = PageCommand(InstallManualAsync);
-        EnableManualCommand = new AsyncRelayCommand(
-            () => CanEnableManualNow ? RunAsync(EnableManualAsync) : Task.CompletedTask,
-            () => CanLoad && CanEnableManualNow);
-        _commands = new IRelayCommand[] { LoadCommand, InstallCommand, EnableCommand, InstallManualCommand, EnableManualCommand };
-        _operations.StateChanged += OnOperationStateChanged;
-        Assets.CollectionChanged += OnAssetsCollectionChanged;
+        _operations = new(Report);
+        _operations.StateChanged += Notify;
     }
 
-    public ObservableCollection<PluginStoreAssetItem> Assets { get; } = new();
-    public IAsyncRelayCommand LoadCommand { get; }
-    public IAsyncRelayCommand<PluginStoreAssetItem> InstallCommand { get; }
-    public IAsyncRelayCommand<PluginStoreAssetItem> EnableCommand { get; }
-    public IAsyncRelayCommand InstallManualCommand { get; }
-    public IAsyncRelayCommand EnableManualCommand { get; }
+    public IReadOnlyList<PluginCenterItem> Items { get; private set; } = [];
+    public string InstalledLabel { get; private set; } = "";
+    public string UpdatesLabel { get; private set; } = "";
+    public bool IsList => _state.DetailId == null;
+    public bool IsLoading => _loading;
+    public bool Busy => _operations.IsBusy;
+    public bool Available => _operations.CanExecute && PluginService.IsPluginSystemEnabled();
+    public bool CanRefresh => !_loading && Available;
+    public bool AutoCheck => ConfigService.CurrentConfig.GlobalSettings.Plugins.AutoCheckUpdates;
+    public string Message => _message;
+    public bool HasMessage => _message.Length > 0;
+    public string CatalogNotice => !PluginService.IsPluginSystemEnabled() ? I18n.GetString("Center_SafeMode")
+        : _loadError.Length > 0 ? _loadError : _state.Catalog?.FromCache == true ? I18n.GetString("Center_Cached") : "";
+    public bool HasNotice => CatalogNotice.Length > 0;
+    public bool Empty => Items.Count == 0 && !_loading && (_state.Tab == 1 || !HasNotice || _state.Catalog != null);
+    public string EmptyLabel => I18n.GetString(!IsList ? "Plugins_NotInstalled" : _state.Search.Trim().Length > 0
+        ? "Center_NoMatches" : _state.Tab switch { 1 => "Center_NoneInstalled", 2 => "Center_NoUpdates", _ => "PluginStorePage_NoAssets.Text" });
 
-    public bool IsLoading => _operations.IsBusy;
-    public bool CanLoad => _operations.CanExecute && PluginService.IsPluginSystemEnabled();
-    public bool HasStatus => !string.IsNullOrWhiteSpace(StatusMessage);
-    public bool HasReleaseSummary => !string.IsNullOrWhiteSpace(ReleaseSummary);
-    public bool IsEmptyList => !IsLoading && Assets.Count == 0;
-
-    public bool CanEnableManualNow
+    internal async Task ActivateAsync(PluginCenterNavigation state)
     {
-        get => _canEnableManualNow;
-        private set
-        {
-            if (SetProperty(ref _canEnableManualNow, value)) EnableManualCommand.NotifyCanExecuteChanged();
-        }
-    }
-
-    public string StatusMessage
-    {
-        get => _statusMessage;
-        private set { if (SetProperty(ref _statusMessage, value)) OnPropertyChanged(nameof(HasStatus)); }
-    }
-
-    public string ReleaseSummary
-    {
-        get => _releaseSummary;
-        private set { if (SetProperty(ref _releaseSummary, value)) OnPropertyChanged(nameof(HasReleaseSummary)); }
-    }
-
-    public async Task ActivateAsync()
-    {
-        if (_isActive) return;
-        _isActive = true;
+        _state = state;
+        _session = new();
         _operations.Activate();
-        await EnsureInitialLoadAsync();
+        Rebuild();
+        if (state.Catalog == null && IsList) await RefreshAsync();
     }
 
-    public void Deactivate()
+    internal void Deactivate()
     {
-        if (!_isActive) return;
-        _isActive = false;
+        _session?.Cancel();
+        _session?.Dispose();
+        _session = null;
         _operations.Deactivate();
     }
 
-    public async Task EnsureInitialLoadAsync()
+    public async Task RefreshAsync()
     {
-        if (_hasAutoLoaded || !CanLoad) return;
-        _hasAutoLoaded = true;
-        await LoadCommand.ExecuteAsync(null);
+        if (!CanRefresh || _session == null) return;
+        var token = _session.Token;
+        _loading = true;
+        _message = _loadError = "";
+        Notify();
+        try
+        {
+            await PluginService.Initialization.WaitAsync(token);
+            await PluginService.RefreshInstalledListAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!Busy) Rebuild();
+            var catalog = await PluginStoreService.GetOfficialCatalogAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (catalog.ErrorMessage is { Length: > 0 } error) _loadError = error;
+            else _state.Catalog = catalog;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { if (!token.IsCancellationRequested) _loadError = I18n.Format("PluginStore_CatalogUnavailable", ex.Message); }
+        finally
+        {
+            if (!token.IsCancellationRequested)
+            {
+                _loading = false;
+                if (!Busy) Rebuild();
+                else Notify();
+            }
+        }
     }
 
-    private IAsyncRelayCommand PageCommand(Func<CancellationToken, Func<bool>, Task> action)
-        => new AsyncRelayCommand(() => RunAsync(action), () => CanLoad);
-
-    private Task RunAsync(Func<CancellationToken, Func<bool>, Task> action, PluginStoreAssetItem? item = null)
+    public void Filter(int tab, string query)
     {
-        if (!PluginService.IsPluginSystemEnabled()) return Task.CompletedTask;
-        return _operations.RunAsync(async (ct, isCurrent) =>
+        _state.Tab = tab;
+        _state.Search = query;
+        Rebuild();
+    }
+
+    private void Rebuild()
+    {
+        var locals = PluginService.InstalledPlugins.ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+        var rows = new List<PluginCenterItem>();
+        foreach (var asset in _state.Catalog?.Items ?? [])
         {
-            if (item is not null) item.IsBusy = true;
-            try
-            {
-                await action(ct, isCurrent);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                if (isCurrent()) SetOperationStatus(item, I18n.GetString("Common_Canceled"));
-            }
-            catch (Exception ex)
-            {
-                LogService.LogError("Plugin store operation failed.", nameof(PluginStorePageViewModel), ex);
-                if (isCurrent())
-                {
-                    SetOperationStatus(item, ex.Message);
-                    NotificationService.ShowError(ex.Message, I18n.GetString("PluginStorePage_Title.Text"));
-                }
-            }
-            finally
-            {
-                // Always release the old item's busy flag, even when a transaction completes after navigation.
-                if (item is not null) item.IsBusy = false;
-            }
+            locals.Remove(asset.PluginId, out var local);
+            rows.Add(new(asset, local, _state.Tab, !IsList));
+        }
+        rows.AddRange(locals.Values.Select(p => new PluginCenterItem(null, p, _state.Tab, !IsList)));
+        InstalledLabel = I18n.Format("Center_Installed", rows.Count(p => p.Installed));
+        UpdatesLabel = I18n.Format("Center_Updates", rows.Count(p => p.HasUpdate));
+        var query = _state.Search.Trim();
+        Items = rows.Where(p => !IsList ? p.Id == _state.DetailId : p.Matches(query) && (_state.Tab switch
+        {
+            1 => p.Installed,
+            2 => p.HasUpdate,
+            _ => p.Catalog != null
+        })).ToArray();
+        OnPropertyChanged(nameof(Items));
+        OnPropertyChanged(nameof(InstalledLabel));
+        OnPropertyChanged(nameof(UpdatesLabel));
+        Notify();
+    }
+
+    private void Notify()
+    {
+        OnPropertyChanged(nameof(IsList));
+        OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(Busy));
+        OnPropertyChanged(nameof(Available));
+        OnPropertyChanged(nameof(CanRefresh));
+        OnPropertyChanged(nameof(AutoCheck));
+        OnPropertyChanged(nameof(CatalogNotice));
+        OnPropertyChanged(nameof(HasNotice));
+        OnPropertyChanged(nameof(Empty));
+        OnPropertyChanged(nameof(EmptyLabel));
+        OnPropertyChanged(nameof(Message));
+        OnPropertyChanged(nameof(HasMessage));
+    }
+
+    internal Task RunAsync(Func<CancellationToken, Task> action)
+    {
+        if (!Available) return Task.CompletedTask;
+        return _operations.RunAsync(async (ct, current) =>
+        {
+            _message = "";
+            Notify();
+            try { await action(ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex) { if (current()) Report(ex); }
+            finally { if (current()) Rebuild(); }
         });
     }
 
-    private async Task LoadAssetsAsync(CancellationToken ct, Func<bool> isCurrent)
+    internal Task SetEnabledAsync(PluginCenterItem item, bool value) => RunAsync(async ct =>
     {
-        Assets.Clear();
-        ReleaseSummary = string.Empty;
-        StatusMessage = string.Empty;
-        var result = await PluginStoreService.GetOfficialCatalogAsync(ct);
+        if (!item.CanToggle || item.Enabled == value) return;
+        var result = await PluginV3PackageService.SetEnabledAsync(new PluginId(item.Id), value, ct);
+        await PluginService.RefreshInstalledListAsync();
         ct.ThrowIfCancellationRequested();
-        if (!isCurrent()) return;
-        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
-        {
-            StatusMessage = result.ErrorMessage;
-            NotificationService.ShowError(result.ErrorMessage, I18n.GetString("PluginStorePage_Title.Text"));
-            return;
-        }
-        ReleaseSummary = result.Summary ?? string.Empty;
-        foreach (var item in result.Items)
-        {
-            RefreshInstallation(item);
-            item.IsOperationAllowed = CanLoad;
-            Assets.Add(item);
-        }
-        if (Assets.Count == 0) StatusMessage = I18n.GetString("PluginStorePage_NoAssets.Text");
-    }
+        if (!result.Success) _message = PluginV3PackageService.FormatRuntimeDiagnostics(result.Diagnostics);
+        else if (result.RequiresRestart) _message = I18n.GetString("Plugins_RuntimeRequiresRestart");
+    });
 
-    private static void RefreshInstallation(PluginStoreAssetItem item)
-        => item.RefreshInstallation(PluginService.InstalledPlugins.FirstOrDefault(p => string.Equals(p.Id, item.PluginId, StringComparison.OrdinalIgnoreCase)));
-
-    private async Task InstallAsync(PluginStoreAssetItem item, CancellationToken ct, Func<bool> isCurrent)
+    internal async Task InstallAsync(PluginCenterItem? item, CancellationToken ct, Func<PluginStoreInstallResult, Task<bool>>? offerEnable = null)
     {
-        item.Status = I18n.GetString("PluginStorePage_StatusDownloading");
-        var result = await PluginStoreService.DownloadAndInstallAsync(item, ct);
-        PluginService.RefreshInstalledList();
-        if (!isCurrent()) return;
-        if (result.Success)
+        PluginStoreInstallResult result;
+        if (item == null)
         {
-            RefreshInstallation(item);
-            item.CanEnableNow = result.CanEnableNow;
-            item.RequiresRestart = result.RequiresRestart;
+            var path = await MainWindowService.PickFilePathAsync("FolderRewind.PluginV3.ManualInstall", [".frplugin"]);
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(path)) return;
+            result = await PluginStoreService.InstallManualAsync(path, ct);
         }
-        ShowInstallResult(result, ct, item);
-    }
-
-    private async Task EnableInstalledAsync(PluginStoreAssetItem item, CancellationToken ct, Func<bool> isCurrent)
-    {
-        var result = await PluginV3PackageService.SetEnabledAsync(new PluginId(item.PluginId), enabled: true, ct);
-        PluginService.RefreshInstalledList();
-        if (!isCurrent()) return;
-        if (ct.IsCancellationRequested && !result.Success) { item.Status = I18n.GetString("Common_Canceled"); return; }
-        if (result.Success)
+        else
         {
-            RefreshInstallation(item);
-            item.CanEnableNow = false;
-            item.RequiresRestart = result.RequiresRestart;
+            if (item.Catalog == null || item.Manual || item.Restart ||
+                (item.Installed && !item.HasUpdate && !item.CanReinstall)) return;
+            _message = I18n.GetString("PluginStorePage_StatusDownloading");
+            Notify();
+            result = await PluginStoreService.DownloadAndInstallAsync(item.Catalog, ct);
         }
-        item.Status = result.Success ? EnabledMessage(result.RequiresRestart) : PluginV3PackageService.FormatRuntimeDiagnostics(result.Diagnostics);
-        ShowOutcome(item.Status, result.Success, result.RequiresRestart);
-    }
-
-    private async Task InstallManualAsync(CancellationToken ct, Func<bool> isCurrent)
-    {
-        // The shared gate is acquired before displaying the picker.
-        var path = await MainWindowService.PickFilePathAsync("FolderRewind.PluginV3.ManualInstall", new[] { ".frplugin" });
+        await PluginService.RefreshInstalledListAsync();
         ct.ThrowIfCancellationRequested();
-        if (!isCurrent() || string.IsNullOrWhiteSpace(path)) return;
-        var result = await PluginStoreService.InstallManualAsync(path, ct);
-        PluginService.RefreshInstalledList();
-        if (!isCurrent()) return;
+        _message = result.Message;
+        if (item != null) return;
         if (result.Success)
         {
-            CanEnableManualNow = result.CanEnableNow;
-            _pendingEnablePluginId = result.Operation?.RuntimeAfterOperation.PluginId.Value;
+            _state.Tab = 1;
+            _state.Search = "";
         }
-        ShowInstallResult(result, ct);
-    }
-
-    private async Task EnableManualAsync(CancellationToken ct, Func<bool> isCurrent)
-    {
-        if (string.IsNullOrWhiteSpace(_pendingEnablePluginId)) return;
-        var result = await PluginV3PackageService.SetEnabledAsync(new PluginId(_pendingEnablePluginId), enabled: true, ct);
-        PluginService.RefreshInstalledList();
-        if (!isCurrent()) return;
-        if (ct.IsCancellationRequested && !result.Success) { StatusMessage = I18n.GetString("Common_Canceled"); return; }
-        if (result.Success)
+        if (offerEnable != null && await offerEnable(result) && result.CanEnableNow && result.Operation != null)
         {
-            CanEnableManualNow = false;
-            _pendingEnablePluginId = null;
+            ct.ThrowIfCancellationRequested();
+            var enabled = await PluginV3PackageService.SetEnabledAsync(result.Operation.RuntimeAfterOperation.PluginId, true, ct);
+            await PluginService.RefreshInstalledListAsync();
+            ct.ThrowIfCancellationRequested();
+            _message = !enabled.Success ? PluginV3PackageService.FormatRuntimeDiagnostics(enabled.Diagnostics)
+                : I18n.GetString(enabled.RequiresRestart ? "Plugins_RuntimeRequiresRestart" : "Plugins_EnableSucceeded");
         }
-        StatusMessage = result.Success ? EnabledMessage(result.RequiresRestart) : PluginV3PackageService.FormatRuntimeDiagnostics(result.Diagnostics);
-        ShowOutcome(StatusMessage, result.Success, result.RequiresRestart);
     }
 
-    private void ShowInstallResult(PluginStoreInstallResult result, CancellationToken ct, PluginStoreAssetItem? item = null)
+    public async Task SetAutoCheckAsync(bool value)
     {
-        if (ct.IsCancellationRequested && !result.Success)
+        if (value == AutoCheck) return;
+        var settings = ConfigService.CurrentConfig.GlobalSettings.Plugins;
+        var previous = settings.AutoCheckUpdates;
+        settings.AutoCheckUpdates = value;
+        try { await TaskObserver.SaveConfigAsync(); }
+        catch (Exception ex)
         {
-            SetOperationStatus(item, I18n.GetString("Common_Canceled"));
-            return;
+            if (settings.AutoCheckUpdates == value) settings.AutoCheckUpdates = previous;
+            NotificationService.ShowError(ex.Message);
         }
-        SetOperationStatus(item, result.Message);
-        if (item is null && result.CanEnableNow) return;
-        ShowOutcome(result.Message, result.Success, result.RequiresRestart);
+        OnPropertyChanged(nameof(AutoCheck));
     }
 
-    private void SetOperationStatus(PluginStoreAssetItem? item, string message)
+    private void Report(Exception ex)
     {
-        if (item is null) StatusMessage = message;
-        else item.Status = message;
+        LogService.LogError("Plugin center operation failed.", nameof(PluginStorePageViewModel), ex);
+        _message = ex.Message;
+        Notify();
     }
-
-    private static string EnabledMessage(bool requiresRestart)
-        => I18n.GetString(requiresRestart ? "Plugins_InstallOutcomeRequiresRestartShort" : "Plugins_EnableSucceeded");
-
-    private static void ShowOutcome(string message, bool success, bool requiresRestart)
-    {
-        var title = I18n.GetString("PluginStorePage_Title.Text");
-        if (!success) NotificationService.ShowError(message, title);
-        else if (requiresRestart) NotificationService.ShowWarning(message, title);
-        else NotificationService.ShowSuccess(message, title);
-    }
-
-    private void ReportUnexpectedError(Exception error)
-    {
-        LogService.LogError("Plugin store lifetime failed.", nameof(PluginStorePageViewModel), error);
-        if (_isActive) { StatusMessage = error.Message; NotificationService.ShowError(error.Message); }
-    }
-
-    private void OnOperationStateChanged()
-    {
-        foreach (var item in Assets) item.IsOperationAllowed = CanLoad;
-        foreach (var command in _commands) command.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(IsLoading));
-        OnPropertyChanged(nameof(CanLoad));
-        OnPropertyChanged(nameof(IsEmptyList));
-    }
-
-    private void OnAssetsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
-        => OnPropertyChanged(nameof(IsEmptyList));
 }

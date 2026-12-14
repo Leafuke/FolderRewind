@@ -129,6 +129,9 @@ Case 'plugin-install-enable-disable-safe-mode' {
     Assert-Case $true 'disabled'
     Ui @('invoke',$toggle,'--action','toggle-on') | Out-Null
     Ui @('wait-for',$toggle,'--value','On','-t','30000') | Out-Null
+    Ui @('invoke','NavHome') | Out-Null
+    Ui @('invoke','SettingsItem') | Out-Null
+    Expand-Settings 'SettingsPluginsExpander'
     Ui @('invoke','SettingsRestartSafeMode') | Out-Null
     Ui @('wait-for','PrimaryButton','-t','5000') | Out-Null
     Shot 'safe-mode-confirmation'
@@ -143,6 +146,7 @@ Case 'plugin-install-enable-disable-safe-mode' {
     Shot 'safe-mode-active'
     Restart-Normal
     Open-PluginSettings
+    Ui @('invoke','PluginCenterInstalled') | Out-Null
     Ui @('wait-for',$toggle,'--value','On','-t','30000') | Out-Null
     Assert-Case $true 'normal-mode-restored'
     Ui @('scroll-into-view',$toggle) | Out-Null

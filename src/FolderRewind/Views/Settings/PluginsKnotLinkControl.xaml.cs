@@ -125,12 +125,7 @@ public sealed partial class PluginsKnotLinkControl : UserControl
 
     private void OnOpenPluginStoreClick(object sender, RoutedEventArgs e)
     {
-        Execute(PluginSettingsAction.OpenPluginStore);
-    }
-
-    private void OnManualInstallPluginClick(object sender, RoutedEventArgs e)
-    {
-        Execute(PluginSettingsAction.ManualInstallPlugin);
+        NavigationService.NavigateTo("PluginCenter");
     }
 
     private void OnOpenPluginFolderClick(object sender, RoutedEventArgs e)
@@ -138,43 +133,9 @@ public sealed partial class PluginsKnotLinkControl : UserControl
         Execute(PluginSettingsAction.OpenPluginFolder);
     }
 
-    private void OnRefreshPluginsClick(object sender, RoutedEventArgs e)
-    {
-        Execute(PluginSettingsAction.RefreshPlugins);
-    }
-
     private void OnRestartSafeModeClick(object sender, RoutedEventArgs e)
     {
         Execute(PluginSettingsAction.RestartSafeMode);
-    }
-
-    private void OnPluginUninstallClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: InstalledPluginInfo plugin })
-            Execute(PluginSettingsAction.PluginUninstall, plugin);
-    }
-
-    private void OnPluginDeleteDataClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: InstalledPluginInfo plugin })
-            Execute(PluginSettingsAction.PluginDeleteData, plugin);
-    }
-
-    private void OnCheckPluginUpdatesClick(object sender, RoutedEventArgs e)
-    {
-        Execute(PluginSettingsAction.CheckPluginUpdates);
-    }
-
-    private void OnPluginUpdateClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: InstalledPluginInfo plugin })
-            Execute(PluginSettingsAction.PluginUpdate, plugin);
-    }
-
-    private void OnPluginSettingsClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: InstalledPluginInfo plugin })
-            Execute(PluginSettingsAction.PluginSettings, plugin);
     }
 
     private void OnKnotLinkRestartClick(object sender, RoutedEventArgs e)
@@ -211,17 +172,6 @@ public sealed partial class PluginsKnotLinkControl : UserControl
     }
 
 
-    private void OnPluginEnabledToggled(object sender, RoutedEventArgs e)
-    {
-        if (!_presentation.CanEdit) return;
-        if (sender is not ToggleSwitch { DataContext: InstalledPluginInfo plugin } toggle || plugin.IsEnabled == toggle.IsOn) return;
-        Execute(PluginSettingsAction.SetPluginEnabled, new PluginEnabledEdit(plugin.Id, toggle.IsOn));
-    }
-    private void OnPluginsAutoCheckUpdatesToggled(object sender, RoutedEventArgs e)
-    {
-        if (!_presentation.CanEdit) return;
-        if (_bindingsApplied && sender is ToggleSwitch toggle) ViewModel.HandlePluginsAutoCheckUpdatesToggled(toggle.IsOn);
-    }
     private void OnKnotLinkToggled(object sender, RoutedEventArgs e)
     {
         if (!_presentation.CanEdit) return;

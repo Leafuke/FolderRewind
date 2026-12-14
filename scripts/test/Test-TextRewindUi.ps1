@@ -132,6 +132,7 @@ function Plugins {
         }
         Ui @('scroll','SettingsScrollViewer','--direction','down') | Out-Null
     }
+    Click 'SettingsOpenPluginStore'
     Wait-Element 'SettingsManualInstallPlugin'
 }
 function Manager { Click 'NavHome'; Click ('HomeConfigCard_'+$fixture.configId); Wait-Element 'FolderManagerBackupConfig' }

@@ -145,6 +145,7 @@ function Open-PluginSettings {
     Ui @('invoke','NavHome') | Out-Null
     Ui @('invoke','SettingsItem') | Out-Null
     Expand-Settings 'SettingsPluginsExpander'
+    Ui @('invoke','SettingsOpenPluginStore') | Out-Null
     Ui @('wait-for','SettingsManualInstallPlugin','-t','10000') | Out-Null
 }
 function Install-CandidatePlugin {

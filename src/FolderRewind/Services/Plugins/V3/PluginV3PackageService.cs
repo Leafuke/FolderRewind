@@ -722,7 +722,11 @@ public static class PluginV3PackageService
                     Version = state.CurrentVersion,
                     Author = manifest.Author,
                     Description = Resolve(manifest.Contract.Description),
+                    RequiredApi = $"{manifest.Contract.RequiredApi.Major}.{manifest.Contract.RequiredApi.Minor}",
+                    Architectures = string.Join(", ", manifest.Architectures),
                     InstallPath = directory,
+                    Provenance = state.Provenance,
+                    PackageSha256 = state.Versions.FirstOrDefault(v => v.Version == state.CurrentVersion)?.Sha256,
                     IsEnabled = EnabledIntent(pluginId),
                     LoadError = runtimeSnapshot.LastError,
                     RequiresRestart = runtimeSnapshot.RequiresRestart
@@ -736,6 +740,8 @@ public static class PluginV3PackageService
                     Name = pluginId.Value,
                     Version = state.CurrentVersion,
                     InstallPath = directory,
+                    Provenance = state.Provenance,
+                    PackageSha256 = state.Versions.FirstOrDefault(v => v.Version == state.CurrentVersion)?.Sha256,
                     IsEnabled = EnabledIntent(pluginId),
                     LoadError = ex.Message,
                     RequiresRestart = runtimeSnapshot.RequiresRestart

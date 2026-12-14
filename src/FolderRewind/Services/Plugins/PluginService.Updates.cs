@@ -90,7 +90,8 @@ public static partial class PluginService
         plugin.HasUpdate = false;
         plugin.LatestVersion = null;
         plugin.UpdateDownloadUrl = null;
-        if (item is null || !IsNewerVersion(item.Version, plugin.Version)) return;
+        if (plugin.Provenance == PluginInstallProvenance.Manual || plugin.RequiresRestart
+            || item is null || !IsNewerVersion(item.Version, plugin.Version)) return;
 
         plugin.HasUpdate = true;
         plugin.LatestVersion = item.Version;

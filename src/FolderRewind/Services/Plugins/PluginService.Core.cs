@@ -94,8 +94,24 @@ public static partial class PluginService
         });
     }
 
+    private static long _inventoryGeneration;
+
+    // Disk enumeration can be slow. Publish only the newest scan on the UI thread.
+    internal static async Task RefreshInstalledListAsync(CancellationToken ct = default)
+    {
+        var generation = Interlocked.Increment(ref _inventoryGeneration);
+        var snapshot = await Task.Run(() => PluginV3PackageService.GetInstalledPluginInfos(ct), ct).ConfigureAwait(false);
+        await UiDispatcherService.RunOnUiAsync(() =>
+        {
+            if (ct.IsCancellationRequested || generation != Volatile.Read(ref _inventoryGeneration)) return;
+            Installed.Clear();
+            foreach (var info in snapshot) Installed.Add(info);
+        }).ConfigureAwait(false);
+    }
+
     public static void RefreshInstalledList()
     {
+        Interlocked.Increment(ref _inventoryGeneration);
         lock (SyncRoot)
         {
             Installed.Clear();

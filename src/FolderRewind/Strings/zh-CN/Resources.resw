@@ -275,7 +275,7 @@
     <value>配置文件、日志文件和保留时间</value>
   </data>
   <data name="SettingsPage_PluginsSectionDesc.Text" xml:space="preserve">
-    <value>插件系统开关、安装与管理</value>
+    <value>浏览、安装和管理插件，或以安全模式重启</value>
   </data>
   <data name="SettingsPage_KnotLinkSectionDesc.Text" xml:space="preserve">
     <value>与 KnotLink 服务互联及服务端管理</value>
@@ -1351,7 +1351,7 @@
     <value>插件</value>
   </data>
   <data name="SettingsPage_OpenPluginStore.Content" xml:space="preserve">
-    <value>打开插件商店</value>
+    <value>打开插件中心</value>
   </data>
   <data name="SettingsPage_ManualInstallPlugin.Content" xml:space="preserve">
     <value>安装 .frplugin 插件包</value>
@@ -1447,7 +1447,7 @@
     <value>更新</value>
   </data>
   <data name="PluginStorePage_Title.Text" xml:space="preserve">
-    <value>插件商店</value>
+    <value>插件中心</value>
   </data>
   <data name="PluginStorePage_Desc.Text" xml:space="preserve">
     <value>从官方目录安装插件，或选择本机的插件包。新安装的插件需要手动启用。</value>
@@ -1477,7 +1477,7 @@
     <value>仓库格式无效，请使用 owner/repo</value>
   </data>
   <data name="PluginStorePage_PluginSystemDisabled" xml:space="preserve">
-    <value>插件系统已关闭，请先在设置页开启后再使用插件商店。</value>
+    <value>安全模式下插件操作不可用。</value>
   </data>
   <data name="LogPage_Title.Text" xml:space="preserve">
     <value>日志</value>
@@ -1558,7 +1558,7 @@
     <value>已取消</value>
   </data>
   <data name="Plugins_StoreDialogTitle" xml:space="preserve">
-    <value>插件商店</value>
+    <value>插件中心</value>
   </data>
   <data name="Plugins_UninstallTitle" xml:space="preserve">
     <value>卸载插件</value>
@@ -3452,7 +3452,7 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
     <value>首选下载源</value>
   </data>
   <data name="SettingsPage_AppUpdateSourceDesc.Text" xml:space="preserve">
-    <value>用于检查应用版本及获取插件商店、在线模板内容。商店版应用从 Microsoft Store 安装更新。</value>
+    <value>用于检查应用版本及获取插件中心、在线模板内容。商店版应用从 Microsoft Store 安装更新。</value>
   </data>
   <data name="SettingsPage_AppUpdateSource_Official.Content" xml:space="preserve">
     <value>官方 GitHub</value>
@@ -8505,13 +8505,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>例如 7b2137a0</value></data>
   <data name="Interop_EndpointOffline" xml:space="preserve"><value>FolderRewind 的 Minecraft 联动服务当前不可用。这里可查看已保存的操作记录。</value></data>
   <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind 已准备好与 Minecraft 联动。</value></data>
-  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>Minecraft 联动登记目录不可用。请查看联动日志，或使用 Setup 安装版。</value></data>
-  <data name="Interop_MsixSharedGuardsUnavailable" xml:space="preserve"><value>Minecraft 世界保护目录不可用。请查看联动日志，或使用 Setup 安装版。</value></data>
-  <data name="Interop_MsixGuardRecoveryRequired" xml:space="preserve"><value>FolderRewind 无法迁移上一次 Minecraft 操作的锁。请保持受影响的世界关闭，并查看应用日志。</value></data>
-  <data name="Interop_MsixSetupFallback" xml:space="preserve"><value>当前 MSIX 安装环境无法与游戏共享 Minecraft 联动目录。可使用 FolderRewind 的 Setup 安装版进行联动，并按迁移指南带上现有项目。</value></data>
-  <data name="Interop_MsixGetSetup" xml:space="preserve"><value>下载 Setup</value></data>
-  <data name="Interop_MsixMigrationGuide" xml:space="preserve"><value>数据迁移指南</value></data>
-  <data name="Interop_MsixMigrationGuideUrl" xml:space="preserve"><value>https://folderrewind.top/docs/guides/data-migration</value></data>
+  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>Minecraft 联动登记目录不可用。请检查当前 Windows 用户对共享目录的访问权限，并查看联动日志。</value></data>
   <data name="Interop_NoReceipt" xml:space="preserve"><value>没有找到匹配的记录。请核对操作号和当时使用的软件或配置。</value></data>
   <data name="Interop_TargetRecoveryBlocked" xml:space="preserve"><value>请保持世界关闭。在历史记录中检查这次还原，确认原目标安全后再进入世界。</value></data>
   <data name="Interop_ResultUnknown" xml:space="preserve"><value>尚未确认这次操作的结果。请先不要重复提交。</value></data>
@@ -8954,4 +8948,39 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="MergeUnits_TheirsValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>此项的来源侧内容</value></data>
   <data name="MergeUnits_TargetHeading" xml:space="preserve"><value>目标 · {0}</value></data>
   <data name="MergeUnits_SourceHeading" xml:space="preserve"><value>来源 · {0}</value></data>
+  <data name="Center_Manual" xml:space="preserve"><value>本地安装</value></data>
+  <data name="Center_Bundled" xml:space="preserve"><value>随应用提供</value></data>
+  <data name="Center_Official" xml:space="preserve"><value>官方目录</value></data>
+  <data name="Center_LoadError" xml:space="preserve"><value>加载失败</value></data>
+  <data name="Center_More" xml:space="preserve"><value>{0} 的更多操作</value></data>
+  <data name="Center_Source" xml:space="preserve"><value>来源　{0}</value></data>
+  <data name="Center_LocalVersion" xml:space="preserve"><value>已安装版本　{0}</value></data>
+  <data name="Center_Requirements" xml:space="preserve"><value>目录版本支持的架构　{0}　·　插件 API {1}.{2}</value></data>
+  <data name="Center_Id" xml:space="preserve"><value>插件 ID　{0}</value></data>
+  <data name="Center_LocalHash" xml:space="preserve"><value>本机包 SHA-256　{0}</value></data>
+  <data name="Center_CatalogHash" xml:space="preserve"><value>目录包 SHA-256　{0}</value></data>
+  <data name="Center_Path" xml:space="preserve"><value>安装路径　{0}</value></data>
+  <data name="Center_Restart" xml:space="preserve"><value>重启应用</value></data>
+  <data name="Center_RestartPrompt" xml:space="preserve"><value>重启存档时机后，插件更改将生效。现在重启吗？</value></data>
+  <data name="Center_SafeMode" xml:space="preserve"><value>应用处于安全模式，插件操作暂不可用。请正常重启应用。</value></data>
+  <data name="Center_Cached" xml:space="preserve"><value>无法连接官方目录，正在显示已保存的内容。</value></data>
+  <data name="Center_NoMatches" xml:space="preserve"><value>没有匹配的插件。</value></data>
+  <data name="Center_NoneInstalled" xml:space="preserve"><value>尚未安装插件。</value></data>
+  <data name="Center_NoUpdates" xml:space="preserve"><value>暂无可用更新。</value></data>
+  <data name="Center_Installed" xml:space="preserve"><value>已安装 ({0})</value></data>
+  <data name="Center_Updates" xml:space="preserve"><value>可用更新 ({0})</value></data>
+  <data name="Center_Details" xml:space="preserve"><value>插件详情</value></data>
+  <data name="Center_ReinstallPrompt" xml:space="preserve"><value>重新安装 {0} v{1}？</value></data>
+  <data name="Center_About.Text" xml:space="preserve"><value>关于此插件</value></data>
+  <data name="Center_Technical.Header" xml:space="preserve"><value>技术信息</value></data>
+  <data name="Center_Advanced.Header" xml:space="preserve"><value>高级管理</value></data>
+  <data name="Center_Reinstall.Content" xml:space="preserve"><value>重新安装此版本</value></data>
+  <data name="Center_ManualButton.Text" xml:space="preserve"><value>从本地安装…</value></data>
+  <data name="Center_Reload.AutomationProperties.Name" xml:space="preserve"><value>刷新官方目录</value></data>
+  <data name="Center_Reload.ToolTipService.ToolTip" xml:space="preserve"><value>刷新官方目录</value></data>
+  <data name="Center_Browse.Text" xml:space="preserve"><value>浏览插件</value></data>
+  <data name="Center_Search.PlaceholderText" xml:space="preserve"><value>搜索插件</value></data>
+  <data name="Center_Search.AutomationProperties.Name" xml:space="preserve"><value>搜索插件</value></data>
+  <data name="Center_Preferences.Text" xml:space="preserve"><value>偏好设置</value></data>
+  <data name="Center_LocalRequirements" xml:space="preserve"><value>本机版本支持的架构　{0}　·　插件 API {1}</value></data>
 </root>

@@ -275,7 +275,7 @@
     <value>Configuration file, log files, and retention</value>
   </data>
   <data name="SettingsPage_PluginsSectionDesc.Text" xml:space="preserve">
-    <value>Plugin system, installation, and management</value>
+    <value>Browse, install and manage plugins or restart in safe mode</value>
   </data>
   <data name="SettingsPage_KnotLinkSectionDesc.Text" xml:space="preserve">
     <value>KnotLink integration and server management</value>
@@ -1351,7 +1351,7 @@
     <value>Plugins</value>
   </data>
   <data name="SettingsPage_OpenPluginStore.Content" xml:space="preserve">
-    <value>Open plugin store</value>
+    <value>Open plugin center</value>
   </data>
   <data name="SettingsPage_ManualInstallPlugin.Content" xml:space="preserve">
     <value>Install .frplugin package</value>
@@ -1447,7 +1447,7 @@
     <value>Update</value>
   </data>
   <data name="PluginStorePage_Title.Text" xml:space="preserve">
-    <value>Plugin store</value>
+    <value>Plugin center</value>
   </data>
   <data name="PluginStorePage_Desc.Text" xml:space="preserve">
     <value>Get plugins from the official catalog or install a local package. New plugins are off until you enable them.</value>
@@ -1477,7 +1477,7 @@
     <value>Invalid repository format. Use owner/repo.</value>
   </data>
   <data name="PluginStorePage_PluginSystemDisabled" xml:space="preserve">
-    <value>Plugin system is disabled. Enable it in Settings first.</value>
+    <value>Plugin actions are unavailable in safe mode.</value>
   </data>
   <data name="LogPage_Title.Text" xml:space="preserve">
     <value>Logs</value>
@@ -1558,7 +1558,7 @@
     <value>Canceled</value>
   </data>
   <data name="Plugins_StoreDialogTitle" xml:space="preserve">
-    <value>Plugin store</value>
+    <value>Plugin center</value>
   </data>
   <data name="Plugins_UninstallTitle" xml:space="preserve">
     <value>Uninstall plugin</value>
@@ -3452,7 +3452,7 @@ Release notes:
     <value>Preferred download source</value>
   </data>
   <data name="SettingsPage_AppUpdateSourceDesc.Text" xml:space="preserve">
-    <value>Used to check app versions and retrieve plugin store and online template content. Store editions install updates through Microsoft Store.</value>
+    <value>Used to check app versions and retrieve plugin center and online template content. Store editions install updates through Microsoft Store.</value>
   </data>
   <data name="SettingsPage_AppUpdateSource_Official.Content" xml:space="preserve">
     <value>Official GitHub</value>
@@ -8505,13 +8505,7 @@ Technical details: job {0}, requested generation {1}, processed generation {2}.<
   <data name="Interop_StatusPlaceholder" xml:space="preserve"><value>For example, 7b2137a0</value></data>
   <data name="Interop_EndpointOffline" xml:space="preserve"><value>The local integration service is unavailable. Saved operation records are still shown.</value></data>
   <data name="Interop_EndpointReady" xml:space="preserve"><value>FolderRewind is ready to link with Minecraft.</value></data>
-  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>The Minecraft link registration folder is unavailable. Check the integration log or use the Setup edition.</value></data>
-  <data name="Interop_MsixSharedGuardsUnavailable" xml:space="preserve"><value>The Minecraft world protection folder is unavailable. Check the integration log or use the Setup edition.</value></data>
-  <data name="Interop_MsixGuardRecoveryRequired" xml:space="preserve"><value>FolderRewind could not transfer a previous Minecraft operation lock. Keep the affected world closed and check the application log before continuing.</value></data>
-  <data name="Interop_MsixSetupFallback" xml:space="preserve"><value>This MSIX installation could not share the Minecraft link folder with the game. You can link using the FolderRewind Setup edition. Follow the migration guide to bring your projects with you.</value></data>
-  <data name="Interop_MsixGetSetup" xml:space="preserve"><value>Get Setup</value></data>
-  <data name="Interop_MsixMigrationGuide" xml:space="preserve"><value>Migration guide</value></data>
-  <data name="Interop_MsixMigrationGuideUrl" xml:space="preserve"><value>https://folderrewind.top/en/docs/guides/data-migration</value></data>
+  <data name="Interop_MsixSharedStorageUnavailable" xml:space="preserve"><value>The Minecraft link registration folder is unavailable. Check this Windows account’s access to the shared folder and review the integration log.</value></data>
   <data name="Interop_NoReceipt" xml:space="preserve"><value>No matching record was found. Check the operation number and which software or configuration handled it.</value></data>
   <data name="Interop_TargetRecoveryBlocked" xml:space="preserve"><value>Keep the world closed. Check this restore in History and verify the original target before opening the world.</value></data>
   <data name="Interop_ResultUnknown" xml:space="preserve"><value>The outcome is still unconfirmed. Wait before submitting it again.</value></data>
@@ -8954,4 +8948,39 @@ This PC  {1}</value></data>
   <data name="MergeUnits_TheirsValue.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Source content for this decision</value></data>
   <data name="MergeUnits_TargetHeading" xml:space="preserve"><value>Target · {0}</value></data>
   <data name="MergeUnits_SourceHeading" xml:space="preserve"><value>Source · {0}</value></data>
+  <data name="Center_Manual" xml:space="preserve"><value>Local package</value></data>
+  <data name="Center_Bundled" xml:space="preserve"><value>Bundled with the app</value></data>
+  <data name="Center_Official" xml:space="preserve"><value>Official catalog</value></data>
+  <data name="Center_LoadError" xml:space="preserve"><value>Failed to load</value></data>
+  <data name="Center_More" xml:space="preserve"><value>More actions for {0}</value></data>
+  <data name="Center_Source" xml:space="preserve"><value>Source · {0}</value></data>
+  <data name="Center_LocalVersion" xml:space="preserve"><value>Installed version · {0}</value></data>
+  <data name="Center_Requirements" xml:space="preserve"><value>Catalog architectures · {0}　·　Plugin API {1}.{2}</value></data>
+  <data name="Center_Id" xml:space="preserve"><value>Plugin ID · {0}</value></data>
+  <data name="Center_LocalHash" xml:space="preserve"><value>Installed SHA-256 · {0}</value></data>
+  <data name="Center_CatalogHash" xml:space="preserve"><value>Catalog SHA-256 · {0}</value></data>
+  <data name="Center_Path" xml:space="preserve"><value>Install path · {0}</value></data>
+  <data name="Center_Restart" xml:space="preserve"><value>Restart app</value></data>
+  <data name="Center_RestartPrompt" xml:space="preserve"><value>Restart FolderRewind now to apply the plugin changes?</value></data>
+  <data name="Center_SafeMode" xml:space="preserve"><value>Plugin actions are unavailable in safe mode. Restart the app normally to manage plugins.</value></data>
+  <data name="Center_Cached" xml:space="preserve"><value>The official catalog is unavailable. Showing the saved catalog.</value></data>
+  <data name="Center_NoMatches" xml:space="preserve"><value>No matching plugins.</value></data>
+  <data name="Center_NoneInstalled" xml:space="preserve"><value>No plugins installed.</value></data>
+  <data name="Center_NoUpdates" xml:space="preserve"><value>No updates available.</value></data>
+  <data name="Center_Installed" xml:space="preserve"><value>Installed ({0})</value></data>
+  <data name="Center_Updates" xml:space="preserve"><value>Updates ({0})</value></data>
+  <data name="Center_Details" xml:space="preserve"><value>Plugin details</value></data>
+  <data name="Center_ReinstallPrompt" xml:space="preserve"><value>Reinstall {0} v{1}?</value></data>
+  <data name="Center_About.Text" xml:space="preserve"><value>About this plugin</value></data>
+  <data name="Center_Technical.Header" xml:space="preserve"><value>Technical details</value></data>
+  <data name="Center_Advanced.Header" xml:space="preserve"><value>Advanced management</value></data>
+  <data name="Center_Reinstall.Content" xml:space="preserve"><value>Reinstall this version</value></data>
+  <data name="Center_ManualButton.Text" xml:space="preserve"><value>Install from file…</value></data>
+  <data name="Center_Reload.AutomationProperties.Name" xml:space="preserve"><value>Refresh official catalog</value></data>
+  <data name="Center_Reload.ToolTipService.ToolTip" xml:space="preserve"><value>Refresh official catalog</value></data>
+  <data name="Center_Browse.Text" xml:space="preserve"><value>Browse</value></data>
+  <data name="Center_Search.PlaceholderText" xml:space="preserve"><value>Search plugins</value></data>
+  <data name="Center_Search.AutomationProperties.Name" xml:space="preserve"><value>Search plugins</value></data>
+  <data name="Center_Preferences.Text" xml:space="preserve"><value>Preferences</value></data>
+  <data name="Center_LocalRequirements" xml:space="preserve"><value>Installed architectures · {0}　·　Plugin API {1}</value></data>
 </root>
