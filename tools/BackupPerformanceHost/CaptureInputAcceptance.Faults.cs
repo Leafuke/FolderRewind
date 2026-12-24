@@ -94,7 +94,7 @@ internal static partial class CaptureInputAcceptance
                 Results.Add(new { phase = "sparse-native-independent-full", copy, correct = true, diagnostic });
                 var storeFactory = typeof(BackupService).Assembly.GetType("FolderRewind.Services.Plugins.V3.NativeArtifactHostService", true)!
                     .GetMethod("Store", BindingFlags.NonPublic | BindingFlags.Static)!;
-                var store = (NativeArtifactStore)storeFactory.Invoke(null, [config, null])!;
+                var store = (NativeArtifactStore)storeFactory.Invoke(null, [config, null, false])!;
                 var oldNodes = (await store.Ledger.LoadAsync(default)).Artifacts.Select(a => a.ArtifactId).ToHashSet();
                 plugin.Error = null; plugin.Corrupt = true;
                 File.AppendAllText(Path.Combine(source, "changed"), "candidate");

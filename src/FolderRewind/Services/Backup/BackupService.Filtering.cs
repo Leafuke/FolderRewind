@@ -152,7 +152,8 @@ namespace FolderRewind.Services
             string? originalSourcePath = null,
             BackupSourceScope? selection = null,
             System.Threading.CancellationToken cancellationToken = default,
-            HistoryRestoreSourceBinding? historicalBinding = null)
+            HistoryRestoreSourceBinding? historicalBinding = null,
+            Action<string, bool>? observeDirectory = null)
         {
             using var stage = FolderRewind.Plugin.Runtime.Artifacts.ArtifactDiagnostics.Source.StartActivity("source.scan");
             using var timing = HistoryOperationDiagnostics.Current?.Measure("source-scan");
@@ -167,7 +168,8 @@ namespace FolderRewind.Services
                          selection,
                          candidate => historical is null ? ShouldIncludeInBackup(candidate, filters, matcher)
                              : historical.Includes(Path.GetRelativePath(path, candidate).Replace('\\', '/')), cancellationToken, requireComplete: true,
-                         mayDescend: relative => historical?.MayDescend(relative) ?? MayDescendForBackup(relative, path, filters, matcher)))
+                         mayDescend: relative => historical?.MayDescend(relative) ?? MayDescendForBackup(relative, path, filters, matcher),
+                         observeDirectory: observeDirectory))
             {
                 if (!result.TryAdd(file.RelativePath, new SourceCaptureFileState(file.Size, file.LastWriteTimeUtc)))
                     throw new System.IO.InvalidDataException("Capture input contains ambiguous file paths: " + file.RelativePath);

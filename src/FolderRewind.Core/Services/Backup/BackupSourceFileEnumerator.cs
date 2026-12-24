@@ -40,14 +40,14 @@ public static class BackupSourceFileEnumerator
     internal static IEnumerable<BackupSourceFile> EnumerateUnordered(
         string sourceRoot, BackupSourceScope? sourceScope,
         Func<string, bool>? additionalFilter = null, CancellationToken cancellationToken = default, bool requireComplete = false,
-        Func<string, bool>? mayDescend = null)
+        Func<string, bool>? mayDescend = null, Action<string, bool>? observeDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceRoot);
         cancellationToken.ThrowIfCancellationRequested();
         var root = Path.GetFullPath(sourceRoot);
         if (requireComplete && (File.GetAttributes(root) & FileAttributes.Directory) == 0)
             throw new IOException("Capture source is not a directory: " + root);
-        if (!Directory.Exists(root) || PreviewStoragePaths.IsReserved(root))
+        if ((!requireComplete && !Directory.Exists(root)) || PreviewStoragePaths.IsReserved(root))
         {
             yield break;
         }
@@ -87,8 +87,11 @@ public static class BackupSourceFileEnumerator
                 if (entry.FileName.Equals(PreviewStoragePaths.DirectoryName.AsSpan(), StringComparison.OrdinalIgnoreCase)) return false;
                 var relative = Path.GetRelativePath(root, entry.ToFullPath()).Replace('\\', '/');
                 // Prove exclusion before opening the child directory; in-scope failures remain strict.
-                return (includePatterns is null || includePatterns.MayContainDescendant(relative))
+                var descend = (includePatterns is null || includePatterns.MayContainDescendant(relative))
                     && (mayDescend?.Invoke(relative) ?? true);
+                // A selected empty directory need not have any selected descendants.
+                observeDirectory?.Invoke(relative, descend);
+                return descend;
             }
         };
         foreach (var file in files)

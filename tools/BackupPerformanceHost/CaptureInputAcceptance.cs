@@ -131,7 +131,7 @@ internal static partial class CaptureInputAcceptance
             .GetMethod("RestoreVersionAsync", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
         var restored = originalTip is { } tip
             ? await (Task<HistoryRestoreResult>)restoreMethod.DeclaringType!.GetMethod("CheckoutAsync", BindingFlags.Static | BindingFlags.Public)!
-                .Invoke(null, [config, tip, CancellationToken.None])!
+                .Invoke(null, [config, tip, CancellationToken.None, null, null, null])!
             : await (Task<HistoryRestoreResult>)restoreMethod.Invoke(null,
                 [config, folder, original, BackupService.RestoreMode.Clean, CancellationToken.None, null, null])!;
         Require(restored.Succeeded && File.Exists(unchanged) && new FileInfo(changed).Length == 8192,

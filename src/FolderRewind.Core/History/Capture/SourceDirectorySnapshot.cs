@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using FolderRewind.History.Storage;
 using FolderRewind.Plugin.Runtime.Artifacts;
 
 namespace FolderRewind.History.Capture;
@@ -11,12 +12,40 @@ namespace FolderRewind.History.Capture;
 /// <summary>Host-owned directory inventory from the same stable view as the file witness.</summary>
 public static class SourceDirectorySnapshot
 {
+    // Observe the strict file scan only for live capture, where links are skipped.
+    // A different pruning decision means it cannot witness the directory tree.
+    internal sealed class Capture(HistoryRestoreTreeScope scope, bool enforceLimits)
+    {
+        private readonly Builder _builder = new(enforceLimits);
+        private bool _needsSeparateScan;
+
+        internal void Observe(string relative, bool descend)
+        {
+            if (_needsSeparateScan) return;
+            if (scope.MayDescend(relative) != descend)
+            {
+                _needsSeparateScan = true;
+                return;
+            }
+            if (scope.Includes(relative, isDirectory: true)) _builder.Add(relative);
+        }
+
+        internal ImmutableArray<string> Complete(string root, IEnumerable<string> files, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return _needsSeparateScan
+                ? Read(root, path => scope.Includes(path), files, token, enforceLimits, skipLinks: true,
+                    includeDirectory: path => scope.Includes(path, isDirectory: true), mayDescend: scope.MayDescend)
+                : _builder.Complete(files, token);
+        }
+    }
+
     public static ImmutableArray<string> Read(string root, Func<string, bool> include,
         IEnumerable<string> files, CancellationToken token, bool enforceLimits = true, bool skipLinks = false,
         Func<string, bool>? includeDirectory = null, Func<string, bool>? mayDescend = null)
     {
         using var timing = Services.HistoryOperationDiagnostics.Current?.Measure("source-directory-inventory");
-        var directories = new HashSet<string>(StringComparer.Ordinal);
+        var builder = new Builder(enforceLimits);
         var pending = new Stack<string>(); pending.Push(root);
         while (pending.TryPop(out var directory))
         {
@@ -42,24 +71,41 @@ public static class SourceDirectorySnapshot
                     throw new IOException("A stable Native source cannot contain filesystem links.");
                 }
                 if (descend) pending.Push(entry.FullName);
-                if (included) Add(relative);
+                if (included) builder.Add(relative);
             }
         }
-        foreach (var file in files) AddParents(file);
-        return [.. directories.Order(StringComparer.Ordinal)];
+        return builder.Complete(files, token);
+    }
 
-        void Add(string path)
+    private sealed class Builder(bool enforceLimits)
+    {
+        private readonly HashSet<string> _directories = new(StringComparer.Ordinal);
+
+        internal ImmutableArray<string> Complete(IEnumerable<string> files, CancellationToken token)
         {
-            directories.Add(ArtifactPathRules.NormalizeRelativePath(path));
-            AddParents(path);
-            if (enforceLimits && directories.Count > ArtifactTransformLimits.Default.MaximumFiles)
-                throw new InvalidDataException("Native directory inventory exceeds its entry budget.");
+            foreach (var file in files)
+            {
+                token.ThrowIfCancellationRequested();
+                AddParents(file);
+            }
+            return [.. _directories.Order(StringComparer.Ordinal)];
         }
-        void AddParents(string path)
+
+        internal void Add(string path)
+        {
+            _directories.Add(ArtifactPathRules.NormalizeRelativePath(path));
+            AddParents(path);
+        }
+
+        private void AddParents(string path)
         {
             while (path.LastIndexOf('/') is var separator && separator >= 0)
-            { path = path[..separator]; directories.Add(ArtifactPathRules.NormalizeRelativePath(path)); }
-            if (enforceLimits && directories.Count > ArtifactTransformLimits.Default.MaximumFiles)
+            {
+                path = path[..separator];
+                if (_directories.Contains(path)) break;
+                _directories.Add(ArtifactPathRules.NormalizeRelativePath(path));
+            }
+            if (enforceLimits && _directories.Count > ArtifactTransformLimits.Default.MaximumFiles)
                 throw new InvalidDataException("Native directory inventory exceeds its entry budget.");
         }
     }

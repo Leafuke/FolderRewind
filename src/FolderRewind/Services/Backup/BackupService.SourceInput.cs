@@ -23,15 +23,12 @@ public static partial class BackupService
         try
         {
             using var timing = HistoryOperationDiagnostics.Current?.Measure("source-inventory");
-            var states = ScanDirectory(root, config.Filters, originalSourcePath: folder.Path,
-                selection: folder.SourceScope, cancellationToken: token);
             var binding = new HistoryRestoreSourceBinding(source, root, boundary) { LogicalDirectory = folder.Path };
-            var scope = new HistoryRestoreTreeScope(binding);
-            var directories = SourceDirectorySnapshot.Read(root,
-                FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(binding), states.Keys, token,
-                enforceLimits: NativeArtifactHostService.IsIncrementalPolicy(config), skipLinks: true,
-                includeDirectory: FileSystemHistoryRestoreMutationBackend.CreateBoundaryMatcher(binding, isDirectory: true),
-                mayDescend: scope.MayDescend);
+            var inventory = new SourceDirectorySnapshot.Capture(new HistoryRestoreTreeScope(binding),
+                enforceLimits: NativeArtifactHostService.IsIncrementalPolicy(config));
+            var states = ScanDirectory(root, config.Filters, originalSourcePath: folder.Path,
+                selection: folder.SourceScope, cancellationToken: token, observeDirectory: inventory.Observe);
+            var directories = inventory.Complete(root, states.Keys, token);
             return new(root, states, directories, baseline, boundary.Fingerprint, message => LogService.Log(message));
         }
         catch (OperationCanceledException) { throw; }
