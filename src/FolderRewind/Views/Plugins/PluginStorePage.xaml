@@ -37,7 +37,8 @@
                                 <Grid VerticalAlignment="Center" Width="{x:Bind IconSize, Mode=OneTime}" Height="{x:Bind IconSize, Mode=OneTime}"
                                       CornerRadius="12" Background="{ThemeResource ControlFillColorSecondaryBrush}">
                                     <FontIcon Glyph="&#xE943;" FontSize="26" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    <controls:AsyncFileImage Loaded="OnIconLoaded" DataContextChanged="OnIconChanged" Stretch="UniformToFill"/>
+                                    <controls:AsyncFileImage DataContext="{x:Bind}" Loaded="OnIconLoaded"
+                                                             DataContextChanged="OnIconChanged" Stretch="UniformToFill"/>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                     <Grid ColumnSpacing="10" HorizontalAlignment="Left">
