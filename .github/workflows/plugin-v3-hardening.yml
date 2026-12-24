@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       plugin_ref:
-        description: Full plugin source commit to validate against the API candidate
+        description: Optional MineRewind commit override (defaults to the pinned release source)
         type: string
   pull_request:
   push:
@@ -72,7 +72,7 @@ jobs:
 
       - name: Pack Plugin API
         shell: pwsh
-        run: dotnet pack src/FolderRewind.Plugin.Abstractions/FolderRewind.Plugin.Abstractions.csproj -c Release -o artifacts/nuget
+        run: dotnet pack src/FolderRewind.Plugin.Abstractions/FolderRewind.Plugin.Abstractions.csproj -c Release -o artifacts/nuget "-p:RepositoryCommit=$env:GITHUB_SHA"
 
       - name: Verify Plugin API package boundary
         shell: pwsh
@@ -112,15 +112,16 @@ jobs:
           if-no-files-found: error
 
   plugin-candidate:
-    name: Verify MineRewind against the same API candidate
+    name: Verify MineRewind and TextRewind against the same API candidate
     if: github.event_name == 'workflow_dispatch' && (inputs.publish_api || inputs.plugin_ref != '')
     needs: contracts-runtime-host
     runs-on: windows-latest
+    env:
+      PLUGIN_REF: ${{ inputs.plugin_ref || '288a29e1817e2a84585a9cf4da448ae3d9fc48c4' }}
+      TEXT_REF: 618b37173fbd38eb56207aa9e0a29b270fa60b60
     steps:
       - name: Require an explicit plugin source revision
         shell: pwsh
-        env:
-          PLUGIN_REF: ${{ inputs.plugin_ref }}
         run: |
           if ($env:PLUGIN_REF -notmatch '^[0-9a-f]{40}$') { throw 'An exact plugin source SHA is required.' }
       - uses: actions/checkout@v7.0.1
@@ -129,8 +130,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           repository: Leafuke/FolderRewind-Plugin-Minecraft
-          ref: ${{ inputs.plugin_ref }}
+          ref: ${{ env.PLUGIN_REF }}
           path: plugin
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: Leafuke/FolderRewind-Plugin-Text
+          ref: ${{ env.TEXT_REF }}
+          path: text
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: ${{ needs.contracts-runtime-host.outputs.sdk-version }}
@@ -147,6 +155,24 @@ jobs:
           $packages = @(Get-ChildItem feed -Filter '*.nupkg' -File)
           if ($packages.Count -ne 1) { throw 'Expected exactly one verified SDK.' }
           ./host/scripts/release/New-DevelopmentPluginContract.ps1 -OutputDirectory candidate -CandidatePackage $packages[0].FullName
+          ./text/tools/Build-Plugin.ps1 -Provenance candidate/contract.candidate.json `
+            -NuGetConfig candidate/NuGet.Config -PackageCache $env:NUGET_PACKAGES
+          # Target only this disposable checkout at the candidate. Published MineRewind
+          # keeps its lower API floor and the checks for the public SDK stay intact.
+          $sdk = Get-Content candidate/contract.candidate.json -Raw | ConvertFrom-Json
+          $manifestFile = 'plugin/MineRewind/manifest.json'
+          $projectFile = 'plugin/MineRewind/MineRewind.csproj'
+          $manifest = Get-Content $manifestFile -Raw | ConvertFrom-Json
+          $current = "$($manifest.pluginApi.major).$($manifest.pluginApi.minor).0"
+          if ($manifest.pluginApi.major -ne 3 -or [version]$current -gt [version]$sdk.version) { throw 'Incompatible API candidate.' }
+          if ($current -cne $sdk.version) {
+            $project = Get-Content $projectFile -Raw
+            $from = ">$current</PluginApiPackageVersion>"
+            if (!$project.Contains($from)) { throw 'Unexpected plugin SDK declaration.' }
+            [IO.File]::WriteAllText((Resolve-Path $projectFile).Path, $project.Replace($from, ">$($sdk.version)</PluginApiPackageVersion>"))
+            $manifest.pluginApi.minor = ([version]$sdk.version).Minor
+            $manifest | ConvertTo-Json -Depth 100 | Set-Content $manifestFile -Encoding utf8
+          }
           $destination = [IO.Path]::GetFullPath('artifacts/plugin-tests')
           $plugin = Join-Path $destination 'MineRewind.candidate.frplugin'
           ./plugin/tools/Build-Plugin.ps1 -Development -Provenance candidate/contract.candidate.json `
