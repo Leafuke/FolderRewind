@@ -95,6 +95,7 @@ namespace FolderRewind.Models
         private HistoryViewMode _lastHistoryViewMode = HistoryViewMode.PerSource;
         private HistoryPresentationMode _lastHistoryPresentationMode = HistoryPresentationMode.Normal;
         private int _sponsorAccentColorIndex = 0;
+        private SponsorAccentPalette? _sponsorAccentPalette;
         private SponsorNavigationAnimationKind _sponsorNavigationAnimation;
         private string _sponsorThemeId = "";
         private SponsorBackgroundKind _sponsorBackgroundKind;
@@ -189,6 +190,8 @@ namespace FolderRewind.Models
         /// </summary>
         public int SponsorAccentColorIndex { get => _sponsorAccentColorIndex; set => SetProperty(ref _sponsorAccentColorIndex, value); }
 
+        public SponsorAccentPalette? SponsorAccentPalette { get => _sponsorAccentPalette; set => SetProperty(ref _sponsorAccentPalette, value); }
+
         /// <summary>主内容页转场偏好；None 保留现有无动画行为。</summary>
         public SponsorNavigationAnimationKind SponsorNavigationAnimation { get => _sponsorNavigationAnimation; set => SetProperty(ref _sponsorNavigationAnimation, value); }
 
@@ -252,13 +255,15 @@ namespace FolderRewind.Models
         public string CompletionSoundCustomPath { get => _completionSoundCustomPath; set => SetProperty(ref _completionSoundCustomPath, value ?? string.Empty); }
 
         /// <summary>
-        /// 本机最后一次确认过的赞助授权。它只用于启动首帧恢复外观，后台 Store 刷新会继续校正。
+        /// 仅用于一次性迁移旧版本赞助状态。
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool SponsorEntitlementCached { get => _sponsorEntitlementCached; set => SetProperty(ref _sponsorEntitlementCached, value); }
 
         /// <summary>
-        /// 最近一次从 Microsoft Store 确认授权的 UTC 时间，用于诊断“为什么本机记得我是赞助者”。
+        /// 仅用于迁移旧版本的最后验证时间。
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public DateTime SponsorEntitlementLastVerifiedUtc { get => _sponsorEntitlementLastVerifiedUtc; set => SetProperty(ref _sponsorEntitlementLastVerifiedUtc, value); }
 
         /// <summary>

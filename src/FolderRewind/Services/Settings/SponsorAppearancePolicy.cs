@@ -14,11 +14,21 @@ internal sealed class SponsorAppearanceException(SponsorAppearanceError error) :
 
 internal static class SponsorAppearancePolicy
 {
+    internal const int CustomAccentIndex = 7;
+    internal static bool ValidColor(string? hex) => hex is { Length: 7 } && hex[0] == '#'
+        && hex.AsSpan(1).IndexOfAnyExcept("0123456789ABCDEFabcdef") < 0;
+
     internal static IReadOnlyList<SponsorThemeDefinition> Themes { get; } = Array.AsReadOnly(new[]
     {
         new SponsorThemeDefinition("paper", 5, 0),
         new SponsorThemeDefinition("forest", 3, 0),
-        new SponsorThemeDefinition("night", 6, 1)
+        new SponsorThemeDefinition("night", 6, 1),
+        new SponsorThemeDefinition("tide", CustomAccentIndex, 1, "#006D80", 0.87, 0.14),
+        new SponsorThemeDefinition("sunset", CustomAccentIndex, 0, "#A34029", 0.85, 0.16),
+        new SponsorThemeDefinition("wisteria", CustomAccentIndex, 1, "#71429F", 0.84, 0.16),
+        new SponsorThemeDefinition("frost", CustomAccentIndex, 0, "#415369", 0.90, 0.10),
+        new SponsorThemeDefinition("sakura", CustomAccentIndex, 0, "#A42F60", 0.84, 0.16),
+        new SponsorThemeDefinition("aurora", CustomAccentIndex, 1, "#3756AA", 0.90, 0.12)
     });
 
     internal static SponsorAppearanceSnapshot Normalize(SponsorAppearanceSnapshot value)
@@ -26,10 +36,16 @@ internal static class SponsorAppearancePolicy
         var themeId = Themes.Any(theme => theme.Id == value.ThemeId) ? value.ThemeId : string.Empty;
         var kind = Enum.IsDefined(value.BackgroundKind) ? value.BackgroundKind : SponsorBackgroundKind.Image;
         var invalidGradient = kind == SponsorBackgroundKind.ThemeGradient && themeId.Length == 0;
+        var palette = value.AccentPalette;
+        if (palette != null)
+            palette = ValidColor(palette.Base) ? new(palette.Base,
+                ValidColor(palette.Light) ? palette.Light : null, ValidColor(palette.Dark) ? palette.Dark : null) : null;
         return value with
         {
             ThemeId = themeId,
-            AccentColorIndex = Math.Clamp(value.AccentColorIndex, 0, 6),
+            AccentPalette = palette,
+            AccentColorIndex = value.AccentColorIndex == CustomAccentIndex
+                ? (palette is null ? 0 : CustomAccentIndex) : Math.Clamp(value.AccentColorIndex, 0, 6),
             BackdropIndex = Math.Clamp(value.BackdropIndex, 0, 1),
             TitleText = value.TitleText?.Trim() ?? string.Empty,
             TitleIconGlyph = string.IsNullOrWhiteSpace(value.TitleIconGlyph) ? "\uE8B7" : value.TitleIconGlyph,
@@ -64,6 +80,13 @@ internal static class SponsorAppearancePolicy
 
     internal static string ThemeSchemeId(string themeId) => "theme:" + themeId;
 
+    internal static SponsorAppearanceSnapshot DefaultTheme(SponsorAppearanceSnapshot current) => current with
+    {
+        ThemeId = string.Empty, AccentColorIndex = 0, BackdropIndex = 0,
+        BackgroundKind = SponsorBackgroundKind.Image, BackgroundEnabled = false,
+        BackgroundOpacity = 0.28, BackgroundOverlayOpacity = 0.62
+    };
+
     internal static SponsorAppearanceSnapshot ApplyTheme(SponsorAppearanceSnapshot current, string themeId)
     {
         var theme = Themes.FirstOrDefault(theme => theme.Id == themeId)
@@ -72,11 +95,12 @@ internal static class SponsorAppearancePolicy
         {
             ThemeId = theme.Id,
             AccentColorIndex = theme.AccentColorIndex,
+            AccentPalette = theme.Accent is null ? current.AccentPalette : new(theme.Accent),
             BackdropIndex = theme.BackdropIndex,
             BackgroundKind = SponsorBackgroundKind.ThemeGradient,
             BackgroundEnabled = true,
-            BackgroundOpacity = 0.82,
-            BackgroundOverlayOpacity = 0.18
+            BackgroundOpacity = theme.Opacity,
+            BackgroundOverlayOpacity = theme.Overlay
         };
     }
 

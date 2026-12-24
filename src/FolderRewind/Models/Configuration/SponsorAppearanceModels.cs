@@ -30,16 +30,23 @@ public sealed record SponsorAppearanceSnapshot(
     int BackgroundStretchIndex = 0,
     double BackgroundOpacity = 0.28,
     double BackgroundOverlayOpacity = 0.62,
-    SponsorNavigationAnimationKind NavigationAnimation = SponsorNavigationAnimationKind.None);
+    SponsorNavigationAnimationKind NavigationAnimation = SponsorNavigationAnimationKind.None,
+    SponsorAccentPalette? AccentPalette = null);
+
+public sealed record SponsorAccentPalette(string Base, string? Light = null, string? Dark = null);
 
 public sealed record SponsorAppearanceScheme
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Name { get; init; } = string.Empty;
+    public string Author { get; init; } = string.Empty;
+    public string Description { get; init; } = string.Empty;
     public SponsorAppearanceSnapshot Appearance { get; init; } = new();
 }
 
-internal sealed record SponsorThemeDefinition(string Id, int AccentColorIndex, int BackdropIndex);
+internal sealed record SponsorThemeDefinition(
+    string Id, int AccentColorIndex, int BackdropIndex, string? Accent = null,
+    double Opacity = 0.82, double Overlay = 0.18);
 
 internal sealed record SponsorAppearanceState(
     SponsorAppearanceSnapshot Current,

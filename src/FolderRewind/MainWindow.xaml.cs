@@ -178,6 +178,7 @@ namespace FolderRewind
         {
             try
             {
+                SponsorAppearancePreviewService.End();
                 AppWindow?.Hide();
             }
             catch

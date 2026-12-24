@@ -1,4 +1,6 @@
 using FolderRewind.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -32,35 +34,46 @@ namespace FolderRewind.ViewModels
 
         public bool IsSponsorBackgroundVisible => _isSponsorBackgroundVisible;
 
-        public bool IsSponsorPaperBackgroundVisible => ShowThemeBackground("paper");
-        public bool IsSponsorForestBackgroundVisible => ShowThemeBackground("forest");
-        public bool IsSponsorNightBackgroundVisible => ShowThemeBackground("night");
-        public bool IsAnySponsorBackgroundVisible => IsSponsorBackgroundVisible || IsSponsorPaperBackgroundVisible
-            || IsSponsorForestBackgroundVisible || IsSponsorNightBackgroundVisible;
+        private static Models.SponsorAppearanceSnapshot Appearance => SponsorAppearancePreviewService.Visible;
 
-        private static bool ShowThemeBackground(string themeId)
+        private readonly ResourceDictionary _gradients = new()
         {
-            var settings = ConfigService.CurrentConfig?.GlobalSettings;
-            return settings?.SponsorThemeId == themeId && SponsorAppearancePolicy.ShowGradient(themeId,
-                settings.SponsorBackgroundKind, settings.SponsorBackgroundEnabled, SponsorService.IsUnlocked, AccessibilityThemeService.IsHighContrast);
+            Source = new Uri("ms-appx:///Styles/SponsorThemeResources.xaml")
+        };
+
+        public Brush? SponsorGradient
+        {
+            get
+            {
+                var value = Appearance;
+                if (!SponsorAppearancePolicy.ShowGradient(value.ThemeId, value.BackgroundKind, value.BackgroundEnabled,
+                    SponsorService.IsUnlocked || SponsorAppearancePreviewService.Preview != null, AccessibilityThemeService.IsHighContrast))
+                    return null;
+                var variant = IsDarkTheme() ? "Dark" : "Light";
+                var key = $"Sponsor{char.ToUpperInvariant(value.ThemeId[0])}{value.ThemeId[1..]}BackgroundBrush";
+                return _gradients.ThemeDictionaries[variant] is ResourceDictionary resources
+                    && resources.TryGetValue(key, out var brush) ? brush as Brush : null;
+            }
         }
+
+        public bool IsAnySponsorBackgroundVisible => IsSponsorBackgroundVisible || SponsorGradient != null;
 
         public string? SponsorBackgroundImagePath => _sponsorBackgroundImagePath;
         public int SponsorBackgroundRevision => _backgroundLoadVersion;
 
-        public int SponsorBackgroundStretchIndex => GetSponsorBackgroundStretchIndex();
+        public int SponsorBackgroundStretchIndex => Appearance.BackgroundStretchIndex;
 
         public double SponsorBackgroundOpacity => Math.Clamp(
-            ConfigService.CurrentConfig?.GlobalSettings?.SponsorBackgroundImageOpacity ?? 0.28,
+            Appearance.BackgroundOpacity,
             0,
             1);
 
         public double SponsorBackgroundOverlayOpacity => Math.Clamp(
-            ConfigService.CurrentConfig?.GlobalSettings?.SponsorBackgroundOverlayOpacity ?? 0.62,
+            Appearance.BackgroundOverlayOpacity,
             0,
             1);
 
-        public Color SponsorBackgroundOverlayColor => GetBackgroundOverlayColor();
+        public Color SponsorBackgroundOverlayColor => IsDarkTheme() ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White;
 
         public ShellPageViewModel()
         {
@@ -82,9 +95,7 @@ namespace FolderRewind.ViewModels
             OnPropertyChanged(nameof(SponsorBackgroundOpacity));
             OnPropertyChanged(nameof(SponsorBackgroundOverlayColor));
             OnPropertyChanged(nameof(SponsorBackgroundOverlayOpacity));
-            OnPropertyChanged(nameof(IsSponsorPaperBackgroundVisible));
-            OnPropertyChanged(nameof(IsSponsorForestBackgroundVisible));
-            OnPropertyChanged(nameof(IsSponsorNightBackgroundVisible));
+            OnPropertyChanged(nameof(SponsorGradient));
             OnPropertyChanged(nameof(IsAnySponsorBackgroundVisible));
 
             await RefreshBackgroundImageAsync(forceBackgroundImageReload);
@@ -115,27 +126,11 @@ namespace FolderRewind.ViewModels
             EnqueueOnUiThread(() => TaskObserver.Observe(RefreshVisualsAsync(), nameof(ShellPageViewModel)));
         }
 
-        private static string GetTitleText()
-        {
-            var settings = ConfigService.CurrentConfig?.GlobalSettings;
-            if (SponsorService.IsUnlocked && !string.IsNullOrWhiteSpace(settings?.SponsorTitleText))
-            {
-                return settings.SponsorTitleText.Trim();
-            }
+        private static string GetTitleText() => string.IsNullOrWhiteSpace(Appearance.TitleText)
+            ? I18n.GetString("App_WindowTitle") : Appearance.TitleText.Trim();
 
-            return I18n.GetString("App_WindowTitle");
-        }
-
-        private static string GetTitleIconGlyph()
-        {
-            var settings = ConfigService.CurrentConfig?.GlobalSettings;
-            if (SponsorService.IsUnlocked && !string.IsNullOrWhiteSpace(settings?.SponsorTitleIconGlyph))
-            {
-                return settings.SponsorTitleIconGlyph;
-            }
-
-            return IconCatalog.DefaultConfigIconGlyph;
-        }
+        private static string GetTitleIconGlyph() => string.IsNullOrWhiteSpace(Appearance.TitleIconGlyph)
+            ? IconCatalog.DefaultConfigIconGlyph : Appearance.TitleIconGlyph;
 
         private async Task RefreshBackgroundImageAsync(bool forceReload)
         {
@@ -146,7 +141,9 @@ namespace FolderRewind.ViewModels
 
             var requestVersion = ++_backgroundLoadVersion;
             var currentState = GetSponsorBackgroundImageState();
-            var exists = await Task.Run(() => File.Exists(currentState.Path));
+            if (!currentState.ShouldDisplay || currentState.Path != _sponsorBackgroundImagePath)
+                SetSponsorBackgroundImage(null, isVisible: false);
+            var exists = currentState.ShouldDisplay && await Task.Run(() => File.Exists(currentState.Path));
             if (!SponsorBackgroundImageCachePolicy.IsCurrentLoad(requestVersion, _backgroundLoadVersion, _disposed)) return;
             currentState = currentState with { FileExists = exists };
             if (SponsorBackgroundImageCachePolicy.ShouldClear(currentState))
@@ -208,17 +205,12 @@ namespace FolderRewind.ViewModels
 
         private static SponsorBackgroundImageState GetSponsorBackgroundImageState()
         {
-            var settings = ConfigService.CurrentConfig?.GlobalSettings;
-            var path = settings?.SponsorBackgroundImagePath?.Trim() ?? string.Empty;
-            var fileExists = !string.IsNullOrWhiteSpace(path);
-            var appearance = PersonalizationThemePolicy.Resolve(settings?.SponsorAccentColorIndex ?? 0,
-                settings?.SponsorBackgroundEnabled == true, SponsorService.IsUnlocked, AccessibilityThemeService.IsHighContrast);
-
-            return new SponsorBackgroundImageState(
-                path,
-                appearance.BackgroundEnabled && settings?.SponsorBackgroundKind == Models.SponsorBackgroundKind.Image,
-                SponsorService.IsUnlocked,
-                fileExists);
+            var value = Appearance;
+            var canDisplay = SponsorService.IsUnlocked || SponsorAppearancePreviewService.Preview != null;
+            return new SponsorBackgroundImageState(value.BackgroundImagePath,
+                value.BackgroundEnabled && value.BackgroundKind == Models.SponsorBackgroundKind.Image
+                    && !AccessibilityThemeService.IsHighContrast,
+                canDisplay, !string.IsNullOrWhiteSpace(value.BackgroundImagePath));
         }
 
         private void SetSponsorBackgroundImage(string? imagePath, bool isVisible)
@@ -241,36 +233,28 @@ namespace FolderRewind.ViewModels
             }
         }
 
-        private static int GetSponsorBackgroundStretchIndex()
-        {
-            var index = ConfigService.CurrentConfig?.GlobalSettings?.SponsorBackgroundStretchIndex ?? 0;
-            return Math.Clamp(index, 0, 2);
-        }
-
-        private static Color GetBackgroundOverlayColor()
+        private static bool IsDarkTheme()
         {
             var theme = ThemeService.GetCurrentTheme();
             if (theme == Microsoft.UI.Xaml.ElementTheme.Dark)
             {
-                return Color.FromArgb(255, 0, 0, 0);
+                return true;
             }
 
             if (theme == Microsoft.UI.Xaml.ElementTheme.Light)
             {
-                return Color.FromArgb(255, 255, 255, 255);
+                return false;
             }
 
             try
             {
                 var systemBackground = new UISettings().GetColorValue(UIColorType.Background);
                 var luminance = (0.2126 * systemBackground.R) + (0.7152 * systemBackground.G) + (0.0722 * systemBackground.B);
-                return luminance < 128
-                    ? Color.FromArgb(255, 0, 0, 0)
-                    : Color.FromArgb(255, 255, 255, 255);
+                return luminance < 128;
             }
             catch
             {
-                return Color.FromArgb(255, 255, 255, 255);
+                return false;
             }
         }
     }

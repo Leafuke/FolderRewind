@@ -21,6 +21,25 @@ internal sealed class SponsorAppearanceController(
         ActiveSchemeId = SponsorAppearancePolicy.ThemeSchemeId(themeId)
     });
 
+    internal Task ApplyDefaultAsync() => CommitAsync(state => state with
+    {
+        Current = SponsorAppearancePolicy.DefaultTheme(state.Current), ActiveSchemeId = string.Empty
+    });
+
+    internal Task SetPaletteAsync(SponsorAccentPalette palette) => CommitAsync(state => state with
+    {
+        Current = state.Current with { AccentPalette = palette, AccentColorIndex = SponsorAppearancePolicy.CustomAccentIndex }
+    });
+
+    internal Task ImportAsync(SponsorAppearanceScheme scheme) => CommitAsync(state =>
+    {
+        var names = state.Schemes.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = scheme.Name;
+        for (var suffix = 2; names.Contains(name); suffix++) name = $"{scheme.Name} ({suffix})";
+        var imported = scheme with { Name = name, Id = Guid.NewGuid().ToString("N") };
+        return new(imported.Appearance, imported.Id, state.Schemes.Append(imported).ToArray());
+    });
+
     internal Task ApplySchemeAsync(string id) => CommitAsync(state => state with
     {
         Current = Find(state, id).Appearance with { }, ActiveSchemeId = id

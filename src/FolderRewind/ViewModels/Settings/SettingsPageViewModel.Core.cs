@@ -337,8 +337,7 @@ namespace FolderRewind.ViewModels
             MainWindowService.SizeLimitsChanged -= RefreshWindowSizeBounds;
             MainWindowService.SizeLimitsChanged += RefreshWindowSizeBounds;
 
-            SponsorService.StateChanged -= SponsorService_StateChanged;
-            SponsorService.StateChanged += SponsorService_StateChanged;
+            SponsorAppearancePreviewService.Ended += OnPreviewEnded;
             SponsorService.StatusChanged -= SponsorService_StateChanged;
             SponsorService.StatusChanged += SponsorService_StateChanged;
 
@@ -348,6 +347,8 @@ namespace FolderRewind.ViewModels
         {
             if (!_active) return;
             _active = false;
+            CancelAppearancePreview();
+            SponsorAppearancePreviewService.Ended -= OnPreviewEnded;
             _coordinationPolling?.Cancel();
             _coordinationPolling?.Dispose();
             _coordinationPolling = null;
@@ -359,7 +360,6 @@ namespace FolderRewind.ViewModels
             StopObservingBindableSettings();
             CoreFeatureValidationService.StateChanged -= CoreFeatureValidationService_StateChanged;
             MainWindowService.SizeLimitsChanged -= RefreshWindowSizeBounds;
-            SponsorService.StateChanged -= SponsorService_StateChanged;
             SponsorService.StatusChanged -= SponsorService_StateChanged;
             HotkeyManager.DefinitionsChanged -= HotkeyManager_DefinitionsChanged;
         }

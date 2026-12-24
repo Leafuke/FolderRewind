@@ -13,7 +13,6 @@
                 <ResourceDictionary Source="ms-appx:///Styles/TrayResources.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/SettingsStyles.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/StatusResources.xaml" />
-                <ResourceDictionary Source="ms-appx:///Styles/SponsorThemeResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <Style x:Key="FileComparePane" TargetType="Grid">

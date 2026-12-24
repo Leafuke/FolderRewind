@@ -21,14 +21,26 @@ public sealed partial class SettingsPageViewModel
     public IAsyncRelayCommand RenameAppearanceSchemeCommand { get; private set; } = null!;
     public IAsyncRelayCommand DeleteAppearanceSchemeCommand { get; private set; } = null!;
 
-    public bool CanEditAppearanceSchemes => IsSponsorUnlocked && !_isAppearanceOperationRunning && !_refreshingAppearanceSchemes;
+    public bool CanEditAppearanceSchemes => IsSponsorUnlocked && CanPreviewAppearance && !IsPreviewingAppearance;
     public bool HasActivePersonalAppearanceScheme => ActivePersonalAppearanceScheme is not null;
     public bool CanManageAppearanceScheme => CanEditAppearanceSchemes && HasActivePersonalAppearanceScheme;
     private SponsorAppearanceScheme? ActivePersonalAppearanceScheme => Settings.SponsorAppearanceSchemes
         .FirstOrDefault(scheme => scheme.Id == Settings.SponsorActiveSchemeId);
 
-    public int BuiltinAppearanceThemeIndex => SponsorAppearancePolicy.Themes.ToList()
+    private int SavedThemeIndex => SponsorAppearancePolicy.Themes.ToList()
         .FindIndex(theme => SponsorAppearancePolicy.ThemeSchemeId(theme.Id) == Settings.SponsorActiveSchemeId);
+
+    public int BuiltinAppearanceThemeIndex
+    {
+        get
+        {
+            if (IsPreviewingAppearance) return _previewThemeIndex;
+            if (SavedThemeIndex >= 0) return SavedThemeIndex + 1;
+            if (HasActivePersonalAppearanceScheme) return -1;
+            var current = SponsorAppearanceService.Current(Settings);
+            return current == SponsorAppearancePolicy.DefaultTheme(current) ? 0 : -1;
+        }
+    }
     public int PersonalAppearanceSchemeIndex => AppearanceSchemes.ToList().FindIndex(scheme => scheme.Id == Settings.SponsorActiveSchemeId);
     public string SaveAppearanceSchemeButtonText => I18n.GetString(HasActivePersonalAppearanceScheme ? "Appearance_SaveAs" : "Appearance_SaveCurrent");
 
@@ -38,8 +50,10 @@ public sealed partial class SettingsPageViewModel
         {
             var state = SponsorAppearanceService.Capture(Settings);
             var name = ActivePersonalAppearanceScheme?.Name;
-            if (name is null && BuiltinAppearanceThemeIndex is var index && index >= 0)
+            if (name is null && SavedThemeIndex is var index && index >= 0)
                 name = I18n.GetString("Appearance_Theme_" + SponsorAppearancePolicy.Themes[index].Id);
+            if (name is null && state.Current == SponsorAppearancePolicy.DefaultTheme(state.Current))
+                name = I18n.GetString("Appearance_Default");
             return name is null ? I18n.GetString("Appearance_CurrentCustom")
                 : I18n.Format(SponsorAppearancePolicy.IsModified(state) ? "Appearance_CurrentModified" : "Appearance_CurrentScheme", name);
         }
@@ -76,13 +90,6 @@ public sealed partial class SettingsPageViewModel
         }), () => CanManageAppearanceScheme);
     }
 
-    public Task SelectBuiltinAppearanceThemeAsync(int index)
-    {
-        if (!CanEditAppearanceSchemes || index < 0 || index >= SponsorAppearancePolicy.Themes.Count || index == BuiltinAppearanceThemeIndex)
-            return Task.CompletedTask;
-        return RunAppearanceOperationAsync(() => SponsorAppearanceService.Controller.ApplyThemeAsync(SponsorAppearancePolicy.Themes[index].Id));
-    }
-
     public Task SelectPersonalAppearanceSchemeAsync(int index)
     {
         if (!CanEditAppearanceSchemes || index < 0 || index >= AppearanceSchemes.Count || index == PersonalAppearanceSchemeIndex)
@@ -91,12 +98,16 @@ public sealed partial class SettingsPageViewModel
         return RunAppearanceOperationAsync(() => SponsorAppearanceService.Controller.ApplySchemeAsync(id));
     }
 
-    private async Task RunAppearanceOperationAsync(Func<Task> operation)
+    private async Task RunAppearanceOperationAsync(Func<Task> operation, bool previewOperation = false)
     {
-        if (!CanEditAppearanceSchemes) return;
+        if (previewOperation ? !CanPreviewAppearance : !CanEditAppearanceSchemes) return;
         _isAppearanceOperationRunning = true;
         RefreshAppearanceSchemeState();
         try { await operation(); }
+        catch (Exception ex) when (ex is System.IO.InvalidDataException or System.Text.Json.JsonException)
+        {
+            NotificationService.ShowError(I18n.GetString("Appearance_InvalidPackage"), I18n.GetString("Sponsor_Title"));
+        }
         catch (SponsorAppearanceException ex)
         {
             NotificationService.ShowError(I18n.GetString("Appearance_Error_" + ex.Error), I18n.GetString("Sponsor_Title"));
@@ -129,6 +140,15 @@ public sealed partial class SettingsPageViewModel
             OnPropertyChanged(nameof(SponsorNavigationAnimationIndex));
         }
         finally { _refreshingAppearanceSchemes = false; }
+        OnPropertyChanged(nameof(CanPreviewAppearance));
+        OnPropertyChanged(nameof(CanChooseAccent));
+        OnPropertyChanged(nameof(IsPreviewingAppearance));
+        OnPropertyChanged(nameof(CanApplyAppearancePreview));
+        OnPropertyChanged(nameof(AppearancePreviewText));
+        OnPropertyChanged(nameof(ApplyPreviewText));
+        OnPropertyChanged(nameof(SponsorAccentColorIndex));
+        OnPropertyChanged(nameof(SponsorBackgroundImageOpacityPercent));
+        OnPropertyChanged(nameof(SponsorBackgroundOverlayOpacityPercent));
         OnPropertyChanged(nameof(CanEditAppearanceSchemes));
         OnPropertyChanged(nameof(CanManageAppearanceScheme));
         OnPropertyChanged(nameof(HasActivePersonalAppearanceScheme));

@@ -413,13 +413,13 @@
     <value>尚未解锁</value>
   </data>
   <data name="SettingsPage_SponsorLockedDesc.Text" xml:space="preserve">
-    <value>购买赞助者版或恢复已有购买后即可自定义。</value>
+    <value>可以临时预览主题。解锁赞助者版后即可应用和自定义。</value>
   </data>
   <data name="SettingsPage_SponsorAccent.Text" xml:space="preserve">
     <value>主题颜色</value>
   </data>
   <data name="SettingsPage_SponsorAccentDesc.Text" xml:space="preserve">
-    <value>选择颜色，或跟随系统强调色。</value>
+    <value>选择预设颜色、跟随系统或分别设置浅色和深色强调色。</value>
   </data>
   <data name="SettingsPage_SponsorBackdrop.Text" xml:space="preserve">
     <value>窗口材质</value>
@@ -509,7 +509,7 @@
     <value>已解锁赞助者版本，感谢你的支持。</value>
   </data>
   <data name="Sponsor_Status_UnlockedCached" xml:space="preserve">
-    <value>已使用本机保存的赞助者状态，后台会继续刷新授权。</value>
+    <value>已使用本机保存的赞助授权，可继续离线使用。</value>
   </data>
   <data name="Sponsor_Status_Locked" xml:space="preserve">
     <value>尚未购买赞助者版本；兑换促销码后可点击恢复购买。</value>
@@ -8094,7 +8094,7 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="History_BackupType_SemanticSmart" xml:space="preserve"><value>语义增量（Semantic Smart）</value></data>
   <data name="History_BackupType_Semantic" xml:space="preserve"><value>语义备份（Semantic）</value></data>
   <data name="Appearance_Themes.Text" xml:space="preserve"><value>成套主题</value></data>
-  <data name="Appearance_ThemesDescription.Text" xml:space="preserve"><value>选择后立即应用配色、材质和静态渐变，保留自定义标题与图标</value></data>
+  <data name="Appearance_ThemesDescription.Text" xml:space="preserve"><value>选择主题或打开主题包即可临时预览。取消或离开设置后将恢复原外观。</value></data>
   <data name="Appearance_Schemes.Text" xml:space="preserve"><value>个人外观方案</value></data>
   <data name="Appearance_SchemesDescription.Text" xml:space="preserve"><value>保存喜欢的外观，选择方案即可切换。微调不会自动更新已保存方案</value></data>
   <data name="Appearance_Theme_paper" xml:space="preserve"><value>纸张</value></data>
@@ -9072,4 +9072,43 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="TextTools_Stats" xml:space="preserve"><value>{0} 个字符 · {1} 行 · 空行 {2} · 最长行 {3} 字符     CRLF {4} · LF {5} · CR {6}     制表符 {7} · 行尾空白 {8} 行 · 其他不可见字符 {9}</value></data>
   <data name="TextTools_Before.Header" xml:space="preserve"><value>转换前</value></data>
   <data name="TextTools_After.Header" xml:space="preserve"><value>转换后</value></data>
+  <data name="Sponsor_Status_Pending" xml:space="preserve"><value>商店已确认购买，正在同步赞助权益。若仍未解锁，请稍后恢复购买。</value></data>
+  <data name="Sponsor_Status_Unavailable" xml:space="preserve"><value>暂时无法确认商店授权，请检查网络和商店账户后重试。</value></data>
+  <data name="Sponsor_Accent_Custom" xml:space="preserve"><value>自定义</value></data>
+  <data name="Appearance_Default" xml:space="preserve"><value>默认</value></data>
+  <data name="Appearance_Theme_tide" xml:space="preserve"><value>潮汐</value></data>
+  <data name="Appearance_Theme_sunset" xml:space="preserve"><value>霞光</value></data>
+  <data name="Appearance_Theme_wisteria" xml:space="preserve"><value>藤萝</value></data>
+  <data name="Appearance_Theme_frost" xml:space="preserve"><value>霜墨</value></data>
+  <data name="Appearance_Theme_sakura" xml:space="preserve"><value>樱雪</value></data>
+  <data name="Appearance_Theme_aurora" xml:space="preserve"><value>极光</value></data>
+  <data name="Appearance_Apply" xml:space="preserve"><value>应用</value></data>
+  <data name="Appearance_ImportApply" xml:space="preserve"><value>导入并应用</value></data>
+  <data name="Appearance_Cancel.Content" xml:space="preserve"><value>取消预览</value></data>
+  <data name="Appearance_Preview" xml:space="preserve"><value>正在预览「{0}」</value></data>
+  <data name="Appearance_PreviewLocked" xml:space="preserve"><value>正在预览「{0}」。解锁赞助者版后可应用和保存。</value></data>
+  <data name="Appearance_ResetItem.Text" xml:space="preserve"><value>重置全部个性化设置…</value></data>
+  <data name="Appearance_Reset" xml:space="preserve"><value>重置全部个性化设置？</value></data>
+  <data name="Appearance_ResetConfirm" xml:space="preserve"><value>将恢复默认配色、材质、标题、图标和动画，并取消当前背景和自定义音效。已保存的个人方案、资源文件与应用浅深色偏好会保留。</value></data>
+  <data name="Appearance_ResetAction" xml:space="preserve"><value>重置</value></data>
+  <data name="Appearance_Import.Content" xml:space="preserve"><value>打开主题包…</value></data>
+  <data name="Appearance_Export.Text" xml:space="preserve"><value>导出当前外观…</value></data>
+  <data name="Appearance_FileType" xml:space="preserve"><value>FolderRewind 主题包</value></data>
+  <data name="Appearance_ExportTitle" xml:space="preserve"><value>导出当前外观</value></data>
+  <data name="Appearance_ExportAction" xml:space="preserve"><value>导出</value></data>
+  <data name="Appearance_Exported" xml:space="preserve"><value>主题包已导出。</value></data>
+  <data name="Appearance_InvalidPackage" xml:space="preserve"><value>主题包无效或超出限制。请使用受支持的版本，背景图片不得超过 24 MiB、单边 8192 像素或总计 1677 万像素。</value></data>
+  <data name="Appearance_Author" xml:space="preserve"><value>作者（可选）</value></data>
+  <data name="Appearance_Description" xml:space="preserve"><value>简介（可选）</value></data>
+  <data name="Appearance_IncludeImage" xml:space="preserve"><value>包含当前背景图片（静态 PNG）</value></data>
+  <data name="Appearance_IncludeTitle" xml:space="preserve"><value>包含个人标题</value></data>
+  <data name="Appearance_IncludeIcon" xml:space="preserve"><value>包含标题栏图标</value></data>
+  <data name="Appearance_EditColor.Content" xml:space="preserve"><value>选色…</value></data>
+  <data name="Appearance_ColorTitle" xml:space="preserve"><value>自定义强调色</value></data>
+  <data name="Appearance_BaseColor" xml:space="preserve"><value>基础色（自动适配浅色和深色）</value></data>
+  <data name="Appearance_LightColor" xml:space="preserve"><value>浅色模式</value></data>
+  <data name="Appearance_DarkColor" xml:space="preserve"><value>深色模式</value></data>
+  <data name="Appearance_AutomaticColor" xml:space="preserve"><value>根据基础色自动调整</value></data>
+  <data name="Appearance_PreviewColor" xml:space="preserve"><value>预览强调色</value></data>
+  <data name="Appearance_PreviewAuthor" xml:space="preserve"><value>作者 · {0}</value></data>
 </root>

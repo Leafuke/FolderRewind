@@ -50,6 +50,7 @@ internal static class ConfigSnapshotMapper
         LastHistoryPresentationMode = value.LastHistoryPresentationMode,
         LastHistoryViewMode = value.LastHistoryViewMode,
         SponsorAccentColorIndex = value.SponsorAccentColorIndex,
+        SponsorAccentPalette = value.SponsorAccentPalette,
         SponsorNavigationAnimation = value.SponsorNavigationAnimation,
         SponsorThemeId = value.SponsorThemeId,
         SponsorBackgroundKind = value.SponsorBackgroundKind,

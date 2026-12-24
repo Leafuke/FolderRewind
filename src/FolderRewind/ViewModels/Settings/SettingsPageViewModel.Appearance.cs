@@ -30,7 +30,9 @@ namespace FolderRewind.ViewModels
                 return;
             }
 
-            Settings.SponsorAccentColorIndex = Math.Clamp(selectedIndex, 0, ThemeService.SponsorAccentPresetCount - 1);
+            if (selectedIndex < 0 || selectedIndex >= SponsorAppearancePolicy.CustomAccentIndex
+                || selectedIndex == Settings.SponsorAccentColorIndex) return;
+            Settings.SponsorAccentColorIndex = selectedIndex;
             _isDirty = true;
             MainWindowService.ApplySponsorVisuals();
         }
@@ -199,6 +201,7 @@ namespace FolderRewind.ViewModels
         private void RefreshSponsorOptionLists()
         {
             BuiltinAppearanceThemeNames.Clear();
+            BuiltinAppearanceThemeNames.Add(I18n.GetString("Appearance_Default"));
             foreach (var theme in SponsorAppearancePolicy.Themes)
                 BuiltinAppearanceThemeNames.Add(I18n.GetString("Appearance_Theme_" + theme.Id));
             SponsorAccentPresets.Clear();

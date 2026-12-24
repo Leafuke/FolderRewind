@@ -413,13 +413,13 @@
     <value>Sponsor perks are locked</value>
   </data>
   <data name="SettingsPage_SponsorLockedDesc.Text" xml:space="preserve">
-    <value>Purchase Sponsor Edition or restore a previous purchase to customize these settings.</value>
+    <value>You can preview themes. Unlock Sponsor Edition to apply and customize them.</value>
   </data>
   <data name="SettingsPage_SponsorAccent.Text" xml:space="preserve">
     <value>Theme color</value>
   </data>
   <data name="SettingsPage_SponsorAccentDesc.Text" xml:space="preserve">
-    <value>Choose a color or use the system accent color.</value>
+    <value>Use a preset, follow Windows, or set separate light and dark accent colors.</value>
   </data>
   <data name="SettingsPage_SponsorBackdrop.Text" xml:space="preserve">
     <value>Window material</value>
@@ -509,7 +509,7 @@
     <value>Sponsor edition is unlocked. Thank you for supporting FolderRewind.</value>
   </data>
   <data name="Sponsor_Status_UnlockedCached" xml:space="preserve">
-    <value>Using the sponsor status saved on this device. License refresh will continue in the background.</value>
+    <value>Using the saved license on this device. You can keep using your benefits offline.</value>
   </data>
   <data name="Sponsor_Status_Locked" xml:space="preserve">
     <value>Sponsor Edition is not purchased yet. After redeeming a promo code, use Restore purchase.</value>
@@ -8094,7 +8094,7 @@ Affected projects: {1}</value></data>
   <data name="History_BackupType_SemanticSmart" xml:space="preserve"><value>Semantic incremental (Smart)</value></data>
   <data name="History_BackupType_Semantic" xml:space="preserve"><value>Semantic backup</value></data>
   <data name="Appearance_Themes.Text" xml:space="preserve"><value>Themes</value></data>
-  <data name="Appearance_ThemesDescription.Text" xml:space="preserve"><value>Apply coordinated colors, material and a static gradient, keeping your custom title and icon.</value></data>
+  <data name="Appearance_ThemesDescription.Text" xml:space="preserve"><value>Select a theme or open a theme file to preview it. Cancel or leave Settings to restore your appearance.</value></data>
   <data name="Appearance_Schemes.Text" xml:space="preserve"><value>Personal appearance schemes</value></data>
   <data name="Appearance_SchemesDescription.Text" xml:space="preserve"><value>Save an appearance and select a scheme to switch. Adjustments do not automatically update saved schemes.</value></data>
   <data name="Appearance_Theme_paper" xml:space="preserve"><value>Paper</value></data>
@@ -9072,4 +9072,43 @@ This PC  {1}</value></data>
   <data name="TextTools_Stats" xml:space="preserve"><value>{0} characters · {1} lines · {2} blank · longest {3} characters     CRLF {4} · LF {5} · CR {6}     {7} tabs · {8} lines with trailing whitespace · {9} other invisible characters</value></data>
   <data name="TextTools_Before.Header" xml:space="preserve"><value>Before</value></data>
   <data name="TextTools_After.Header" xml:space="preserve"><value>After</value></data>
+  <data name="Sponsor_Status_Pending" xml:space="preserve"><value>Purchase confirmed. Syncing your benefits. If they are still locked, try Restore purchase later.</value></data>
+  <data name="Sponsor_Status_Unavailable" xml:space="preserve"><value>Unable to verify your license. Check your connection and Store account, then try again.</value></data>
+  <data name="Sponsor_Accent_Custom" xml:space="preserve"><value>Custom</value></data>
+  <data name="Appearance_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="Appearance_Theme_tide" xml:space="preserve"><value>Tide</value></data>
+  <data name="Appearance_Theme_sunset" xml:space="preserve"><value>Sunset</value></data>
+  <data name="Appearance_Theme_wisteria" xml:space="preserve"><value>Wisteria</value></data>
+  <data name="Appearance_Theme_frost" xml:space="preserve"><value>Frost</value></data>
+  <data name="Appearance_Theme_sakura" xml:space="preserve"><value>Cherry Snow</value></data>
+  <data name="Appearance_Theme_aurora" xml:space="preserve"><value>Aurora</value></data>
+  <data name="Appearance_Apply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Appearance_ImportApply" xml:space="preserve"><value>Import and apply</value></data>
+  <data name="Appearance_Cancel.Content" xml:space="preserve"><value>Cancel preview</value></data>
+  <data name="Appearance_Preview" xml:space="preserve"><value>Previewing “{0}”</value></data>
+  <data name="Appearance_PreviewLocked" xml:space="preserve"><value>Previewing “{0}”. Unlock Sponsor Edition to apply and save.</value></data>
+  <data name="Appearance_ResetItem.Text" xml:space="preserve"><value>Reset personalization…</value></data>
+  <data name="Appearance_Reset" xml:space="preserve"><value>Reset all personalization?</value></data>
+  <data name="Appearance_ResetConfirm" xml:space="preserve"><value>Restore default colors, material, title, icon and transitions, and remove the current background and custom sound. Saved schemes, files and the app’s light or dark preference will be kept.</value></data>
+  <data name="Appearance_ResetAction" xml:space="preserve"><value>Reset</value></data>
+  <data name="Appearance_Import.Content" xml:space="preserve"><value>Open theme…</value></data>
+  <data name="Appearance_Export.Text" xml:space="preserve"><value>Export current appearance…</value></data>
+  <data name="Appearance_FileType" xml:space="preserve"><value>FolderRewind theme</value></data>
+  <data name="Appearance_ExportTitle" xml:space="preserve"><value>Export current appearance</value></data>
+  <data name="Appearance_ExportAction" xml:space="preserve"><value>Export</value></data>
+  <data name="Appearance_Exported" xml:space="preserve"><value>Theme exported.</value></data>
+  <data name="Appearance_InvalidPackage" xml:space="preserve"><value>Invalid or oversized theme. Use a supported version and an image up to 24 MiB, 8192 px per side and 16 megapixels.</value></data>
+  <data name="Appearance_Author" xml:space="preserve"><value>Author (optional)</value></data>
+  <data name="Appearance_Description" xml:space="preserve"><value>Description (optional)</value></data>
+  <data name="Appearance_IncludeImage" xml:space="preserve"><value>Include current background image (static PNG)</value></data>
+  <data name="Appearance_IncludeTitle" xml:space="preserve"><value>Include personal title</value></data>
+  <data name="Appearance_IncludeIcon" xml:space="preserve"><value>Include title bar icon</value></data>
+  <data name="Appearance_EditColor.Content" xml:space="preserve"><value>Pick color…</value></data>
+  <data name="Appearance_ColorTitle" xml:space="preserve"><value>Custom accent color</value></data>
+  <data name="Appearance_BaseColor" xml:space="preserve"><value>Base color (adapts to light and dark)</value></data>
+  <data name="Appearance_LightColor" xml:space="preserve"><value>Light mode</value></data>
+  <data name="Appearance_DarkColor" xml:space="preserve"><value>Dark mode</value></data>
+  <data name="Appearance_AutomaticColor" xml:space="preserve"><value>Adjust automatically from the base color</value></data>
+  <data name="Appearance_PreviewColor" xml:space="preserve"><value>Preview accent color</value></data>
+  <data name="Appearance_PreviewAuthor" xml:space="preserve"><value>By {0}</value></data>
 </root>

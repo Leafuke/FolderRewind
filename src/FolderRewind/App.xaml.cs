@@ -195,7 +195,7 @@ namespace FolderRewind
 
                 _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
                 {
-                    await Services.SponsorService.RefreshLicenseAsync(false, allowDowngrade: false);
+                    await Services.SponsorService.RefreshLicenseAsync();
                 });
 
                 // 静默启动只在“系统启动任务”场景生效，普通手动启动不隐藏窗口。
@@ -326,10 +326,10 @@ namespace FolderRewind
 
         private static string GetLocalizedWindowTitle()
         {
-            var settings = Services.ConfigService.CurrentConfig?.GlobalSettings;
-            if (Services.SponsorService.IsUnlocked && !string.IsNullOrWhiteSpace(settings?.SponsorTitleText))
+            var settings = Services.SponsorAppearancePreviewService.Visible;
+            if (!string.IsNullOrWhiteSpace(settings.TitleText))
             {
-                return settings.SponsorTitleText.Trim();
+                return settings.TitleText.Trim();
             }
 
             return Services.I18n.Format("App_WindowTitle");
@@ -651,6 +651,7 @@ namespace FolderRewind
             AccessibilityThemeService.Shutdown();
             await StopAutomationAsync();
             await StopHistoryWarmupAsync();
+            Services.SponsorService.Shutdown();
             try { Services.MainWindowService.CloseSponsorWindow(); } catch { }
             // 主窗口关闭时清理 Mini 窗口
             try { Services.MiniWindowService.CloseAll(); } catch { }

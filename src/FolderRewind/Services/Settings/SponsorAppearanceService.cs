@@ -1,6 +1,7 @@
 using FolderRewind.Models;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace FolderRewind.Services;
 
@@ -13,11 +14,15 @@ internal static class SponsorAppearanceService
         () => SponsorService.IsUnlocked,
         () => I18n.GetString("Appearance_SaveFailed"));
 
-    internal static SponsorAppearanceState Capture(GlobalSettings settings) => new(
+    internal static SponsorAppearanceState Capture(GlobalSettings settings) =>
+        new(Current(settings), settings.SponsorActiveSchemeId, settings.SponsorAppearanceSchemes.ToArray());
+
+    internal static SponsorAppearanceSnapshot Current(GlobalSettings settings) =>
         new SponsorAppearanceSnapshot
         {
             ThemeId = settings.SponsorThemeId,
             AccentColorIndex = settings.SponsorAccentColorIndex,
+            AccentPalette = settings.SponsorAccentPalette,
             BackdropIndex = settings.SponsorBackdropIndex,
             TitleText = settings.SponsorTitleText,
             TitleIconGlyph = settings.SponsorTitleIconGlyph,
@@ -28,12 +33,26 @@ internal static class SponsorAppearanceService
             BackgroundOpacity = settings.SponsorBackgroundImageOpacity,
             BackgroundOverlayOpacity = settings.SponsorBackgroundOverlayOpacity,
             NavigationAnimation = settings.SponsorNavigationAnimation
-        }, settings.SponsorActiveSchemeId, settings.SponsorAppearanceSchemes.ToArray());
+        };
+
+    internal static async Task ResetAsync()
+    {
+        if (!SponsorService.IsUnlocked) throw new SponsorAppearanceException(SponsorAppearanceError.Locked);
+        if (Controller.IsBusy) throw new SponsorAppearanceException(SponsorAppearanceError.Busy);
+        var settings = ConfigService.CurrentConfig.GlobalSettings;
+        var before = Capture(settings);
+        var sound = settings.CompletionSoundCustomPath;
+        await ConfigEditTransaction.ApplyAsync(
+            () => { Apply(settings, before with { Current = new(), ActiveSchemeId = string.Empty }); settings.CompletionSoundCustomPath = ""; },
+            () => { Apply(settings, before); settings.CompletionSoundCustomPath = sound; },
+            () => ConfigService.SaveAsync(), I18n.GetString("Appearance_SaveFailed"));
+    }
 
     internal static void Apply(GlobalSettings settings, SponsorAppearanceState state)
     {
         var value = state.Current;
         settings.SponsorThemeId = value.ThemeId;
+        settings.SponsorAccentPalette = value.AccentPalette;
         settings.SponsorAccentColorIndex = value.AccentColorIndex;
         settings.SponsorBackdropIndex = value.BackdropIndex;
         settings.SponsorTitleText = value.TitleText;

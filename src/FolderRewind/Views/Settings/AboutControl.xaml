@@ -31,7 +31,7 @@
                         <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <HyperlinkButton x:Uid="SettingsPage_About_Link_Repository" AutomationProperties.AutomationId="SettingsAboutRepository" NavigateUri="https://github.com/Leafuke/FolderRewind" />
-                                <HyperlinkButton x:Uid="SettingsPage_About_Link_Sponsors" AutomationProperties.AutomationId="SettingsAboutSponsors" NavigateUri="https://github.com/Leafuke/FolderRewind/blob/dev/docs/SPONSORS.md" />
+                                <HyperlinkButton x:Uid="SettingsPage_About_Link_Sponsors" AutomationProperties.AutomationId="SettingsAboutSponsors" NavigateUri="{x:Bind SponsorListUri, Mode=OneTime}" />
                                 <HyperlinkButton x:Uid="SettingsPage_About_Link_Bilibili" AutomationProperties.AutomationId="SettingsAboutBilibili" NavigateUri="https://space.bilibili.com/545429962" />
                                 <HyperlinkButton x:Uid="SettingsPage_About_Link_Privacy" AutomationProperties.AutomationId="SettingsAboutPrivacy" NavigateUri="https://github.com/Leafuke/FolderRewind/blob/dev/PRIVACY.md" />
                                 <HyperlinkButton x:Uid="SettingsPage_About_Link_KnotLink" AutomationProperties.AutomationId="SettingsAboutKnotLink" NavigateUri="https://github.com/KnotLink-Protocol/KnotLinkService"/>

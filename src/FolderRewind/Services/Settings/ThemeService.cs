@@ -1,3 +1,4 @@
+using FolderRewind.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -11,11 +12,11 @@ namespace FolderRewind.Services
     {
         public static event System.Action<ElementTheme>? ThemeChanged;
 
-        public const int SponsorAccentPresetCount = 7;
+        public const int SponsorAccentPresetCount = SponsorAppearancePolicy.CustomAccentIndex + 1;
 
         private static readonly List<WeakReference<FrameworkElement>> ThemeRoots = new();
         private static SponsorAccentResources? _accentResources;
-        private static int _appliedAccentIndex;
+        private static (Color Light, Color Dark)? _appliedColors;
 
         public static ElementTheme GetCurrentTheme()
         {
@@ -36,20 +37,20 @@ namespace FolderRewind.Services
 
         public static void ApplyPersonalizationToWindow(Window? window)
         {
-            var settings = ConfigService.CurrentConfig?.GlobalSettings;
-            var unlocked = SponsorService.IsUnlocked;
-
+            var appearance = window is MainWindow ? SponsorAppearancePreviewService.Visible : SponsorAppearancePreviewService.Saved;
             var accentChanged = ApplyAccentPreferences();
-            ApplyBackdrop(window, unlocked ? settings?.SponsorBackdropIndex ?? 0 : 0);
+            ApplyBackdrop(window, AccessibilityThemeService.IsHighContrast ? 0 : appearance.BackdropIndex);
             if (accentChanged) ThemeChanged?.Invoke(GetCurrentTheme());
         }
 
         internal static bool ApplyAccentPreferences()
         {
-            var settings = ConfigService.CurrentConfig?.GlobalSettings;
-            var appearance = PersonalizationThemePolicy.Resolve(settings?.SponsorAccentColorIndex ?? 0,
-                settings?.SponsorBackgroundEnabled == true, SponsorService.IsUnlocked, AccessibilityThemeService.IsHighContrast);
-            return ApplyAccentPreset(appearance.AccentIndex);
+            var value = SponsorAppearancePreviewService.Visible;
+            var index = value.AccentColorIndex;
+            if (index == SponsorAppearancePolicy.CustomAccentIndex && value.AccentPalette is { } palette)
+                return ApplyAccentColors(SponsorAccentResources.Resolve(palette));
+            var accent = GetAccentColor(index);
+            return ApplyAccentColors(index == 0 ? null : (accent, accent));
         }
 
         public static string GetAccentPresetName(int index)
@@ -62,6 +63,7 @@ namespace FolderRewind.Services
                 4 => I18n.GetString("Sponsor_Accent_Pink"),
                 5 => I18n.GetString("Sponsor_Accent_Orange"),
                 6 => I18n.GetString("Sponsor_Accent_Purple"),
+                SponsorAppearancePolicy.CustomAccentIndex => I18n.GetString("Sponsor_Accent_Custom"),
                 _ => I18n.GetString("Sponsor_Accent_System")
             };
         }
@@ -111,6 +113,8 @@ namespace FolderRewind.Services
 
             try
             {
+                if (backdropIndex == 1 && window.SystemBackdrop is DesktopAcrylicBackdrop
+                    || backdropIndex == 0 && window.SystemBackdrop is MicaBackdrop) return;
                 window.SystemBackdrop = Math.Clamp(backdropIndex, 0, 1) == 1
                     ? new DesktopAcrylicBackdrop()
                     : new MicaBackdrop();
@@ -121,26 +125,23 @@ namespace FolderRewind.Services
             }
         }
 
-        private static bool ApplyAccentPreset(int accentIndex)
+        private static bool ApplyAccentColors((Color Light, Color Dark)? colors)
         {
-            var index = Math.Clamp(accentIndex, 0, SponsorAccentPresetCount - 1);
-            if (index == _appliedAccentIndex) return false;
+            if (Nullable.Equals(_appliedColors, colors)) return false;
 
             var dictionaries = Application.Current.Resources.MergedDictionaries;
-            if (index == 0)
+            var structuralChange = colors.HasValue != _appliedColors.HasValue;
+            if (colors is { } pair)
             {
-                if (_accentResources is not null) dictionaries.Remove(_accentResources);
-            }
-            else
-            {
-                if (_accentResources is null) _accentResources = new SponsorAccentResources(GetAccentColor(index));
-                else _accentResources.Update(GetAccentColor(index));
+                if (_accentResources is null) _accentResources = new SponsorAccentResources(pair.Light, pair.Dark);
+                else _accentResources.Update(pair.Light, pair.Dark);
                 if (!dictionaries.Contains(_accentResources)) dictionaries.Add(_accentResources);
             }
+            else if (_accentResources is not null) dictionaries.Remove(_accentResources);
 
-            _appliedAccentIndex = index;
-            RefreshAccentResources();
-            return true;
+            _appliedColors = colors;
+            if (structuralChange) RefreshAccentResources();
+            return structuralChange;
         }
 
         private static Color GetAccentColor(int index)

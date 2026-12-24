@@ -15,6 +15,11 @@ namespace FolderRewind.Services
             return IsChineseUi() ? ChineseOfficialWebsiteUrl : EnglishOfficialWebsiteUrl;
         }
 
+        public static string GetSponsorPolicyUrl() => GetOfficialWebsiteUrl() + "docs/support/";
+
+        public static Uri GetSponsorListUri() => new(GetSponsorPolicyUrl()
+            + (IsChineseUi() ? "#公开赞助者" : "#public-sponsors"));
+
         public static bool IsChineseUi()
         {
             try

@@ -1,3 +1,4 @@
+using FolderRewind.Models;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -10,7 +11,7 @@ namespace FolderRewind.Services;
 /// <summary>Owns the accent palette and the control aliases that WinUI resolves with StaticResource.</summary>
 internal sealed class SponsorAccentResources : ResourceDictionary
 {
-    private enum Shade { Accent, Light1, Light2, Light3, Dark1, Dark2, Dark3 }
+    private enum Shade { Accent, Light1, Light2, Light3, Dark1, Dark2, Dark3, OnAccent }
 
     private static readonly string[] ColorKeys =
     [
@@ -20,10 +21,10 @@ internal sealed class SponsorAccentResources : ResourceDictionary
 
     private readonly ResourceDictionary _light = new();
     private readonly ResourceDictionary _dark = new();
-    private readonly List<(SolidColorBrush Brush, Shade Shade)> _solidBrushes = new();
-    private readonly List<(AcrylicBrush Brush, Shade Shade)> _acrylicBrushes = new();
+    private readonly List<(SolidColorBrush Brush, Shade Shade, bool Dark)> _solidBrushes = new();
+    private readonly List<(AcrylicBrush Brush, Shade Shade, bool Dark)> _acrylicBrushes = new();
 
-    internal SponsorAccentResources(Color accent)
+    internal SponsorAccentResources(Color lightAccent, Color darkAccent)
     {
         ThemeDictionaries["Light"] = _light;
         ThemeDictionaries["Dark"] = _dark;
@@ -335,28 +336,72 @@ internal sealed class SponsorAccentResources : ResourceDictionary
         // Calendar focus uses an accent only in the dark SDK palette.
         _dark["CalendarViewFocusBorderBrush"] = _dark["AccentFillColorSecondaryBrush"];
 
-        Update(accent);
+        AddSolid(Shade.OnAccent, Shade.OnAccent,
+        [
+            "TextOnAccentFillColorPrimaryBrush", "TextOnAccentFillColorSecondaryBrush",
+            "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed",
+            "ToggleButtonForegroundChecked", "ToggleButtonForegroundCheckedPointerOver", "ToggleButtonForegroundCheckedPressed"
+        ]);
+        Update(lightAccent, darkAccent);
     }
 
-    internal void Update(Color accent)
+    internal static Color Parse(string hex)
+        => Color.FromArgb(255, Convert.ToByte(hex[1..3], 16), Convert.ToByte(hex[3..5], 16), Convert.ToByte(hex[5..7], 16));
+
+    internal static (Color Light, Color Dark) Resolve(SponsorAccentPalette palette)
+    {
+        var accent = Parse(palette.Base);
+        return (palette.Light is { } light ? Parse(light) : Adapt(accent, false),
+            palette.Dark is { } dark ? Parse(dark) : Adapt(accent, true));
+    }
+
+    private static Color Adapt(Color accent, bool dark)
+    {
+        var candidate = accent;
+        for (var step = 1; step <= 20 && (dark ? Luminance(candidate) < .32 : Luminance(candidate) > .24); step++)
+            candidate = Blend(accent, dark ? Colors.White : Colors.Black, step / 20d);
+        return candidate;
+    }
+
+    private static double Luminance(Color color)
+    {
+        static double Linear(double value) => value <= .04045 ? value / 12.92 : Math.Pow((value + .055) / 1.055, 2.4);
+        return .2126 * Linear(color.R / 255d) + .7152 * Linear(color.G / 255d) + .0722 * Linear(color.B / 255d);
+    }
+
+    private static Color[] Palette(Color accent, bool dark)
     {
         Color[] colors =
         [
             accent,
             Blend(accent, Colors.White, 0.18), Blend(accent, Colors.White, 0.36), Blend(accent, Colors.White, 0.54),
-            Blend(accent, Colors.Black, 0.14), Blend(accent, Colors.Black, 0.28), Blend(accent, Colors.Black, 0.42)
+            Blend(accent, Colors.Black, 0.14), Blend(accent, Colors.Black, 0.28), Blend(accent, Colors.Black, 0.42),
+            default
         ];
-        for (var i = 0; i < ColorKeys.Length; i++)
-            this[ColorKeys[i]] = colors[i];
-        this["SystemColorControlAccentColor"] = accent;
+        colors[(int)Shade.OnAccent] = Luminance(colors[(int)(dark ? Shade.Light2 : Shade.Dark1)]) > .179
+            ? Colors.Black : Colors.White;
+        return colors;
+    }
 
-        // Keep brush identities stable for controls and code that already hold a reference.
-        foreach (var (brush, shade) in _solidBrushes)
-            brush.Color = colors[(int)shade];
-        foreach (var (brush, shade) in _acrylicBrushes)
+    internal void Update(Color lightAccent, Color darkAccent)
+    {
+        var light = Palette(lightAccent, false);
+        var dark = Palette(darkAccent, true);
+        for (var i = 0; i < ColorKeys.Length; i++)
         {
-            brush.TintColor = colors[(int)shade];
-            brush.FallbackColor = colors[(int)shade];
+            _light[ColorKeys[i]] = light[i];
+            _dark[ColorKeys[i]] = dark[i];
+        }
+        _light["SystemColorControlAccentColor"] = lightAccent;
+        _dark["SystemColorControlAccentColor"] = darkAccent;
+
+        // Keep brush identities stable for controls that already hold a reference.
+        foreach (var (brush, shade, isDark) in _solidBrushes)
+            brush.Color = (isDark ? dark : light)[(int)shade];
+        foreach (var (brush, shade, isDark) in _acrylicBrushes)
+        {
+            brush.TintColor = (isDark ? dark : light)[(int)shade];
+            brush.FallbackColor = brush.TintColor;
         }
     }
 
@@ -365,8 +410,8 @@ internal sealed class SponsorAccentResources : ResourceDictionary
     {
         var light = new SolidColorBrush { Opacity = lightOpacity };
         var dark = new SolidColorBrush { Opacity = darkOpacity };
-        _solidBrushes.Add((light, lightShade));
-        _solidBrushes.Add((dark, darkShade));
+        _solidBrushes.Add((light, lightShade, false));
+        _solidBrushes.Add((dark, darkShade, true));
         foreach (var key in keys)
         {
             _light[key] = light;
@@ -379,8 +424,8 @@ internal sealed class SponsorAccentResources : ResourceDictionary
     {
         var light = new AcrylicBrush { TintOpacity = tintOpacity, TintLuminosityOpacity = lightLuminosity };
         var dark = new AcrylicBrush { TintOpacity = tintOpacity, TintLuminosityOpacity = darkLuminosity };
-        _acrylicBrushes.Add((light, lightShade));
-        _acrylicBrushes.Add((dark, darkShade));
+        _acrylicBrushes.Add((light, lightShade, false));
+        _acrylicBrushes.Add((dark, darkShade, true));
         foreach (var key in keys)
         {
             _light[key] = light;

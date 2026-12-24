@@ -174,6 +174,12 @@ namespace FolderRewind.Services
                 }
             }
 
+            // A previous version could have staged a portable snapshot before this upgrade.
+            if (deferMachineBindings)
+            {
+                config.GlobalSettings.SponsorEntitlementCached = false;
+                config.GlobalSettings.SponsorEntitlementLastVerifiedUtc = default;
+            }
             var originalLanguage = config.GlobalSettings.Language;
             NormalizeConfig(config);
             PrepareCurrentSchemaPersistence(config);
@@ -1075,6 +1081,9 @@ namespace FolderRewind.Services
 
         private static void RemoveOnboardingMachineBindings(AppConfig config)
         {
+            // Entitlements belong to this installation, including when an older config is imported.
+            config.GlobalSettings.SponsorEntitlementCached = false;
+            config.GlobalSettings.SponsorEntitlementLastVerifiedUtc = DateTime.MinValue;
             config.GlobalSettings.OpenListRuntime = new();
             config.GlobalSettings.RcloneExecutablePath = "";
             foreach (var preset in config.BackupPresets)

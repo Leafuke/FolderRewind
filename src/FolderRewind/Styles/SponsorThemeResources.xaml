@@ -15,6 +15,36 @@
                 <GradientStop Color="#FFEEF0FA" Offset="0" />
                 <GradientStop Color="#FFCFD5EF" Offset="1" />
             </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorTideBackgroundBrush" StartPoint="0,0" EndPoint="0.96,1">
+                <GradientStop Color="#FFEFFBFF" Offset="0" />
+                <GradientStop Color="#FFC4E6F6" Offset="0.53" />
+                <GradientStop Color="#FFA3D9D6" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorSunsetBackgroundBrush" StartPoint="0.25,0" EndPoint="0.8,1">
+                <GradientStop Color="#FFFFF7E7" Offset="0" />
+                <GradientStop Color="#FFFFDCC0" Offset="0.48" />
+                <GradientStop Color="#FFEDB6C8" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorWisteriaBackgroundBrush" StartPoint="0,0.16" EndPoint="1,0.78">
+                <GradientStop Color="#FFF5EDFF" Offset="0" />
+                <GradientStop Color="#FFD7C9F0" Offset="0.6" />
+                <GradientStop Color="#FFF3D7E8" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorFrostBackgroundBrush" StartPoint="0,0" EndPoint="0.68,1">
+                <GradientStop Color="#FFF8F9FB" Offset="0" />
+                <GradientStop Color="#FFE1E6EA" Offset="0.52" />
+                <GradientStop Color="#FFC3CED9" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorSakuraBackgroundBrush" StartPoint="0,1" EndPoint="0.72,0">
+                <GradientStop Color="#FFEFBFD4" Offset="0" />
+                <GradientStop Color="#FFFBE3EB" Offset="0.45" />
+                <GradientStop Color="#FFFFF9FB" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorAuroraBackgroundBrush" StartPoint="0,0.25" EndPoint="1,0.75">
+                <GradientStop Color="#FFC2F1DC" Offset="0" />
+                <GradientStop Color="#FFC2E1F8" Offset="0.51" />
+                <GradientStop Color="#FFD5C2F6" Offset="1" />
+            </LinearGradientBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <LinearGradientBrush x:Key="SponsorPaperBackgroundBrush" StartPoint="0,0" EndPoint="1,1">
@@ -29,11 +59,47 @@
                 <GradientStop Color="#FF141D35" Offset="0" />
                 <GradientStop Color="#FF30294D" Offset="1" />
             </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorTideBackgroundBrush" StartPoint="0,0" EndPoint="0.96,1">
+                <GradientStop Color="#FF102437" Offset="0" />
+                <GradientStop Color="#FF143A50" Offset="0.53" />
+                <GradientStop Color="#FF16514F" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorSunsetBackgroundBrush" StartPoint="0.25,0" EndPoint="0.8,1">
+                <GradientStop Color="#FF402721" Offset="0" />
+                <GradientStop Color="#FF52293A" Offset="0.48" />
+                <GradientStop Color="#FF292039" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorWisteriaBackgroundBrush" StartPoint="0,0.16" EndPoint="1,0.78">
+                <GradientStop Color="#FF211C37" Offset="0" />
+                <GradientStop Color="#FF382952" Offset="0.6" />
+                <GradientStop Color="#FF512D46" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorFrostBackgroundBrush" StartPoint="0,0" EndPoint="0.68,1">
+                <GradientStop Color="#FF15191D" Offset="0" />
+                <GradientStop Color="#FF202B36" Offset="0.52" />
+                <GradientStop Color="#FF394251" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorSakuraBackgroundBrush" StartPoint="0,1" EndPoint="0.72,0">
+                <GradientStop Color="#FF502439" Offset="0" />
+                <GradientStop Color="#FF3E2434" Offset="0.45" />
+                <GradientStop Color="#FF231D29" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SponsorAuroraBackgroundBrush" StartPoint="0,0.25" EndPoint="1,0.75">
+                <GradientStop Color="#FF0F403D" Offset="0" />
+                <GradientStop Color="#FF173657" Offset="0.51" />
+                <GradientStop Color="#FF3D2961" Offset="1" />
+            </LinearGradientBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <StaticResource x:Key="SponsorPaperBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
             <StaticResource x:Key="SponsorForestBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
             <StaticResource x:Key="SponsorNightBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
+            <StaticResource x:Key="SponsorTideBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
+            <StaticResource x:Key="SponsorSunsetBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
+            <StaticResource x:Key="SponsorWisteriaBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
+            <StaticResource x:Key="SponsorFrostBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
+            <StaticResource x:Key="SponsorSakuraBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
+            <StaticResource x:Key="SponsorAuroraBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>
