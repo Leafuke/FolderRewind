@@ -137,7 +137,7 @@ jobs:
       - uses: actions/cache@v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-setup-${{ hashFiles('**/*.csproj', '**/*.wixproj', 'NuGet.Config') }}
+          key: ${{ runner.os }}-nuget-setup-${{ hashFiles('global.json', 'Directory.*.props', 'Directory.*.targets', '**/*.csproj', '**/*.wixproj', 'NuGet.Config') }}
           restore-keys: ${{ runner.os }}-nuget-setup-
       - uses: actions/cache@v6.1.0
         with:

@@ -10,7 +10,7 @@
     <PackageVersion Include="H.NotifyIcon.WinUI" Version="2.4.1" />
     <PackageVersion Include="MSTest.TestAdapter" Version="4.5.3" />
     <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Windows.AI.MachineLearning" Version="2.5.96" />
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
@@ -22,9 +22,9 @@
     <PackageVersion Include="Microsoft.WindowsAppSDK.Search" Version="$(FolderRewindWindowsAppSdkVersion)" />
     <PackageVersion Include="Microsoft.WindowsAppSDK.Widgets" Version="$(FolderRewindWindowsAppSdkVersion)" />
     <PackageVersion Include="NuGet.Versioning" Version="8.0.0" />
-    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
     <PackageVersion Include="ValveKeyValue" Version="0.80.0.542" />
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   <!-- The historical benchmark SDKs used independently versioned components. -->
   <ItemGroup Condition="'$(FolderRewindHistoricalWindowsAppSdk)' == 'true'">

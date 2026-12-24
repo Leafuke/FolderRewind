@@ -1,6 +1,7 @@
 {
   "sdk": {
-    "version": "10.0.404",
+    "version": "10.0.405",
+    "paths": [ "$host$", "artifacts/dotnet" ],
     "rollForward": "disable",
     "allowPrerelease": false
   }
