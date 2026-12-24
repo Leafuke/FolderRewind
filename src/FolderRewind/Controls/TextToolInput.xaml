@@ -1,0 +1,17 @@
+<UserControl x:Class="FolderRewind.Controls.TextToolInput"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+          BorderThickness="1" CornerRadius="8" Padding="12" RowDefinitions="Auto,Auto,*" RowSpacing="8" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+        <TextBlock x:Name="Caption" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+            <Button x:Name="Open" x:Uid="TextTools_Open" Click="OnOpen"/>
+            <Button x:Name="Paste" x:Uid="TextTools_Paste" Click="OnPaste"/>
+            <Button x:Name="Clear" Click="OnClear" x:Uid="TextTools_Clear" Style="{StaticResource SubtleButtonStyle}">
+                <FontIcon Glyph="&#xE894;" FontSize="14"/>
+            </Button>
+        </StackPanel>
+        <TextBox x:Name="Editor" Grid.Row="2" x:Uid="TextTools_Editor" AcceptsReturn="True" TextWrapping="NoWrap"
+            ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+            FontFamily="Consolas" Height="104" IsSpellCheckEnabled="False" TextChanged="OnChanged"/>
+    </Grid>
+</UserControl>

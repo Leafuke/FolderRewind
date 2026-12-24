@@ -1,0 +1,158 @@
+<Page x:Class="FolderRewind.Views.TextToolsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:views="using:FolderRewind.Views" xmlns:vm="using:FolderRewind.ViewModels" xmlns:controls="using:FolderRewind.Controls">
+    <Page.Resources>
+        <DataTemplate x:Key="DiffLine" x:DataType="vm:MergeDiffLine"><controls:FileDifferenceLine/></DataTemplate>
+        <Style x:Key="ToolPane" TargetType="Grid">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="12"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+    </Page.Resources>
+    <Grid views:PageLayout.ResponsivePadding="True" RowDefinitions="Auto,Auto,*" RowSpacing="10">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <Button x:Uid="MergeWorkspace_BackIcon" AutomationProperties.AutomationId="TextToolBack" Click="Back" Style="{StaticResource SubtleButtonStyle}">
+                <FontIcon Glyph="&#xE72B;"/>
+            </Button>
+            <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="Description" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" x:Name="Working" Visibility="Collapsed">
+                <ProgressRing x:Name="Spinner" Width="22" Height="22"/>
+                <Button Click="Cancel" x:Uid="TextTools_Cancel" AutomationProperties.AutomationId="TextToolCancel"/>
+            </StackPanel>
+        </Grid>
+        <InfoBar x:Name="Feedback" Grid.Row="1" IsOpen="False" AutomationProperties.AutomationId="TextToolFeedback"/>
+        <ScrollViewer x:Name="MainScroll" Grid.Row="2" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Surface" Spacing="12" Padding="0,0,10,12" SizeChanged="OnResize">
+                <Grid x:Name="Inputs" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                    <controls:TextToolInput x:Name="BaseInput"/>
+                    <controls:TextToolInput x:Name="LeftInput"/>
+                    <controls:TextToolInput x:Name="RightInput"/>
+                </Grid>
+                <StackPanel x:Name="Folders" Spacing="8" Visibility="Collapsed">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="LeftFolder" x:Uid="TextTools_LeftFolder" AutomationProperties.AutomationId="TextToolLeftFolder" TextChanged="Invalidate"/>
+                        <Button Grid.Column="1" x:Uid="TextTools_Browse" Click="PickFolder" Tag="Left" AutomationProperties.AutomationId="TextToolPickLeft"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="RightFolder" x:Uid="TextTools_RightFolder" AutomationProperties.AutomationId="TextToolRightFolder" TextChanged="Invalidate"/>
+                        <Button Grid.Column="1" x:Uid="TextTools_Browse" Click="PickFolder" Tag="Right" AutomationProperties.AutomationId="TextToolPickRight"/>
+                    </Grid>
+                    <CheckBox x:Name="Exact" IsChecked="True" x:Uid="TextTools_Exact" Click="Invalidate" AutomationProperties.AutomationId="TextToolExact"/>
+                </StackPanel>
+                <StackPanel x:Name="FormatOptions" Spacing="8" Visibility="Collapsed">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="BatchPath" x:Uid="TextTools_BatchPath" TextChanged="Invalidate" AutomationProperties.AutomationId="TextToolBatch"/>
+                        <Button Grid.Column="1" x:Uid="TextTools_Batch" Click="PickFolder" Tag="Batch"/>
+                        <Button Grid.Column="2" x:Uid="TextTools_Single" Click="Single"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                        <ComboBox x:Name="EncodingPicker" x:Uid="TextTools_Encoding" HorizontalAlignment="Stretch" SelectedIndex="0"
+                                  SelectionChanged="Invalidate" AutomationProperties.AutomationId="TextToolEncoding">
+                            <ComboBoxItem x:Uid="TextTools_Keep"/><ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="UTF-8 BOM"/>
+                            <ComboBoxItem Content="UTF-16 LE BOM"/><ComboBoxItem Content="UTF-16 BE BOM"/>
+                        </ComboBox>
+                        <ComboBox Grid.Column="1" x:Name="EndingPicker" x:Uid="TextTools_Ending" HorizontalAlignment="Stretch" SelectedIndex="0"
+                                  SelectionChanged="Invalidate" AutomationProperties.AutomationId="TextToolEnding">
+                            <ComboBoxItem x:Uid="TextTools_Keep"/><ComboBoxItem Content="LF"/><ComboBoxItem Content="CRLF"/><ComboBoxItem Content="CR"/>
+                        </ComboBox>
+                        <ComboBox Grid.Column="2" x:Name="FinalPicker" x:Uid="TextTools_Final" HorizontalAlignment="Stretch" SelectedIndex="0"
+                                  SelectionChanged="Invalidate" AutomationProperties.AutomationId="TextToolFinal">
+                            <ComboBoxItem x:Uid="TextTools_Keep"/><ComboBoxItem x:Uid="TextTools_Add"/><ComboBoxItem x:Uid="TextTools_Remove"/>
+                        </ComboBox>
+                    </Grid>
+                    <CheckBox x:Name="Trim" x:Uid="TextTools_Trim" Click="Invalidate" AutomationProperties.AutomationId="TextToolTrim"/>
+                </StackPanel>
+                <Grid x:Name="CompareOptions" ColumnDefinitions="*,*,*" ColumnSpacing="8" Visibility="Collapsed">
+                    <CheckBox x:Name="Spaces" x:Uid="TextTools_Spaces" Click="Invalidate" AutomationProperties.AutomationId="TextToolSpaces"/>
+                    <CheckBox x:Name="Case" Grid.Column="1" x:Uid="TextTools_Case" Click="Invalidate" AutomationProperties.AutomationId="TextToolCase"/>
+                    <CheckBox x:Name="Blank" Grid.Column="2" x:Uid="TextTools_Blank" Click="Invalidate" AutomationProperties.AutomationId="TextToolBlank"/>
+                </Grid>
+                <StackPanel x:Name="Actions" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="Run" Style="{StaticResource AccentButtonStyle}" Click="RunTool" AutomationProperties.AutomationId="TextToolRun"/>
+                    <Button x:Name="Swap" x:Uid="TextTools_Swap" Click="SwapInputs" AutomationProperties.AutomationId="TextToolSwap"/>
+                </StackPanel>
+                <Grid x:Name="SaveBar" Visibility="Collapsed" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox x:Name="OutputName" x:Uid="TextTools_OutputName" AutomationProperties.AutomationId="TextToolName"/>
+                    <Button Grid.Column="1" x:Name="Save" Click="SaveCopy" AutomationProperties.AutomationId="TextToolSave"/>
+                </Grid>
+                <StackPanel x:Name="FolderResults" Visibility="Collapsed" Spacing="8">
+                    <TextBlock x:Name="FolderStatus" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.AutomationId="TextToolFolderStatus"/>
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                        <TextBox x:Name="Search" x:Uid="TextTools_Search" TextChanged="Filter" AutomationProperties.AutomationId="TextToolFilter"/>
+                        <CheckBox x:Name="OnlyChanges" Grid.Column="1" x:Uid="TextTools_OnlyChanges" Click="Filter" AutomationProperties.AutomationId="TextToolChanged"/>
+                        <CheckBox x:Name="Tree" Grid.Column="2" x:Uid="TextTools_Tree" Click="Filter" AutomationProperties.AutomationId="TextToolTree"/>
+                    </Grid>
+                    <ListView x:Name="FolderRows" Height="380" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OpenPair" AutomationProperties.AutomationId="TextToolRows">
+                        <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:FolderToolRow">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Padding="4,6" ToolTipService.ToolTip="{x:Bind Hint, Mode=OneTime}">
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{x:Bind Path, Mode=OneTime}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{x:Bind Sizes, Mode=OneTime}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Status, Mode=OneTime}" VerticalAlignment="Center"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+                <StackPanel x:Name="DiffResults" Visibility="Collapsed" Spacing="8">
+                    <TextBlock x:Name="Summary" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.AutomationId="TextToolSummary"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="Context" Click="ToggleContext" AutomationProperties.AutomationId="TextToolContext"/>
+                        <Button x:Name="Previous" x:Uid="FileCompare_Previous" Click="Move" Tag="-1" AutomationProperties.AutomationId="TextToolPrevious"><FontIcon Glyph="&#xE70E;" FontSize="14"/></Button>
+                        <TextBlock x:Name="Position" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                        <Button x:Name="Next" x:Uid="FileCompare_Next" Click="Move" Tag="1" AutomationProperties.AutomationId="TextToolNext"><FontIcon Glyph="&#xE70D;" FontSize="14"/></Button>
+                    </StackPanel>
+                    <Grid x:Name="DiffGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                        <Grid Style="{StaticResource ToolPane}" RowDefinitions="Auto,*" RowSpacing="6">
+                            <TextBlock x:Name="LeftInfo" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"/>
+                            <ListView x:Name="LeftRows" Grid.Row="1" Height="300" SelectionMode="None" ItemTemplate="{StaticResource DiffLine}" ItemContainerStyle="{StaticResource DiffRowStyle}"
+                                      ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.AutomationId="TextToolLeftDiff"/>
+                        </Grid>
+                        <Grid x:Name="RightPane" Grid.Column="1" Style="{StaticResource ToolPane}" RowDefinitions="Auto,*" RowSpacing="6">
+                            <TextBlock x:Name="RightInfo" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"/>
+                            <ListView x:Name="RightRows" Grid.Row="1" Height="300" SelectionMode="None" ItemTemplate="{StaticResource DiffLine}" ItemContainerStyle="{StaticResource DiffRowStyle}"
+                                      ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.AutomationId="TextToolRightDiff"/>
+                        </Grid>
+                    </Grid>
+                    <TextBox x:Name="Fields" x:Uid="FileCompare_Fields" IsReadOnly="True" AcceptsReturn="True" MaxHeight="142" AutomationProperties.AutomationId="TextToolFields"/>
+                </StackPanel>
+                <StackPanel x:Name="MergeResults" Visibility="Collapsed" Spacing="10">
+                    <TextBlock x:Name="MergeStatus" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.AutomationId="TextToolMergeStatus"/>
+                    <ComboBox x:Name="Choices" HorizontalAlignment="Stretch" SelectionChanged="OnChoice" AutomationProperties.AutomationId="TextToolChoices"/>
+                    <Grid x:Name="Values" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                        <StackPanel x:Name="BasePane" Grid.Column="0" Spacing="6">
+                            <TextBox x:Name="BaseValue" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" AcceptsReturn="True" Height="96" AutomationProperties.AutomationId="TextToolBaseValue"/>
+                            <Button x:Uid="TextTools_UseBase" Tag="Base" HorizontalAlignment="Stretch" Click="Choose" AutomationProperties.AutomationId="TextToolUseBase"/>
+                        </StackPanel>
+                        <StackPanel x:Name="OursPane" Grid.Column="1" Spacing="6">
+                            <TextBox x:Name="OursValue" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" AcceptsReturn="True" Height="96" AutomationProperties.AutomationId="TextToolOursValue"/>
+                            <Button x:Uid="TextTools_UseOurs" Tag="Ours" HorizontalAlignment="Stretch" Click="Choose" AutomationProperties.AutomationId="TextToolUseOurs"/>
+                        </StackPanel>
+                        <StackPanel x:Name="TheirsPane" Grid.Column="2" Spacing="6">
+                            <TextBox x:Name="TheirsValue" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" AcceptsReturn="True" Height="96" AutomationProperties.AutomationId="TextToolTheirsValue"/>
+                            <Button x:Uid="TextTools_UseTheirs" Tag="Theirs" HorizontalAlignment="Stretch" Click="Choose" AutomationProperties.AutomationId="TextToolUseTheirs"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBox x:Name="Candidate" x:Uid="TextTools_Candidate" IsReadOnly="True" FontFamily="Consolas" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="260" AutomationProperties.AutomationId="TextToolCandidate"/>
+                </StackPanel>
+                <StackPanel x:Name="FormatResults" Visibility="Collapsed" Spacing="10">
+                    <TextBlock x:Name="BatchStatus" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                    <ComboBox x:Name="Files" SelectionChanged="ShowFormat" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="TextToolFiles"/>
+                    <TextBlock x:Name="Stats" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="TextToolStats"/>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <TextBox x:Name="Before" x:Uid="TextTools_Before" AcceptsReturn="True" IsReadOnly="True" FontFamily="Consolas" Height="205" AutomationProperties.AutomationId="TextToolBefore"/>
+                        <TextBox x:Name="After" Grid.Column="1" x:Uid="TextTools_After" AcceptsReturn="True" IsReadOnly="True" FontFamily="Consolas" Height="205" AutomationProperties.AutomationId="TextToolAfter"/>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

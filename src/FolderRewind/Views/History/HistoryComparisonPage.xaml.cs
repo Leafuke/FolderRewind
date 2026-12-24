@@ -1,9 +1,9 @@
+using FolderRewind.Controls;
 using FolderRewind.Services;
 using FolderRewind.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 
 namespace FolderRewind.Views;
@@ -11,13 +11,13 @@ namespace FolderRewind.Views;
 public sealed partial class HistoryComparisonPage : Page
 {
     public HistoryComparisonPageViewModel ViewModel { get; } = new();
-    private bool _compact, _reading, _sync;
-    private ScrollViewer? _leftScroll, _rightScroll;
+    private bool _compact, _reading;
 
     public HistoryComparisonPage()
     {
         InitializeComponent();
         DataContext = ViewModel;
+        _ = new DiffScrollPair(LeftLines, RightLines);
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -48,6 +48,7 @@ public sealed partial class HistoryComparisonPage : Page
         _reading = choice is not null;
         UpdatePanels();
         await ViewModel.OpenFileAsync(choice);
+        ScrollToChange();
     }
     private void OnFileClick(object sender, ItemClickEventArgs e)
     {
@@ -56,7 +57,25 @@ public sealed partial class HistoryComparisonPage : Page
     }
     private async void OnProviderChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (((ComboBox)sender).SelectedItem is ComparisonProviderChoice choice) await ViewModel.SelectProviderAsync(choice);
+        if (((ComboBox)sender).SelectedItem is ComparisonProviderChoice choice)
+        {
+            await ViewModel.SelectProviderAsync(choice);
+            ScrollToChange();
+        }
+    }
+    private void OnPrevious(object sender, RoutedEventArgs e) { ViewModel.MoveChange(-1); ScrollToChange(); }
+    private void OnNext(object sender, RoutedEventArgs e) { ViewModel.MoveChange(1); ScrollToChange(); }
+    private async void OnToggleContext(object sender, RoutedEventArgs e) { await ViewModel.ToggleContextAsync(); ScrollToChange(); }
+    private void ScrollToChange()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            int index = ViewModel.ChangeRow;
+            if (index < 0 || index >= LeftLines.Items.Count || index >= RightLines.Items.Count) return;
+            int start = LeftLines.ActualHeight >= 120 && RightLines.ActualHeight >= 120 ? System.Math.Max(0, index - 3) : index;
+            LeftLines.ScrollIntoView(LeftLines.Items[start], ScrollIntoViewAlignment.Leading);
+            RightLines.ScrollIntoView(RightLines.Items[start], ScrollIntoViewAlignment.Leading);
+        });
     }
     private void OnBackToFiles(object sender, RoutedEventArgs e)
     {
@@ -95,25 +114,5 @@ public sealed partial class HistoryComparisonPage : Page
         };
         AutomationProperties.SetAutomationId(args.ItemContainer, id);
         AutomationProperties.SetName(args.ItemContainer, name);
-    }
-    private void OnLinesLoaded(object sender, RoutedEventArgs e)
-    {
-        var scroll = FindScroll((DependencyObject)sender);
-        if (scroll is null || scroll == _leftScroll || scroll == _rightScroll) return;
-        if (ReferenceEquals(sender, LeftLines)) _leftScroll = scroll; else _rightScroll = scroll;
-        scroll.ViewChanged += (_, _) =>
-        {
-            if (_sync || RightColumn.Width.Value == 0) return;
-            _sync = true;
-            (scroll == _leftScroll ? _rightScroll : _leftScroll)?.ChangeView(null, scroll.VerticalOffset, null, true);
-            _sync = false;
-        };
-    }
-    private static ScrollViewer? FindScroll(DependencyObject root)
-    {
-        if (root is ScrollViewer scroll) return scroll;
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-            if (FindScroll(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
-        return null;
     }
 }

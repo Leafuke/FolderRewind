@@ -52,7 +52,7 @@ internal static class FileComparisonInvocation
         finally { if (running is null) lease.Dispose(); }
     }
 
-    private static FileComparisonResult Freeze(FileComparisonResult result, FileComparisonRequest request)
+    internal static FileComparisonResult Freeze(FileComparisonResult result, FileComparisonRequest request)
     {
         var limits = request.Limits;
         if (result.SchemaVersion != 1 || result.Lines is null || result.Fields is null)

@@ -60,7 +60,7 @@
                 <Button Grid.Row="2" x:Uid="History_LoadMore" Click="OnMoreFiles" Visibility="{Binding MoreFiles, Converter={StaticResource BoolToVisConverter}}" AutomationProperties.AutomationId="HistoryComparisonMoreFiles"/>
             </Grid>
             <Grid x:Name="Detail" Grid.Column="1" RowSpacing="8" SizeChanged="OnDetailSizeChanged" AutomationProperties.AutomationId="HistoryComparisonDetail">
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <StackPanel Spacing="4">
                     <Button x:Name="BackToFiles" x:Uid="FileCompare_BackToFiles" Click="OnBackToFiles" Visibility="Collapsed" AutomationProperties.AutomationId="HistoryComparisonBackToFiles"/>
                     <TextBlock Text="{Binding Path}" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Path}"/>
@@ -74,25 +74,37 @@
                 </StackPanel>
                 <ComboBox Grid.Row="1" x:Uid="FileCompare_Provider" AutomationProperties.AutomationId="HistoryComparisonProvider" ItemsSource="{Binding Providers}" SelectedItem="{Binding Provider, Mode=OneWay}" DisplayMemberPath="Name" SelectionChanged="OnProviderChanged"
                           Visibility="{Binding MultipleProviders, Converter={StaticResource BoolToVisConverter}}"/>
-                <Grid Grid.Row="2" ColumnSpacing="12" RowSpacing="8">
+                <StackPanel Grid.Row="2" HorizontalAlignment="Left" Orientation="Horizontal" Spacing="6"
+                            Visibility="{Binding HasChanges, Converter={StaticResource BoolToVisConverter}}">
+                    <Button Content="{Binding ContextLabel}" Click="OnToggleContext" IsEnabled="{Binding ContextReady}" AutomationProperties.AutomationId="HistoryComparisonContext"
+                            Visibility="{Binding CanToggleContext, Converter={StaticResource BoolToVisConverter}}"/>
+                    <Button x:Uid="FileCompare_Previous" Click="OnPrevious" IsEnabled="{Binding CanGoBack}" AutomationProperties.AutomationId="HistoryComparisonPrevious">
+                        <FontIcon Glyph="&#xE70E;" FontSize="14"/>
+                    </Button>
+                    <TextBlock Text="{Binding ChangePosition}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                    <Button x:Uid="FileCompare_Next" Click="OnNext" IsEnabled="{Binding CanGoForward}" AutomationProperties.AutomationId="HistoryComparisonNext">
+                        <FontIcon Glyph="&#xE70D;" FontSize="14"/>
+                    </Button>
+                </StackPanel>
+                <Grid Grid.Row="3" ColumnSpacing="12" RowSpacing="8">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="RightColumn" Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition x:Name="RightRow" Height="0"/></Grid.RowDefinitions>
                     <Grid Style="{StaticResource FileComparePane}">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                         <TextBlock x:Uid="FileCompare_Left" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                         <TextBlock Grid.Row="1" Text="{Binding LeftFormat}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.AutomationId="HistoryComparisonLeftFormat"/>
-                        <ListView x:Name="LeftLines" Grid.Row="2" SelectionMode="None" ItemsSource="{Binding LeftLines}" ItemTemplate="{StaticResource DiffLineTemplate}" ItemContainerStyle="{StaticResource DiffRowStyle}" ContainerContentChanging="OnContainerChanged" Loaded="OnLinesLoaded"
+                        <ListView x:Name="LeftLines" Grid.Row="2" SelectionMode="None" ItemsSource="{Binding LeftLines}" ItemTemplate="{StaticResource DiffLineTemplate}" ItemContainerStyle="{StaticResource DiffRowStyle}" ContainerContentChanging="OnContainerChanged"
                                   AutomationProperties.AutomationId="HistoryComparisonLeftDiff" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollMode="Enabled"/>
                     </Grid>
                     <Grid x:Name="RightPane" Grid.Column="1" Style="{StaticResource FileComparePane}">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                         <TextBlock x:Uid="FileCompare_Right" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                         <TextBlock Grid.Row="1" Text="{Binding RightFormat}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.AutomationId="HistoryComparisonRightFormat"/>
-                        <ListView x:Name="RightLines" Grid.Row="2" SelectionMode="None" ItemsSource="{Binding RightLines}" ItemTemplate="{StaticResource DiffLineTemplate}" ItemContainerStyle="{StaticResource DiffRowStyle}" ContainerContentChanging="OnContainerChanged" Loaded="OnLinesLoaded"
+                        <ListView x:Name="RightLines" Grid.Row="2" SelectionMode="None" ItemsSource="{Binding RightLines}" ItemTemplate="{StaticResource DiffLineTemplate}" ItemContainerStyle="{StaticResource DiffRowStyle}" ContainerContentChanging="OnContainerChanged"
                                   AutomationProperties.AutomationId="HistoryComparisonRightDiff" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollMode="Enabled"/>
                     </Grid>
                 </Grid>
-                <Expander Grid.Row="3" x:Uid="FileCompare_Fields" AutomationProperties.AutomationId="HistoryComparisonFields" Visibility="{Binding HasFields, Converter={StaticResource BoolToVisConverter}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <Expander Grid.Row="4" x:Uid="FileCompare_Fields" AutomationProperties.AutomationId="HistoryComparisonFields" Visibility="{Binding HasFields, Converter={StaticResource BoolToVisConverter}}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                     <TextBox Text="{Binding FieldChanges, Mode=OneWay}" AutomationProperties.AutomationId="HistoryComparisonFieldDetails" MaxHeight="140" TextWrapping="Wrap" IsReadOnly="True" AcceptsReturn="True"/>
                 </Expander>
             </Grid>

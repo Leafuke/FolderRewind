@@ -8888,6 +8888,16 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="FileCompare_RightUnknown" xml:space="preserve"><value>所选版本 B 范围未知</value></data>
   <data name="FileCompare_FileOnly" xml:space="preserve"><value>仅显示文件变化。当前内容没有可用的文本差异。</value></data>
   <data name="FileCompare_Truncated" xml:space="preserve"><value>仅显示部分内容，预览已达上限。</value></data>
+  <data name="FileCompare_ReadLimit" xml:space="preserve"><value>仅比较了文件开头的内容，读取范围之外可能还有差异。</value></data>
+  <data name="FileCompare_Folded" xml:space="preserve"><value>已折叠 {0} 行未更改的内容</value></data>
+  <data name="FileCompare_Gap" xml:space="preserve"><value>此区间未返回预览</value></data>
+  <data name="FileCompare_Expand" xml:space="preserve"><value>展开上下文</value></data>
+  <data name="FileCompare_Collapse" xml:space="preserve"><value>折叠上下文</value></data>
+  <data name="FileCompare_Position" xml:space="preserve"><value>第 {0} / {1} 处</value></data>
+  <data name="FileCompare_Previous.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>上一处差异</value></data>
+  <data name="FileCompare_Previous.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>上一处差异</value></data>
+  <data name="FileCompare_Next.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>下一处差异</value></data>
+  <data name="FileCompare_Next.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>下一处差异</value></data>
   <data name="FileCompare_Format" xml:space="preserve"><value>{0} · {1} · {2} · {3}</value></data>
   <data name="FileCompare_WithBom" xml:space="preserve"><value>有 BOM</value></data>
   <data name="FileCompare_WithoutBom" xml:space="preserve"><value>无 BOM</value></data>
@@ -8983,4 +8993,83 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Center_Search.AutomationProperties.Name" xml:space="preserve"><value>搜索插件</value></data>
   <data name="Center_Preferences.Text" xml:space="preserve"><value>偏好设置</value></data>
   <data name="Center_LocalRequirements" xml:space="preserve"><value>本机版本支持的架构　{0}　·　插件 API {1}</value></data>
+  <data name="TextTools_Compare" xml:space="preserve"><value>文本比较</value></data>
+  <data name="TextTools_CompareHelp" xml:space="preserve"><value>选择文件、拖入文件或粘贴文本。左右两侧可以使用不同的输入方式。</value></data>
+  <data name="TextTools_Folders" xml:space="preserve"><value>文件夹比较</value></data>
+  <data name="TextTools_FoldersHelp" xml:space="preserve"><value>只读比较两个文件夹。选择两侧都有的文本文件可查看内容差异。</value></data>
+  <data name="TextTools_Merge" xml:space="preserve"><value>文本三方合并</value></data>
+  <data name="TextTools_MergeHelp" xml:space="preserve"><value>从共同基点合并两个版本。逐处解决冲突，再将结果另存为新文件。</value></data>
+  <data name="TextTools_Format" xml:space="preserve"><value>文本格式检查与转换</value></data>
+  <data name="TextTools_FormatHelp" xml:space="preserve"><value>检查编码、换行和空白。预览转换结果后另存副本，原文件保持不变。</value></data>
+  <data name="TextTools_Left" xml:space="preserve"><value>参照文本 A</value></data>
+  <data name="TextTools_Right" xml:space="preserve"><value>对比文本 B</value></data>
+  <data name="TextTools_Source" xml:space="preserve"><value>文本或文件</value></data>
+  <data name="TextTools_Base" xml:space="preserve"><value>共同基点</value></data>
+  <data name="TextTools_Ours" xml:space="preserve"><value>我的版本</value></data>
+  <data name="TextTools_Theirs" xml:space="preserve"><value>传入版本</value></data>
+  <data name="TextTools_Open.Content" xml:space="preserve"><value>打开文件</value></data>
+  <data name="TextTools_Paste.Content" xml:space="preserve"><value>粘贴</value></data>
+  <data name="TextTools_Clear.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>清空输入</value></data>
+  <data name="TextTools_Clear.ToolTipService.ToolTip" xml:space="preserve"><value>清空后可直接编辑</value></data>
+  <data name="TextTools_Editor.PlaceholderText" xml:space="preserve"><value>输入文本（UTF-8 · LF）或拖入文件</value></data>
+  <data name="TextTools_NoClipboard" xml:space="preserve"><value>剪贴板中没有文本。</value></data>
+  <data name="TextTools_Unsupported" xml:space="preserve"><value>无法处理该输入。请使用不超过 2 MiB、十万行以内的 UTF-8 或带 BOM 的 UTF-16 文本。</value></data>
+  <data name="TextTools_NeedInput" xml:space="preserve"><value>请先选择文件或输入文本。</value></data>
+  <data name="TextTools_RunCompare" xml:space="preserve"><value>比较文本</value></data>
+  <data name="TextTools_RunFolders" xml:space="preserve"><value>比较文件夹</value></data>
+  <data name="TextTools_RunMerge" xml:space="preserve"><value>分析合并</value></data>
+  <data name="TextTools_RunFormat" xml:space="preserve"><value>检查并预览</value></data>
+  <data name="TextTools_Cancel.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="TextTools_Swap.Content" xml:space="preserve"><value>交换两侧</value></data>
+  <data name="TextTools_LeftFolder.PlaceholderText" xml:space="preserve"><value>左侧文件夹的完整路径</value></data>
+  <data name="TextTools_RightFolder.PlaceholderText" xml:space="preserve"><value>右侧文件夹的完整路径</value></data>
+  <data name="TextTools_Browse.Content" xml:space="preserve"><value>选择文件夹</value></data>
+  <data name="TextTools_ChooseFolders" xml:space="preserve"><value>请填写两个文件夹的完整路径。</value></data>
+  <data name="TextTools_Exact.Content" xml:space="preserve"><value>完整校验文件内容（关闭后仅比较大小和修改时间）</value></data>
+  <data name="TextTools_Search.PlaceholderText" xml:space="preserve"><value>筛选路径或扩展名</value></data>
+  <data name="TextTools_OnlyChanges.Content" xml:space="preserve"><value>仅差异</value></data>
+  <data name="TextTools_Tree.Content" xml:space="preserve"><value>树形</value></data>
+  <data name="TextTools_Same" xml:space="preserve"><value>相同</value></data>
+  <data name="TextTools_LikelySame" xml:space="preserve"><value>可能相同</value></data>
+  <data name="TextTools_Modified" xml:space="preserve"><value>已修改</value></data>
+  <data name="TextTools_LeftOnly" xml:space="preserve"><value>仅左侧</value></data>
+  <data name="TextTools_RightOnly" xml:space="preserve"><value>仅右侧</value></data>
+  <data name="TextTools_TypeChanged" xml:space="preserve"><value>类型不同</value></data>
+  <data name="TextTools_Skipped" xml:space="preserve"><value>已跳过链接</value></data>
+  <data name="TextTools_Match" xml:space="preserve"><value>内容相同的路径 {0}</value></data>
+  <data name="TextTools_NoPair" xml:space="preserve"><value>请选择两侧都存在的普通文本文件。</value></data>
+  <data name="TextTools_FolderCount" xml:space="preserve"><value>显示 {0} / {1} 项，跳过 {2} 个链接</value></data>
+  <data name="TextTools_Save" xml:space="preserve"><value>另存副本</value></data>
+  <data name="TextTools_Report" xml:space="preserve"><value>导出报告</value></data>
+  <data name="TextTools_OutputName.PlaceholderText" xml:space="preserve"><value>副本名称</value></data>
+  <data name="TextTools_Saved" xml:space="preserve"><value>已保存到 {0}</value></data>
+  <data name="TextTools_InvalidName" xml:space="preserve"><value>请输入有效的新名称。</value></data>
+  <data name="TextTools_Spaces.Content" xml:space="preserve"><value>忽略空白字符</value></data>
+  <data name="TextTools_Case.Content" xml:space="preserve"><value>忽略大小写</value></data>
+  <data name="TextTools_Blank.Content" xml:space="preserve"><value>忽略空行</value></data>
+  <data name="TextTools_Compared" xml:space="preserve"><value>新增 {0} 行，删除 {1} 行，修改 {2} 行</value></data>
+  <data name="TextTools_NoChanges" xml:space="preserve"><value>没有正文差异</value></data>
+  <data name="TextTools_UseBase.Content" xml:space="preserve"><value>采用基点</value></data>
+  <data name="TextTools_UseOurs.Content" xml:space="preserve"><value>采用我的版本</value></data>
+  <data name="TextTools_UseTheirs.Content" xml:space="preserve"><value>采用传入版本</value></data>
+  <data name="TextTools_Remaining" xml:space="preserve"><value>还有 {0} 处冲突待选择</value></data>
+  <data name="TextTools_Automatic" xml:space="preserve"><value>独立修改已自动合并，可另存副本。</value></data>
+  <data name="TextTools_Ready" xml:space="preserve"><value>已解决所有冲突，可另存副本。</value></data>
+  <data name="TextTools_Absent" xml:space="preserve"><value>此处没有内容</value></data>
+  <data name="TextTools_Candidate.Header" xml:space="preserve"><value>合并结果预览</value></data>
+  <data name="TextTools_BatchPath.PlaceholderText" xml:space="preserve"><value>可选，填写文件夹路径以批量转换</value></data>
+  <data name="TextTools_Batch.Content" xml:space="preserve"><value>选择文件夹</value></data>
+  <data name="TextTools_Single.Content" xml:space="preserve"><value>单文件</value></data>
+  <data name="TextTools_Encoding.Header" xml:space="preserve"><value>输出编码</value></data>
+  <data name="TextTools_Ending.Header" xml:space="preserve"><value>行尾格式</value></data>
+  <data name="TextTools_Final.Header" xml:space="preserve"><value>末尾换行</value></data>
+  <data name="TextTools_Keep.Content" xml:space="preserve"><value>保持原样</value></data>
+  <data name="TextTools_Add.Content" xml:space="preserve"><value>补全</value></data>
+  <data name="TextTools_Remove.Content" xml:space="preserve"><value>移除</value></data>
+  <data name="TextTools_Trim.Content" xml:space="preserve"><value>清除行尾的空格和制表符</value></data>
+  <data name="TextTools_BatchLimit" xml:space="preserve"><value>本次转换超过 2,000 个文件或 64 MiB 输出上限，请选择更小的文件夹。</value></data>
+  <data name="TextTools_BatchStatus" xml:space="preserve"><value>可另存 {0} 个文件，跳过 {1} 项。预览中标出了空白和换行。</value></data>
+  <data name="TextTools_Stats" xml:space="preserve"><value>{0} 个字符 · {1} 行 · 空行 {2} · 最长行 {3} 字符     CRLF {4} · LF {5} · CR {6}     制表符 {7} · 行尾空白 {8} 行 · 其他不可见字符 {9}</value></data>
+  <data name="TextTools_Before.Header" xml:space="preserve"><value>转换前</value></data>
+  <data name="TextTools_After.Header" xml:space="preserve"><value>转换后</value></data>
 </root>

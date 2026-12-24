@@ -14,6 +14,10 @@ namespace FolderRewind.ViewModels;
 
 public sealed record MergeDiffLine(string Number, string Marker, string Text, ChangeType? Change = null, bool IsConflict = false)
 {
+    public int RowIndex { get; init; }
+    public bool IsCurrentHunk { get; init; }
+    public int HighlightStart { get; init; }
+    public int HighlightLength { get; init; }
     public bool IsAdded => Change == ChangeType.Inserted;
     public bool IsDeleted => Change == ChangeType.Deleted;
     public bool IsOrdinaryModification => Change == ChangeType.Modified && !IsConflict;

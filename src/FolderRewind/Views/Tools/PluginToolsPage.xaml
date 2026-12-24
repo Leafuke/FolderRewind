@@ -27,7 +27,8 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="tools:PluginToolEntry">
                                         <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,0,4" Padding="16,12"
-                                                Tag="{x:Bind Mode=OneTime}" Click="OnOpen" AutomationProperties.Name="{x:Bind Name, Mode=OneTime}" AutomationProperties.HelpText="{x:Bind Description, Mode=OneTime}">
+                                                Tag="{x:Bind Mode=OneTime}" Click="OnOpen" AutomationProperties.Name="{x:Bind Name, Mode=OneTime}" AutomationProperties.HelpText="{x:Bind Description, Mode=OneTime}"
+                                                AutomationProperties.AutomationId="{x:Bind AutomationId, Mode=OneTime}">
                                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
                                                 <FontIcon Glyph="{x:Bind Glyph, Mode=OneTime}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
                                                 <StackPanel Grid.Column="1" Spacing="3">

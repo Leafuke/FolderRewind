@@ -21,6 +21,7 @@ internal static partial class NativeArtifactAcceptance
 {
     private static async Task RunTextSemanticsAsync(BackupConfig config, string root, CancellationToken token)
     {
+        await VerifyStandaloneToolsAsync(root, token);
         using var seed = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(root, "textrewind-ui.json"), token));
         string Field(string key) => seed.RootElement.GetProperty(key).GetString() ?? throw new InvalidDataException("Missing seed field: " + key);
         var source = new SourceId(Guid.Parse(Field("sourceId")));
@@ -51,6 +52,12 @@ internal static partial class NativeArtifactAcceptance
                 throw new InvalidDataException("Expected a JSON field position and a BOM-only change.");
             if (await folder.CompareAsync("binary.dat", provider.Key, token) is not null)
                 throw new InvalidDataException("Binary file was claimed for text comparison.");
+            var sparse = await folder.CompareAsync("sparse.txt", provider.Key, token)
+                ?? throw new InvalidDataException("Missing sparse comparison.");
+            var layout = await folder.LayoutAsync("sparse.txt", sparse, token);
+            if (!layout.CanExpand || layout.Expanded.Rows.Count != 6000 ||
+                !layout.Compact.Changes.Select(i => layout.Compact.Rows[i].Line!.LeftNumber).SequenceEqual(new int?[] { 200, 3000, 5900 }))
+                throw new InvalidDataException("Sparse changes or verified context disappeared from the comparison.");
         }
         var rangeA = VersionId.Parse(Field("rangeReferenceVersionId"));
         await using (var filtered = await HistoryFileComparison.OpenAsync(config, source.Value, rangeA, VersionId.Parse(Field("rangeComparedVersionId")), token))
@@ -173,6 +180,7 @@ internal static partial class NativeArtifactAcceptance
         async Task<string> CheckTreeAsync(string directory)
         {
             if (!(await File.ReadAllBytesAsync(Path.Combine(directory, path), token)).SequenceEqual(mixed)
+                || await File.ReadAllTextAsync(Path.Combine(directory, "sparse.txt"), token) != SparseText(200, 3000, 5900)
                 || !(await File.ReadAllBytesAsync(Path.Combine(directory, "settings.json"), token)).SequenceEqual(expectedJson)
                 || !(await File.ReadAllBytesAsync(Path.Combine(directory,Field("formatPath")),token)).SequenceEqual(formatBytes)
                 || !(await File.ReadAllBytesAsync(Path.Combine(directory,Field("fallbackPath")),token)).SequenceEqual(fallbackBytes))

@@ -79,8 +79,71 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
     public bool CanExportLeft => _currentPath?.Left == MergePathPresence.Present;
     public bool CanExportRight => _currentPath?.Right == MergePathPresence.Present;
     public bool HasFields => FieldChanges.Length > 0;
-    public IReadOnlyList<MergeDiffLine> LeftLines { get; private set; } = [];
-    public IReadOnlyList<MergeDiffLine> RightLines { get; private set; } = [];
+    public BatchObservableCollection<MergeDiffLine> LeftLines { get; } = [];
+    public BatchObservableCollection<MergeDiffLine> RightLines { get; } = [];
+    private FileComparisonLayout? _layout;
+    private bool _expanded, _changingContext;
+    private int _change;
+    private ComparisonRows? VisibleRows => _expanded ? _layout?.Expanded : _layout?.Compact;
+    public bool CanToggleContext => _layout?.CanExpand == true;
+    public bool ContextReady => !_changingContext;
+    public string ContextLabel => I18n.GetString(_expanded ? "FileCompare_Collapse" : "FileCompare_Expand");
+    public bool HasChanges => VisibleRows?.Changes.Count > 0;
+    public bool CanGoBack => HasChanges && _change > 0;
+    public bool CanGoForward => HasChanges && _change + 1 < VisibleRows!.Changes.Count;
+    public int ChangeRow => HasChanges ? VisibleRows!.Changes[_change] : -1;
+    public string ChangePosition => HasChanges ? I18n.Format("FileCompare_Position", _change + 1, VisibleRows!.Changes.Count) : "";
+
+    internal void MoveChange(int direction)
+    {
+        if (!HasChanges) return;
+        MarkChange(false);
+        _change = Math.Clamp(_change + direction, 0, VisibleRows!.Changes.Count - 1);
+        MarkChange(true);
+        OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(CanGoForward));
+        OnPropertyChanged(nameof(ChangePosition));
+        OnPropertyChanged(nameof(ChangeRow));
+    }
+
+    private void MarkChange(bool active)
+    {
+        int index = ChangeRow;
+        if (index < 0) return;
+        LeftLines[index] = LeftLines[index] with { IsCurrentHunk = active };
+        RightLines[index] = RightLines[index] with { IsCurrentHunk = active };
+    }
+
+    internal async Task ToggleContextAsync()
+    {
+        if (_changingContext || _layout is not { CanExpand: true } layout || _fileRequest is null) return;
+        var token = _fileRequest.Token;
+        _changingContext = true;
+        OnPropertyChanged(nameof(ContextReady));
+        try
+        {
+            await ShowRowsAsync(layout, !_expanded, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { if (!token.IsCancellationRequested) DetailStatus = ex.Message; }
+        finally
+        {
+            if (!token.IsCancellationRequested) { _changingContext = false; Notify(); }
+        }
+    }
+
+    private async Task ShowRowsAsync(FileComparisonLayout layout, bool expanded, CancellationToken token)
+    {
+        var rows = expanded ? layout.Expanded : layout.Compact;
+        var (left, right) = await Task.Run(() => (FileDifferencePresentation.Lines(rows, true, token),
+            FileDifferencePresentation.Lines(rows, false, token)), token);
+        token.ThrowIfCancellationRequested();
+        _layout = layout;
+        _expanded = expanded;
+        LeftLines.ReplaceAll(left);
+        RightLines.ReplaceAll(right);
+        MarkChange(true);
+    }
 
     private void Notify() => OnPropertyChanged(string.Empty);
 
@@ -202,7 +265,8 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
         _fileRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         Path = file?.Path ?? "";
         _currentPath = file is null ? null : _comparison?.Changes.FirstOrDefault(c => c.Path == file.Path);
-        LeftLines = []; RightLines = []; LeftFormat = ""; RightFormat = ""; FieldChanges = "";
+        LeftLines.Clear(); RightLines.Clear(); LeftFormat = ""; RightFormat = ""; FieldChanges = "";
+        _layout = null; _expanded = false; _changingContext = false; _change = 0;
         DetailStatus = I18n.GetString(file is null ? "FileCompare_SelectFile" : "FileCompare_FileOnly");
         if (file is null || _comparison is null || Provider is null || _currentPath?.Kind == HistoryFileChangeKind.Structure)
         { Notify(); return Task.CompletedTask; }
@@ -236,12 +300,14 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
             token.ThrowIfCancellationRequested();
             var result = await comparison.CompareAsync(file.Path, key, token);
             token.ThrowIfCancellationRequested();
-            DetailStatus = result is null ? I18n.GetString("FileCompare_FileOnly") : result.IsTruncated
-                ? I18n.GetString("FileCompare_Truncated") : file.Status;
+            DetailStatus = result is null ? I18n.GetString("FileCompare_FileOnly") : file.Status;
             if (result is not null)
             {
-                LeftLines = FileDifferencePresentation.Lines(result, true);
-                RightLines = FileDifferencePresentation.Lines(result, false);
+                var layout = await Task.Run(() => comparison.LayoutAsync(file.Path, result, token), token);
+                token.ThrowIfCancellationRequested();
+                await ShowRowsAsync(layout, false, token);
+                if (result.IsTruncated)
+                    DetailStatus = I18n.GetString(comparison.IsReadLimited(file.Path) ? "FileCompare_ReadLimit" : "FileCompare_Truncated");
                 LeftFormat = FileDifferencePresentation.Format(result.LeftFormat);
                 RightFormat = FileDifferencePresentation.Format(result.RightFormat);
                 FieldChanges = FileDifferencePresentation.Fields(result);

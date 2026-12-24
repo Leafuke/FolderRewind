@@ -24,6 +24,33 @@ internal sealed class HistoryFileComparison : IAsyncDisposable
     internal IReadOnlyList<HistoryFileChange> Changes { get; }
     internal IReadOnlyList<HistoryComparisonProvider> Providers { get; }
 
+    internal bool IsReadLimited(string path)
+    {
+        var limit = FileComparisonLimits.Default.MaximumReadBytesPerSide;
+        return _leftTree.Files.TryGetValue(path, out var a) && a.Length > limit ||
+            _rightTree.Files.TryGetValue(path, out var b) && b.Length > limit;
+    }
+
+    internal async Task<FileComparisonLayout> LayoutAsync(string path, FileComparisonResult result, CancellationToken token)
+    {
+        if (!result.IsTruncated || !FileComparisonLayout.HasGaps(result.Lines) || IsReadLimited(path) ||
+            !_paths.TryGetValue(path, out var row) || row.Left != MergePathPresence.Present || row.Right != MergePathPresence.Present)
+            return FileComparisonLayout.Create(result.Lines, token);
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        await _reader.WaitAsync(linked.Token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            // Both files fit the comparison byte budget. Read past the normal 5,000-line
+            // preview cutoff without granting the plugin any additional file access.
+            var a = await MergeFilePreview.ReadVerifiedAsync(_leftTree.Files[path], _left.DirectoryPath, linked.Token, forFileUnits: true).ConfigureAwait(false);
+            var b = await MergeFilePreview.ReadVerifiedAsync(_rightTree.Files[path], _right.DirectoryPath, linked.Token, forFileUnits: true).ConfigureAwait(false);
+            return FileComparisonLayout.Create(result.Lines, linked.Token, a.CanCompare ? a.Text : null, b.CanCompare ? b.Text : null);
+        }
+        finally { _reader.Release(); }
+    }
+
     private HistoryFileComparison(HistoricalPreviewWorkspace left, HistoricalPreviewWorkspace right, MergeTreeManifest a, MergeTreeManifest b, CancellationToken token)
     {
         _left = left; _right = right; _leftTree = a; _rightTree = b;

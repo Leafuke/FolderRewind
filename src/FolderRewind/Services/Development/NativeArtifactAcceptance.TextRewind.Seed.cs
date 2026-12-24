@@ -20,6 +20,9 @@ internal static partial class NativeArtifactAcceptance
     private static string TextReadme(string command, string run, string maintenance, string cleanup) => string.Join("\n",
         "# 项目笔记", "", "## 安装", command, "", "## 运行", run, "", "## 维护", maintenance, "", "## 卸载", cleanup, "");
 
+    private static string SparseText(params int[] changed) => string.Join('\n',
+        Enumerable.Range(1, 6000).Select(n => changed.Contains(n) ? $"edited {n}" : $"row {n}"));
+
     private static async Task SeedTextHistoryAsync(BackupConfig config, string root)
     {
         var folder = config.SourceFolders.Single();
@@ -39,6 +42,8 @@ internal static partial class NativeArtifactAcceptance
         var preferences = Path.Combine(source, jsonConflictPath);
         var readme = Path.Combine(source, "README.md");
         var settings = Path.Combine(source, "settings.json");
+        var sparse = Path.Combine(source, "sparse.txt");
+        await File.WriteAllTextAsync(sparse, SparseText());
         const string formatPath = "format-merge.txt", fallbackPath = "settings.yaml";
         var formatMerge = Path.Combine(source, formatPath);
         var fallback = Path.Combine(source, fallbackPath);
@@ -87,6 +92,7 @@ internal static partial class NativeArtifactAcceptance
         var mergeVersion = (await history.WorkspaceStore.LoadAsync()).Value!.GetSourceState(sourceId).BaseVersionId!.Value;
         var feature = await ForkAsync(mergeVersion, "功能分支");
         await File.WriteAllTextAsync(readme, TextReadme(oursCommand, oursRun, oursOnly, cleanup));
+        await File.WriteAllTextAsync(sparse, SparseText(200, 5900));
         await File.WriteAllTextAsync(settings, baseJson.Replace("light", "dark", StringComparison.Ordinal));
         await File.WriteAllTextAsync(preferences, oursPreferences);
         await File.WriteAllTextAsync(formatMerge, "OURS\r\nanchor", new UTF8Encoding(true));
@@ -96,6 +102,7 @@ internal static partial class NativeArtifactAcceptance
         var main = await history.Query.GetBranchUpdateAsync(oursTip) ?? throw new IOException("Missing active branch.");
         await CheckoutAsync(feature.UpdateId);
         await File.WriteAllTextAsync(readme, TextReadme(theirsCommand, theirsRun, maintenance, theirsOnly));
+        await File.WriteAllTextAsync(sparse, SparseText(3000));
         await File.WriteAllTextAsync(settings, baseJson.Replace(":12", ":14", StringComparison.Ordinal));
         await File.WriteAllTextAsync(preferences, theirsPreferences);
         await File.WriteAllTextAsync(formatMerge, "THEIRS\ranchor\r", new UnicodeEncoding(false,true));

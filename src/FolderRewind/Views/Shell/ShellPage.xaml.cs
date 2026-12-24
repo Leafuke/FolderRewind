@@ -163,6 +163,7 @@ namespace FolderRewind.Views
                 "Tools" => typeof(PluginToolsPage),
                 "TerrainTransfer" => typeof(TerrainTransferPage),
                 "WorldTools" => typeof(WorldToolsPage),
+                "TextTools" => typeof(TextToolsPage),
                 "PluginCommandTool" => typeof(PluginCommandToolPage),
                 "Manager" => typeof(FolderManagerPage),
                 "Tasks" => typeof(BackupTasksPage),
@@ -240,12 +241,12 @@ namespace FolderRewind.Views
             ExitStatusBar.IsOpen = true;
         }
 
-        private bool IsToolDetail() => ContentFrame.Content is FolderTransferPage or TerrainTransferPage or PluginCommandToolPage or WorldToolsPage
+        private bool IsToolDetail() => ContentFrame.Content is FolderTransferPage or TerrainTransferPage or PluginCommandToolPage or WorldToolsPage or TextToolsPage
             || ContentFrame.Content is SpatialPreviewPage { IsStandalone: true } or SpatialWorkspacePage { IsStandalone: true };
 
         private void UpdateNavSelection(string pageTag)
         {
-            if (pageTag is "TerrainTransfer" or "PluginCommandTool" or "WorldTools" || IsToolDetail()) pageTag = "Tools";
+            if (pageTag is "TerrainTransfer" or "PluginCommandTool" or "WorldTools" or "TextTools" || IsToolDetail()) pageTag = "Tools";
             if (pageTag is "ConfigSettings" or "ManagedCloudFolder") pageTag = "Manager";
             if (pageTag == "CloudConnections") pageTag = "Settings";
             if (pageTag == "CloudRecovery") pageTag = "Home";
@@ -386,6 +387,7 @@ namespace FolderRewind.Views
             if (sourcePageType == typeof(PluginToolsPage)) return "Tools";
             if (sourcePageType == typeof(TerrainTransferPage)) return "TerrainTransfer";
             if (sourcePageType == typeof(WorldToolsPage)) return "WorldTools";
+            if (sourcePageType == typeof(TextToolsPage)) return "TextTools";
             if (sourcePageType == typeof(PluginCommandToolPage)) return "PluginCommandTool";
             if (sourcePageType == typeof(FolderManagerPage)) return "Manager";
             if (sourcePageType == typeof(BackupTasksPage)) return "Tasks";

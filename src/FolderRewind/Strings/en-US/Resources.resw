@@ -8888,6 +8888,16 @@ This PC  {1}</value></data>
   <data name="FileCompare_RightUnknown" xml:space="preserve"><value>Coverage unknown in B</value></data>
   <data name="FileCompare_FileOnly" xml:space="preserve"><value>File-level change only. A text comparison is unavailable.</value></data>
   <data name="FileCompare_Truncated" xml:space="preserve"><value>Partial preview. The display limit was reached.</value></data>
+  <data name="FileCompare_ReadLimit" xml:space="preserve"><value>Only the beginning of the file was compared. There may be more changes beyond the read limit.</value></data>
+  <data name="FileCompare_Folded" xml:space="preserve"><value>{0} unchanged lines folded</value></data>
+  <data name="FileCompare_Gap" xml:space="preserve"><value>No preview available for this range</value></data>
+  <data name="FileCompare_Expand" xml:space="preserve"><value>Expand context</value></data>
+  <data name="FileCompare_Collapse" xml:space="preserve"><value>Fold context</value></data>
+  <data name="FileCompare_Position" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="FileCompare_Previous.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Previous change</value></data>
+  <data name="FileCompare_Previous.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Previous change</value></data>
+  <data name="FileCompare_Next.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Next change</value></data>
+  <data name="FileCompare_Next.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Next change</value></data>
   <data name="FileCompare_Format" xml:space="preserve"><value>{0} · {1} · {2} · {3}</value></data>
   <data name="FileCompare_WithBom" xml:space="preserve"><value>With BOM</value></data>
   <data name="FileCompare_WithoutBom" xml:space="preserve"><value>No BOM</value></data>
@@ -8983,4 +8993,83 @@ This PC  {1}</value></data>
   <data name="Center_Search.AutomationProperties.Name" xml:space="preserve"><value>Search plugins</value></data>
   <data name="Center_Preferences.Text" xml:space="preserve"><value>Preferences</value></data>
   <data name="Center_LocalRequirements" xml:space="preserve"><value>Installed architectures · {0}　·　Plugin API {1}</value></data>
+  <data name="TextTools_Compare" xml:space="preserve"><value>Compare text</value></data>
+  <data name="TextTools_CompareHelp" xml:space="preserve"><value>Choose or drop a file, or paste text on either side.</value></data>
+  <data name="TextTools_Folders" xml:space="preserve"><value>Compare folders</value></data>
+  <data name="TextTools_FoldersHelp" xml:space="preserve"><value>Compare two folders without changing them. Select a text file present on both sides to compare its contents.</value></data>
+  <data name="TextTools_Merge" xml:space="preserve"><value>Three-way text merge</value></data>
+  <data name="TextTools_MergeHelp" xml:space="preserve"><value>Combine two versions with a common base. Resolve conflicts and save a new file.</value></data>
+  <data name="TextTools_Format" xml:space="preserve"><value>Inspect and convert text</value></data>
+  <data name="TextTools_FormatHelp" xml:space="preserve"><value>Inspect encoding, line endings and whitespace. Preview and save a copy without changing the original.</value></data>
+  <data name="TextTools_Left" xml:space="preserve"><value>Reference A</value></data>
+  <data name="TextTools_Right" xml:space="preserve"><value>Comparison B</value></data>
+  <data name="TextTools_Source" xml:space="preserve"><value>Text or file</value></data>
+  <data name="TextTools_Base" xml:space="preserve"><value>Base</value></data>
+  <data name="TextTools_Ours" xml:space="preserve"><value>My version</value></data>
+  <data name="TextTools_Theirs" xml:space="preserve"><value>Incoming version</value></data>
+  <data name="TextTools_Open.Content" xml:space="preserve"><value>Open file</value></data>
+  <data name="TextTools_Paste.Content" xml:space="preserve"><value>Paste</value></data>
+  <data name="TextTools_Clear.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Clear input</value></data>
+  <data name="TextTools_Clear.ToolTipService.ToolTip" xml:space="preserve"><value>Clear to edit directly</value></data>
+  <data name="TextTools_Editor.PlaceholderText" xml:space="preserve"><value>Type text (UTF-8 · LF) or drop a file</value></data>
+  <data name="TextTools_NoClipboard" xml:space="preserve"><value>The clipboard contains no text.</value></data>
+  <data name="TextTools_Unsupported" xml:space="preserve"><value>Cannot process this input. Use UTF-8 or UTF-16 with a BOM, up to 2 MiB and 100,000 lines.</value></data>
+  <data name="TextTools_NeedInput" xml:space="preserve"><value>Choose a file or enter text first.</value></data>
+  <data name="TextTools_RunCompare" xml:space="preserve"><value>Compare text</value></data>
+  <data name="TextTools_RunFolders" xml:space="preserve"><value>Compare folders</value></data>
+  <data name="TextTools_RunMerge" xml:space="preserve"><value>Analyze merge</value></data>
+  <data name="TextTools_RunFormat" xml:space="preserve"><value>Inspect and preview</value></data>
+  <data name="TextTools_Cancel.Content" xml:space="preserve"><value>Cancel</value></data>
+  <data name="TextTools_Swap.Content" xml:space="preserve"><value>Swap sides</value></data>
+  <data name="TextTools_LeftFolder.PlaceholderText" xml:space="preserve"><value>Full path to left folder</value></data>
+  <data name="TextTools_RightFolder.PlaceholderText" xml:space="preserve"><value>Full path to right folder</value></data>
+  <data name="TextTools_Browse.Content" xml:space="preserve"><value>Browse</value></data>
+  <data name="TextTools_ChooseFolders" xml:space="preserve"><value>Enter both full folder paths.</value></data>
+  <data name="TextTools_Exact.Content" xml:space="preserve"><value>Verify file contents. Turn off to compare only size and modification time.</value></data>
+  <data name="TextTools_Search.PlaceholderText" xml:space="preserve"><value>Filter by path or extension</value></data>
+  <data name="TextTools_OnlyChanges.Content" xml:space="preserve"><value>Changes only</value></data>
+  <data name="TextTools_Tree.Content" xml:space="preserve"><value>Tree</value></data>
+  <data name="TextTools_Same" xml:space="preserve"><value>Same</value></data>
+  <data name="TextTools_LikelySame" xml:space="preserve"><value>Likely identical</value></data>
+  <data name="TextTools_Modified" xml:space="preserve"><value>Modified</value></data>
+  <data name="TextTools_LeftOnly" xml:space="preserve"><value>Left only</value></data>
+  <data name="TextTools_RightOnly" xml:space="preserve"><value>Right only</value></data>
+  <data name="TextTools_TypeChanged" xml:space="preserve"><value>Different types</value></data>
+  <data name="TextTools_Skipped" xml:space="preserve"><value>Link skipped</value></data>
+  <data name="TextTools_Match" xml:space="preserve"><value>Same content at {0}</value></data>
+  <data name="TextTools_NoPair" xml:space="preserve"><value>Choose a regular text file present on both sides.</value></data>
+  <data name="TextTools_FolderCount" xml:space="preserve"><value>Showing {0} of {1} entries. Skipped {2} links.</value></data>
+  <data name="TextTools_Save" xml:space="preserve"><value>Save a copy</value></data>
+  <data name="TextTools_Report" xml:space="preserve"><value>Export report</value></data>
+  <data name="TextTools_OutputName.PlaceholderText" xml:space="preserve"><value>Copy name</value></data>
+  <data name="TextTools_Saved" xml:space="preserve"><value>Saved to {0}</value></data>
+  <data name="TextTools_InvalidName" xml:space="preserve"><value>Enter a valid new name.</value></data>
+  <data name="TextTools_Spaces.Content" xml:space="preserve"><value>Ignore whitespace</value></data>
+  <data name="TextTools_Case.Content" xml:space="preserve"><value>Ignore case</value></data>
+  <data name="TextTools_Blank.Content" xml:space="preserve"><value>Ignore blank lines</value></data>
+  <data name="TextTools_Compared" xml:space="preserve"><value>{0} added, {1} deleted, {2} modified</value></data>
+  <data name="TextTools_NoChanges" xml:space="preserve"><value>No text changes</value></data>
+  <data name="TextTools_UseBase.Content" xml:space="preserve"><value>Use base</value></data>
+  <data name="TextTools_UseOurs.Content" xml:space="preserve"><value>Use mine</value></data>
+  <data name="TextTools_UseTheirs.Content" xml:space="preserve"><value>Use incoming</value></data>
+  <data name="TextTools_Remaining" xml:space="preserve"><value>{0} conflicts remaining</value></data>
+  <data name="TextTools_Automatic" xml:space="preserve"><value>Independent edits merged. Save a copy when ready.</value></data>
+  <data name="TextTools_Ready" xml:space="preserve"><value>All conflicts resolved. Save a copy when ready.</value></data>
+  <data name="TextTools_Absent" xml:space="preserve"><value>No content here</value></data>
+  <data name="TextTools_Candidate.Header" xml:space="preserve"><value>Merged preview</value></data>
+  <data name="TextTools_BatchPath.PlaceholderText" xml:space="preserve"><value>Optional folder path for batch conversion</value></data>
+  <data name="TextTools_Batch.Content" xml:space="preserve"><value>Folder</value></data>
+  <data name="TextTools_Single.Content" xml:space="preserve"><value>Single file</value></data>
+  <data name="TextTools_Encoding.Header" xml:space="preserve"><value>Encoding</value></data>
+  <data name="TextTools_Ending.Header" xml:space="preserve"><value>Line endings</value></data>
+  <data name="TextTools_Final.Header" xml:space="preserve"><value>Final newline</value></data>
+  <data name="TextTools_Keep.Content" xml:space="preserve"><value>Preserve</value></data>
+  <data name="TextTools_Add.Content" xml:space="preserve"><value>Ensure</value></data>
+  <data name="TextTools_Remove.Content" xml:space="preserve"><value>Remove</value></data>
+  <data name="TextTools_Trim.Content" xml:space="preserve"><value>Trim trailing spaces and tabs</value></data>
+  <data name="TextTools_BatchLimit" xml:space="preserve"><value>The batch exceeds 2,000 files or 64 MiB of output. Choose a smaller folder.</value></data>
+  <data name="TextTools_BatchStatus" xml:space="preserve"><value>{0} files ready, {1} entries skipped. Previews show whitespace and line endings.</value></data>
+  <data name="TextTools_Stats" xml:space="preserve"><value>{0} characters · {1} lines · {2} blank · longest {3} characters     CRLF {4} · LF {5} · CR {6}     {7} tabs · {8} lines with trailing whitespace · {9} other invisible characters</value></data>
+  <data name="TextTools_Before.Header" xml:space="preserve"><value>Before</value></data>
+  <data name="TextTools_After.Header" xml:space="preserve"><value>After</value></data>
 </root>

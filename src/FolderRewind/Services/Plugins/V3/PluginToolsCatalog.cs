@@ -15,6 +15,7 @@ public sealed class PluginToolEntry
     public string Name { get; }
     public string Description { get; }
     public string Glyph { get; }
+    public string AutomationId => Target is TextToolTarget text ? $"TextToolEntry_{text.Owner.Value}_{text.Mode}" : "";
     internal string Route { get; }
     internal object Target { get; }
 }
@@ -32,6 +33,8 @@ internal static class PluginToolsCatalog
         {
             if (PluginV3RuntimeService.FindManifest(id) is not { } manifest) continue;
             var entries = new List<PluginToolEntry>();
+            foreach (var text in StandaloneTextTools.List(id, manifest))
+                entries.Add(new(text.Title, text.Help, text.Icon, "TextTools", text));
             using var discovery = PluginV3RuntimeService.Runtime.TryAcquire<IDiscoveryCapability>(id);
             if (discovery?.Capability is IBrowsableDiscoveryCatalog)
             {
