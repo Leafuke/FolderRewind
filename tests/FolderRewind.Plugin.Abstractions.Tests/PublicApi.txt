@@ -173,6 +173,13 @@ C public FolderRewind.Plugin.Abstractions.StoppedSourceBoundary(FolderRewind.Plu
 C public FolderRewind.Plugin.Abstractions.StoppedSourceProtectionCheck(FolderRewind.Plugin.Abstractions.StoppedSourceState State,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
 C public FolderRewind.Plugin.Abstractions.StoppedSourceProtectionRequest(System.Guid OperationId,FolderRewind.Plugin.Abstractions.ConfigSnapshot Config,FolderRewind.Plugin.Abstractions.FolderSnapshot Folder,System.String LogicalPath,FolderRewind.Plugin.Abstractions.StoppedSourceBoundary Boundary,FolderRewind.Plugin.Abstractions.StoppedSourceOperation Operation)
 C public FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult(FolderRewind.Plugin.Abstractions.StoppedSourceProtectionCheck Check,FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionLease Lease)
+C public FolderRewind.Plugin.Abstractions.TextCompareOptions(System.Boolean IgnoreWhitespace=false,System.Boolean IgnoreCase=false,System.Boolean IgnoreBlankLines=false)
+C public FolderRewind.Plugin.Abstractions.TextConversion(FolderRewind.Plugin.Abstractions.TextOutputEncoding Encoding,FolderRewind.Plugin.Abstractions.TextOutputEnding Endings,System.Boolean TrimTrailingWhitespace=false,System.Nullable<System.Boolean> FinalNewline=null)
+C public FolderRewind.Plugin.Abstractions.TextToolComparison(FolderRewind.Plugin.Abstractions.FileComparisonResult Preview,System.Int32 Added,System.Int32 Deleted,System.Int32 Modified)
+C public FolderRewind.Plugin.Abstractions.TextToolConflict(System.String Id,FolderRewind.Plugin.Abstractions.LocalizedText Label,System.String Base,System.String Ours,System.String Theirs)
+C public FolderRewind.Plugin.Abstractions.TextToolFile(System.String Name,System.ReadOnlyMemory<System.Byte> Content)
+C public FolderRewind.Plugin.Abstractions.TextToolInspection(FolderRewind.Plugin.Abstractions.FileTextFormat Format,System.Int32 Characters,System.Int32 Lines,System.Int32 BlankLines,System.Int32 LongestLine,System.Int32 CrLf,System.Int32 Lf,System.Int32 Cr,System.Int32 Tabs,System.Int32 TrailingWhitespaceLines,System.Int32 InvisibleCharacters,System.Byte[] Candidate)
+C public FolderRewind.Plugin.Abstractions.TextToolMerge(System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.TextToolConflict> Conflicts,System.Byte[] Candidate)
 C public FolderRewind.Plugin.Abstractions.UpdateFolderChange(System.Guid FolderId,System.String Path,System.String DisplayName)
 C public FolderRewind.Plugin.Abstractions.VersionMetadataCaptureRequest(FolderRewind.Plugin.Abstractions.ConfigSnapshot Config,FolderRewind.Plugin.Abstractions.FolderSnapshot Folder,FolderRewind.Plugin.Abstractions.IVersionMetadataSourceView Source)
 C public FolderRewind.Plugin.Abstractions.VersionMetadataCaptureResult(System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.CapturedVersionMetadata> Snapshots,System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.PluginDiagnostic> Diagnostics)
@@ -318,6 +325,15 @@ E FolderRewind.Plugin.Abstractions.StoppedSourceOperation.Replay=3
 E FolderRewind.Plugin.Abstractions.StoppedSourceState.InUse=2
 E FolderRewind.Plugin.Abstractions.StoppedSourceState.Stopped=1
 E FolderRewind.Plugin.Abstractions.StoppedSourceState.Unknown=0
+E FolderRewind.Plugin.Abstractions.TextOutputEncoding.Preserve=0
+E FolderRewind.Plugin.Abstractions.TextOutputEncoding.Utf16BeBom=4
+E FolderRewind.Plugin.Abstractions.TextOutputEncoding.Utf16LeBom=3
+E FolderRewind.Plugin.Abstractions.TextOutputEncoding.Utf8=1
+E FolderRewind.Plugin.Abstractions.TextOutputEncoding.Utf8Bom=2
+E FolderRewind.Plugin.Abstractions.TextOutputEnding.Cr=3
+E FolderRewind.Plugin.Abstractions.TextOutputEnding.CrLf=2
+E FolderRewind.Plugin.Abstractions.TextOutputEnding.Lf=1
+E FolderRewind.Plugin.Abstractions.TextOutputEnding.Preserve=0
 E FolderRewind.Plugin.Abstractions.WorkspaceOperationKind.Checkout=1
 E FolderRewind.Plugin.Abstractions.WorkspaceOperationKind.Merge=2
 E FolderRewind.Plugin.Abstractions.WorkspaceOperationKind.Restore=0
@@ -410,6 +426,9 @@ M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCap
 M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.InspectInputAsync(System.String selectedRoot,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.SpatialTransferWorld>>
 M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.PlanAsync(FolderRewind.Plugin.Abstractions.SpatialTransferRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.SpatialTransferPlan>
 M public abstract FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability.VerifyGroupAsync(FolderRewind.Plugin.Abstractions.SpatialTransferRequest request,FolderRewind.Plugin.Abstractions.SpatialTransferGroup group,FolderRewind.Plugin.Abstractions.IMergeSourceView output,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneTextTools.Compare(FolderRewind.Plugin.Abstractions.TextToolFile left,FolderRewind.Plugin.Abstractions.TextToolFile right,FolderRewind.Plugin.Abstractions.TextCompareOptions options,FolderRewind.Plugin.Abstractions.FileComparisonLimits limits,System.Threading.CancellationToken cancellationToken):FolderRewind.Plugin.Abstractions.TextToolComparison
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneTextTools.Inspect(FolderRewind.Plugin.Abstractions.TextToolFile file,FolderRewind.Plugin.Abstractions.TextConversion conversion,System.Threading.CancellationToken cancellationToken):FolderRewind.Plugin.Abstractions.TextToolInspection
+M public abstract FolderRewind.Plugin.Abstractions.IStandaloneTextTools.Merge(FolderRewind.Plugin.Abstractions.TextToolFile baseline,FolderRewind.Plugin.Abstractions.TextToolFile ours,FolderRewind.Plugin.Abstractions.TextToolFile theirs,System.Collections.Generic.IReadOnlyDictionary<System.String,FolderRewind.Plugin.Abstractions.MergeDecisionKind> choices,System.Threading.CancellationToken cancellationToken):FolderRewind.Plugin.Abstractions.TextToolMerge
 M public abstract FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionCapability.AcquireAsync(FolderRewind.Plugin.Abstractions.StoppedSourceProtectionRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult>
 M public abstract FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionLease.RevalidateAsync(System.Threading.CancellationToken cancellationToken):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionCheck>
 M public abstract FolderRewind.Plugin.Abstractions.IVersionMetadataProviderCapability.CaptureAsync(FolderRewind.Plugin.Abstractions.VersionMetadataCaptureRequest request,FolderRewind.Plugin.Abstractions.PluginInvocationContext context):System.Threading.Tasks.ValueTask<FolderRewind.Plugin.Abstractions.VersionMetadataCaptureResult>
@@ -1190,6 +1209,38 @@ P FolderRewind.Plugin.Abstractions.StoppedSourceProtectionRequest.Operation:Fold
 P FolderRewind.Plugin.Abstractions.StoppedSourceProtectionRequest.OperationId:System.Guid { public get; public init; }
 P FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult.Check:FolderRewind.Plugin.Abstractions.StoppedSourceProtectionCheck { public get; public init; }
 P FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult.Lease:FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionLease { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextCompareOptions.IgnoreBlankLines:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextCompareOptions.IgnoreCase:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextCompareOptions.IgnoreWhitespace:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextConversion.Encoding:FolderRewind.Plugin.Abstractions.TextOutputEncoding { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextConversion.Endings:FolderRewind.Plugin.Abstractions.TextOutputEnding { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextConversion.FinalNewline:System.Nullable<System.Boolean> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextConversion.TrimTrailingWhitespace:System.Boolean { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolComparison.Added:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolComparison.Deleted:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolComparison.Modified:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolComparison.Preview:FolderRewind.Plugin.Abstractions.FileComparisonResult { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolConflict.Base:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolConflict.Id:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolConflict.Label:FolderRewind.Plugin.Abstractions.LocalizedText { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolConflict.Ours:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolConflict.Theirs:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolFile.Content:System.ReadOnlyMemory<System.Byte> { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolFile.Name:System.String { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.BlankLines:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.Candidate:System.Byte[] { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.Characters:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.Cr:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.CrLf:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.Format:FolderRewind.Plugin.Abstractions.FileTextFormat { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.InvisibleCharacters:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.Lf:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.Lines:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.LongestLine:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.Tabs:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolInspection.TrailingWhitespaceLines:System.Int32 { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolMerge.Candidate:System.Byte[] { public get; public init; }
+P FolderRewind.Plugin.Abstractions.TextToolMerge.Conflicts:System.Collections.Generic.IReadOnlyList<FolderRewind.Plugin.Abstractions.TextToolConflict> { public get; public init; }
 P FolderRewind.Plugin.Abstractions.UpdateFolderChange.DisplayName:System.String { public get; public init; }
 P FolderRewind.Plugin.Abstractions.UpdateFolderChange.FolderId:System.Guid { public get; public init; }
 P FolderRewind.Plugin.Abstractions.UpdateFolderChange.Path:System.String { public get; public init; }
@@ -1233,6 +1284,8 @@ T public enum FolderRewind.Plugin.Abstractions.SpatialPreviewContentState : Syst
 T public enum FolderRewind.Plugin.Abstractions.SpatialTransferCellKind : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.StoppedSourceOperation : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.StoppedSourceState : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
+T public enum FolderRewind.Plugin.Abstractions.TextOutputEncoding : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
+T public enum FolderRewind.Plugin.Abstractions.TextOutputEnding : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public enum FolderRewind.Plugin.Abstractions.WorkspaceOperationKind : System.Int32,System.IComparable,System.IConvertible,System.IFormattable,System.ISpanFormattable
 T public interface FolderRewind.Plugin.Abstractions.IArtifactFileView : System.IAsyncDisposable
 T public interface FolderRewind.Plugin.Abstractions.IArtifactFileViewProvider
@@ -1297,6 +1350,7 @@ T public interface FolderRewind.Plugin.Abstractions.ISpatialScopeSelectionCapabi
 T public interface FolderRewind.Plugin.Abstractions.ISpatialTransferOutput
 T public interface FolderRewind.Plugin.Abstractions.IStandaloneSpatialInspector : FolderRewind.Plugin.Abstractions.IFixedSpatialPreviewCapability,FolderRewind.Plugin.Abstractions.IPluginCapability,FolderRewind.Plugin.Abstractions.ISpatialPreviewCapability
 T public interface FolderRewind.Plugin.Abstractions.IStandaloneSpatialTransferCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
+T public interface FolderRewind.Plugin.Abstractions.IStandaloneTextTools
 T public interface FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
 T public interface FolderRewind.Plugin.Abstractions.IStoppedSourceProtectionLease : System.IAsyncDisposable
 T public interface FolderRewind.Plugin.Abstractions.IVersionMetadataProviderCapability : FolderRewind.Plugin.Abstractions.IPluginCapability
@@ -1459,6 +1513,13 @@ T public sealed class FolderRewind.Plugin.Abstractions.StoppedSourceBoundary : S
 T public sealed class FolderRewind.Plugin.Abstractions.StoppedSourceProtectionCheck : System.IEquatable<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionCheck>
 T public sealed class FolderRewind.Plugin.Abstractions.StoppedSourceProtectionRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionRequest>
 T public sealed class FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult : System.IEquatable<FolderRewind.Plugin.Abstractions.StoppedSourceProtectionResult>
+T public sealed class FolderRewind.Plugin.Abstractions.TextCompareOptions : System.IEquatable<FolderRewind.Plugin.Abstractions.TextCompareOptions>
+T public sealed class FolderRewind.Plugin.Abstractions.TextConversion : System.IEquatable<FolderRewind.Plugin.Abstractions.TextConversion>
+T public sealed class FolderRewind.Plugin.Abstractions.TextToolComparison : System.IEquatable<FolderRewind.Plugin.Abstractions.TextToolComparison>
+T public sealed class FolderRewind.Plugin.Abstractions.TextToolConflict : System.IEquatable<FolderRewind.Plugin.Abstractions.TextToolConflict>
+T public sealed class FolderRewind.Plugin.Abstractions.TextToolFile : System.IEquatable<FolderRewind.Plugin.Abstractions.TextToolFile>
+T public sealed class FolderRewind.Plugin.Abstractions.TextToolInspection : System.IEquatable<FolderRewind.Plugin.Abstractions.TextToolInspection>
+T public sealed class FolderRewind.Plugin.Abstractions.TextToolMerge : System.IEquatable<FolderRewind.Plugin.Abstractions.TextToolMerge>
 T public sealed class FolderRewind.Plugin.Abstractions.UpdateFolderChange : FolderRewind.Plugin.Abstractions.ConfigChange,System.IEquatable<FolderRewind.Plugin.Abstractions.ConfigChange>,System.IEquatable<FolderRewind.Plugin.Abstractions.UpdateFolderChange>
 T public sealed class FolderRewind.Plugin.Abstractions.VersionMetadataCaptureRequest : System.IEquatable<FolderRewind.Plugin.Abstractions.VersionMetadataCaptureRequest>
 T public sealed class FolderRewind.Plugin.Abstractions.VersionMetadataCaptureResult : System.IEquatable<FolderRewind.Plugin.Abstractions.VersionMetadataCaptureResult>

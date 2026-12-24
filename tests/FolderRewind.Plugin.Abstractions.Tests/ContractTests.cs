@@ -67,8 +67,18 @@ public sealed class ContractTests
         Assert.IsTrue(new PluginApiVersion(3, 0).IsSatisfiedBy(new PluginApiVersion(3, 2)));
         Assert.IsFalse(new PluginApiVersion(3, 2).IsSatisfiedBy(new PluginApiVersion(3, 1)));
         Assert.IsFalse(new PluginApiVersion(2, 9).IsSatisfiedBy(new PluginApiVersion(3, 9)));
-        Assert.AreEqual(new PluginApiVersion(3, 27), PluginApiVersion.HostVersion);
-        Assert.IsFalse(PluginApiVersion.HostVersion.IsSatisfiedBy(new(3, 26)));
+        Assert.AreEqual(new PluginApiVersion(3, 28), PluginApiVersion.HostVersion);
+        Assert.IsTrue(new PluginApiVersion(3, 27).IsSatisfiedBy(PluginApiVersion.HostVersion));
+        Assert.IsFalse(PluginApiVersion.HostVersion.IsSatisfiedBy(new(3, 27)));
+    }
+
+    [TestMethod]
+    public void StandaloneTextToolsAreOptionalAndDoNotRequireWriteCapabilities()
+    {
+        Assert.IsFalse(typeof(IPluginCapability).IsAssignableFrom(typeof(IStandaloneTextTools)));
+        Assert.IsFalse(typeof(IStandaloneTextTools).IsAssignableFrom(typeof(IFileComparisonCapability)));
+        Assert.AreEqual(typeof(ReadOnlyMemory<byte>), typeof(TextToolFile).GetProperty(nameof(TextToolFile.Content))!.PropertyType);
+        Assert.IsNull(new TextConversion(TextOutputEncoding.Preserve, TextOutputEnding.Preserve).FinalNewline);
     }
 
     [TestMethod]
