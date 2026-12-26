@@ -4,6 +4,7 @@ using FolderRewind.Controls;
 using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Artifacts;
+using FolderRewind.Plugin.Runtime.Operations;
 using FolderRewind.Services.Plugins.V3;
 using FolderRewind.Views;
 using Microsoft.UI.Xaml;
@@ -34,6 +35,10 @@ internal static class SpatialWorkspaceUiAcceptance
     private static int _expectedPages;
     private static int _expectedRows;
     private static UiSpatialFunctionalEvidence? _functionalEvidence;
+    private static bool _layersPassed;
+    private static bool _ninthViewRejected;
+    private static bool _staleDemandRejected;
+    private static int _layerStepCount;
     internal static void Prepare()
     {
         if (Environment.GetEnvironmentVariable("FOLDERREWIND_SPATIAL_UI") != "1") return;
@@ -57,6 +62,12 @@ internal static class SpatialWorkspaceUiAcceptance
             Path = Path.Combine(root, "unused-live-source"), DisplayName = "Spatial UI source" });
         ConfigService.CurrentConfig.BackupConfigs.Add(config);
         ConfigService.CurrentConfig.GlobalSettings.EnableNotifications = false;
+        ConfigService.CurrentConfig.GlobalSettings.EnableNotices = false;
+        ConfigService.CurrentConfig.GlobalSettings.EnableUpdateReminder = false;
+        ConfigService.CurrentConfig.GlobalSettings.MsiShellIdentityNoticeShown = true;
+        ConfigService.CurrentConfig.GlobalSettings.Language = "zh-CN";
+        ConfigService.CurrentConfig.GlobalSettings.StartupWidth = 1400;
+        ConfigService.CurrentConfig.GlobalSettings.StartupHeight = 900;
         ConfigService.CurrentConfig.GlobalSettings.Plugins.AutoCheckUpdates = false;
     }
     internal static void Start(Window window)
@@ -69,9 +80,17 @@ internal static class SpatialWorkspaceUiAcceptance
         try
         {
             await Task.Delay(2000);
-            var lifetimeOnly = Environment.GetEnvironmentVariable("FOLDERREWIND_SPATIAL_LIFETIME_ONLY") == "1";
+            var layersOnly = Environment.GetEnvironmentVariable("FOLDERREWIND_SPATIAL_LAYERS_ONLY") == "1";
+            var lifetimeOnly = layersOnly || Environment.GetEnvironmentVariable("FOLDERREWIND_SPATIAL_LIFETIME_ONLY") == "1";
             var weak = await ExercisePageAsync(window, lifetimeOnly);
             await SpatialWorkspaceUiProvider.DeactivateAsync();
+            if (layersOnly)
+            {
+                await WriteAsync("layers-results.json", new { status = _layersPassed && _ninthViewRejected && _staleDemandRejected ? "PASS" : "FAIL",
+                    steps = _layerStepCount, viewsRetainedAndRendered = _layersPassed, ninthViewRejected = _ninthViewRejected,
+                    staleDemandRejected = _staleDemandRejected, providerDrained = SpatialWorkspaceUiProvider.Statistics.Generations == 0 });
+                return;
+            }
             await WriteAsync("gc-ready.json", new { status = "READY", lifetimeOnly, tracked = weak.Length });
             // The driver first moves automation focus off the retired page and releases its UI workflow.
             await RequestAsync("gc.request");
@@ -150,6 +169,16 @@ internal static class SpatialWorkspaceUiAcceptance
         {
             await SpatialWorkspaceUiProvider.ComparisonBlocked.WaitAsync(TimeSpan.FromSeconds(20));
             await vm.CancelComparisonAsync();
+            if (Environment.GetEnvironmentVariable("FOLDERREWIND_SPATIAL_LAYERS_ONLY") == "1")
+            {
+                await ExerciseLayerTransitionsAsync(page, vm);
+                await RequestAsync("layers-close.request");
+                await vm.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+                if (Directory.Exists(leftRoot) || Directory.Exists(rightRoot) || Directory.Exists(indexRoot) ||
+                    SpatialWorkspaceUiProvider.Statistics.Generations != 0 || SpatialWorkspaceUiProvider.ComparisonStatistics.Active != 0)
+                    throw new InvalidOperationException("Layer scenario did not release its owned inputs and sessions.");
+                return [];
+            }
             await WriteAsync("diagnostic-ready.json", new { status = "READY", lifetimeOnly = true, indexed = vm.UiAcceptanceIndexedCount() });
         }
         else
@@ -295,6 +324,87 @@ internal static class SpatialWorkspaceUiAcceptance
         page = null!; vm = null!;
         _functionalEvidence = new(lifetimeOnly, fullScan, filter, stop, close);
         return weak;
+    }
+    private sealed record LayerCanvasState(bool SameSession, Guid? ViewId, string? LayerId, bool Active,
+        int Wanted, int Bitmaps, int Images, int Pending);
+
+    private static LayerCanvasState CaptureLayerCanvas(SpatialPreviewCanvas canvas, PluginV3SpatialPreview? expected)
+    {
+        object? Field(string name) => (typeof(SpatialPreviewCanvas).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(typeof(SpatialPreviewCanvas).FullName, name)).GetValue(canvas);
+        int Count(string name) => ((IEnumerable)(Field(name) ?? throw new InvalidOperationException(name + " is null.")))
+            .Cast<object>().Count();
+        return new(ReferenceEquals(Field("_session"), expected), (Field("_demand") as SpatialPreviewDemandPublisher)?.ViewId,
+            (Field("_layer") as SpatialPreviewLayer)?.Id, (bool)Field("_active")!,
+            Count("_wanted"), Count("_bitmaps"), Count("_images"), Count("_pending"));
+    }
+
+    private static async Task ExerciseLayerTransitionsAsync(SpatialWorkspacePage page, FolderRewind.ViewModels.SpatialWorkspaceViewModel vm)
+    {
+        var canvases = page.UiAcceptanceWeakTargets().OfType<SpatialPreviewCanvas>().ToArray();
+        if (canvases.Length != 2 || vm.LeftSession is null || vm.RightSession is null)
+            throw new InvalidOperationException("Layer scenario requires two canvases and sessions.");
+        LayerCanvasState Left() => CaptureLayerCanvas(canvases[0], vm.LeftSession);
+        LayerCanvasState Right() => CaptureLayerCanvas(canvases[1], vm.RightSession);
+        await WaitAsync(() => Left().ViewId is not null && Right().ViewId is not null && Left().Images > 0 && Right().Images > 0,
+            "Initial common layer did not render on both canvases", 30);
+        var initialLeft = Left(); var initialRight = Right();
+        if (!int.TryParse(Environment.GetEnvironmentVariable("FOLDERREWIND_SPATIAL_LAYER_CYCLES"), out var cycles) || cycles is < 1 or > 10)
+            throw new InvalidOperationException("Layer cycles must be between 1 and 10.");
+        await WriteAsync("layers-ready.json", new { status = "READY", cycles, left = initialLeft, right = initialRight });
+        var observations = new List<object>();
+        _layersPassed = true;
+        for (var step = 0; step < cycles * 4; step++)
+        {
+            var layer = (step % 4) switch { 0 => "left-only", 1 => "layer", 2 => "right-only", _ => "layer" };
+            await RequestAsync($"layer-{step:D2}.request");
+            await WaitAsync(() => vm.Layer?.Id == layer, "Layer selection " + layer, 10);
+            bool DisplayReady(LayerCanvasState left, LayerCanvasState right) => layer switch
+            {
+                "left-only" => left.LayerId == layer && left.Images > 0 && right.LayerId is null && right.Images == 0,
+                "right-only" => right.LayerId == layer && right.Images > 0 && left.LayerId is null && left.Images == 0,
+                _ => left.LayerId == layer && right.LayerId == layer && left.Images > 0 && right.Images > 0
+            };
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (!DisplayReady(Left(), Right()) && DateTime.UtcNow < deadline) await Task.Delay(100);
+            // A late completion must not restore an image or demand on the unavailable side.
+            await Task.Delay(300);
+            var left = Left(); var right = Right();
+            var retained = left.SameSession && right.SameSession && left.ViewId == initialLeft.ViewId && right.ViewId == initialRight.ViewId;
+            var released = layer switch
+            {
+                "left-only" => !right.Active && right.Wanted == 0 && right.Images == 0 && right.Bitmaps == 0,
+                "right-only" => !left.Active && left.Wanted == 0 && left.Images == 0 && left.Bitmaps == 0,
+                _ => true
+            };
+            var pass = retained && released && DisplayReady(left, right);
+            _layersPassed &= pass;
+            var observation = new { status = pass ? "PASS" : "FAIL", step, layer, retained, released, left, right };
+            observations.Add(observation);
+            await WriteAsync($"layer-{step:D2}.json", observation);
+        }
+        _layerStepCount = observations.Count;
+        if (_layersPassed)
+        {
+            // The existing canvas is view 1. Seven more distinct views fill the generation;
+            // a ninth must still be refused, even though each extra demand is empty.
+            var session = vm.LeftSession!;
+            var staleView = Guid.NewGuid();
+            await session.UpdateDemandAsync(new SpatialPreviewDemand(session.Source, staleView, 2, []));
+            var staleTile = new SpatialPreviewTileRequest(session.Source, "layer", 0, 0, 1, null)
+                { ViewId = staleView, DemandRevision = 1 };
+            await session.UpdateDemandAsync(new SpatialPreviewDemand(session.Source, staleView, 1, [staleTile]));
+            try { await session.RenderAsync(staleTile, CancellationToken.None); }
+            catch (OperationCanceledException) { _staleDemandRejected = true; }
+            for (var i = 0; i < 6; i++)
+                await session.UpdateDemandAsync(new SpatialPreviewDemand(session.Source, Guid.NewGuid(), 1, []));
+            try { await session.UpdateDemandAsync(new SpatialPreviewDemand(session.Source, Guid.NewGuid(), 1, [])); }
+            catch (InvalidDataException error) when (error.Message.Contains("view quota", StringComparison.OrdinalIgnoreCase))
+            { _ninthViewRejected = true; }
+        }
+        await WriteAsync("layers-observations.json", new { status = _layersPassed ? "PASS" : "FAIL",
+            steps = observations, ninthViewRejected = _ninthViewRejected, staleDemandRejected = _staleDemandRejected });
+        await WriteAsync("layers-close-ready.json", new { status = "READY" });
     }
     private static async Task WaitAsync(Func<bool> ready, string name, int seconds = 20)
     {

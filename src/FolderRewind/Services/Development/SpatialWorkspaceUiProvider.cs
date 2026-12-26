@@ -102,8 +102,19 @@ internal static class SpatialWorkspaceUiProvider
             RequireFixed(source);
             context.OperationCancellation.ThrowIfCancellationRequested();
             Generations.TryAdd(source.Generation, 0);
+            var layerScenario = Environment.GetEnvironmentVariable("FOLDERREWIND_SPATIAL_LAYERS_ONLY") == "1";
+            var layers = new List<SpatialPreviewLayer>
+            {
+                new("layer", Text(layerScenario ? "Common" : "Acceptance raster"), new(-32768, -32768, 32768, 32768), 16, 512, null)
+            };
+            if (layerScenario)
+            {
+                var left = source.FixedInput!.Identity.StartsWith("spatial-ui-left/", StringComparison.Ordinal);
+                layers.Add(new(left ? "left-only" : "right-only", Text(left ? "Left only" : "Right only"),
+                    new(-32768, -32768, 32768, 32768), 16, 512, null));
+            }
             return ValueTask.FromResult(new SpatialPreviewDescription(
-                [new("layer", Text("Acceptance raster"), new(-32768, -32768, 32768, 32768), 16, 512, null)],
+                layers,
                 Text("X"), Text("Z"), []) { Worlds = [new("world", Text("Acceptance world"))] });
         }
         public async ValueTask<SpatialPreviewTile> RenderAsync(SpatialPreviewTileRequest request, PluginInvocationContext context)

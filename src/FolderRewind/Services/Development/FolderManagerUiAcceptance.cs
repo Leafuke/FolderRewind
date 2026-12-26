@@ -1,6 +1,8 @@
 #if FOLDER_MANAGER_UI_ACCEPTANCE
 using FolderRewind.Models;
+using FolderRewind.Services.Plugins;
 using FolderRewind.Services.Plugins.V3;
+using FolderRewind.ViewModels;
 using FolderRewind.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -27,11 +29,21 @@ internal static class FolderManagerUiAcceptance
             throw new InvalidOperationException("Manager acceptance requires an isolated MSI data root.");
         var full = Path.GetFullPath(data);
         var root = Directory.GetParent(full)?.FullName;
+        var pluginScenario = Environment.GetEnvironmentVariable("FOLDERREWIND_PLUGIN_UI") == "1";
         if (root is null || !File.Exists(Path.Combine(root, "acceptance-owner")) ||
             !string.Equals(Path.GetFileName(full), "appdata", StringComparison.OrdinalIgnoreCase) ||
-            ConfigService.CurrentConfig.BackupConfigs.Count != 0)
+            pluginScenario && !File.Exists(Path.Combine(root, "plugin-fixture")) ||
+            !pluginScenario && ConfigService.CurrentConfig.BackupConfigs.Count != 0)
             throw new InvalidOperationException("Manager acceptance requires a fresh marked root.");
         _root = root;
+        ConfigService.CurrentConfig.GlobalSettings.EnableNotifications = false;
+        ConfigService.CurrentConfig.GlobalSettings.EnableNotices = false;
+        ConfigService.CurrentConfig.GlobalSettings.EnableUpdateReminder = false;
+        ConfigService.CurrentConfig.GlobalSettings.MsiShellIdentityNoticeShown = true;
+        ConfigService.CurrentConfig.GlobalSettings.Language = "zh-CN";
+        ConfigService.CurrentConfig.GlobalSettings.Plugins.AutoCheckUpdates = false;
+        // The plugin scenario may restart the same marked fixture to verify its durable lock.
+        if (pluginScenario && ConfigService.CurrentConfig.BackupConfigs.Count != 0) return;
         for (var c = 0; c < 2; c++)
         {
             var config = new BackupConfig { Id = new Guid(c + 200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0).ToString(),
@@ -41,13 +53,38 @@ internal static class FolderManagerUiAcceptance
                     Path = Path.Combine(root, "source", c.ToString(), i.ToString()), DisplayName = $"Source {i:D4}" });
             ConfigService.CurrentConfig.BackupConfigs.Add(config);
         }
-        ConfigService.CurrentConfig.GlobalSettings.EnableNotifications = false;
-        ConfigService.CurrentConfig.GlobalSettings.Plugins.AutoCheckUpdates = false;
     }
     internal static void Start(Window window)
     {
         if (_root is null) return;
+        if (Environment.GetEnvironmentVariable("FOLDERREWIND_PLUGIN_UI") == "1")
+        {
+            _ = window.DispatcherQueue.TryEnqueue(() => TaskObserver.Observe(RunPluginUiAsync(window), nameof(FolderManagerUiAcceptance)));
+            return;
+        }
         _ = window.DispatcherQueue.TryEnqueue(() => TaskObserver.Observe(RunAsync(window), nameof(FolderManagerUiAcceptance)));
+    }
+    private static async Task RunPluginUiAsync(Window window)
+    {
+        try
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(60);
+            while (!PluginService.InstalledPlugins.Any(item => item.Id == "com.example.package") && DateTime.UtcNow < deadline)
+                await Task.Delay(100);
+            if (!PluginService.InstalledPlugins.Any(item => item.Id == "com.example.package"))
+                throw new InvalidOperationException("The isolated plugin fixture was not loaded.");
+            // The list page always fetches an official catalog. Direct navigation keeps this
+            // isolated scenario offline while exercising the real plugin detail controls.
+            if (!NavigationService.NavigateTo("PluginCenter", new PluginCenterNavigation { DetailId = "com.example.package" }))
+                throw new InvalidOperationException("Could not open the isolated plugin details.");
+            while (!Find<PluginStorePage>(window.Content).Any() && DateTime.UtcNow < deadline) await Task.Delay(100);
+            if (!Find<PluginStorePage>(window.Content).Any()) throw new InvalidOperationException("Plugin details did not load.");
+            await File.WriteAllTextAsync(Path.Combine(_root!, "plugin-ui-ready.json"), "{\"status\":\"READY\"}");
+        }
+        catch (Exception error)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_root!, "plugin-ui-ready.json"), JsonSerializer.Serialize(new { status = "FAIL", error = error.ToString() }));
+        }
     }
     private static async Task RunAsync(Window window)
     {
@@ -80,18 +117,68 @@ internal static class FolderManagerUiAcceptance
             }
             finally { page.ViewModel.CurrentFoldersView.CollectionChanged -= Changed; }
             var afterFirst = panel.FirstVisibleIndex;
-            var afterAnchor = page.ViewModel.CurrentFoldersView[afterFirst] as ManagedFolder;
-            var afterContainer = list.ContainerFromIndex(afterFirst) as FrameworkElement;
+            var afterAnchor = page.ViewModel.CurrentFoldersView.Cast<ManagedFolder>().SingleOrDefault(folder => folder.Id == anchor.Id);
+            var afterAnchorIndex = afterAnchor is null ? -1 : page.ViewModel.CurrentFoldersView.IndexOf(afterAnchor);
+            var afterContainer = afterAnchorIndex < 0 ? null : list.ContainerFromIndex(afterAnchorIndex) as FrameworkElement;
             var afterTop = afterContainer?.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).Y;
             var selectedId = page.ViewModel.SelectedFolderItem?.Id;
             var uiSelectedId = (list.SelectedItem as ManagedFolder)?.Id;
-            if (resets < 1 || afterAnchor?.Id != anchor.Id || afterTop is null || Math.Abs(afterTop.Value - beforeTop) > 3 ||
-                selectedId != selected.Id || uiSelectedId != selected.Id)
+            var resetPreserved = resets >= 1 && afterAnchor?.Id == anchor.Id && afterTop is not null &&
+                Math.Abs(afterTop.Value - beforeTop) <= 3 && selectedId == selected.Id && uiSelectedId == selected.Id;
+            if (!resetPreserved && Environment.GetEnvironmentVariable("FOLDERREWIND_MANAGER_OBSERVE_RESET_FAILURE") != "1")
                 throw new InvalidOperationException($"Reset did not preserve viewport or selection: resets={resets}, anchor={anchor.Id}/{afterAnchor?.Id}, top={beforeTop:F2}/{afterTop:F2}, selection={selected.Id}/{selectedId}/{uiSelectedId}.");
             await File.WriteAllTextAsync(Path.Combine(_root!, "reset-result.json"), JsonSerializer.Serialize(new
-            { status = "PASS", resets, beforeTop, afterTop, anchorId = anchor.Id, selectedId, uiSelectedId }));
+            { status = resetPreserved ? "PASS" : "FAIL", resets, beforeTop, afterTop, firstVisibleBefore = first, firstVisibleAfter = afterFirst,
+                anchorId = anchor.Id, selectedId, uiSelectedId }));
             var replaceDeadline = DateTime.UtcNow.AddSeconds(30);
-            while (!File.Exists(Path.Combine(_root!, "replace.request")) && DateTime.UtcNow < replaceDeadline) await Task.Delay(100);
+            while (!File.Exists(Path.Combine(_root!, "replace.request")) &&
+                !File.Exists(Path.Combine(_root!, "batch.request")) && DateTime.UtcNow < replaceDeadline) await Task.Delay(100);
+            if (File.Exists(Path.Combine(_root!, "batch.request")))
+            {
+                var batchFirst = panel.FirstVisibleIndex;
+                var batchAnchor = (ManagedFolder)page.ViewModel.CurrentFoldersView[batchFirst];
+                var batchContainer = list.ContainerFromIndex(batchFirst) as FrameworkElement
+                    ?? throw new InvalidOperationException("Batch anchor container missing.");
+                var batchBeforeTop = batchContainer.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).Y;
+                var batchSelected = page.ViewModel.SelectedFolderItem ?? throw new InvalidOperationException("Selection lost before batch.");
+                var refreshes = 0;
+                void Refreshing() => refreshes++;
+                page.ViewModel.CurrentFoldersViewRefreshing += Refreshing;
+                try
+                {
+                    // All additions happen on the same UI dispatch, as with discovery and subfolder imports.
+                    for (var i = 0; i < 500; i++)
+                        config.SourceFolders.Add(new ManagedFolder
+                        {
+                            Id = new Guid(20, 0, 0, 0, 0, 0, 0, 0, 0, (byte)(i >> 8), (byte)i).ToString(),
+                            Path = Path.Combine(_root!, "batch-source", i.ToString()),
+                            DisplayName = $"Batch source {i:D4}"
+                        });
+                    await Task.Delay(1200);
+                }
+                finally { page.ViewModel.CurrentFoldersViewRefreshing -= Refreshing; }
+                var batchAfterFirst = panel.FirstVisibleIndex;
+                var batchAfterAnchor = page.ViewModel.CurrentFoldersView.Cast<ManagedFolder>().SingleOrDefault(folder => folder.Id == batchAnchor.Id);
+                var batchAfterAnchorIndex = batchAfterAnchor is null ? -1 : page.ViewModel.CurrentFoldersView.IndexOf(batchAfterAnchor);
+                var batchAfterContainer = batchAfterAnchorIndex < 0 ? null : list.ContainerFromIndex(batchAfterAnchorIndex) as FrameworkElement;
+                var batchAfterTop = batchAfterContainer?.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).Y;
+                if (batchAfterAnchor?.Id != batchAnchor.Id || batchAfterTop is null ||
+                    Math.Abs(batchAfterTop.Value - batchBeforeTop) > 3 ||
+                    !ReferenceEquals(page.ViewModel.SelectedFolderItem, batchSelected) ||
+                    !ReferenceEquals(list.SelectedItem, batchSelected) ||
+                    page.ViewModel.CurrentFoldersView.Count != 1000 ||
+                    !page.ViewModel.CurrentFoldersView.SequenceEqual(config.SourceFolders.Cast<object>()))
+                    throw new InvalidOperationException($"Batch lost the projection, viewport, or selection: refreshes={refreshes}, anchor={batchAnchor.Id}/{batchAfterAnchor?.Id}, top={batchBeforeTop}/{batchAfterTop}.");
+                await File.WriteAllTextAsync(Path.Combine(_root!, "batch-result.json"), JsonSerializer.Serialize(new
+                {
+                    status = "OBSERVED", additions = 500, refreshes, count = page.ViewModel.CurrentFoldersView.Count,
+                    batchBeforeTop, batchAfterTop, firstVisibleBefore = batchFirst, firstVisibleAfter = batchAfterFirst,
+                    anchorId = batchAnchor.Id, selectedId = batchSelected.Id,
+                    selectionPreserved = true, orderMatchesSource = true
+                }, new JsonSerializerOptions { WriteIndented = true }));
+                replaceDeadline = DateTime.UtcNow.AddSeconds(30);
+                while (!File.Exists(Path.Combine(_root!, "replace.request")) && DateTime.UtcNow < replaceDeadline) await Task.Delay(100);
+            }
             if (!File.Exists(Path.Combine(_root!, "replace.request"))) throw new InvalidOperationException("No model replacement request.");
             var replacementFirst = panel.FirstVisibleIndex;
             var replacementAnchor = (ManagedFolder)page.ViewModel.CurrentFoldersView[replacementFirst];
@@ -108,8 +195,9 @@ internal static class FolderManagerUiAcceptance
             try { config.SourceFolders = replacements; await Task.Delay(1200); }
             finally { page.ViewModel.CurrentFoldersView.CollectionChanged -= Replaced; }
             var replacementAfterFirst = panel.FirstVisibleIndex;
-            var replacementAfterAnchor = page.ViewModel.CurrentFoldersView[replacementAfterFirst] as ManagedFolder;
-            var replacementAfterContainer = list.ContainerFromIndex(replacementAfterFirst) as FrameworkElement;
+            var replacementAfterAnchor = page.ViewModel.CurrentFoldersView.Cast<ManagedFolder>().SingleOrDefault(folder => folder.Id == replacementAnchor.Id);
+            var replacementAfterAnchorIndex = replacementAfterAnchor is null ? -1 : page.ViewModel.CurrentFoldersView.IndexOf(replacementAfterAnchor);
+            var replacementAfterContainer = replacementAfterAnchorIndex < 0 ? null : list.ContainerFromIndex(replacementAfterAnchorIndex) as FrameworkElement;
             var replacementAfterTop = replacementAfterContainer?.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).Y;
             var vmReplacement = page.ViewModel.SelectedFolderItem;
             var uiReplacement = list.SelectedItem as ManagedFolder;
@@ -117,17 +205,19 @@ internal static class FolderManagerUiAcceptance
                 Math.Abs(replacementAfterTop.Value - replacementBeforeTop) > 3 ||
                 ReferenceEquals(previousSelected, replacementSelected) ||
                 !ReferenceEquals(vmReplacement, replacementSelected) || !ReferenceEquals(uiReplacement, replacementSelected) ||
-                vmReplacement?.Path == previousSelected.Path || page.ViewModel.CurrentFoldersView.Count != 500 ||
+                vmReplacement?.Path == previousSelected.Path || page.ViewModel.CurrentFoldersView.Count != replacements.Count ||
                 !page.ViewModel.CurrentFoldersView.SequenceEqual(replacements.Cast<object>()))
                 throw new InvalidOperationException($"Model replacement failed: resets={replacementResets}, anchor={replacementAnchor.Id}/{replacementAfterAnchor?.Id}, top={replacementBeforeTop}/{replacementAfterTop}, VM/UI={vmReplacement?.Id}/{uiReplacement?.Id}.");
             await File.WriteAllTextAsync(Path.Combine(_root!, "replacement-result.json"), JsonSerializer.Serialize(new
-            { status = "PASS", replacementResets, replacementBeforeTop, replacementAfterTop, anchorId = replacementAnchor.Id,
+            { status = "PASS", replacementResets, replacementBeforeTop, replacementAfterTop,
+                firstVisibleBefore = replacementFirst, firstVisibleAfter = replacementAfterFirst, anchorId = replacementAnchor.Id,
                 selectedId = replacementSelected.Id, oldPath = previousSelected.Path, newPath = replacementSelected.Path,
                 vmAndUiSelectedNewInstance = true, allModelsReplaced = replacements.All(folder => page.ViewModel.CurrentFoldersView.Contains(folder)) }, new JsonSerializerOptions { WriteIndented = true }));
             var switchDeadline = DateTime.UtcNow.AddSeconds(20);
             while (!File.Exists(Path.Combine(_root!, "switch.request")) && DateTime.UtcNow < switchDeadline) await Task.Delay(100);
             if (!File.Exists(Path.Combine(_root!, "switch.request"))) throw new InvalidOperationException("No switch request.");
-            // Queue another reset restore, then switch before its callback can run.
+            // Queue another folder update and reset restore, then switch before their callbacks can run.
+            config.SourceFolders.Add(new ManagedFolder { Id = Guid.NewGuid().ToString(), Path = Path.Combine(_root!, "switch-source") });
             config.SourceFolders.Move(0, config.SourceFolders.Count - 1);
             page.ViewModel.RefreshCurrentFoldersView();
             var next = ConfigService.CurrentConfig.BackupConfigs[1];
@@ -136,7 +226,8 @@ internal static class FolderManagerUiAcceptance
             page.ViewModel.CurrentConfig = next;
             await Task.Delay(300);
             if (!ReferenceEquals(page.ViewModel.CurrentConfig, next) || page.ViewModel.SelectedFolderItem is not null ||
-                page.ViewModel.CurrentFoldersView.Count != 500)
+                page.ViewModel.CurrentFoldersView.Count != 500 ||
+                !page.ViewModel.CurrentFoldersView.SequenceEqual(next.SourceFolders.Cast<object>()))
                 throw new InvalidOperationException("Cross-project switch retained an old selection or wrong projection.");
             var allocation = VerifyPreviewAllocations(next);
             await File.WriteAllTextAsync(Path.Combine(_root!, "manager-results.json"), JsonSerializer.Serialize(new
