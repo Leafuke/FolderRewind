@@ -53,6 +53,100 @@ public sealed class ConfigWriteCoordinatorTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CancellationFromInsideMutationCannotHideWriteResult(bool success)
+    {
+        using var source = new CancellationTokenSource();
+        var write = new TaskCompletionSource<FolderRewind.Models.ConfigSaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var posted = new Queue<Action>();
+        var value = 0;
+        var captured = 0;
+        var queue = new ConfigSnapshotCoordinator<int>(posted.Enqueue, () => value,
+            (snapshot, _) => { captured = snapshot; return write.Task; });
+        var result = queue.EnqueueAsync(() => { value++; source.Cancel(); }, true, source.Token);
+        posted.Dequeue()();
+        Assert.AreEqual(1, captured);
+        Assert.IsFalse(result.IsCompleted);
+        write.SetResult(new() { Success = success });
+        Assert.AreEqual(success, (await result).Success);
+    }
+
+    [TestMethod]
+    public async Task SealAndQueuedCancellationNeverApplyRejectedChanges()
+    {
+        using var source = new CancellationTokenSource();
+        var posted = new Queue<Action>();
+        var value = 0;
+        var writes = new List<int>();
+        var queue = new ConfigSnapshotCoordinator<int>(posted.Enqueue, () => value,
+            (snapshot, _) => { writes.Add(snapshot); return Task.FromResult(new FolderRewind.Models.ConfigSaveResult { Success = true }); });
+        var canceled = queue.EnqueueAsync(() => value++, false, source.Token);
+        source.Cancel();
+        var ok = queue.EnqueueAsync(null, true, default);
+        queue.Seal();
+        Assert.IsTrue(canceled.IsCanceled);
+        Assert.IsTrue((await ok).Success);
+        Assert.IsFalse((await queue.EnqueueAsync(() => value++, false, default)).Success);
+        posted.Dequeue()();
+        Assert.AreEqual(0, value);
+        CollectionAssert.AreEqual(new[] { 0 }, writes);
+    }
+
+    [TestMethod]
+    public async Task FailedBatchCompensatesInReverseWithoutOverwritingLaterEdits()
+    {
+        var posted = new ConcurrentQueue<Action>();
+        var pending = new TaskCompletionSource<FolderRewind.Models.ConfigSaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = new List<(int A, int B, int C)>();
+        int a = 1, b = 1, c = 1;
+        var queue = new ConfigSnapshotCoordinator<(int, int, int)>(posted.Enqueue, () => (a, b, c),
+            (snapshot, _) =>
+            {
+                writes.Add(snapshot);
+                return writes.Count == 1 ? pending.Task : Task.FromResult(new FolderRewind.Models.ConfigSaveResult { Success = true });
+            });
+        var first = queue.EnqueueEditAsync(edit =>
+        {
+            edit.Set(() => a, v => a = v, 2);
+            edit.Set(() => b, v => b = v, 2);
+        }, true, default);
+        var second = queue.EnqueueEditAsync(edit => edit.Set(() => a, v => a = v, 3), true, default);
+        Assert.IsTrue(posted.TryDequeue(out var drain));
+        drain();
+        queue.Seal();
+        b = 4;
+        c = 5;
+        pending.SetResult(new() { Exception = new IOException("unavailable") });
+        Assert.IsTrue(SpinWait.SpinUntil(() => !posted.IsEmpty, TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(posted.TryDequeue(out var compensate));
+        compensate();
+        await queue.WaitForPendingAsync();
+        Assert.IsFalse((await first).Success);
+        Assert.IsFalse((await second).Success);
+        CollectionAssert.AreEqual(new[] { (3, 2, 1), (1, 4, 5) }, writes);
+        Assert.AreEqual((1, 4, 5), (a, b, c));
+    }
+
+    [TestMethod]
+    public async Task FailedMutationAndFailedCompensationRemainObservable()
+    {
+        var value = 1;
+        var queue = new ConfigSnapshotCoordinator<int>(action => action(), () => value,
+            (_, _) => Task.FromResult(new FolderRewind.Models.ConfigSaveResult { Exception = new IOException("disk") }));
+        var failed = await queue.EnqueueEditAsync(edit =>
+        {
+            edit.Set(() => value, v => value = v, 2);
+            throw new InvalidOperationException("validation");
+        }, false, default);
+        Assert.IsInstanceOfType<InvalidOperationException>(failed.Exception);
+        Assert.AreEqual(1, value);
+        var uncertain = await queue.EnqueueEditAsync(edit => edit.Set(() => value, v => value = v, 3), false, default);
+        Assert.IsInstanceOfType<ConfigEditRollbackException>(uncertain.Exception);
+        Assert.AreEqual(1, value);
+    }
+
+    [TestMethod]
     public async Task ConcurrentRequestsPersistLatestRevisionWithoutOverlappingWrites()
     {
         var writes = new ConcurrentQueue<string>();
@@ -110,6 +204,26 @@ public sealed class ConfigWriteCoordinatorTests
         Assert.IsTrue(results.All(result => !result.Success));
         Assert.IsTrue(results.All(result => ReferenceEquals(expected, result.Exception)));
         Assert.AreEqual(0, coordinator.PersistedRevision);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task WriterCancellationDuringIoCannotMaskDurableResult(bool success)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var events = 0;
+        await using var coordinator = new ConfigWriteCoordinator((_, token) =>
+        {
+            cancellation.Cancel();
+            return success ? Task.CompletedTask : Task.FromException(new IOException("disk unavailable"));
+        }, () => events++);
+
+        var result = await coordinator.EnqueueAsync([1], publishSavedEvent: true, cancellation.Token);
+        Assert.AreEqual(success, result.Success);
+        Assert.AreEqual(success ? 1 : 0, events);
+        Assert.AreEqual(success ? 1L : 0L, coordinator.PersistedRevision);
+        if (!success) Assert.IsInstanceOfType<IOException>(result.Exception);
     }
 
     [TestMethod]

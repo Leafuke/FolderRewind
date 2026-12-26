@@ -410,7 +410,7 @@ namespace FolderRewind.Services
             DateTime triggeredUtc,
             CancellationToken cancellationToken)
         {
-            var result = await ConfigService.UpdateAndSaveAsync(current =>
+            var result = await ConfigService.UpdateAndSaveAsync((current, edit) =>
             {
                 var liveConfig = current.BackupConfigs.FirstOrDefault(config =>
                     string.Equals(config.Id, configId, StringComparison.OrdinalIgnoreCase));
@@ -418,7 +418,8 @@ namespace FolderRewind.Services
                     || scheduleEntryIndex < 0
                     || scheduleEntryIndex >= liveConfig.Automation.ScheduleEntries.Count)
                     return;
-                liveConfig.Automation.ScheduleEntries[scheduleEntryIndex].LastTriggeredUtc = triggeredUtc;
+                var entry = liveConfig.Automation.ScheduleEntries[scheduleEntryIndex];
+                edit.Set(() => entry.LastTriggeredUtc, v => entry.LastTriggeredUtc = v, triggeredUtc);
             }, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (!result.Success)
             {
@@ -696,7 +697,7 @@ namespace FolderRewind.Services
                 LogService.Log($"Automatic backup '{config.Name}': {result.ProtocolResult} ({result.Outcome}).");
                 if (updateAutomationState)
                 {
-                    var saveResult = await ConfigService.UpdateAndSaveAsync(current =>
+                    var saveResult = await ConfigService.UpdateAndSaveAsync((current, edit) =>
                     {
                         var liveConfig = current.BackupConfigs.FirstOrDefault(item =>
                             string.Equals(item.Id, config.Id, StringComparison.OrdinalIgnoreCase));
@@ -705,8 +706,9 @@ namespace FolderRewind.Services
                             return;
                         }
 
-                        liveConfig.Automation.LastAutoBackupUtc = _timeProvider.GetUtcNow().UtcDateTime;
-                        ApplyNoChangeStopPolicy(liveConfig, result);
+                        var automation = liveConfig.Automation;
+                        edit.Set(() => automation.LastAutoBackupUtc, v => automation.LastAutoBackupUtc = v, _timeProvider.GetUtcNow().UtcDateTime);
+                        ApplyNoChangeStopPolicy(liveConfig, result, edit);
                     }).ConfigureAwait(false);
                     if (!saveResult.Success)
                     {
@@ -735,14 +737,16 @@ namespace FolderRewind.Services
         /// 例外：任一源文件夹的 level.dat（Minecraft 存档锁文件）仍被锁定时本轮跳过停用
         /// ——游戏仍在运行、变更大概率还会出现，待下一轮再检查。
         /// </summary>
-        private static void ApplyNoChangeStopPolicy(BackupConfig config, BackupOperationResult result)
+        private static void ApplyNoChangeStopPolicy(BackupConfig config, BackupOperationResult result, ConfigFieldEdit edit)
         {
             if (!config.Automation.StopAfterNoChangeEnabled)
             {
                 return;
             }
 
-            config.Automation.ConsecutiveNoChangeCount = result.NextNoChangeCount(config.Automation.ConsecutiveNoChangeCount);
+            var automation = config.Automation;
+            edit.Set(() => automation.ConsecutiveNoChangeCount, v => automation.ConsecutiveNoChangeCount = v,
+                result.NextNoChangeCount(automation.ConsecutiveNoChangeCount));
             if (!result.CanStopForNoChanges
                 || config.Automation.ConsecutiveNoChangeCount < config.Automation.StopAfterNoChangeCount)
             {
@@ -758,7 +762,7 @@ namespace FolderRewind.Services
                 }
             }
 
-            config.Automation.AutoBackupEnabled = false;
+            edit.Set(() => automation.AutoBackupEnabled, v => automation.AutoBackupEnabled = v, false);
             LogService.Log(I18n.Format(
                 "AutoBackup_Log_DisabledNoChanges",
                 config.Name,
@@ -779,7 +783,7 @@ namespace FolderRewind.Services
             {
             }
 
-            config.Automation.ConsecutiveNoChangeCount = 0;
+            edit.Set(() => automation.ConsecutiveNoChangeCount, v => automation.ConsecutiveNoChangeCount = v, 0);
         }
 
         private sealed record LoopRequirements(bool NeedsScheduleLoop, bool NeedsConditionLoop);

@@ -96,6 +96,7 @@ internal static class ConfigurationRepairAcceptance
             // Startup has no fixture configurations to warm; let its initial UI saves finish first.
             await Task.Delay(2000);
             ConfigService.Saved += Saved;
+            await UpdateCancellationAsync();
             await BoundaryCompensationAsync();
             await ConcurrentEditsAsync();
             await SourceIdentitiesAsync();
@@ -106,7 +107,7 @@ internal static class ConfigurationRepairAcceptance
             await HistoryCommandAsync(window, leavePage: true, ordinal: 2);
             await DrainAsync();
             Require(_savedOffUi == 0, "Saved must be published on the actual UI owner.");
-            await WriteAsync("configuration-repair-results.json", new { status = "PASS", groups = 7,
+            await WriteAsync("configuration-repair-results.json", new { status = "PASS", groups = 8,
                 scope = "Actual isolated WinUI Host, real configuration models/JSON and both snapshot queues; IO-boundary failures only. Metadata-only history fixture, no successful checkout or archive throughput claim.",
                 results = Results, writes = Writes.ToArray() });
         }
@@ -150,6 +151,58 @@ internal static class ConfigurationRepairAcceptance
 
     private static Task<HistoryConfigurationRepairResult> RepairAsync(BackupConfig config, ManagedFolder folder, CancellationToken token = default)
         => HistorySourceBindingRepairService.RestoreHistoricalBoundaryAsync(config, Mismatch(folder), config.ConfigRevision, true, token);
+
+    private static async Task UpdateCancellationAsync()
+    {
+        var (config, _, other) = await ResetAsync("update-cancellation");
+        var original = config.Name;
+        using (var queued = new CancellationTokenSource())
+        {
+            var canceled = ConfigService.UpdateAndSaveAsync(_ => config.Name = "Rejected", cancellationToken: queued.Token);
+            queued.Cancel();
+            try { await canceled; throw new InvalidOperationException("Queued edit survived cancellation."); }
+            catch (OperationCanceledException) when (queued.IsCancellationRequested) { }
+            await ConfigService.SaveAsync(publishSavedEvent: false);
+            Require(config.Name == original && Disk(config.Id).Name == original, "Rejected edit leaked into a later save.");
+        }
+
+        using var active = new CancellationTokenSource();
+        var result = await ConfigService.UpdateAndSaveAsync((_, edit) =>
+        {
+            edit.Set(() => config.Name, value => config.Name = value, "Accepted");
+            active.Cancel();
+        }, cancellationToken: active.Token);
+        Require(result.Success && Disk(config.Id).Name == "Accepted", "Cancellation interrupted an admitted edit.");
+
+        using var barrier = new WriteBarrier();
+        var n = 0;
+        _beforeWrite = async _ =>
+        {
+            if (Interlocked.Increment(ref n) != 1) return;
+            barrier.Entered.TrySetResult();
+            await barrier.Release.Task;
+            throw new IOException("acceptance.failed-edit");
+        };
+        using var writing = new CancellationTokenSource();
+        var operation = ConfigService.UpdateAndSaveAsync((_, edit) =>
+        {
+            edit.Set(() => config.Name, value => config.Name = value, "Failed");
+            edit.Set(() => other.Name, value => other.Name = value, "Temporary");
+        }, cancellationToken: writing.Token);
+        await barrier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        writing.Cancel();
+        Require(!operation.IsCompleted, "The canceled caller lost its write result.");
+        other.Name = "Later";
+        var following = ConfigService.SaveAsync();
+        var flush = ConfigService.FlushAsync();
+        barrier.Release.TrySetResult();
+        Require(!(await operation).Success && (await following).Success, "The actual write outcomes were lost.");
+        await flush;
+        await DrainAsync();
+        Require(config.Name == "Accepted" && Disk(config.Id).Name == "Accepted" && Disk(other.Id).Name == "Later",
+            "A stale snapshot or compensation overwrote the final settings.");
+        Results.Add(new { group = "config-update-cancellation", status = "PASS" });
+    }
 
     private static async Task BoundaryCompensationAsync()
     {

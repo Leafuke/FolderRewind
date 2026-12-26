@@ -42,28 +42,20 @@ internal static class MigrationOriginalSettingsService
                 if (live.Automation.AutoBackupEnabled == item.AutoBackup && live.Cloud.Enabled == item.Cloud) continue;
                 // Changing preferences never implicitly grants execution permission.
                 MigrationSetupStateStore.Revoke(ConfigService.ConfigDirectory, live.Id, true, true);
-                var save = await ConfigService.UpdateAndSaveAsync(config =>
+                var save = await ConfigService.UpdateAndSaveAsync((config, edit) =>
                 {
                     var project = config.BackupConfigs.Single(c => c.Id == live.Id);
                     if (JsonSerializer.Serialize(project, AppJsonContext.Default.BackupConfig) != JsonSerializer.Serialize(live, AppJsonContext.Default.BackupConfig))
                         throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
-                    project.Automation.AutoBackupEnabled = item.AutoBackup;
-                    project.Cloud.Enabled = item.Cloud;
-                    project.ConfigRevision = Guid.NewGuid().ToString("N");
+                    var automation = project.Automation;
+                    var cloud = project.Cloud;
+                    edit.Set(() => automation.AutoBackupEnabled, v => automation.AutoBackupEnabled = v, item.AutoBackup);
+                    edit.Set(() => cloud.Enabled, v => cloud.Enabled = v, item.Cloud);
+                    var revision = Guid.NewGuid().ToString("N");
+                    edit.Set(() => project.ConfigRevision, v => project.ConfigRevision = v, revision);
+                    edit.StillOwnsRevision = () => project.ConfigRevision == revision;
                 }, cancellationToken: CancellationToken.None).ConfigureAwait(false);
-                if (!save.Success)
-                {
-                    await UiDispatcherService.RunOnUiAsync(() =>
-                    {
-                        var project = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == live.Id);
-                        project.Automation.AutoBackupEnabled = live.Automation.AutoBackupEnabled;
-                        project.Cloud.Enabled = live.Cloud.Enabled;
-                        return Task.CompletedTask;
-                    }).ConfigureAwait(false);
-                    var rollback = await ConfigService.SaveAsync(publishSavedEvent: false).ConfigureAwait(false);
-                    if (!rollback.Success) throw new InvalidOperationException("Original switches could not be restored; execution remains paused.");
-                    throw save.Exception ?? new InvalidOperationException(save.ErrorMessage);
-                }
+                if (!save.Success) throw save.Exception ?? new InvalidOperationException(save.ErrorMessage);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (Exception error) { errors.Add(item.Current.Name + ": " + CloudCommandSecurity.Redact(error.Message)); }

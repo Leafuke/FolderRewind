@@ -116,6 +116,8 @@ internal sealed class ConfigWriteCoordinator : IAsyncDisposable
         SaveRequest? latest = null;
         foreach (var request in requests)
         {
+            // Unregister first. Dispose waits for any winning cancellation callback to finish.
+            request.Dispose();
             if (!request.Completion.Task.IsCanceled)
             {
                 latest = request;
@@ -124,7 +126,6 @@ internal sealed class ConfigWriteCoordinator : IAsyncDisposable
 
         if (latest is null)
         {
-            DisposeRequests(requests);
             return;
         }
 
@@ -162,15 +163,6 @@ internal sealed class ConfigWriteCoordinator : IAsyncDisposable
         foreach (var request in requests)
         {
             request.Completion.TrySetResult(result);
-            request.Dispose();
-        }
-    }
-
-    private static void DisposeRequests(IEnumerable<SaveRequest> requests)
-    {
-        foreach (var request in requests)
-        {
-            request.Dispose();
         }
     }
 

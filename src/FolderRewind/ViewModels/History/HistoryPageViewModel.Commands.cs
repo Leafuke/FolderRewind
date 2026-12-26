@@ -772,7 +772,11 @@ public sealed partial class HistoryPageViewModel
         var folder = config.SourceFolders.FirstOrDefault(f => Guid.TryParse(f.Id, out var id) && id == item.SourceId.Value);
         if (folder is null) return;
         _viewMode = HistoryViewMode.PerSource;
-        if (Settings is not null) { Settings.LastHistoryViewMode = _viewMode; await ConfigService.SaveAsync(cancellationToken: token); }
+        await ConfigService.UpdateAndSaveAsync((current, edit) =>
+        {
+            var settings = current.GlobalSettings;
+            edit.Set(() => settings.LastHistoryViewMode, v => settings.LastHistoryViewMode = v, HistoryViewMode.PerSource);
+        }, cancellationToken: token);
         NotifyViewModeChanged();
         await SetCurrentSelectionAsync(config, folder, true, true, token);
     }

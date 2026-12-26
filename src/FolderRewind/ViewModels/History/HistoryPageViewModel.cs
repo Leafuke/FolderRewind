@@ -74,11 +74,11 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         foreach (var item in _allRuns) item.IsAdvanced = IsAdvancedHistory;
         ApplyFilter();
         if (IsAdvancedHistory) _ = AssessSelectedBranchAsync();
-        if (Settings is not null)
+        await ConfigService.UpdateAndSaveAsync((config, edit) =>
         {
-            Settings.LastHistoryPresentationMode = mode;
-            _ = await ConfigService.SaveAsync(cancellationToken: cancellationToken);
-        }
+            var settings = config.GlobalSettings;
+            edit.Set(() => settings.LastHistoryPresentationMode, v => settings.LastHistoryPresentationMode = v, mode);
+        }, cancellationToken: cancellationToken);
     }
     public BatchObservableCollection<SafetySnapshotViewItem> ActiveSafetySnapshots { get; } = [];
     public IReadOnlyList<BackupConfig> Configs => ConfigService.CurrentConfig?.BackupConfigs
@@ -479,11 +479,11 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
     {
         if (_viewMode == mode) return;
         _viewMode = mode;
-        if (Settings is not null)
+        await ConfigService.UpdateAndSaveAsync((config, edit) =>
         {
-            Settings.LastHistoryViewMode = mode;
-            _ = await ConfigService.SaveAsync(cancellationToken: cancellationToken);
-        }
+            var settings = config.GlobalSettings;
+            edit.Set(() => settings.LastHistoryViewMode, v => settings.LastHistoryViewMode = v, mode);
+        }, cancellationToken: cancellationToken);
         NotifyViewModeChanged();
         SelectedBranch = null;
         await RefreshCurrentHistoryAsync(cancellationToken);
@@ -1202,10 +1202,18 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         ManagedFolder? folder,
         CancellationToken cancellationToken)
     {
-        if (Settings is null) return; bool changed = false;
-        if (config is not null && Settings.LastHistoryConfigId != config.Id) { Settings.LastHistoryConfigId = config.Id; changed = true; }
-        if (folder is not null && Settings.LastHistoryFolderPath != folder.Path) { Settings.LastHistoryFolderPath = folder.Path; changed = true; }
-        if (changed) _ = await ConfigService.SaveAsync(cancellationToken: cancellationToken);
+        var configId = config?.Id;
+        var path = folder?.Path;
+        if ((configId is null || Settings?.LastHistoryConfigId == configId)
+            && (path is null || Settings?.LastHistoryFolderPath == path)) return;
+        await ConfigService.UpdateAndSaveAsync((current, edit) =>
+        {
+            var settings = current.GlobalSettings;
+            if (configId is not null)
+                edit.Set(() => settings.LastHistoryConfigId, v => settings.LastHistoryConfigId = v, configId);
+            if (path is not null)
+                edit.Set(() => settings.LastHistoryFolderPath, v => settings.LastHistoryFolderPath = v, path);
+        }, cancellationToken: cancellationToken);
     }
 
     private sealed record HistoryPresentationResult(

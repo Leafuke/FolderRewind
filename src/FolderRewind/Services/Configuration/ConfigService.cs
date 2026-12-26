@@ -552,40 +552,35 @@ namespace FolderRewind.Services
             }
         }
 
-        public static async Task<ConfigSaveResult> UpdateAndSaveAsync(
-            Action<AppConfig> mutation,
-            bool publishSavedEvent = true,
-            CancellationToken cancellationToken = default)
+        public static Task<ConfigSaveResult> UpdateAndSaveAsync(
+            Action<AppConfig> mutation, bool publishSavedEvent = true, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(mutation);
-            if (IsRecoveryMode)
-            {
-                return RecoveryModeSaveFailure();
-            }
+            return UpdateAndSaveAsync((config, _) => mutation(config), publishSavedEvent, cancellationToken);
+        }
 
+        internal static async Task<ConfigSaveResult> UpdateAndSaveAsync(
+            Action<AppConfig, ConfigFieldEdit> mutation, bool publishSavedEvent = true, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(mutation);
+            if (IsRecoveryMode) return RecoveryModeSaveFailure();
             try
             {
-                var result = await UiDispatcherService.RunOnUiAsync(() =>
+                var result = await SnapshotRequests.EnqueueEditAsync(edit =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    mutation(CurrentConfig);
-                    return SnapshotRequests.EnqueueAsync(null, publishSavedEvent, cancellationToken);
-                }).ConfigureAwait(false);
+                    if (IsRecoveryMode) throw new InvalidOperationException("Configuration writes are disabled during recovery.");
+                    mutation(CurrentConfig, edit);
+                }, publishSavedEvent, cancellationToken).ConfigureAwait(false);
                 return ReportSaveResult(result);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                return ReportSaveResult(SaveFailure(ex));
-            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception error) { return ReportSaveResult(SaveFailure(error)); }
         }
 
         public static async Task FlushAsync(CancellationToken cancellationToken = default)
         {
             await UiDispatcherService.RunOnUiAsync(SnapshotRequests.Drain).ConfigureAwait(false);
+            await SnapshotRequests.WaitForPendingAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             await ConfigWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -599,6 +594,7 @@ namespace FolderRewind.Services
             // Completing the channel drains accepted snapshots and rejects late
             // background requests before the process releases its instance lock.
             await UiDispatcherService.RunOnUiAsync(SnapshotRequests.Seal).ConfigureAwait(false);
+            await SnapshotRequests.WaitForPendingAsync();
             await ConfigWriter.DisposeAsync();
         }
 

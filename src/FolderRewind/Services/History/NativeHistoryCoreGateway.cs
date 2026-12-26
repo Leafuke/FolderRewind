@@ -32,7 +32,8 @@ public static class NativeHistoryCoreGateway
         if (appConfig.Legacy182UpgradePending)
         {
             NotificationService.ShowInfo(I18n.GetString("LegacyMigration_Notice"));
-            await ConfigService.UpdateAndSaveAsync(current => current.Legacy182UpgradePending = false).ConfigureAwait(false);
+            await ConfigService.UpdateAndSaveAsync((current, edit) =>
+                edit.Set(() => current.Legacy182UpgradePending, v => current.Legacy182UpgradePending = v, false)).ConfigureAwait(false);
         }
     }
 
@@ -466,7 +467,7 @@ public static class NativeHistoryCoreGateway
 
     private static async Task PersistBindingAsync(BackupConfig config, int version)
     {
-        var result = await ConfigService.UpdateAndSaveAsync(current =>
+        var result = await ConfigService.UpdateAndSaveAsync((current, edit) =>
         {
             var liveConfig = current.BackupConfigs.FirstOrDefault(item =>
                 string.Equals(item.Id, config.Id, StringComparison.OrdinalIgnoreCase));
@@ -475,7 +476,8 @@ public static class NativeHistoryCoreGateway
                 throw new InvalidOperationException("History configuration was removed during initialization.");
             }
 
-            liveConfig.HistoryRepositoryBinding = new HistoryRepositoryBinding { FormatVersion = version };
+            edit.Set(() => liveConfig.HistoryRepositoryBinding, v => liveConfig.HistoryRepositoryBinding = v,
+                new HistoryRepositoryBinding { FormatVersion = version });
         }).ConfigureAwait(false);
         if (!result.Success) throw result.Exception ?? new IOException(result.ErrorMessage);
     }

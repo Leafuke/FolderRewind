@@ -121,37 +121,19 @@ internal static class MigrationProjectSetupService
             cancellationToken.ThrowIfCancellationRequested();
             var appliedRevision = Guid.NewGuid().ToString("N");
             expectedApplied.ConfigRevision = appliedRevision;
-            var changed = false;
-            var result = await ConfigService.UpdateAndSaveAsync(current =>
+            var pathsById = draft.SourceFolders.ToDictionary(source => source.Id, source => source.Path);
+            var result = await ConfigService.UpdateAndSaveAsync((current, edit) =>
             {
                 var live = current.BackupConfigs.Single(c => c.Id == draft.Id);
                 if (JsonSerializer.Serialize(live, AppJsonContext.Default.BackupConfig) != JsonSerializer.Serialize(originalSnapshot, AppJsonContext.Default.BackupConfig))
                     throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
-                live.DestinationPath = draft.DestinationPath;
-                foreach (var source in live.SourceFolders) source.Path = draft.SourceFolders.Single(f => f.Id == source.Id).Path;
-                live.ConfigRevision = appliedRevision;
-                changed = true;
+                edit.Set(() => live.DestinationPath, v => live.DestinationPath = v, draft.DestinationPath);
+                foreach (var source in live.SourceFolders)
+                    edit.Set(() => source.Path, v => source.Path = v, pathsById[source.Id]);
+                edit.Set(() => live.ConfigRevision, v => live.ConfigRevision = v, appliedRevision);
+                edit.StillOwnsRevision = () => live.ConfigRevision == appliedRevision;
             }, publishSavedEvent: false, cancellationToken: CancellationToken.None).ConfigureAwait(false);
-            if (!result.Success)
-            {
-                if (changed)
-                {
-                    await UiDispatcherService.RunOnUiAsync(() =>
-                    {
-                        var live = ConfigService.CurrentConfig.BackupConfigs.Single(c => c.Id == draft.Id);
-                        if (live.ConfigRevision == appliedRevision)
-                        {
-                            live.DestinationPath = originalSnapshot.DestinationPath;
-                            foreach (var source in live.SourceFolders) source.Path = originalSnapshot.SourceFolders.Single(f => f.Id == source.Id).Path;
-                            live.ConfigRevision = originalSnapshot.ConfigRevision;
-                        }
-                        return Task.CompletedTask;
-                    }).ConfigureAwait(false);
-                    var rollback = await ConfigService.SaveAsync(publishSavedEvent: false).ConfigureAwait(false);
-                    if (!rollback.Success) throw new IOException("Migration path rollback failed; execution remains paused.", rollback.Exception);
-                }
-                throw new IOException(result.ErrorMessage, result.Exception);
-            }
+            if (!result.Success) throw new IOException(result.ErrorMessage, result.Exception);
         }
         if (!releaseBackup && !releaseCloud && DataMigrationService.IsAwaitingHistory(expectedApplied)) return;
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(draft.Id, cancellationToken).ConfigureAwait(false);

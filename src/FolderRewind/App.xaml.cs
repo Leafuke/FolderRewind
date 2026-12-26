@@ -307,9 +307,10 @@ namespace FolderRewind
                         var probe = await Services.StartupService.TryGetStartupEnabledAsync();
                         if (probe.success && startupSettings.RunOnStartup != probe.enabled)
                         {
-                            var saveResult = await Services.ConfigService.UpdateAndSaveAsync(config =>
+                            var saveResult = await Services.ConfigService.UpdateAndSaveAsync((config, edit) =>
                             {
-                                config.GlobalSettings.RunOnStartup = probe.enabled;
+                                var settings = config.GlobalSettings;
+                                edit.Set(() => settings.RunOnStartup, value => settings.RunOnStartup = value, probe.enabled);
                             });
                             if (!saveResult.Success)
                             {
