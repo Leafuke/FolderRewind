@@ -194,65 +194,24 @@ public static class RcloneConnectionService
         start.StandardOutputEncoding = Encoding.UTF8;
         start.StandardErrorEncoding = Encoding.UTF8;
         if (start.RedirectStandardInput) start.StandardInputEncoding = new UTF8Encoding(false);
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token); budget.CancelAfter(timeout);
-        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
-        await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, budget.Token).ConfigureAwait(false);
-        using var process = new Process { StartInfo = start };
-        if (credentials is not null) await credentials.StartingAsync(budget.Token).ConfigureAwait(false);
-        if (!process.Start()) throw new IOException(I18n.GetString("CloudSync_Error_StartFailed"));
-        var output = ReadBoundedAsync(process.StandardOutput, process, budget.Token);
-        var error = ReadBoundedAsync(process.StandardError, process, budget.Token, progress);
-        try
-        {
-            if (credentials is not null) await credentials.StartedAsync(process, budget.Token).ConfigureAwait(false);
-            if (stdin is not null) { await process.StandardInput.WriteAsync(stdin.AsMemory(), budget.Token).ConfigureAwait(false); process.StandardInput.Close(); }
-            await process.WaitForExitAsync(budget.Token).ConfigureAwait(false);
-            var result = await output.ConfigureAwait(false); var failure = await error.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, stdin is null ? RcloneConnectionDiagnostics.ProcessMessage(start, failure) : I18n.GetString("CloudSetup_ObscureFailed"));
-            return result;
-        }
-        finally
-        {
-            var interrupted = !process.HasExited;
-            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, budget.IsCancellationRequested, interrupted);
-            if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
-            try { await Task.WhenAll(output, error).ConfigureAwait(false); } catch { }
-            if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
-        }
+        return await RunProcessAsync(start, timeout, token,
+            (process, ct) => ReadBoundedAsync(process.StandardOutput, process, ct), stdin, progress).ConfigureAwait(false);
     }
-    internal static async Task<byte[]> RunBytesAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, int maximumBytes)
-    {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token); budget.CancelAfter(timeout);
-        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
-        token.ThrowIfCancellationRequested();
-        await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, budget.Token).ConfigureAwait(false);
-        using var process = new Process { StartInfo = start };
-        if (credentials is not null) await credentials.StartingAsync(budget.Token).ConfigureAwait(false);
-        if (!process.Start()) throw new IOException(I18n.GetString("CloudSync_Error_StartFailed"));
-        var error = ReadBoundedAsync(process.StandardError, process, budget.Token);
-        try
+
+    internal static Task<byte[]> RunBytesAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, int maximumBytes)
+        => RunProcessAsync(start, timeout, token, async (process, ct) =>
         {
-            if (credentials is not null) await credentials.StartedAsync(process, budget.Token).ConfigureAwait(false);
-            using var output = new MemoryStream(); var buffer = new byte[65536]; int count;
-            while ((count = await process.StandardOutput.BaseStream.ReadAsync(buffer.AsMemory(), budget.Token).ConfigureAwait(false)) != 0)
+            using var output = new MemoryStream();
+            var buffer = new byte[65536];
+            int count;
+            while ((count = await process.StandardOutput.BaseStream.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
             {
                 if (output.Length + count > maximumBytes) throw new IOException(I18n.GetString("CloudSetup_OutputTruncated"));
                 output.Write(buffer, 0, count);
             }
-            await process.WaitForExitAsync(budget.Token).ConfigureAwait(false);
-            var failure = await error.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, RcloneConnectionDiagnostics.ProcessMessage(start, failure));
             return output.ToArray();
-        }
-        finally
-        {
-            var interrupted = !process.HasExited;
-            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, budget.IsCancellationRequested, interrupted);
-            if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
-            try { await error.ConfigureAwait(false); } catch { }
-            if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
-        }
-    }
+        });
+
     internal static async Task RunToFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
         string path, long expectedLength, FolderRewind.Plugin.Runtime.Artifacts.ArtifactTransferBudget transferBudget)
     {
@@ -272,63 +231,30 @@ public static class RcloneConnectionService
     internal static async Task RunToNewFileAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
         string path, Func<Stream, Stream, CancellationToken, Task> copy, Func<bool>? readCompleted = null)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(timeout);
-        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
-        await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, deadline.Token).ConfigureAwait(false);
-        using var process = new Process { StartInfo = start };
-        if (credentials is not null) await credentials.StartingAsync(deadline.Token).ConfigureAwait(false);
-        if (!process.Start()) throw new IOException(I18n.GetString("CloudSync_Error_StartFailed"));
-        var error = ReadBoundedAsync(process.StandardError, process, deadline.Token);
-        var completed = false; var created = false;
+        var created = false;
         try
         {
-            if (credentials is not null) await credentials.StartedAsync(process, deadline.Token).ConfigureAwait(false);
-            if (start.RedirectStandardInput) process.StandardInput.Close();
-            await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+            await RunProcessAsync(start, timeout, token, async (process, ct) =>
             {
+                if (start.RedirectStandardInput) process.StandardInput.Close();
+                await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 created = true;
-                try { await copy(process.StandardOutput.BaseStream, output, deadline.Token).ConfigureAwait(false); }
-                catch (InvalidDataException) when (readCompleted?.Invoke() == true)
-                {
-                    // A provider failure can close stdout without bytes. Prefer its access error over the short read.
-                    await RequireSuccessAsync().ConfigureAwait(false);
-                    throw;
-                }
-            }
-            await RequireSuccessAsync().ConfigureAwait(false);
-            completed = true;
+                await copy(process.StandardOutput.BaseStream, output, ct).ConfigureAwait(false);
+                return true;
+            }, readCompleted: readCompleted).ConfigureAwait(false);
         }
-        finally
+        catch
         {
-            var interrupted = !process.HasExited;
-            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, deadline.IsCancellationRequested, interrupted);
-            if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
-            try { await error.ConfigureAwait(false); } catch { }
-            if (!completed && created && File.Exists(path)) File.Delete(path);
-            if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
-        }
-
-        async Task RequireSuccessAsync()
-        {
-            await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
-            var failure = await error.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, RcloneConnectionDiagnostics.ProcessMessage(start, failure));
+            if (created) File.Delete(path);
+            throw;
         }
     }
-    internal static async Task RunLinesAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, Action<string> onLine)
-    {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token); budget.CancelAfter(timeout);
-        using var commandDiagnostics = new ExternalCommandDiagnostics(start, token);
-        await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, budget.Token).ConfigureAwait(false);
-        using var process = new Process { StartInfo = start };
-        if (credentials is not null) await credentials.StartingAsync(budget.Token).ConfigureAwait(false);
-        if (!process.Start()) throw new IOException(I18n.GetString("CloudSync_Error_StartFailed"));
-        var error = ReadBoundedAsync(process.StandardError, process, budget.Token);
-        try
+
+    internal static Task RunLinesAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken token, Action<string> onLine)
+        => RunProcessAsync(start, timeout, token, async (process, ct) =>
         {
-            if (credentials is not null) await credentials.StartedAsync(process, budget.Token).ConfigureAwait(false);
             var buffer = new char[8192]; var line = new StringBuilder(); long total = 0; int count;
-            while ((count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), budget.Token).ConfigureAwait(false)) != 0)
+            while ((count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
             {
                 total += count;
                 if (total > 64 * 1024 * 1024) throw new IOException(I18n.GetString("CloudSetup_OutputTruncated"));
@@ -343,19 +269,73 @@ public static class RcloneConnectionService
                 }
             }
             if (line.Length != 0) onLine(line.ToString().TrimEnd('\r'));
-            await process.WaitForExitAsync(budget.Token).ConfigureAwait(false);
-            var failure = await error.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new RcloneProcessException(process.ExitCode, RcloneConnectionDiagnostics.ProcessMessage(start, failure));
+            return true;
+        });
+
+    // A single lifetime owns the credential journal, both pipes, deadline and process tree.
+    private static async Task<T> RunProcessAsync<T>(ProcessStartInfo start, TimeSpan timeout, CancellationToken token,
+        Func<Process, CancellationToken, Task<T>> read, string? stdin = null, Action<long, long>? progress = null,
+        Func<bool>? readCompleted = null)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(timeout);
+        using var diagnostics = new ExternalCommandDiagnostics(start, token);
+        budget.Token.ThrowIfCancellationRequested();
+        await using var credentials = await RcloneCredentialRefresh.BeginAsync(start, budget.Token).ConfigureAwait(false);
+        using var process = new Process { StartInfo = start };
+        if (credentials is not null) await credentials.StartingAsync(budget.Token).ConfigureAwait(false);
+        budget.Token.ThrowIfCancellationRequested();
+        if (!process.Start()) throw new IOException(I18n.GetString("CloudSync_Error_StartFailed"));
+        var error = ReadBoundedAsync(process.StandardError, process, budget.Token, progress);
+        Task<T>? output = null;
+        try
+        {
+            if (credentials is not null) await credentials.StartedAsync(process, budget.Token).ConfigureAwait(false);
+            output = read(process, budget.Token);
+            if (stdin is not null)
+            {
+                await process.StandardInput.WriteAsync(stdin.AsMemory(), budget.Token).ConfigureAwait(false);
+                process.StandardInput.Close();
+            }
+
+            T result;
+            try { result = await output.ConfigureAwait(false); }
+            catch (InvalidDataException) when (readCompleted?.Invoke() == true)
+            {
+                // EOF after a provider failure: preserve its access error over a secondary short read.
+                await RequireSuccessAsync().ConfigureAwait(false);
+                throw;
+            }
+            await RequireSuccessAsync().ConfigureAwait(false);
+            return result;
         }
         finally
         {
             var interrupted = !process.HasExited;
-            commandDiagnostics.Complete(interrupted ? null : process.ExitCode, budget.IsCancellationRequested, interrupted);
-            if (interrupted) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); }
+            diagnostics.Complete(interrupted ? null : process.ExitCode, budget.IsCancellationRequested, interrupted);
+            if (interrupted)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                await process.WaitForExitAsync().ConfigureAwait(false);
+            }
+            // Observe readers even after a failed stdin write, callback or credential update.
+            try { if (output is not null) await output.ConfigureAwait(false); } catch { }
             try { await error.ConfigureAwait(false); } catch { }
             if (credentials is not null) await credentials.CompleteAsync(interrupted).ConfigureAwait(false);
         }
+
+        async Task RequireSuccessAsync()
+        {
+            await process.WaitForExitAsync(budget.Token).ConfigureAwait(false);
+            var failure = await error.ConfigureAwait(false);
+            if (process.ExitCode != 0)
+                throw new RcloneProcessException(process.ExitCode, stdin is null
+                    ? RcloneConnectionDiagnostics.ProcessMessage(start, failure)
+                    : I18n.GetString("CloudSetup_ObscureFailed"));
+        }
     }
+
     private static async Task<string> ReadBoundedAsync(StreamReader reader, Process process, CancellationToken token, Action<long, long>? progress = null)
     {
         var output = new StringBuilder();

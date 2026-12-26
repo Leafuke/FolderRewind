@@ -1,4 +1,5 @@
 using FolderRewind.Services;
+using System.Diagnostics;
 
 namespace FolderRewind.Tests;
 
@@ -8,6 +9,65 @@ public sealed class RcloneConnectionTests
     private string _root = null!;
     [TestInitialize] public void Initialize() { _root = Path.Combine(Path.GetTempPath(), "FolderRewindConnectionTests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(_root); }
     [TestCleanup] public void Cleanup() { Directory.Delete(_root, true); }
+
+    private ProcessStartInfo OutputFixture(string script)
+    {
+        var file = Path.Combine(_root, Guid.NewGuid().ToString("N") + ".js");
+        File.WriteAllText(file, script);
+        return new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cscript.exe"))
+        {
+            ArgumentList = { "//nologo", file }, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardError = true, RedirectStandardOutput = true
+        };
+    }
+
+    [TestMethod]
+    public async Task StreamingPipesPreserveBoundsAndTrailingLine()
+    {
+        const string output = "WScript.StdOut.Write('A\\r\\nB');";
+        var timeout = TimeSpan.FromSeconds(15);
+        var lines = new List<string>();
+        await RcloneConnectionService.RunLinesAsync(OutputFixture(output), timeout, default, lines.Add);
+        CollectionAssert.AreEqual(new[] { "A", "B" }, lines);
+        CollectionAssert.AreEqual("A\r\nB"u8.ToArray(),
+            await RcloneConnectionService.RunBytesAsync(OutputFixture(output), timeout, default, 4));
+        await Assert.ThrowsExactlyAsync<IOException>(() =>
+            RcloneConnectionService.RunBytesAsync(OutputFixture(output), timeout, default, 3));
+        await Assert.ThrowsExactlyAsync<IOException>(() => RcloneConnectionService.RunLinesAsync(
+            OutputFixture("WScript.StdOut.Write(new Array(8194).join('X'));"), timeout, default, lines.Add));
+    }
+
+    [TestMethod]
+    public async Task DownloadFailureKeepsForeignFileAndPrefersProviderFailureAfterEof()
+    {
+        var path = Path.Combine(_root, "destination");
+        var timeout = TimeSpan.FromSeconds(15);
+        Task Download() => RcloneConnectionService.RunToReservedFileAsync(
+            OutputFixture("WScript.StdErr.Write('failed'); WScript.Quit(3);"), timeout, default, path, 1, new(1));
+        await Assert.ThrowsExactlyAsync<RcloneProcessException>(Download);
+        Assert.IsFalse(File.Exists(path));
+        File.WriteAllText(path, "keep");
+        await Assert.ThrowsAsync<IOException>(Download);
+        Assert.AreEqual("keep", File.ReadAllText(path));
+    }
+
+    [TestMethod]
+    public async Task InterruptedStreamsCancelAndRemoveOnlyTheirPartialOutput()
+    {
+        using var canceled = new CancellationTokenSource();
+        var path = Path.Combine(_root, "destination");
+        await Assert.ThrowsAsync<OperationCanceledException>(() => RcloneConnectionService.RunToNewFileAsync(
+            OutputFixture("WScript.Sleep(30000);"), TimeSpan.FromSeconds(15), canceled.Token, path,
+            async (_, output, token) =>
+            {
+                await output.WriteAsync(new byte[] { 1 }, token);
+                canceled.Cancel();
+                token.ThrowIfCancellationRequested();
+            }));
+        Assert.IsFalse(File.Exists(path));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => RcloneConnectionService.RunLinesAsync(
+            OutputFixture("WScript.Sleep(30000);"), TimeSpan.FromMilliseconds(300), default, _ => { }));
+    }
 
     [TestMethod]
     public void SnapshotKeepsQueuedTargetAndRejectsChangedSourceFile()
