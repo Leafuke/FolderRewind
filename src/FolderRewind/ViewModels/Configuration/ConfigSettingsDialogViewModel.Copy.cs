@@ -16,6 +16,8 @@ public sealed partial class ConfigSettingsDialogViewModel
 {
     private BackupConfig? _copyReceiptProject;
     private ManagedFolder[] _copyReceiptSources = [];
+    private readonly Dictionary<string, ManagedFolder> _receiptsById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _copyRowById = new(StringComparer.Ordinal);
     private FolderCopyLockedFile? _lockedFile;
     private bool _lockedFileCanBeSuggested;
     private bool _lockedFileIsWorldData;
@@ -28,7 +30,7 @@ public sealed partial class ConfigSettingsDialogViewModel
     public string CopyAwareScopeWarning => I18n.GetString(IsFolderCopy ? "FolderCopy_PartialScope" : "ConfigSettingsDialog_BackupScopePartialWarning.Text");
     public string NewOtherModeText => I18n.Format("FolderCopy_NewOtherMode", FolderCopyPresentation.StorageModeName(
         IsFolderCopy ? BackupStorageMode.VersionHistory : BackupStorageMode.FolderCopy));
-    public IReadOnlyList<ConfigCopySourceRow> CopySources { get; private set; } = [];
+    public BatchObservableCollection<ConfigCopySourceRow> CopySources { get; } = new();
     public IAsyncRelayCommand<ConfigCopySourceRow> VerifyCopyCommand { get; private set; } = null!;
     public bool CanUseSavedCopies => IsFolderCopy && !HasUnsavedChanges && CanStartSettingsOperation;
     public bool CanCreateOtherMode => (IsFolderCopy || IsVersionHistory) && !HasUnsavedChanges && CanStartSettingsOperation;
@@ -118,7 +120,12 @@ public sealed partial class ConfigSettingsDialogViewModel
         OnPropertyChanged(nameof(NewOtherModeText));
         OnPropertyChanged(nameof(BackupWhitelistCleanWarningText));
         RaiseCopyCommands();
-        RefreshCopySources();
+        if (IsFolderCopy && _editingDraft is not null) ObserveCopyReceipts();
+        else
+        {
+            StopObservingCopyReceipts();
+            RefreshCopySources();
+        }
     }
 
     internal void ObserveCopyReceipts()
@@ -134,47 +141,67 @@ public sealed partial class ConfigSettingsDialogViewModel
         ConfigService.Saved -= RefreshCopyReceiptProject;
         foreach (var source in _copyReceiptSources) source.PropertyChanged -= OnCopyReceiptChanged;
         _copyReceiptSources = [];
+        _receiptsById.Clear();
+        _copyRowById.Clear();
         _copyReceiptProject = null;
     }
 
     private void RefreshCopyReceiptProject()
     {
         var project = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(value => value.Id == Config.Id);
-        if (!ReferenceEquals(project, _copyReceiptProject) ||
-            project is not null && !project.SourceFolders.SequenceEqual(_copyReceiptSources))
+        if (ReferenceEquals(project, _copyReceiptProject) && project is not null &&
+            project.SourceFolders.SequenceEqual(_copyReceiptSources)) return;
+
+        foreach (var source in _copyReceiptSources) source.PropertyChanged -= OnCopyReceiptChanged;
+        _copyReceiptProject = project;
+        _copyReceiptSources = project?.SourceFolders.ToArray() ?? [];
+        _receiptsById.Clear();
+        foreach (var source in _copyReceiptSources)
         {
-            foreach (var source in _copyReceiptSources) source.PropertyChanged -= OnCopyReceiptChanged;
-            _copyReceiptProject = project;
-            _copyReceiptSources = project?.SourceFolders.ToArray() ?? [];
-            foreach (var source in _copyReceiptSources)
-            {
-                source.PropertyChanged += OnCopyReceiptChanged;
-                TaskObserver.Observe(SourceBackupReceipt.LoadAsync(Config.Id, source), nameof(ConfigSettingsDialogViewModel));
-            }
+            _receiptsById.TryAdd(source.Id, source);
+            source.PropertyChanged += OnCopyReceiptChanged;
+            TaskObserver.Observe(SourceBackupReceipt.LoadAsync(Config.Id, source), nameof(ConfigSettingsDialogViewModel));
         }
         RefreshCopySources();
     }
 
     private void OnCopyReceiptChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ManagedFolder.LastResult)) RefreshCopySources();
+        if (args.PropertyName != nameof(ManagedFolder.LastResult) || sender is not ManagedFolder source
+            || !ReferenceEquals(_receiptsById.GetValueOrDefault(source.Id), source)
+            || !_copyRowById.TryGetValue(source.Id, out var row)
+            || row >= Config.SourceFolders.Count || row >= CopySources.Count
+            || Config.SourceFolders[row].Id != source.Id) return;
+
+        var replacement = CreateCopyRow(Config.SourceFolders[row]);
+        if (CopySources[row] != replacement) CopySources[row] = replacement;
     }
 
     private void RefreshCopySources()
     {
-        CopySources = IsFolderCopy ? Config.SourceFolders.Select(source =>
+        _copyRowById.Clear();
+        if (!IsFolderCopy) { CopySources.ReplaceAll([]); return; }
+        var rows = new ConfigCopySourceRow[Config.SourceFolders.Count];
+        for (int i = 0; i < rows.Length; i++)
         {
-            var target = FolderCopyPresentation.TargetPath(Config, source);
-            var savedSource = _copyReceiptSources.FirstOrDefault(value => value.Id == source.Id);
-            var receipt = savedSource?.LastResult is { } last && FolderCopyPresentation.PathsMatch(target, last.CopyDestination) ? last : null;
-            var complete = receipt?.LastCompleteCopyUpdate is { } date
-                ? UserDisplayFormatter.LongDateTime(date.LocalDateTime) : I18n.GetString("FolderCopy_NoCompleteUpdate");
-            var binding = Config.Kind.OwnerId == "com.folderrewind.minerewind"
-                ? I18n.GetString(MinecraftInteropService.GetFolderCopyBindingStatusKey(Config.Id, source.Id)) : string.Empty;
-            return new ConfigCopySourceRow(source.Id, source.DisplayName, source.Path, target,
-                I18n.Format("FolderCopy_LastComplete", complete), receipt?.CopySummary ?? string.Empty, binding);
-        }).ToArray() : [];
-        OnPropertyChanged(nameof(CopySources));
+            var source = Config.SourceFolders[i];
+            _copyRowById.TryAdd(source.Id, i);
+            rows[i] = CreateCopyRow(source);
+        }
+        CopySources.ReplaceAll(rows);
+    }
+
+    private ConfigCopySourceRow CreateCopyRow(ManagedFolder source)
+    {
+        var target = FolderCopyPresentation.TargetPath(Config, source);
+        var receipt = _receiptsById.GetValueOrDefault(source.Id)?.LastResult is { } last
+            && FolderCopyPresentation.PathsMatch(target, last.CopyDestination) ? last : null;
+        var complete = receipt?.LastCompleteCopyUpdate is { } date
+            ? UserDisplayFormatter.LongDateTime(date.LocalDateTime) : I18n.GetString("FolderCopy_NoCompleteUpdate");
+        var binding = Config.Kind.OwnerId == "com.folderrewind.minerewind"
+            ? I18n.GetString(MinecraftInteropService.GetFolderCopyBindingStatusKey(Config.Id, source.Id)) : string.Empty;
+        return new ConfigCopySourceRow(source.Id, source.DisplayName, source.Path, target,
+            I18n.Format("FolderCopy_LastComplete", complete), receipt?.CopySummary ?? string.Empty, binding);
     }
 }
 

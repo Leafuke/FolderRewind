@@ -82,7 +82,6 @@ public sealed partial class ConfigSettingsPage
         if (IsLoaded) ApplyRequestedSection();
         else Loaded += OnSettingsLoaded;
         ViewModel.AcceptDraftNormalization();
-        ViewModel.ObserveCopyReceipts();
         SettingsSearchBox.Text = "";
         SearchFeedback.Visibility = Visibility.Collapsed;
     }
@@ -144,7 +143,6 @@ public sealed partial class ConfigSettingsPage
         _endLocationEditor?.TrySetResult(false);
         _requestedSection = null;
         ViewModel.CancelActions();
-        ViewModel.StopObservingCopyReceipts();
         ViewModel.Unbind();
         Config.PropertyChanged -= OnDialogConfigPropertyChanged;
         Config.Cloud.PropertyChanged -= OnDialogCloudPropertyChanged;

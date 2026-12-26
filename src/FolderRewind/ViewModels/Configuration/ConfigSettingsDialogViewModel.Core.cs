@@ -70,6 +70,7 @@ namespace FolderRewind.ViewModels
 
         public void Unbind()
         {
+            StopObservingCopyReceipts();
             StopObservingDraft();
             if (_config == null)
             {

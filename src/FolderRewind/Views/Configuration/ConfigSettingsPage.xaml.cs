@@ -177,7 +177,6 @@ namespace FolderRewind.Views
             // Unbind old config event handlers
             if (_isDialogReady)
             {
-                ViewModel.Unbind();
                 Config.PropertyChanged -= OnDialogConfigPropertyChanged;
                 Config.Cloud.PropertyChanged -= OnDialogCloudPropertyChanged;
             }
@@ -187,8 +186,8 @@ namespace FolderRewind.Views
             Config.Cloud ??= new CloudSettings();
             Config.BackupScope ??= new BackupScopeSettings();
 
-            // Update ViewModel
-            ViewModel.Rebind(config);
+            // BeginDraft already attached this model. Only bind a genuinely different project here.
+            if (!ReferenceEquals(ViewModel.Config, config)) ViewModel.Rebind(config);
 
             // Reset tab state
             _tabLoaded.Clear();

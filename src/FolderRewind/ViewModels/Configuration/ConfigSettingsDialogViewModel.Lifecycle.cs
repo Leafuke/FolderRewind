@@ -157,7 +157,8 @@ namespace FolderRewind.ViewModels
             RefreshCleanupActions();
             if (string.IsNullOrWhiteSpace(e.PropertyName) ||
                 e.PropertyName == nameof(ManagedFolder.Path) ||
-                e.PropertyName == nameof(ManagedFolder.DisplayName))
+                e.PropertyName == nameof(ManagedFolder.DisplayName) ||
+                e.PropertyName == nameof(ManagedFolder.CopyFolderName))
             {
                 RefreshAutomationFolderOptions();
                 RefreshCopySources();
