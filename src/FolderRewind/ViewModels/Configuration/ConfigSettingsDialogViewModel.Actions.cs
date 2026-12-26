@@ -56,6 +56,9 @@ public sealed partial class ConfigSettingsDialogViewModel
 
     private string? ValidateForSave()
     {
+        if (_automation.ScheduleEntries.Any(entry => !entry.ToCandidate().IsValid)
+            && (_editingDraft is null || _editingDraft.HasNewInvalidSchedule()))
+            return I18n.GetString("Schedule_InvalidDate");
         try { FolderTransferService.OrdinaryPath("check:", FolderTransferDirectory); }
         catch (Exception) { return I18n.GetString("ProjectCloud_InvalidDirectory"); }
         RefreshSemanticAvailability();

@@ -2929,8 +2929,11 @@ Status: {3}</value>
     <value>Scheduled Backup Tasks</value>
   </data>
   <data name="Schedule_Description" xml:space="preserve">
-    <value>Configure scheduled backup plans. Select "Every" for wildcard (e.g. "Every" month means run monthly). When Day is "Every", Month is ignored.</value>
+    <value>Select Every for the day to run daily. Months without the selected date are skipped. Select Last day to run on the last day of the month.</value>
   </data>
+  <data name="Schedule_MonthEnd" xml:space="preserve"><value>Last day</value></data>
+  <data name="Schedule_NoDate" xml:space="preserve"><value>No valid date</value></data>
+  <data name="Schedule_InvalidDate" xml:space="preserve"><value>Choose a valid date and time or select Last day.</value></data>
   <data name="Schedule_Add" xml:space="preserve">
     <value>Add Schedule</value>
   </data>

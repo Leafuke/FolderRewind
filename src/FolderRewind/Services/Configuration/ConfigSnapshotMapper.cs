@@ -382,6 +382,7 @@ internal static class ConfigSnapshotMapper
     {
         MonthSelection = value.MonthSelection,
         DaySelection = value.DaySelection,
+        LastDayOfMonth = value.LastDayOfMonth,
         Hour = value.Hour,
         Minute = value.Minute,
         LastTriggeredUtc = value.LastTriggeredUtc,

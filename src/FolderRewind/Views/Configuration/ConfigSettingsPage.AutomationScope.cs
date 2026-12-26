@@ -47,10 +47,11 @@ namespace FolderRewind.Views
             _monthOptions.Add(I18n.GetString("Schedule_Every"));
             for (int i = 1; i <= 12; i++) _monthOptions.Add(i.ToString());
 
-            // Build day options: [Every, 1, 2, ... 31]
+            // Index 32 is a UI choice, not a literal calendar day.
             _dayOptions.Clear();
             _dayOptions.Add(I18n.GetString("Schedule_Every"));
             for (int i = 1; i <= 31; i++) _dayOptions.Add(i.ToString());
+            _dayOptions.Add(I18n.GetString("Schedule_MonthEnd"));
 
             // Set header texts (guard against x:Load deferred elements)
             if (ScheduleEntriesHeader != null)
@@ -78,6 +79,7 @@ namespace FolderRewind.Views
             if (sender is ComboBox cb && cb.ItemsSource == null)
             {
                 cb.ItemsSource = _dayOptions;
+                if (cb.DataContext is ScheduleEntry entry) cb.SelectedIndex = entry.DayOptionIndex;
             }
         }
 

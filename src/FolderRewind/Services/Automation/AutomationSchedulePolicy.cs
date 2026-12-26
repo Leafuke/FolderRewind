@@ -17,9 +17,12 @@ public readonly record struct AutomationScheduleCandidate(
     int Minute,
     DateTime LastTriggeredUtc)
 {
+    public bool IsMonthEnd { get; init; }
+
     public bool IsValid => Hour is >= 0 and < 24 && Minute is >= 0 and < 60
         && (DaySelection == 0 || MonthSelection is >= 0 and <= 12
-            && DaySelection >= 1 && DaySelection <= (MonthSelection == 0 ? 31 : DateTime.DaysInMonth(2000, MonthSelection)));
+            && (IsMonthEnd || DaySelection >= 1
+                && DaySelection <= (MonthSelection == 0 ? 31 : DateTime.DaysInMonth(2000, MonthSelection))));
 
     public bool ShouldTriggerNow(DateTime nowLocal)
         => nowLocal.Hour == Hour && nowLocal.Minute == Minute
@@ -28,7 +31,8 @@ public readonly record struct AutomationScheduleCandidate(
     private int DayInMonth(int year, int month)
     {
         if (MonthSelection != 0 && MonthSelection != month) return 0;
-        return DaySelection <= DateTime.DaysInMonth(year, month) ? DaySelection : 0;
+        var last = DateTime.DaysInMonth(year, month);
+        return IsMonthEnd ? last : DaySelection <= last ? DaySelection : 0;
     }
 
     public DateTime? CalculateNextRun(DateTime now)

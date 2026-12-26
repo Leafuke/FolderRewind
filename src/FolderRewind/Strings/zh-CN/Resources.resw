@@ -2929,8 +2929,11 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
     <value>计划备份任务</value>
   </data>
   <data name="Schedule_Description" xml:space="preserve">
-    <value>配置定时备份计划。选择"每一"表示通配（如"每一"月意味着每月执行）。当"日"为"每一"时，"月"将被忽略。</value>
+    <value>选择“每一”日时每天执行。指定日期在某月不存在时会跳过该月。选择“月末”可在当月最后一天执行。</value>
   </data>
+  <data name="Schedule_MonthEnd" xml:space="preserve"><value>月末</value></data>
+  <data name="Schedule_NoDate" xml:space="preserve"><value>无有效日期</value></data>
+  <data name="Schedule_InvalidDate" xml:space="preserve"><value>计划中的日期或时间无效。请选择有效日期或“月末”。</value></data>
   <data name="Schedule_Add" xml:space="preserve">
     <value>添加计划</value>
   </data>

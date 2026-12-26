@@ -26,6 +26,49 @@ public sealed class AutomationPolicyTests
     }
 
     [TestMethod]
+    [DataRow(2027, 2, 28)]
+    [DataRow(2028, 2, 29)]
+    [DataRow(2027, 4, 30)]
+    [DataRow(2027, 12, 31)]
+    public void MonthEndRoundTripsIndependentlyOfLiteralDates(int year, int month, int day)
+    {
+        var entry = new FolderRewind.Models.ScheduleEntry { DayOptionIndex = 32 };
+        var json = System.Text.Json.JsonSerializer.Serialize(entry);
+        var copy = System.Text.Json.JsonSerializer.Deserialize<FolderRewind.Models.ScheduleEntry>(json)!;
+        Assert.AreEqual(-1, copy.DaySelection);
+        Assert.AreEqual(32, copy.DayOptionIndex);
+        var next = new DateTime(year, month, day, 8, 0, 0);
+        Assert.AreEqual(next, copy.CalculateNextRun(new DateTime(year, month, 1)));
+        Assert.IsTrue(copy.ShouldTriggerNow(next));
+        Assert.IsFalse(copy.ShouldTriggerNow(next.AddDays(-1)));
+        copy.MonthSelection = month == 1 ? 2 : 1;
+        Assert.IsFalse(copy.ShouldTriggerNow(next));
+        copy.DayOptionIndex = -1;
+        Assert.AreEqual(32, copy.DayOptionIndex);
+        copy.DayOptionIndex = 31;
+        Assert.IsFalse(copy.LastDayOfMonth);
+        Assert.AreEqual(31, copy.DaySelection);
+    }
+
+    [TestMethod]
+    public void LegacyRulesAndInvalidIndicesDoNotTurnIntoMonthEnd()
+    {
+        var date = new DateTime(2027, 2, 28, 8, 0, 0);
+        foreach (var day in new[] { -1, 31, 32 })
+        {
+            var legacy = System.Text.Json.JsonSerializer.Deserialize<FolderRewind.Models.ScheduleEntry>(
+                $$"""{"DaySelection":{{day}},"Extra":1}""")!;
+            Assert.IsFalse(legacy.ShouldTriggerNow(date));
+            Assert.AreNotEqual(32, legacy.DayOptionIndex);
+            Assert.AreEqual(1, legacy.SchemaExtensions["Extra"].GetInt32());
+            Assert.IsFalse(System.Text.Json.JsonSerializer.Serialize(legacy).Contains("LastDayOfMonth"));
+        }
+        var changedByOlderHost = new FolderRewind.Models.ScheduleEntry { LastDayOfMonth = true, DaySelection = 7 };
+        Assert.IsFalse(changedByOlderHost.ShouldTriggerNow(date));
+        Assert.IsTrue(changedByOlderHost.ShouldTriggerNow(date.AddDays(-21)));
+    }
+
+    [TestMethod]
     public void ImpossibleDatesNeverRunAndPreviewCannotOverflow()
     {
         var invalid = new AutomationScheduleCandidate(2, 31, 8, 0, default);

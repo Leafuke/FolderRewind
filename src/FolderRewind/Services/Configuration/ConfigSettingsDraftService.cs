@@ -25,6 +25,14 @@ internal sealed class ConfigSettingsDraftService
         Draft = BackupConfigCloneService.CloneForRuntimeMutation(original, I18n.GetString("Common_Failed"));
         _baseline = Serialize(Draft);
     }
+    // Imported, impossible schedules stay visible for repair without blocking unrelated edits.
+    internal bool HasNewInvalidSchedule()
+    {
+        var existing = _original.Automation.ScheduleEntries.Select(entry => entry.ToCandidate()).ToList();
+        return Draft.Automation.ScheduleEntries.Select(entry => entry.ToCandidate())
+            .Any(entry => !entry.IsValid && !existing.Remove(entry));
+    }
+
     public bool IsDirty => Serialize(Draft) != _baseline;
     internal string[] UnsavedSections => ConfigDraftComparison.ChangedSections(_baseline, Serialize(Draft));
     public void AcceptInitialNormalization() => _baseline = Serialize(Draft);

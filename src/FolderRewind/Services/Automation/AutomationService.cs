@@ -649,7 +649,8 @@ namespace FolderRewind.Services
         private static string FormatScheduleDescription(AutomationScheduleCandidate entry)
         {
             string month = entry.MonthSelection == 0 ? "*" : entry.MonthSelection.ToString();
-            string day = entry.DaySelection == 0 ? "*" : entry.DaySelection.ToString();
+            string day = entry.IsMonthEnd ? I18n.GetString("Schedule_MonthEnd")
+                : entry.DaySelection == 0 ? "*" : entry.DaySelection.ToString();
             return $"{month}/{day} {entry.Hour:D2}:{entry.Minute:D2}";
         }
 
