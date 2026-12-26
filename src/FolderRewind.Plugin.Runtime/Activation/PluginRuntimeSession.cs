@@ -7,6 +7,7 @@ internal sealed class PluginRuntimeSession
     private readonly object _sync = new();
     private TaskCompletionSource? _drained;
     private int _activeLeases;
+    private long _lastRelease = System.Diagnostics.Stopwatch.GetTimestamp();
 
     public PluginRuntimeSession(
         PluginId pluginId,
@@ -36,6 +37,15 @@ internal sealed class PluginRuntimeSession
     public int ActiveLeases
     {
         get { lock (_sync) return _activeLeases; }
+    }
+
+    internal TimeSpan IdleDuration
+    {
+        get
+        {
+            lock (_sync) return _activeLeases == 0
+                ? System.Diagnostics.Stopwatch.GetElapsedTime(_lastRelease) : TimeSpan.Zero;
+        }
     }
 
     public PluginOperationLease? TryAcquireOperation(CancellationToken operationCancellation)
@@ -142,6 +152,7 @@ internal sealed class PluginRuntimeSession
             }
 
             _activeLeases--;
+            if (_activeLeases == 0) _lastRelease = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_activeLeases == 0 && State == PluginRuntimeState.Draining)
             {
                 drained = _drained;

@@ -61,6 +61,7 @@ namespace FolderRewind.Services
 
                 void OnClosed(object sender, Microsoft.UI.Xaml.WindowEventArgs args)
                 {
+                    HostActivity.Current.MarkCompleted();
                     mini.Closed -= OnClosed;
                     mini.Activated -= OnActivated;
                     if (_windows.TryGetValue(windowKey, out var tracked)

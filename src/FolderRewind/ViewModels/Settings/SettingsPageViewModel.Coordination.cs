@@ -25,6 +25,20 @@ public sealed partial class SettingsPageViewModel
 
     private void StartCoordinationPolling()
     {
+        MainWindowService.VisibilityChanged -= OnCoordinationVisibilityChanged;
+        MainWindowService.VisibilityChanged += OnCoordinationVisibilityChanged;
+        OnCoordinationVisibilityChanged(MainWindowService.IsVisible);
+    }
+
+    private void OnCoordinationVisibilityChanged(bool visible)
+    {
+        if (!visible || !_active)
+        {
+            _coordinationPolling?.Cancel();
+            _coordinationPolling?.Dispose();
+            _coordinationPolling = null;
+            return;
+        }
         if (_coordinationPolling is not null) return;
         _coordinationPolling = new();
         TaskObserver.Observe(PollCoordinationAsync(_coordinationPolling.Token, _presentationGeneration), nameof(SettingsPageViewModel));

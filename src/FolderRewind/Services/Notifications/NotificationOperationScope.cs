@@ -8,6 +8,7 @@ internal sealed class NotificationOperationScope : IDisposable
 {
     private static readonly AsyncLocal<NotificationOperationScope?> Ambient = new();
     private readonly NotificationOperationScope? _previous;
+    private readonly IDisposable _activity;
     public static NotificationOperationScope? Current => Ambient.Value;
     private sealed class NotificationState(NotificationTarget target)
     {
@@ -32,6 +33,8 @@ internal sealed class NotificationOperationScope : IDisposable
         IsInternal = isInternal;
         Context = context ?? new(Target.OperationId!, target.Kind.ToString());
         _commands = _previous?.OperationId == OperationId ? _previous._commands : new();
+        // 该作用域覆盖备份、还原、合并和云命令的完整生命周期，即使用户禁用了通知。
+        _activity = HostActivity.Current.Begin();
         Ambient.Value = this;
     }
 
@@ -50,5 +53,6 @@ internal sealed class NotificationOperationScope : IDisposable
         if (_disposed) return;
         _disposed = true;
         Ambient.Value = _previous;
+        _activity.Dispose();
     }
 }

@@ -29,6 +29,7 @@ public sealed partial class CloudRecoveryPage : Page
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e); _active = true;
+        MainWindowService.VisibilityChanged += OnWindowVisibilityChanged;
         var navigation = ++_navigation;
         try
         {
@@ -52,6 +53,7 @@ public sealed partial class CloudRecoveryPage : Page
     }
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        MainWindowService.VisibilityChanged -= OnWindowVisibilityChanged;
         _active = false; _navigation++; _refreshTimer.Stop(); RecoveryPassword.Password = ""; _session?.ViewModel.SuspendChecks();
         if (_session is { Initialized: false } session) { _session = null; CloudWizardSessions.End(session); }
         base.OnNavigatedFrom(e);
@@ -82,9 +84,10 @@ public sealed partial class CloudRecoveryPage : Page
         ViewModel.SuspendChecks();
         ViewModel.WizardStep = 0; RecoveryPanel.Visibility = Visibility.Collapsed; Editor.Visibility = Visibility.Visible; Editor.Refresh();
     }
+    private void OnWindowVisibilityChanged(bool visible) => UpdateRefreshTimer();
     private void UpdateRefreshTimer()
     {
-        if (_active && ViewModel is { IsProject: false, RefreshRecoveryAutomatically: true }
+        if (_active && MainWindowService.IsVisible && ViewModel is { IsProject: false, RefreshRecoveryAutomatically: true }
             && RecoveryPanel.Visibility == Visibility.Visible) _refreshTimer.Start();
         else _refreshTimer.Stop();
     }
@@ -96,7 +99,7 @@ public sealed partial class CloudRecoveryPage : Page
     }
     private async void OnAutomaticRefresh(object? sender, object e)
     {
-        if (_active && RecoveryPanel.Visibility == Visibility.Visible && ViewModel.CanEdit)
+        if (_active && MainWindowService.IsVisible && RecoveryPanel.Visibility == Visibility.Visible && ViewModel.CanEdit)
             await Run(ViewModel.DiscoverRepositoriesAsync);
     }
     private async Task Run(Func<CancellationToken, Task> action) {

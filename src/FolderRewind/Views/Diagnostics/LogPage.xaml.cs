@@ -51,6 +51,7 @@ namespace FolderRewind.Views
             OperationFilterNotice.IsOpen = _operationId is not null;
             if (_operationId is not null) ResetLocalFilters();
 
+            MainWindowService.VisibilityChanged += OnWindowVisibilityChanged;
             EnsureSubscribed();
 
             // 每次进入页面都同步一次快照：
@@ -64,12 +65,24 @@ namespace FolderRewind.Views
         {
             base.OnNavigatedFrom(e);
             _isActive = false;
+            MainWindowService.VisibilityChanged -= OnWindowVisibilityChanged;
             Unsubscribe();
+        }
+
+        private void OnWindowVisibilityChanged(bool visible)
+        {
+            if (!visible) { Unsubscribe(); return; }
+            EnsureSubscribed();
+            // 隐藏时连同事件源一起解绑，恢复时用日志服务的有界快照补齐。
+            _presentation.LoadSnapshot(LogService.GetEntriesSnapshot(), preservePausedView: true);
+            RefreshEmptyState();
+            RefreshHealth();
+            if (_presentation.IsLive) ScrollToEnd();
         }
 
         private void EnsureSubscribed()
         {
-            if (_isSubscribed) return;
+            if (_isSubscribed || !MainWindowService.IsVisible) return;
             var generation = _presentation.BeginSession();
             _entryPublishedHandler = entry => OnEntryPublished(entry, generation);
             LogService.EntryPublished += _entryPublishedHandler;

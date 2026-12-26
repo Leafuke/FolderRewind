@@ -109,6 +109,7 @@ public static partial class CloudSyncService
                 catch (Exception error) { LogService.LogWarning(CloudCommandSecurity.Redact(error.Message), nameof(CloudSyncService)); }
                 finally
                 {
+                    HostActivity.Current.MarkCompleted();
                     lock (AutomaticSyncLock)
                     {
                         OfflineWorkers.TryRemove(config.Id, out _);

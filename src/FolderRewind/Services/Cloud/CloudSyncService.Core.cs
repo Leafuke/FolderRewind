@@ -27,6 +27,7 @@ namespace FolderRewind.Services
         private const string InternalCloudStateDirectoryName = "_folderrewind";
         // 故意串行执行云命令，避免并发 rclone 时任务状态、日志和元数据写入互相打架。
         private static readonly SemaphoreSlim CommandSemaphore = new(1, 1);
+        internal static bool IsTransferring => CommandSemaphore.CurrentCount == 0 || !OfflineWorkers.IsEmpty;
 
         private sealed class ResolvedCommand
         {

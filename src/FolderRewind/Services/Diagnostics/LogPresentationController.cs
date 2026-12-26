@@ -48,7 +48,7 @@ internal sealed class LogPresentationController
         Interlocked.Increment(ref _generation);
     }
 
-    public void LoadSnapshot(IEnumerable<LogEntry> snapshot)
+    public void LoadSnapshot(IEnumerable<LogEntry> snapshot, bool preservePausedView = false)
     {
         _entries.Clear();
         _seen.Clear();
@@ -58,7 +58,7 @@ internal sealed class LogPresentationController
             if (_seen.Add(entry)) _entries.AddLast(entry);
             _discardThrough = Math.Max(_discardThrough, entry.Sequence);
         }
-        RefreshFiltered();
+        if (IsLive || !preservePausedView) RefreshFiltered();
     }
 
     public bool Append(LogEntry entry, long generation)

@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -45,20 +46,64 @@ public sealed partial class AsyncFileImage : UserControl
     private static long _cacheBytes;
     private const long CacheLimit = 32 * 1024 * 1024;
     private sealed record CacheItem(string Key, BitmapImage Image, long Bytes);
+    private static DispatcherQueueTimer? _releaseTimer;
+    private static bool _suspended;
+    private static event Action? ReloadVisibleImages;
+
+    // 快速收起、展开时保留已解码图像；持续隐藏才释放可重建的封面和背景。
+    internal static void SetWindowVisible(bool visible)
+    {
+        _releaseTimer?.Stop();
+        if (visible)
+        {
+            if (!_suspended) return;
+            _suspended = false;
+            ReloadVisibleImages?.Invoke();
+            return;
+        }
+
+        if (_releaseTimer == null)
+        {
+            _releaseTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _releaseTimer.Interval = TimeSpan.FromSeconds(30);
+            _releaseTimer.IsRepeating = false;
+            _releaseTimer.Tick += (_, _) =>
+            {
+                if (Services.MainWindowService.IsVisible) return;
+                _suspended = true;
+                ReloadVisibleImages?.Invoke();
+                Cache.Clear();
+                Recent.Clear();
+                _cacheBytes = 0;
+            };
+        }
+        _releaseTimer.Start();
+    }
 
     public AsyncFileImage()
     {
         Content = _image;
-        Loaded += (_, _) => { _loaded = true; _root = XamlRoot; if (_root is not null) _root.Changed += RootChanged; Reload(false); };
+        Loaded += (_, _) =>
+        {
+            if (_loaded) return;
+            _loaded = true;
+            _root = XamlRoot;
+            if (_root is not null) _root.Changed += RootChanged;
+            ReloadVisibleImages += OnSuspensionChanged;
+            Reload(false);
+        };
         Unloaded += (_, _) =>
         {
             _loaded = false;
+            ReloadVisibleImages -= OnSuspensionChanged;
             if (_root is not null) _root.Changed -= RootChanged;
             _root = null;
             Cancel(); _image.Source = null;
         };
         SizeChanged += (_, _) => { if (DecodeDip <= 0) Reload(false); };
     }
+
+    private void OnSuspensionChanged() => Reload(clear: _suspended);
 
     private double _lastScale;
     private void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
@@ -77,7 +122,7 @@ public sealed partial class AsyncFileImage : UserControl
     {
         Cancel();
         if (clear) _image.Source = null;
-        if (!_loaded) return;
+        if (!_loaded || _suspended) return;
         var paths = new[] { SourcePath, FallbackSourcePath, DiscoveredSourcePath }
             .OfType<string>().Where(path => !string.IsNullOrWhiteSpace(path))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

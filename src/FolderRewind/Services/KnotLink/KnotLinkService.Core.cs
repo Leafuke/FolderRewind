@@ -337,6 +337,7 @@ namespace FolderRewind.Services
 
         private static async Task<bool> DispatchTerminalAsync(string data, CancellationToken token)
         {
+            using var activity = HostActivity.Current.Begin();
             var submitted = await KnotLinkCoordinationChannel.Gate.DispatchAsync(KnotLinkCoordinationChannel.Owner,
                 ct => SendEventDirectAsync(data, ct), token).ConfigureAwait(false);
             if (!submitted) LogService.LogWarning("backup.coordination_terminal_dispatch_failed; owner="

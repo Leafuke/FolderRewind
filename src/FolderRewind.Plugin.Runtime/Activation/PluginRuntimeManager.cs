@@ -13,6 +13,7 @@ public sealed class PluginRuntimeManager
     private readonly ConcurrentDictionary<PluginId, (PluginRuntimeState State, string Error, bool RequiresRestart)> _status = new();
     private readonly ConcurrentQueue<RestartRetainedPlugin> _restartRetained = new();
     private readonly TimeSpan _deactivationGracePeriod;
+    private long _lastTransition;
 
     public PluginRuntimeManager(
         bool safeMode = false,
@@ -27,6 +28,24 @@ public sealed class PluginRuntimeManager
 
     public bool IsSafeMode { get; }
     public int RestartRetainedCount => _restartRetained.Count;
+
+    /// <summary>Time since all operations, capability leases and lifecycle transitions were last idle.</summary>
+    public TimeSpan IdleDuration
+    {
+        get
+        {
+            if (_transitionGate.CurrentCount == 0) return TimeSpan.Zero;
+            var last = Volatile.Read(ref _lastTransition);
+            var idle = last == 0 ? TimeSpan.MaxValue : System.Diagnostics.Stopwatch.GetElapsedTime(last);
+            foreach (var session in _sessions)
+            {
+                var duration = session.Value.IdleDuration;
+                if (duration < idle) idle = duration;
+            }
+            return idle;
+        }
+    }
+
     /// <summary>Pins one session and all its capabilities for the complete Host operation.</summary>
     public PluginOperationLease? TryAcquireOperation(PluginId pluginId, CancellationToken operationCancellation = default)
         => _sessions.TryGetValue(pluginId, out var session) ? session.TryAcquireOperation(operationCancellation) : null;
@@ -180,6 +199,7 @@ public sealed class PluginRuntimeManager
         }
         finally
         {
+            Volatile.Write(ref _lastTransition, System.Diagnostics.Stopwatch.GetTimestamp());
             _transitionGate.Release();
         }
     }
@@ -316,6 +336,7 @@ public sealed class PluginRuntimeManager
         }
         finally
         {
+            Volatile.Write(ref _lastTransition, System.Diagnostics.Stopwatch.GetTimestamp());
             _transitionGate.Release();
         }
     }
@@ -399,6 +420,7 @@ public sealed class PluginRuntimeManager
         }
         finally
         {
+            Volatile.Write(ref _lastTransition, System.Diagnostics.Stopwatch.GetTimestamp());
             _transitionGate.Release();
         }
     }

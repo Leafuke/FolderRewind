@@ -349,9 +349,8 @@ namespace FolderRewind.ViewModels
             _active = false;
             CancelAppearancePreview();
             SponsorAppearancePreviewService.Ended -= OnPreviewEnded;
-            _coordinationPolling?.Cancel();
-            _coordinationPolling?.Dispose();
-            _coordinationPolling = null;
+            MainWindowService.VisibilityChanged -= OnCoordinationVisibilityChanged;
+            OnCoordinationVisibilityChanged(false);
             _presentationGeneration++;
             _initializedSections.Clear();
             _initializingSections.Clear();

@@ -28,6 +28,7 @@ namespace FolderRewind
         private static Task _knotLinkStartup = Task.CompletedTask;
         private static bool _notificationRegistered;
         private static bool _trayRestorePending;
+        private TrayWorkingSet? _workingSet;
         private static readonly CancellationTokenSource _appLifetimeCancellation = new();
         private static Task _historyWarmupTask = Task.CompletedTask;
         private static Task _startupStateProbeTask = Task.CompletedTask;
@@ -142,6 +143,9 @@ namespace FolderRewind
                 Services.ThemeService.ApplyThemeToWindow(_window);
                 Services.ThemeService.ApplyPersonalizationToWindow(_window);
                 UpdateWindowTitle();
+                _workingSet = new TrayWorkingSet(_window.DispatcherQueue, () =>
+                    !_trayRestorePending && _tray is { IsAvailable: true, IsMenuOpen: false }
+                    && !_window.AppWindow.IsVisible && _historyWarmupTask.IsCompleted && _knotLinkStartup.IsCompleted);
                 // 基础外观先准备好，再激活窗口可以减少首帧闪动感。
                 _window.Activate();
 #if CONFIGURATION_REPAIR_ACCEPTANCE
@@ -602,6 +606,7 @@ namespace FolderRewind
             catch (Exception error)
             {
                 if (root != null) root.IsEnabled = true;
+                HostActivity.Current.MarkCompleted();
                 if (waitingForBackup) shell?.ShowExitStatus(failed: true);
                 Program.Instance?.SetClosing(false);
                 Services.MergeOperationService.CancelShutdown();
@@ -639,6 +644,8 @@ namespace FolderRewind
 
         private async void OnMainWindowClosed(object sender, WindowEventArgs args)
         {
+            _workingSet?.Dispose();
+            _workingSet = null;
             AccessibilityThemeService.Shutdown();
             if (!_startedSilently) ShutdownTray();
             await StopAutomationAsync();

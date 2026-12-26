@@ -286,6 +286,24 @@ public sealed partial class PluginRuntimeManagerTests
     }
 
     [TestMethod]
+    public async Task IdleDurationStartsAfterBothOperationAndCapabilityLeasesEnd()
+    {
+        var manager = new PluginRuntimeManager();
+        Assert.AreEqual(TimeSpan.MaxValue, manager.IdleDuration);
+        Assert.IsTrue((await manager.ActivateAsync(Candidate(PluginOneId, PluginWithDiscovery("old"), new FakeStore()))).Success);
+        using var operation = manager.TryAcquireOperation(PluginOneId);
+        using var lease = manager.TryAcquire<IDiscoveryCapability>(PluginOneId);
+        Assert.IsNotNull(operation);
+        Assert.IsNotNull(lease);
+        Assert.AreEqual(TimeSpan.Zero, manager.IdleDuration);
+        operation.Dispose();
+        Assert.AreEqual(TimeSpan.Zero, manager.IdleDuration);
+        lease.Dispose();
+        Assert.IsTrue(SpinWait.SpinUntil(() => manager.IdleDuration > TimeSpan.Zero, TimeSpan.FromSeconds(1)));
+        Assert.IsTrue(manager.IdleDuration < TimeSpan.FromMinutes(5));
+    }
+
+    [TestMethod]
     public async Task PinnedOperationKeepsOneSessionCapabilitiesAvailableDuringReplacementDrain()
     {
         var manager = new PluginRuntimeManager();

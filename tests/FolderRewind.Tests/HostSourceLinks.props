@@ -172,6 +172,7 @@
     <Compile Include="../../src/FolderRewind/Services/Settings/SettingsPresentationLifetime.cs" Link="Host/Services/Settings/SettingsPresentationLifetime.cs" />
     <Compile Include="../../src/FolderRewind/Services/FolderManagement/FolderScopeEditController.cs" Link="Host/Services/FolderManagement/FolderScopeEditController.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/StartupSequence.cs" Link="Host/Services/Shell/StartupSequence.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Shell/TrayIdlePeriod.cs" Link="Host/Services/Shell/TrayIdlePeriod.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/WindowCloseController.cs" Link="Host/Services/Shell/WindowCloseController.cs" />
     <Compile Include="../../src/FolderRewind/Services/Shell/MiniBackupController.cs" Link="Host/Services/Shell/MiniBackupController.cs" />
     <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkSettingsPolicy.cs" Link="Host/Services/KnotLink/KnotLinkSettingsPolicy.cs" />

@@ -27,6 +27,23 @@ public sealed class LogPresentationControllerTests
         => new() { Message = sequence.ToString(), Sequence = sequence };
 
     [TestMethod]
+    public void TrayRoundTripPreservesPausedRowsAndResumesFromLatestBoundedSnapshot()
+    {
+        var controller = new LogPresentationController(2);
+        var old = controller.BeginSession();
+        controller.LoadSnapshot([Published(1)]);
+        controller.SetLive(false);
+        controller.EndSession();
+        var current = controller.BeginSession();
+        controller.LoadSnapshot([Published(4), Published(5)], preservePausedView: true);
+        Assert.AreEqual("1", controller.FilteredEntries.Single().Message);
+        Assert.IsFalse(controller.Append(Published(9), old));
+        controller.SetLive(true);
+        Assert.IsFalse(controller.Append(Published(5), current));
+        CollectionAssert.AreEqual(new[] { "4", "5" }, controller.FilteredEntries.Select(e => e.Message).ToArray());
+    }
+
+    [TestMethod]
     public void DelayedSnapshotEventsStayIgnoredAfterTheirEntriesAreEvicted()
     {
         var controller = new LogPresentationController(2);

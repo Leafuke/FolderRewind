@@ -27,6 +27,7 @@ internal sealed class ResidentTray : SynchronizationContext, IUiDispatcher, IDis
 
     public nint Handle { get; }
     public bool IsAvailable => !_disposed && _icon.IsRegistered;
+    public bool IsMenuOpen => _menuPending;
     public bool HasThreadAccess => Thread.CurrentThread == _owner;
 
     public ResidentTray(Action toggle, Action show, Action quit)
@@ -164,6 +165,7 @@ internal sealed class ResidentTray : SynchronizationContext, IUiDispatcher, IDis
         finally
         {
             _menuPending = false;
+            HostActivity.Current.MarkCompleted();
         }
     }
 

@@ -28,7 +28,19 @@ namespace FolderRewind.Services
         // 由 App.OnLaunched 注入主窗口，供非视图层按需访问窗口能力。
         private static Window? _window;
         private static Views.SponsorWindow? _sponsorWindow;
+        internal static bool HasOtherWindows => _sponsorWindow != null || MiniWindowService.Count != 0;
         internal static event Action? SizeLimitsChanged;
+        internal static bool IsVisible { get; private set; } = true;
+        internal static event Action<bool>? VisibilityChanged;
+
+        internal static void SetVisible(bool visible)
+        {
+            if (IsVisible == visible) return;
+            IsVisible = visible;
+            Controls.AsyncFileImage.SetWindowVisible(visible);
+            VisibilityChanged?.Invoke(visible);
+        }
+
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
 
@@ -157,7 +169,11 @@ namespace FolderRewind.Services
 
                     var sponsorWindow = new Views.SponsorWindow();
                     _sponsorWindow = sponsorWindow;
-                    sponsorWindow.Closed += (_, _) => _sponsorWindow = null;
+                    sponsorWindow.Closed += (_, _) =>
+                    {
+                        _sponsorWindow = null;
+                        HostActivity.Current.MarkCompleted();
+                    };
 
                     ConfigureSponsorWindow(sponsorWindow);
                     sponsorWindow.Activate();

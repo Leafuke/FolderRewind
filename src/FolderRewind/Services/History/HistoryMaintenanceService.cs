@@ -113,6 +113,7 @@ internal static class HistoryMaintenanceService
     }
     private static async Task<HistoryMaintenanceState> ExecuteAsync(HistoryMaintenanceJob job, IProgress<string> progress, CancellationToken token)
     {
+        using var activity = HostActivity.Current.Begin();
         using var limits = HistoryMaintenanceExecution.Enter();
         await using var operation = await NativeHistoryConfigurationOperationGate.EnterHistoryAsync(new(job.ConfigId), token, maintenance: true).ConfigureAwait(false);
         var config = await UiDispatcherService.RunOnUiAsync(() => Task.FromResult(
