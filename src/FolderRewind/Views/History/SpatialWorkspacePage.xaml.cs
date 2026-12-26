@@ -147,7 +147,9 @@ public sealed partial class SpatialWorkspacePage : Page
             empty.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
             map.NavigationEnabled = ViewModel.LeftSession is not null || ViewModel.RightSession is not null;
             map.SelectionTool = !ViewModel.IsCompare && (SelectionTool.IsChecked == true || ScopeAdd.IsChecked == true || ScopeRemove.IsChecked == true);
-            map.SetOverlays([]); map.SetSource(available ? session : null, available ? layer : null, (int)ViewModel.Height, false, ViewModel.Mode?.Id);
+            // A temporarily unavailable layer releases tiles, not this canvas's identity in the generation.
+            map.SetOverlays([]);
+            map.SetSource(session, available ? layer : null, (int)ViewModel.Height, false, ViewModel.Mode?.Id);
         }
     }
     private void InitializeCamera()
