@@ -71,6 +71,65 @@ public sealed class PluginSettingsSchemaTests
     }
 
     [TestMethod]
+    public void CanonicalSettingsPreserveLegacyKeysAndExplicitEditsWinOverPaddedAliases()
+    {
+        var schema = Parse("""
+            { "schemaVersion": 1, "settings": [
+              { "key": " count ", "type": "integer", "default": 1 },
+              { "key": "enabled", "type": "boolean", "default": true }
+            ] }
+            """);
+        var persisted = Snapshot(new Dictionary<string, JsonElement>
+        {
+            [" count "] = Json("7"),
+            [" future "] = Json("""{"schema":12}""")
+        });
+        var opened = schema.Validate(persisted);
+        Assert.IsTrue(opened.IsValid);
+        Assert.AreEqual(7, opened.NormalizedSettings.Values["count"].GetInt32());
+        Assert.IsTrue(opened.NormalizedSettings.Values["enabled"].GetBoolean());
+        Assert.IsFalse(opened.NormalizedSettings.Values.ContainsKey("future"));
+        Assert.IsFalse(persisted.Values.ContainsKey("count"));
+        var edits = opened.NormalizedSettings.Values.ToDictionary();
+        edits["count"] = Json("10");
+        var saved = schema.Validate(Snapshot(edits));
+        var restarted = schema.Validate(saved.NormalizedSettings);
+        Assert.AreEqual(10, restarted.NormalizedSettings.Values["count"].GetInt32());
+        Assert.AreEqual(7, restarted.NormalizedSettings.Values[" count "].GetInt32());
+        Assert.AreEqual(12, restarted.NormalizedSettings.Values[" future "].GetProperty("schema").GetInt32());
+    }
+
+    [TestMethod]
+    public void MistypedLegacyValueRemainsEditableAndCannotBeSilentlyReplacedWithADefault()
+    {
+        var schema = Parse("""
+            { "schemaVersion": 1, "settings": [
+              { "key": "count", "type": "integer", "default": 3 }
+            ] }
+            """);
+        var validation = schema.Validate(Snapshot(new Dictionary<string, JsonElement> { [" count "] = Json("\"bad\"") }));
+        Assert.IsFalse(validation.IsValid);
+        Assert.AreEqual("bad", validation.NormalizedSettings.Values["count"].GetString());
+        var edits = validation.NormalizedSettings.Values.ToDictionary();
+        edits["count"] = Json("4");
+        Assert.IsTrue(schema.Validate(Snapshot(edits)).IsValid);
+    }
+
+    [TestMethod]
+    public void AmbiguousLegacyKeysRequireAnExplicitCanonicalValue()
+    {
+        var schema = Parse("""
+            { "schemaVersion": 1, "settings": [ { "key": "mode", "type": "string" } ] }
+            """);
+        var values = new Dictionary<string, JsonElement> { ["mode "] = Json("\"a\""), [" mode"] = Json("\"b\"") };
+        var validation = schema.Validate(Snapshot(values));
+        Assert.IsTrue(validation.Issues.Any(issue => issue.Code == "settings.ambiguous_legacy_key"));
+        Assert.IsFalse(validation.IsValid);
+        values["mode"] = Json("\"chosen\"");
+        Assert.IsTrue(schema.Validate(Snapshot(values)).IsValid);
+    }
+
+    [TestMethod]
     public void UnknownLegacyValuesArePreservedWithWarning()
     {
         var schema = Parse("""{ "schemaVersion": 1, "settings": [] }""");

@@ -19,7 +19,10 @@ namespace FolderRewind.Services.Plugins.V3;
 
 public sealed record PluginV3SettingsEditorData(
     PluginSettingsSchema Schema,
-    PluginSettingsSnapshot Settings);
+    PluginSettingsSnapshot Settings)
+{
+    public string ValidationMessage { get; init; } = string.Empty;
+}
 
 public sealed record PluginV3InstallOperationResult(
     OperationOutcome Outcome,
@@ -476,6 +479,13 @@ public static partial class PluginV3PackageService
         {
             var root = Path.Combine(PluginsRoot, state.PluginId.Value, "versions", state.CurrentVersion);
             var manifest = await VerifyInstallationAsync(state, cancellationToken).ConfigureAwait(false);
+            if (settingsOverride is null)
+            {
+                var validation = ReadSettings(manifest.Contract, root).Validation;
+                if (!validation.IsValid)
+                    throw new InvalidDataException(FormatSettingsErrors(validation));
+                settingsOverride = validation.NormalizedSettings;
+            }
             loaded = PluginAssemblyLoader.Load(new PluginLoadRequest(
                 state.PluginId,
                 root,
@@ -556,10 +566,8 @@ public static partial class PluginV3PackageService
     private static PluginActivationCandidate BuildCandidate(
         PluginManifestContract manifest,
         LoadedPluginAssembly loaded,
-        PluginSettingsSnapshot? settingsOverride = null)
+        PluginSettingsSnapshot settings)
     {
-        var settings = settingsOverride
-            ?? ReadSettings(manifest.PluginId, loaded.Request.RootDirectory, manifest.SettingsSchema);
         var configs = ConfigService.CurrentConfig.BackupConfigs.Select(PluginV3ModelMapper.ToSnapshot).ToArray();
         return new PluginActivationCandidate(
             manifest.PluginId,
@@ -628,29 +636,17 @@ public static partial class PluginV3PackageService
     private static ParsedPluginPackageManifest ReadManifest(string root)
         => PluginPackageManifestReader.Parse(File.ReadAllBytes(Path.Combine(root, "manifest.json")));
 
-    private static PluginSettingsSnapshot ReadSettings(PluginId pluginId, string root, string schemaPath)
+    private static (PluginSettingsSchema Schema, PluginSettingsValidationResult Validation) ReadSettings(
+        PluginManifestContract manifest, string root)
     {
-        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        using (var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, schemaPath))))
-        {
-            if (document.RootElement.TryGetProperty("settings", out var settings)
-                && settings.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var setting in settings.EnumerateArray())
-                {
-                    if (!setting.TryGetProperty("key", out var keyElement)
-                        || !setting.TryGetProperty("default", out var defaultElement)) continue;
-                    var key = keyElement.GetString();
-                    if (!string.IsNullOrWhiteSpace(key)) values[key] = defaultElement.Clone();
-                }
-            }
-        }
-        if (ConfigService.CurrentConfig.GlobalSettings.Plugins.TypedSettings.TryGetValue(pluginId.Value, out var persisted))
-        {
-            foreach (var (key, value) in persisted) values[key] = value.Clone();
-        }
-        return new PluginSettingsSnapshot(pluginId, values);
+        var schema = PluginSettingsSchema.Parse(File.ReadAllBytes(Path.Combine(root, manifest.SettingsSchema)));
+        ConfigService.CurrentConfig.GlobalSettings.Plugins.TypedSettings.TryGetValue(manifest.PluginId.Value, out var values);
+        return (schema, schema.Validate(new PluginSettingsSnapshot(manifest.PluginId, values ?? [])));
     }
+
+    private static string FormatSettingsErrors(PluginSettingsValidationResult validation)
+        => validation.IsValid ? string.Empty : I18n.Format("Plugins_SettingsValidationFailed", string.Join(", ",
+            validation.Issues.Where(issue => issue.Severity == DiagnosticSeverity.Error).Select(issue => issue.Key).Distinct()));
 
     private static bool EnabledIntent(PluginId pluginId)
         => ConfigService.CurrentConfig.GlobalSettings.Plugins.EnabledIntent.TryGetValue(pluginId.Value, out var enabled)
@@ -687,13 +683,13 @@ public static partial class PluginV3PackageService
             if (state is null) return null;
             var root = GetCurrentVersionRoot(state);
             var manifest = ReadManifest(root);
-            var schema = PluginSettingsSchema.Parse(
-                File.ReadAllBytes(Path.Combine(root, manifest.Contract.SettingsSchema)));
-            var validation = schema.Validate(ReadSettings(
-                pluginId,
-                root,
-                manifest.Contract.SettingsSchema));
-            return new PluginV3SettingsEditorData(schema, validation.NormalizedSettings);
+            PluginManifestContractValidator.ValidateStatic(manifest.Contract, pluginId);
+            var (schema, validation) = ReadSettings(manifest.Contract, root);
+            // Even invalid values must be available to the editor so the user can correct them.
+            return new PluginV3SettingsEditorData(schema, validation.NormalizedSettings)
+            {
+                ValidationMessage = FormatSettingsErrors(validation)
+            };
         }
         finally { Gate.Release(); }
     }
@@ -712,11 +708,10 @@ public static partial class PluginV3PackageService
                 ?? throw new InvalidOperationException("The plugin is not installed.");
             var root = GetCurrentVersionRoot(state);
             var manifest = ReadManifest(root);
+            PluginManifestContractValidator.ValidateStatic(manifest.Contract, pluginId);
             var schema = PluginSettingsSchema.Parse(
                 File.ReadAllBytes(Path.Combine(root, manifest.Contract.SettingsSchema)));
-            var validation = schema.Validate(new PluginSettingsSnapshot(
-                pluginId,
-                values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal)));
+            var validation = schema.Validate(new PluginSettingsSnapshot(pluginId, values));
             if (!validation.IsValid) return new PluginSettingsApplyResult(validation, null);
 
             var snapshot = PluginV3RuntimeService.Runtime.GetSnapshot(pluginId);

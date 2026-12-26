@@ -39,6 +39,7 @@ internal sealed class PluginV3SettingsDialog : ContentDialog
 
         _validation = new TextBlock
         {
+            Text = data.ValidationMessage,
             Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
             TextWrapping = TextWrapping.Wrap
         };
@@ -125,7 +126,7 @@ internal sealed class PluginV3SettingsDialog : ContentDialog
             case PluginSettingValueType.Integer:
                 var number = new NumberBox
                 {
-                    Value = initial.HasValue && initial.Value.TryGetInt64(out var integer)
+                    Value = initial.HasValue && initial.Value.ValueKind == JsonValueKind.Number && initial.Value.TryGetInt64(out var integer)
                         ? integer
                         : 0,
                     Minimum = long.MinValue,
