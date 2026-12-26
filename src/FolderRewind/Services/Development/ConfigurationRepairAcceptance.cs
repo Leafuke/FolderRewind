@@ -5,6 +5,7 @@ using FolderRewind.History.LocalState;
 using FolderRewind.History.Storage;
 using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
+using FolderRewind.Services.Discovery;
 using FolderRewind.ViewModels;
 using FolderRewind.Views;
 using Microsoft.UI.Xaml;
@@ -96,6 +97,9 @@ internal static class ConfigurationRepairAcceptance
             // Startup has no fixture configurations to warm; let its initial UI saves finish first.
             await Task.Delay(2000);
             ConfigService.Saved += Saved;
+            await ScheduleSnapshotAsync();
+            await CopyReceiptRowsAsync();
+            await DiscoveryMatchesAsync();
             await UpdateCancellationAsync();
             await BoundaryCompensationAsync();
             await ConcurrentEditsAsync();
@@ -107,7 +111,7 @@ internal static class ConfigurationRepairAcceptance
             await HistoryCommandAsync(window, leavePage: true, ordinal: 2);
             await DrainAsync();
             Require(_savedOffUi == 0, "Saved must be published on the actual UI owner.");
-            await WriteAsync("configuration-repair-results.json", new { status = "PASS", groups = 8,
+            await WriteAsync("configuration-repair-results.json", new { status = "PASS", groups = 11,
                 scope = "Actual isolated WinUI Host, real configuration models/JSON and both snapshot queues; IO-boundary failures only. Metadata-only history fixture, no successful checkout or archive throughput claim.",
                 results = Results, writes = Writes.ToArray() });
         }
@@ -151,6 +155,105 @@ internal static class ConfigurationRepairAcceptance
 
     private static Task<HistoryConfigurationRepairResult> RepairAsync(BackupConfig config, ManagedFolder folder, CancellationToken token = default)
         => HistorySourceBindingRepairService.RestoreHistoricalBoundaryAsync(config, Mismatch(folder), config.ConfigRevision, true, token);
+
+    private static async Task ScheduleSnapshotAsync()
+    {
+        var (config, folder, _) = await ResetAsync("schedule-snapshot");
+        var projects = ConfigService.CurrentConfig.BackupConfigs;
+        for (var i = projects.Count; i < 100; i++) projects.Add(new BackupConfig { Name = "Disabled " + i });
+        var settings = config.Automation;
+        settings.IntervalMode = false;
+        settings.ScheduledMode = true;
+        settings.ScheduleEntries.Add(new() { Hour = (DateTime.Now.Hour + 1) % 24 });
+        settings.ScheduleEntries.Add(new() { Hour = (DateTime.Now.Hour + 2) % 24 });
+        settings.AutoBackupEnabled = true;
+        try
+        {
+            var candidates = await AutomationService.CaptureRoundAsync(AutomationService.Round.Schedule, default);
+            Require(candidates.Count == 1 && candidates[0].IsCurrent(), "Only enabled schedules may enter the migration probe.");
+            var snapshot = candidates[0];
+            settings.ScheduleEntries.Move(1, 0);
+            Require(!await AutomationService.MarkScheduleTriggeredAsync(snapshot, 0, DateTime.UtcNow, default)
+                && settings.ScheduleEntries.All(row => row.LastTriggeredUtc == DateTime.MinValue),
+                "A reordered schedule was marked by its old position.");
+            settings.ScheduleEntries.Move(0, 1);
+            var path = folder.Path;
+            folder.Path += "-moved";
+            Require(!snapshot.IsCurrent(), "A changed source was admitted.");
+            folder.Path = path;
+            var now = DateTime.UtcNow;
+            Require(await AutomationService.MarkScheduleTriggeredAsync(snapshot, 0, now, default)
+                && snapshot.IsCurrent() && Disk(config.Id).Automation.ScheduleEntries[0].LastTriggeredUtc == now,
+                "The schedule marker was not durably saved.");
+            config.CloudAdoptionPermissionId = Guid.NewGuid().ToString("N");
+            Require(!snapshot.IsCurrent() && (await AutomationService.CaptureRoundAsync(AutomationService.Round.Schedule, default)).Count == 0,
+                "A stale adoption token was accepted.");
+            Results.Add(new { group = "schedule-snapshot", status = "PASS", projects = projects.Count, candidates = candidates.Count });
+        }
+        finally { settings.AutoBackupEnabled = false; }
+    }
+
+    private static async Task CopyReceiptRowsAsync()
+    {
+        var (config, source, other) = await ResetAsync("copy-receipts");
+        config.StorageMode = BackupStorageMode.FolderCopy;
+        source.CopyFolderName = "First";
+        for (var i = 1; i < 500; i++)
+            config.SourceFolders.Add(new() { Path = source.Path + i, CopyFolderName = "Copy" + i, DisplayName = "Source " + i });
+        var model = new ConfigSettingsDialogViewModel(new BackupConfig());
+        var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        model.CopySources.CollectionChanged += (_, change) => changes.Add(change.Action);
+        try
+        {
+            model.BeginDraft(config.Id);
+            Require(changes.Count == 1 && model.CopySources.Count == 500, "Initial copy rows must be built exactly once.");
+            changes.Clear();
+            var preserved = model.CopySources[1];
+            var target = model.CopySources[0].TargetPath;
+            source.LastResult = new("Success", null, DateTimeOffset.UtcNow) { CopySummary = "verified", CopyDestination = target };
+            Require(changes.SequenceEqual([System.Collections.Specialized.NotifyCollectionChangedAction.Replace])
+                && ReferenceEquals(preserved, model.CopySources[1]) && model.CopySources[0].LatestResult == "verified",
+                "A single receipt must replace only the matching row.");
+            model.Config.SourceFolders[0].CopyFolderName = "Renamed";
+            Require(model.CopySources[0].LatestResult.Length == 0, "An old target receipt survived a rename.");
+            model.BeginDraft(other.Id);
+            changes.Clear();
+            source.LastResult = null;
+            Require(changes.Count == 0 && model.CopySources.Count == 0, "An old copy result leaked into another project.");
+            Results.Add(new { group = "copy-receipts", status = "PASS", sources = 500, replacements = 1 });
+        }
+        finally { model.Unbind(); }
+    }
+
+    private static async Task DiscoveryMatchesAsync()
+    {
+        var (project, source, other) = await ResetAsync("discovery-index");
+        other.SourceFolders[0].Path = source.Path + Path.DirectorySeparatorChar;
+        static DiscoverySetIdentity Identity(string name) => new() { ProviderId = "Test", DefinitionId = name,
+            SetId = "account", ExternalIds = new() { ["steam"] = "123,456" } };
+        project.DiscoveryOrigin = new() { Identity = Identity("Exact") };
+        other.DiscoveryOrigin = new() { Identity = Identity("Alias") };
+        var resource = new BackupResourceCandidate { ProviderId = "test", DisplayName = "Save", ResourceId = "id",
+            FixedRoot = source.Path.ToUpperInvariant(), IncludePatterns = ["saves/**"] };
+        var set = new BackupSetCandidate { Identity = Identity("Exact"), StableKey = "stable", DisplayName = "Sets", Resources = [resource] };
+        var result = new GameDiscoveryResult { Candidates = [new() { StableKey = "game", BackupSets = [set],
+            Definition = new() { ProviderId = "test", DefinitionId = "Exact", DisplayName = "Game" } }] };
+        var projects = ConfigService.CurrentConfig.BackupConfigs;
+        var index = new DiscoveryTrackingIndex(projects);
+        Require(index.Sources(source.Path).Count() == 2 && index.Owners(set).SetEquals([project]), "Exact ownership or path ambiguity lost.");
+        DiscoveryTrackingService.MarkExclusions(result);
+        Require(!resource.WasExcluded && resource.ConflictWarning.Length != 0, "An existing path in a different project must be visible.");
+        set.Identity.DefinitionId = "External";
+        Require(index.Owners(set).SetEquals(DiscoveryTrackingService.Owners(set, projects))
+            && index.Owners(set).Count == 2, "External aliases lost an owner.");
+        set.Identity.SetId = "other-account";
+        Require(index.Owners(set).Count == 0, "External alias crossed an account boundary.");
+        var added = new BackupConfig { DiscoveryOrigin = new() { Identity = Identity("External") } };
+        projects.Add(added);
+        set.Identity.SetId = "account";
+        Require(new DiscoveryTrackingIndex(projects).Owners(set).SetEquals([added]), "Rebuilt index missed a new project.");
+        Results.Add(new { group = "discovery-index", status = "PASS" });
+    }
 
     private static async Task UpdateCancellationAsync()
     {
@@ -390,7 +493,7 @@ internal static class ConfigurationRepairAcceptance
         NotificationService.Core.Store.Remove("configuration:persistence-failure");
         ConfigService.CurrentConfig.GlobalSettings.EnableNotifications = true;
         NativeWindowActivationService.TryActivate(window);
-        await UntilAsync(NativeWindowActivationService.IsAppForeground);
+        await UntilAsync(NativeWindowActivationService.IsAppForeground, "The notification fixture must own the foreground window.");
         var deliveries = new List<NotificationEvent>();
         var bannerEvidence = new List<object>();
         void Delivered(NotificationEvent item)
@@ -550,6 +653,11 @@ internal static class ConfigurationRepairAcceptance
             var command = page.ViewModel.CheckoutBranchCommand.ExecuteAsync(null);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(45));
             commandStage = "io-held";
+            if (!leavePage)
+            {
+                NativeWindowActivationService.TryActivate(window);
+                await UntilAsync(NativeWindowActivationService.IsAppForeground, "The active History warning requires a foreground window.");
+            }
             if (leavePage)
             {
                 Require(NavigationService.NavigateTo("Home"), "The Host refused the page-leave navigation.");
