@@ -77,6 +77,11 @@ internal static class Program
                 var exe = Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_7Z") ?? throw new InvalidOperationException("7-Zip path required.");
                 ConfigService.CurrentConfig.GlobalSettings.SevenZipPath = exe;
 #if !FOLDERREWIND_BENCHMARK_ONLY
+                if (Environment.GetEnvironmentVariable("FOLDERREWIND_HARDENING_ACCEPTANCE") == "policy-snapshot")
+                {
+                    await CaptureInputAcceptance.VerifyPolicySnapshotAsync();
+                    Environment.Exit(0); return;
+                }
                 if (Environment.GetEnvironmentVariable("FOLDERREWIND_HARDENING_ACCEPTANCE") == "archive-inputs")
                 {
                     await ArchiveInputAcceptance.RunAsync(exe);

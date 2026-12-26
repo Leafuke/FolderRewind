@@ -76,11 +76,16 @@ internal static class PluginV3BackupSourceResolver
         ArgumentNullException.ThrowIfNull(originalConfig);
         ArgumentNullException.ThrowIfNull(originalFolder);
 
-        var boundaryResolution = await HistorySourceBoundaryResolver.ResolveAsync(
-            originalConfig,
-            originalFolder,
-            cancellationToken).ConfigureAwait(false);
-        var config = boundaryResolution.EffectiveConfig;
+        cancellationToken.ThrowIfCancellationRequested();
+        var snapshot = new PluginV3BackupPolicySnapshot(originalConfig);
+        var boundary = await snapshot.ResolveBoundaryAsync(originalFolder, cancellationToken).ConfigureAwait(false);
+        return ResolveCapture(snapshot, boundary, cancellationToken);
+    }
+
+    internal static PluginV3BackupSourceResolution ResolveCapture(
+        PluginV3BackupPolicySnapshot snapshot, HistorySourceBoundaryResolution boundaryResolution, CancellationToken cancellationToken)
+    {
+        var config = snapshot.CreateCaptureConfig(boundaryResolution);
         var folder = boundaryResolution.EffectiveFolder;
         var configSnapshot = boundaryResolution.ConfigSnapshot;
         var folderSnapshot = boundaryResolution.FolderSnapshot;
@@ -181,7 +186,7 @@ internal static class PluginV3BackupSourceResolver
         }
 
         if (NativeHistoryArtifactTransformPolicy.IsExperimentalEnabled(config.ArtifactTransformPolicy)
-            && ExperimentalArtifactPolicyService.UnavailableReason(config) is { } reason)
+            && snapshot.ExperimentalUnavailableReason(config) is { } reason)
             return Block(config, folder, ExperimentalArtifactPolicyService.UnavailableDiagnostic, owner.Value,
                 diagnostics, activePluginId, configSnapshot, folderSnapshot, intent, "ArtifactTransform",
                 new Dictionary<string, string> { ["resourceKey"] = reason });

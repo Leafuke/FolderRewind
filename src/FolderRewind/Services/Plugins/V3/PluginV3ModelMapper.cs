@@ -1,9 +1,9 @@
-using System.Collections.ObjectModel;
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 
@@ -20,7 +20,7 @@ internal static class PluginV3ModelMapper
     {
         ArgumentNullException.ThrowIfNull(config);
         var kind = ToKind(config);
-        var folders = config.SourceFolders.Select(folder => ToSnapshot(config.Id, folder)).ToArray();
+        var folders = config.SourceFolders.Select(folder => ToSnapshot(config.Id, folder)).ToImmutableArray();
         HistoryOperationDiagnostics.Current?.Count("plugin-config-snapshots");
         HistoryOperationDiagnostics.Current?.Count("plugin-config-snapshot-folders", folders.Length);
         return new ConfigSnapshot(
@@ -45,17 +45,6 @@ internal static class PluginV3ModelMapper
             ToStates(configId, folderId, folder.ProviderStates));
     }
 
-    public static (BackupConfig Config, ManagedFolder Folder) CloneForOperation(
-        BackupConfig config,
-        ManagedFolder folder)
-    {
-        var clone = BackupConfigCloneService.CloneForRuntimeMutation(config, "Could not clone the backup configuration for a v3 operation.");
-        var clonedFolder = clone.SourceFolders.FirstOrDefault(candidate =>
-            string.Equals(candidate.Id, folder.Id, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidDataException("The operation folder is missing from the cloned configuration.");
-        return (clone, clonedFolder);
-    }
-
     private static IReadOnlyDictionary<StateOwnerId, ProviderStateSnapshot> ToStates(
         string configId,
         Guid? folderId,
@@ -71,6 +60,6 @@ internal static class PluginV3ModelMapper
                 payload.SchemaVersion,
                 payload.Data.Clone()));
         }
-        return result;
+        return result.ToFrozenDictionary();
     }
 }

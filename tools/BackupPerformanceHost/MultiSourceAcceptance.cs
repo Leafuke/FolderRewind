@@ -54,6 +54,12 @@ public partial class BenchApplication
         var host = summaries.Single(s => s.InclusivePhases.ContainsKey("backup-coordination-prepare"));
         if (diagnostics.Counters.GetValueOrDefault("backup-configured-sources") != count)
             throw new InvalidDataException("Preflight did not check every configured source.");
+        if (diagnostics.Counters.GetValueOrDefault("backup-capture-contexts") != (all ? count : 1)
+            || diagnostics.Counters.GetValueOrDefault("runtime-config-clones") != 1
+            || diagnostics.Counters.GetValueOrDefault("runtime-config-cloned-folders") != count
+            || diagnostics.Counters.GetValueOrDefault("plugin-config-snapshots") != 1
+            || diagnostics.Counters.GetValueOrDefault("plugin-config-snapshot-folders") != count)
+            throw new InvalidDataException("Source planning repeated a whole-project projection or retained an unrelated capture context.");
         var history = NativeHistoryCoreGateway.GetRequiredRuntime(config.Id);
         var versions = await history.Query.GetAllVersionsAsync();
         var expected = all ? contents.Keys.ToHashSet() : [new SourceId(Guid.Parse(selected.Id))];

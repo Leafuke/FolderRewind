@@ -112,7 +112,7 @@ public static partial class BackupService
                 {
                     if (run is not null)
                     {
-                        await CompleteCoordinationAsync(run, result, config!, requestedFolders!).ConfigureAwait(false);
+                        await CompleteCoordinationAsync(run, result, config!, requestedFolders!, retryAdmission).ConfigureAwait(false);
                     }
                 }
                 if (retryAdmission) continue;
@@ -297,10 +297,10 @@ public static partial class BackupService
     }
 
     private static async Task CompleteCoordinationAsync(PluginV3BackupRunOwner run, BackupTransactionExecutionResult result,
-        BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders)
+        BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders, bool retryAdmission)
     {
         var completed = false;
-        try { completed = await run.CompleteAsync(result).ConfigureAwait(false); }
+        try { completed = await run.CompleteAsync(result, retryAdmission).ConfigureAwait(false); }
         catch (Exception error) { LogService.LogWarning(DiagnosticPrivacy.ExceptionMetadata(error), "Backup coordination completion"); }
         if (!completed)
         {

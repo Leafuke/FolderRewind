@@ -104,9 +104,9 @@ public static partial class BackupService
                     token.ThrowIfCancellationRequested();
                     if (attempt != 0) ReadInput(sourcePath, baseline, token);
                     return mode == BackupMode.Smart
-                        ? await DoSmartBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, runtimeFolder.DisplayName,
+                        ? await DoSmartBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, task.FolderName,
                             runtimeConfig, runtimeFolder.SourceScope, comment, task, Input, token, coreRun).ConfigureAwait(false)
-                        : await DoFullBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, runtimeFolder.DisplayName,
+                        : await DoFullBackupAsync(sourceId, captureScope, sourcePath, backupSubDir, baseline, task.FolderName,
                             runtimeConfig, runtimeFolder.SourceScope, fullReason, comment, task, originalSourcePath,
                             Input, token, coreRun).ConfigureAwait(false);
                 }

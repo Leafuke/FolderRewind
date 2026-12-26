@@ -82,21 +82,23 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         {
             var sources = new Dictionary<Guid, BackupCoordinationSource>();
             var logicalBindings = new Dictionary<Guid, (string, string)>();
+            token.ThrowIfCancellationRequested();
+            var policy = new PluginV3BackupPolicySnapshot(config);
             foreach (var folder in folders)
             {
-                var resolution = await PluginV3BackupSourceResolver.ResolveAsync(config, folder, token).ConfigureAwait(false);
-                var id = new SourceId(Guid.Parse(folder.Id));
+                var resolution = await policy.ResolveBoundaryAsync(folder, token).ConfigureAwait(false);
+                var logical = resolution.FolderSnapshot;
+                var id = new SourceId(logical.FolderId);
                 var physical = options.PhysicalSourceBindings?.GetValueOrDefault(id);
-                var snapshot = resolution.FolderSnapshot ?? PluginV3ModelMapper.ToSnapshot(config.Id, folder);
-                if (physical is not null) snapshot = snapshot with { Path = physical.TargetDirectory };
-                var binding = physical ?? new HistoryRestoreSourceBinding(id, snapshot.Path, resolution.EffectiveBoundary);
-                sources.Add(snapshot.FolderId, new(snapshot, new HistoryRestoreBoundaryView(binding)) { LogicalPath = folder.Path });
-                logicalBindings.Add(snapshot.FolderId, (folder.Path, resolution.EffectiveBoundary.Fingerprint));
+                var snapshot = physical is null ? logical : logical with { Path = physical.TargetDirectory };
+                var binding = physical ?? new HistoryRestoreSourceBinding(id, snapshot.Path, resolution.Boundary);
+                sources.Add(snapshot.FolderId, new(snapshot, new HistoryRestoreBoundaryView(binding)) { LogicalPath = logical.Path });
+                logicalBindings.Add(snapshot.FolderId, (logical.Path, resolution.Boundary.Fingerprint));
             }
             var correlated = MinecraftInteropService.Active.Value;
             var copy = config.StorageMode == BackupStorageMode.FolderCopy;
             var idForRun = correlated?.GuidId ?? (copy && Guid.TryParse(NotificationOperationScope.Current?.OperationId, out var operation) ? operation : Guid.NewGuid());
-            var request = new BackupRunCoordinationRequest(idForRun, PluginV3ModelMapper.ToSnapshot(config), sources.Values.ToArray(),
+            var request = new BackupRunCoordinationRequest(idForRun, policy.PluginView, sources.Values.ToList().AsReadOnly(),
                 copy || options.Protect || config.ConsistencyIntent == PersistedConsistencyIntent.Require ? ConsistencyIntent.Require : ConsistencyIntent.Prefer);
             using var diagnostics = NotificationOperationScope.EnterChild(c => c with { PluginId = lease.Context.PluginId.Value,
                 Capability = "BackupRunCoordination", CoordinationOperationId = request.OperationId.ToString("D") });
@@ -154,7 +156,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
     }
     internal bool IsSourceReadCompleted(Guid source) { lock (_sourceState) return _sealedSources.Contains(source); }
 
-    internal async ValueTask<IConsistencyLease> AcquireAsync(PluginV3BackupSourceResolution resolution, CancellationToken token)
+    internal BackupCoordinationSource RequireBinding(PluginV3BackupSourceResolution resolution)
     {
         if (resolution.ConfigSnapshot is null || resolution.FolderSnapshot is null || !_sources.TryGetValue(resolution.FolderSnapshot.FolderId, out var source))
             throw new InvalidOperationException("Backup Source does not belong to this run.");
@@ -162,9 +164,15 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(resolution.FolderSnapshot.Path), Path.GetFullPath(expected.Path))
             || resolution.EffectiveBoundary.Fingerprint != expected.Boundary) throw new BackupCoordinationAdmissionRequiredException();
         if (IsSourceReadCompleted(source.Folder.FolderId)) throw new InvalidOperationException("This Source already completed its live read.");
+        return source;
+    }
+
+    internal async ValueTask<IConsistencyLease> AcquireAsync(PluginV3BackupSourceResolution resolution, CancellationToken token)
+    {
+        var source = RequireBinding(resolution);
         using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _lease.Context.PluginLifetime);
-        var lease = await Session.AcquireSourceAsync(new(resolution.ConfigSnapshot, source.Folder, _intent)
+        var lease = await Session.AcquireSourceAsync(new(resolution.ConfigSnapshot!, source.Folder, _intent)
             { CoordinationOnly = true, RunChannelAdmitted = KnotLinkCoordinationChannel.Gate.IsOwnedBy(SignalOwner) },
             _lease.Context with { OperationCancellation = lifetime.Token, CorrelatedSteps = MinecraftInteropService.Steps }).ConfigureAwait(false);
         if (lease.IsStableSourceView || !StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(lease.SourcePath), Path.GetFullPath(source.Folder.Path)))
@@ -172,14 +180,14 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
         return lease;
     }
 
-    internal async Task<bool> CompleteAsync(BackupService.BackupTransactionExecutionResult result)
+    internal async Task<bool> CompleteAsync(BackupService.BackupTransactionExecutionResult result, bool retryAdmission)
     {
         if (_completed) return true;
         _completed = true;
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var dispatch = BackupTerminalDispatch.NotRequired;
         var finalOutcome = result.ToPluginResult().Outcome;
-        if (result.CopyRunId is null && SignalOwner == OperationId && MinecraftInteropService.Active.Value is null)
+        if (!retryAdmission && result.CopyRunId is null && SignalOwner == OperationId && MinecraftInteropService.Active.Value is null)
         {
             // Preserve the source-level wire fields, but release no game terminal before the whole batch decides.
             var queued = true;

@@ -16,7 +16,8 @@ using System.Threading.Tasks;
 namespace FolderRewind.Services;
 
 internal sealed record HistorySourceBoundaryResolution(
-    BackupConfig EffectiveConfig,
+    FilterSettings EffectiveFilters,
+    BackupScopeSettings EffectiveScope,
     ManagedFolder EffectiveFolder,
     EffectiveSourceBoundarySnapshot Boundary,
     ConfigSnapshot ConfigSnapshot,
@@ -31,20 +32,24 @@ internal sealed record HistorySourceBoundaryResolution(
 /// <summary>Resolves the authoritative managed boundary shared by capture, restore, checkout and merge.</summary>
 internal static class HistorySourceBoundaryResolver
 {
-    public static async ValueTask<HistorySourceBoundaryResolution> ResolveAsync(
+    public static ValueTask<HistorySourceBoundaryResolution> ResolveAsync(
         BackupConfig originalConfig,
         ManagedFolder originalFolder,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(originalConfig);
         ArgumentNullException.ThrowIfNull(originalFolder);
-        var (config, folder) = PluginV3ModelMapper.CloneForOperation(originalConfig, originalFolder);
-        var savedSelection = MinecraftRegionBackupPolicy.UsesSavedSelection(config, folder);
-        var selectedScope = BackupSourceScopePolicy.SelectPluginScope(config, folder);
-        config.BackupScope = ConfigSnapshotMapper.Copy(selectedScope) ?? new();
-        var configSnapshot = PluginV3ModelMapper.ToSnapshot(config);
-        var folderId = Guid.Parse(folder.Id);
-        var folderSnapshot = configSnapshot.Folders.Single(value => value.FolderId == folderId);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new PluginV3BackupPolicySnapshot(originalConfig).ResolveBoundaryAsync(originalFolder, cancellationToken);
+    }
+
+    internal static async ValueTask<HistorySourceBoundaryResolution> ResolveFrozenAsync(
+        BackupConfig project, ManagedFolder folder, ConfigSnapshot configSnapshot, FolderSnapshot folderSnapshot,
+        CancellationToken cancellationToken)
+    {
+        var savedSelection = MinecraftRegionBackupPolicy.UsesSavedSelection(project, folder);
+        var selectedScope = ConfigSnapshotMapper.Copy(BackupSourceScopePolicy.SelectPluginScope(project, folder)) ?? new();
+        var filters = ConfigSnapshotMapper.Copy(project.Filters);
         var owner = configSnapshot.Kind.OwnerId;
         var isCore = string.Equals(owner.Value, "folderrewind.core", StringComparison.Ordinal);
         var pluginId = new PluginId(owner.Value);
@@ -54,7 +59,7 @@ internal static class HistorySourceBoundaryResolver
         var diagnostics = new List<PluginDiagnostic>();
         EffectiveSourceBoundarySnapshot? copyExclusions = null;
         HistorySourceBoundaryResolution ScopeFailure(string code, IReadOnlyDictionary<string, string>? arguments = null) =>
-            Blocked(config, folder, configSnapshot, folderSnapshot, activePluginId, diagnostics,
+            Blocked(filters, selectedScope, folder, configSnapshot, folderSnapshot, activePluginId, diagnostics,
                 savedSelection ? "backup.minecraft_region_selection_unavailable" : code, "BackupScope", owner.Value, arguments);
 
         if (!isCore && runtimeState == PluginRuntimeState.Active)
@@ -71,14 +76,14 @@ internal static class HistorySourceBoundaryResolver
                     var policy = await filePolicyLease.Capability.ResolveAsync(
                         new FilePolicyRequest(configSnapshot, folderSnapshot),
                         filePolicyLease.Context).ConfigureAwait(false);
-                    if (config.StorageMode == BackupStorageMode.FolderCopy)
+                    if (project.StorageMode == BackupStorageMode.FolderCopy)
                     {
                         // Mandatory exclusions remain active even when a user whitelist selects the same file.
                         var mandatory = new FilterSettings();
                         MergeFilePolicy(mandatory, policy);
                         copyExclusions = EffectiveSourceBoundaryFactory.Create(folder.Path, null, mandatory);
                     }
-                    MergeFilePolicy(config.Filters, policy);
+                    MergeFilePolicy(filters, policy);
                     diagnostics.AddRange(policy.Diagnostics);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -87,7 +92,7 @@ internal static class HistorySourceBoundaryResolver
                 }
                 catch (Exception ex)
                 {
-                    return Blocked(config, folder, configSnapshot, folderSnapshot, activePluginId,
+                    return Blocked(filters, selectedScope, folder, configSnapshot, folderSnapshot, activePluginId,
                         diagnostics, "plugin.file_policy_failed", "FilePolicy", owner.Value,
                         new Dictionary<string, string> { ["error"] = ex.Message });
                 }
@@ -96,7 +101,7 @@ internal static class HistorySourceBoundaryResolver
 
         if (savedSelection)
         {
-            var settings = config.BackupScope;
+            var settings = selectedScope;
             if (!MinecraftRegionBackupPolicy.IsRegionScope(settings)
                 || MinecraftRegionBackupPolicy.ReadSelection(settings) is not { } selection
                 || activePluginId is null
@@ -104,7 +109,7 @@ internal static class HistorySourceBoundaryResolver
                 return ScopeFailure("plugin.backup_scope_parameters_invalid");
         }
 
-        if (config.BackupScope.IsPluginScopeEnabled)
+        if (selectedScope.IsPluginScopeEnabled)
         {
             using var scopeLease = isCore
                 ? null
@@ -115,7 +120,7 @@ internal static class HistorySourceBoundaryResolver
             if (scopeLease is null)
                 return ScopeFailure("plugin.backup_scope_mismatch");
 
-            var backupScope = config.BackupScope;
+            var backupScope = selectedScope;
             var descriptor = scopeLease.Capability.Scopes.SingleOrDefault(candidate =>
                 string.Equals(candidate.Id.OwnerId.Value, backupScope.OwnerId, StringComparison.Ordinal)
                 && string.Equals(candidate.Id.ScopeId, backupScope.ScopeId, StringComparison.Ordinal));
@@ -159,9 +164,10 @@ internal static class HistorySourceBoundaryResolver
         }
 
         return new(
-            config,
+            filters,
+            selectedScope,
             folder,
-            EffectiveSourceBoundaryFactory.Create(folder.Path, folder.SourceScope, config.Filters),
+            EffectiveSourceBoundaryFactory.Create(folder.Path, folder.SourceScope, filters),
             configSnapshot,
             folderSnapshot,
             activePluginId,
@@ -191,7 +197,8 @@ internal static class HistorySourceBoundaryResolver
     }
 
     private static HistorySourceBoundaryResolution Blocked(
-        BackupConfig config,
+        FilterSettings filters,
+        BackupScopeSettings selectedScope,
         ManagedFolder folder,
         ConfigSnapshot configSnapshot,
         FolderSnapshot folderSnapshot,
@@ -209,9 +216,10 @@ internal static class HistorySourceBoundaryResolver
             owner,
             arguments ?? new Dictionary<string, string>()));
         return new(
-            config,
+            filters,
+            selectedScope,
             folder,
-            EffectiveSourceBoundaryFactory.Create(folder.Path, folder.SourceScope, config.Filters),
+            EffectiveSourceBoundaryFactory.Create(folder.Path, folder.SourceScope, filters),
             configSnapshot,
             folderSnapshot,
             activePluginId,

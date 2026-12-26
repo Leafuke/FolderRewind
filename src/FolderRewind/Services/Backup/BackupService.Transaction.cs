@@ -196,6 +196,11 @@ public static partial class BackupService
         if (blocked is not null) return blocked;
         var historySnapshot = plan!.Snapshot;
         var resolutions = plan.Captures;
+        // Validate the entire admitted batch before opening the first input or publishing command_started.
+        // AcquireAsync checks the same binding again at the actual live-read boundary.
+        if (PluginV3BackupRunOwner.Current is { } coordinator && coordinator.ConfigId == config.Id
+            && NativeRestoreSafetyCaptureContext.Current is null && preservation?.Intent.RevalidateStoppedSource is null && strictHandoff is null)
+            foreach (var resolution in resolutions.Values) coordinator.RequireBinding(resolution);
 
         // 3. History Boundary Preflight
         // 在创建归档或获取快照之前检查工作区健康及请求来源的基线；未参与来源不阻断独立备份。
@@ -433,22 +438,26 @@ public static partial class BackupService
         BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders, int configIndex, CancellationToken cancellationToken)
     {
         using var phase = HistoryOperationDiagnostics.Current?.Measure("backup-source-resolution");
+        cancellationToken.ThrowIfCancellationRequested();
+        var snapshot = new PluginV3BackupPolicySnapshot(config);
         var requested = requestedFolders.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
         var captures = new Dictionary<string, PluginV3BackupSourceResolution>(StringComparer.Ordinal);
         var boundaries = new List<HistoryConfigSourceSnapshot>(config.SourceFolders.Count);
-        // Snapshot all boundaries first. A capture-only rejection in a selected source must not
-        // mask a later boundary failure, and unselected capture results need not remain live.
+        // Boundary checks cover every source and outrank capture-only rejections.
         foreach (var folder in config.SourceFolders)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             HistoryOperationDiagnostics.Current?.Count("backup-configured-sources");
-            var resolution = await PluginV3BackupSourceResolver.ResolveAsync(config, folder, cancellationToken).ConfigureAwait(false);
+            var boundary = await snapshot.ResolveBoundaryAsync(folder, cancellationToken).ConfigureAwait(false);
+            var frozen = boundary.FolderSnapshot;
+            boundaries.Add(new HistoryConfigSourceSnapshot(new SourceId(frozen.FolderId),
+                new SourceDescriptorSnapshot(frozen.DisplayName, frozen.Path), boundary.Boundary));
+            var selected = requested.Contains(folder.Id);
+            if (!selected && !boundary.IsBlocked && !snapshot.RequiresProjectCheck) continue;
+
+            var resolution = PluginV3BackupSourceResolver.ResolveCapture(snapshot, boundary, cancellationToken);
             if (resolution.IsBoundaryBlocked)
                 return (null, await BlockBackupPolicyAsync(configIndex, config, folder, resolution, boundary: true).ConfigureAwait(false));
-
-            boundaries.Add(new HistoryConfigSourceSnapshot(new SourceId(Guid.Parse(folder.Id)),
-                new SourceDescriptorSnapshot(folder.DisplayName, folder.Path), resolution.EffectiveBoundary));
-            if (requested.Contains(folder.Id)) captures.Add(folder.Id, resolution);
+            if (selected) captures.Add(folder.Id, resolution);
         }
         foreach (var folder in requestedFolders)
         {
