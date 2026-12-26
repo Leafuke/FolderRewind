@@ -2,6 +2,7 @@ using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
 using FolderRewind.History.Index;
 using FolderRewind.History.Storage;
+using FolderRewind.Services;
 using Microsoft.Data.Sqlite;
 
 namespace FolderRewind.Tests;
@@ -25,6 +26,37 @@ public sealed class HistoryIndexSchemaUpgradeTests
     public void Cleanup()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    [TestMethod]
+    public async Task ReopeningAnUnchangedInventorySkipsUpdatesButStillVerifiesBytes()
+    {
+        await SeedAsync();
+        Execute("CREATE TABLE RecordedUpdates(Value INTEGER); " +
+            "CREATE TRIGGER CountUpdates AFTER UPDATE ON IndexedPacks BEGIN INSERT INTO RecordedUpdates VALUES(1); END;");
+        await using (var unchanged = Runtime())
+        {
+            await unchanged.InitializeReadableAsync();
+            Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM RecordedUpdates"));
+            Assert.AreEqual(1L, Scalar("SELECT COUNT(*) FROM ReplicaObservations"));
+        }
+
+        var path = Directory.GetFiles(_root, "*.frpack", SearchOption.AllDirectories).Single();
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var before = File.ReadAllBytes(path);
+        var pack = _codec.Decode(before).Pack;
+        var original = (SourceVersion)_codec.DeserializeKnown(pack.Objects.Single());
+        var replacement = new SourceVersion(VersionId.New(), _config, original.SourceId, [], original.CreatedAtUtc, null,
+            CaptureScope.FullSource, CaptureOutcome.Captured, [], original.SourceDescriptorSnapshot, null, HistoryProvenance.Native("test"));
+        var changed = _codec.Encode(new HistoryCommitPack(pack.PackId, pack.TransactionId, pack.CreatedAtUtc, [_codec.CreateObject(replacement)]));
+        Assert.AreEqual(before.Length, changed.Length);
+        File.WriteAllBytes(path, changed);
+        File.SetLastWriteTimeUtc(path, stamp);
+        await using var reopened = Runtime();
+        var diagnostic = HistoryOperationDiagnostics.Begin("reopen-changed");
+        using (diagnostic) await reopened.InitializeReadableAsync();
+        Assert.AreEqual(1L, diagnostic.Summary!.Counters["history-index-inventory-updates"]);
+        Assert.AreEqual(replacement.VersionId, (await reopened.Query.GetAllVersionsAsync()).Single().VersionId);
     }
 
     [TestMethod]

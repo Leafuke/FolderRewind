@@ -40,12 +40,17 @@ public sealed class FileHistoryRepository : IDisposable
     internal IReadOnlyList<HistoryPackFile> GetPackFiles()
     {
         Imports.RequireRecovered();
-        return Directory.Exists(Paths.PacksRoot)
-        ? Directory.EnumerateFiles(Paths.PacksRoot, "*.frpack", SearchOption.AllDirectories)
+        return EnumeratePackPaths()
             .Select(path => new FileInfo(path)).Select(file => new HistoryPackFile(
-                PackId.Parse(Path.GetFileNameWithoutExtension(file.Name)), file.Length, file.LastWriteTimeUtc.Ticks)).ToArray()
-        : [];
+                PackId.Parse(Path.GetFileNameWithoutExtension(file.Name)), file.Length, file.LastWriteTimeUtc.Ticks)).ToArray();
     }
+
+    internal bool HasPacks() => EnumeratePackPaths().Any();
+
+    private IEnumerable<string> EnumeratePackPaths()
+        => Directory.Exists(Paths.PacksRoot)
+            ? Directory.EnumerateFiles(Paths.PacksRoot, "*.frpack", SearchOption.AllDirectories)
+            : [];
 
     internal async Task WithGateAsync(Func<Task> action, CancellationToken token)
     {
@@ -132,7 +137,6 @@ public sealed class FileHistoryRepository : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureInitializedInsideGate();
             using var readSession = new HistoryPackReadSession();
             var existing = await ReadAllPacksInsideGateAsync(cancellationToken, readSession).ConfigureAwait(false);
             var decoded = new List<HistoryPackReadResult>(incomingBytes.Length);
@@ -230,7 +234,6 @@ public sealed class FileHistoryRepository : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureInitializedInsideGate();
             return await ReadAllPacksInsideGateAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -249,6 +252,7 @@ public sealed class FileHistoryRepository : IDisposable
     internal async Task<IReadOnlyList<HistoryPackReadResult>> ReadAllPacksInsideGateAsync(
         CancellationToken cancellationToken, HistoryPackReadSession? readSession = null)
     {
+        EnsureInitializedInsideGate();
         using var timing = FolderRewind.Services.HistoryOperationDiagnostics.Current?.Measure("history-pack-read-decode");
         var results = new List<HistoryPackReadResult>();
         if (!Directory.Exists(Paths.PacksRoot))

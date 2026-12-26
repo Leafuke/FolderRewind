@@ -231,7 +231,7 @@ public sealed class HistoryIndex : IDisposable
             while (reader.Read()) indexed.Add(PackId.Parse(reader.GetString(0)), (reader.GetInt64(1), reader.GetInt64(2), reader.GetString(3)));
             return indexed.Count == files.Count && files.All(file => indexed.TryGetValue(file.PackId, out var row)
                 && row.Length == file.Length && row.Ticks == file.LastWriteUtcTicks)
-                && (verified is null || verified.All(pack => indexed.TryGetValue(pack.Pack.PackId, out var row)
+                && (verified is null || verified.Count == indexed.Count && verified.All(pack => indexed.TryGetValue(pack.Pack.PackId, out var row)
                     && row.Hash == HistoryPackCodec.ComputeSha256(pack.OriginalBytes)));
         }
         finally { _gate.Release(); }
