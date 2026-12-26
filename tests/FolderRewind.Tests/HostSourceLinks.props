@@ -137,6 +137,7 @@
     <Compile Include="../../src/FolderRewind/Services/Discovery/PluginDiscoveryCandidateMapper.cs" Link="Host/Services/Discovery/PluginDiscoveryCandidateMapper.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/PluginDiscoveryDefinitionPolicy.cs" Link="Host/Services/Discovery/PluginDiscoveryDefinitionPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Plugins/V3/PluginBackupRequestResult.cs" Link="Host/Services/Plugins/V3/PluginBackupRequestResult.cs" />
+    <Compile Include="../../src/FolderRewind/Services/Plugins/V3/PluginRollbackHistoryPolicy.cs" Link="Host/Services/Plugins/V3/PluginRollbackHistoryPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Plugins/V3/NativeHistoryArtifactTransformPolicy.cs" Link="Host/Services/Plugins/V3/NativeHistoryArtifactTransformPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Localization/LanguageSettingPolicy.cs" Link="Host/Services/Localization/LanguageSettingPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/UserDisplayFormatter.cs" Link="Host/Services/Common/UserDisplayFormatter.cs" />

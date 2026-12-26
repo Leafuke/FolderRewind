@@ -1,5 +1,4 @@
 using FolderRewind.History.Application;
-using FolderRewind.History.Domain;
 using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Packaging;
@@ -122,7 +121,7 @@ public static partial class PluginV3PackageService
         var contract = candidate.Contract;
         var id = contract.PluginId.Value;
         var facts = await BuildInstallValidationFactsAsync(candidate, token).ConfigureAwait(false);
-        var roots = facts.ReachableOwnedArtifacts.Select(a => a.ArtifactId.Value).ToHashSet();
+        var roots = facts.ReachableOwnedArtifacts.ToLookup(a => a.ConfigId, a => a.ArtifactId.Value, StringComparer.OrdinalIgnoreCase);
         foreach (var requirement in facts.ReachableOwnedArtifacts)
         {
             var strategy = contract.RestoreStrategies.SingleOrDefault(s => s.RestoreStrategyId == requirement.RestoreStrategyId);
@@ -152,16 +151,17 @@ public static partial class PluginV3PackageService
                 || config.HistoryRepositoryBinding is null && (config.Cloud.Enabled || config.CloudAdoptionPermissionId is not null)))
                 throw new RollbackBlockedException("PluginRecovery_History");
             if (config.HistoryRepositoryBinding is null) continue;
-            var history = await NativeHistoryCoreGateway.EnsureReadableAsync(config, token).ConfigureAwait(false);
-            foreach (var representation in await history.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false))
+            try
             {
-                if (representation.Kind != RepresentationKind.PluginArtifact) continue;
-                var metadata = representation.RepresentationSpecificMetadata;
-                if (metadata.TryGetValue("pluginId", out var owner) && owner != id) continue;
-                if (!metadata.TryGetValue("artifactRootId", out var root) || !Guid.TryParse(root, out var rootId)
-                    || !roots.Contains(rootId))
-                    throw new RollbackBlockedException("PluginRecovery_History");
+                var history = await NativeHistoryCoreGateway.EnsureReadableAsync(config, token).ConfigureAwait(false);
+                if (await PluginRollbackHistoryPolicy.HasCompleteEvidenceAsync(history, contract.PluginId,
+                    roots[config.Id].ToHashSet(), token).ConfigureAwait(false)) continue;
             }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                LogService.LogWarning($"Cannot verify plugin history: {error.Message}", "PluginV3");
+            }
+            throw new RollbackBlockedException("PluginRecovery_History");
         }
         return facts;
     }

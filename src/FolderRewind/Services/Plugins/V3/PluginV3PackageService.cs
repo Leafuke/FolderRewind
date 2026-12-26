@@ -1001,7 +1001,7 @@ public static partial class PluginV3PackageService
                 artifact.Format,
                 artifact.FormatVersion,
                 artifact.Completeness,
-                artifact.RestoreStrategyId)).ToArray());
+                artifact.RestoreStrategyId) { ConfigId = artifact.ConfigId }).ToArray());
     }
 
     private static async ValueTask<IReadOnlyList<ArtifactLedgerEntry>> LoadOwnedArtifactsAsync(

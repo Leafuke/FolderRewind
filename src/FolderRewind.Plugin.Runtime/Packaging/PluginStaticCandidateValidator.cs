@@ -13,7 +13,10 @@ public sealed record ReachableOwnedArtifactRequirement(
     ArtifactFormatRef Format,
     int FormatVersion,
     ArtifactCompleteness Completeness,
-    RestoreStrategyId RestoreStrategyId);
+    RestoreStrategyId RestoreStrategyId)
+{
+    public string? ConfigId { get; init; }
+}
 
 public sealed record PluginPackageInstallValidationFacts(
     PluginSettingsSnapshot PersistedSettings,
