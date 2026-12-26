@@ -40,6 +40,7 @@ internal static partial class CaptureInputAcceptance
             await VerifyAsync(scenario, copy);
         await VerifyFaultsAsync();
         VerifyConfigPersistence();
+        await VerifySourcePolicyAsync(plugin);
         await LogService.FlushAsync();
         await File.WriteAllTextAsync(Path.Combine(Root, "capture-input-acceptance.json"),
             JsonSerializer.Serialize(new { success = true, pluginSha256 = hash, results = Results }, new JsonSerializerOptions { WriteIndented = true }));

@@ -336,29 +336,9 @@ namespace FolderRewind.Services
             await using var v3Session = PluginV3BackupSession.Create(resolution);
             if (v3Session.IsBlocked)
             {
-                var diagnostic = v3Session.Diagnostics.LastOrDefault();
-                var message = diagnostic is null
-                    ? "The v3 plugin policy blocked this backup."
-                    : diagnostic.Code == NativeHistoryArtifactTransformPolicy.BlockedDiagnosticCode
-                        ? I18n.GetString("BackupService_ArtifactTransformNativeHistoryNotSupported")
-                        : ExperimentalArtifactPolicyService.Describe(diagnostic);
+                var message = DescribeBlockedPolicy(v3Session.Diagnostics, "The v3 plugin policy blocked this backup.");
                 Log($"[PluginV3] {message}", LogLevel.Error);
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Folder_BackupFailed");
-                    task.Status = I18n.Format("BackupService_Task_Failed");
-                    task.IsCompleted = true;
-                    task.IsIndeterminate = false;
-                    task.IsSuccess = false;
-                    task.ErrorMessage = message;
-                });
-                return CreateSourceOutcome(
-                    folder,
-                    BackupSourceExecutionStatus.Failed,
-                    errorMessage: message,
-                    operationOutcome: OperationOutcome.Blocked,
-                    task: task);
+                return await RejectCaptureAsync(folder, task, message, "BackupService_Folder_BackupFailed", blocked: true);
             }
 
             var runtimeConfig = v3Session.EffectiveConfig;
@@ -367,17 +347,7 @@ namespace FolderRewind.Services
             if (!TryValidateBackupFilterRules(runtimeConfig.Filters, out string filterValidationError))
             {
                 Log($"[Filter] Backup filter validation failed: {filterValidationError}", LogLevel.Error);
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Task_Failed");
-                    task.Status = I18n.Format("BackupService_Task_Failed");
-                    task.IsCompleted = true;
-                    task.IsIndeterminate = false;
-                    task.IsSuccess = false;
-                    task.ErrorMessage = filterValidationError;
-                });
-                return CreateSourceOutcome(folder, BackupSourceExecutionStatus.Failed, errorMessage: filterValidationError, task: task);
+                return await RejectCaptureAsync(folder, task, filterValidationError);
             }
 
             var effectiveBoundary = resolution.EffectiveBoundary;
@@ -385,22 +355,8 @@ namespace FolderRewind.Services
             if (string.IsNullOrEmpty(runtimeConfig.DestinationPath))
             {
                 Log(I18n.Format("BackupService_Log_DestinationNotSet"), LogLevel.Error);
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Folder_TargetNotSet");
-                    task.Status = I18n.Format("BackupService_Task_Failed");
-                    task.IsCompleted = true;
-                    task.IsIndeterminate = false;
-                    task.IsSuccess = false;
-                    task.ErrorMessage = I18n.Format("BackupService_Folder_TargetNotSet");
-                });
-
-                return CreateSourceOutcome(
-                    folder,
-                    BackupSourceExecutionStatus.Failed,
-                    errorMessage: I18n.Format("BackupService_Folder_TargetNotSet"),
-                    task: task);
+                var targetNotSet = I18n.Format("BackupService_Folder_TargetNotSet");
+                return await RejectCaptureAsync(folder, task, targetNotSet, "BackupService_Folder_TargetNotSet");
             }
 
             if (!TryResolveBackupStoragePaths(
@@ -413,18 +369,7 @@ namespace FolderRewind.Services
             {
                 string invalidFolderNameMessage = I18n.GetString("BackupService_Log_InvalidStorageFolderName");
                 Log(invalidFolderNameMessage, LogLevel.Error);
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Task_Failed");
-                    task.Status = I18n.Format("BackupService_Task_Failed");
-                    task.IsCompleted = true;
-                    task.IsIndeterminate = false;
-                    task.IsSuccess = false;
-                    task.ErrorMessage = invalidFolderNameMessage;
-                });
-
-                return CreateSourceOutcome(folder, BackupSourceExecutionStatus.Failed, errorMessage: invalidFolderNameMessage, task: task);
+                return await RejectCaptureAsync(folder, task, invalidFolderNameMessage);
             }
 
             async Task<BackupSourceExecutionOutcome?> RejectOverlappingPathAsync(string candidateSourcePath)
@@ -440,17 +385,7 @@ namespace FolderRewind.Services
                     overlap.SourcePath,
                     overlap.TargetPath);
                 Log(I18n.Format("BackupService_Log_SourceDestinationOverlap", overlap.SourcePath, overlap.TargetPath), LogLevel.Error);
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Task_Failed");
-                    task.Status = I18n.Format("BackupService_Task_Failed");
-                    task.IsCompleted = true;
-                    task.IsIndeterminate = false;
-                    task.IsSuccess = false;
-                    task.ErrorMessage = overlapMessage;
-                });
-                return CreateSourceOutcome(folder, BackupSourceExecutionStatus.Failed, errorMessage: overlapMessage, task: task);
+                return await RejectCaptureAsync(folder, task, overlapMessage);
             }
 
             var configuredPathFailure = await RejectOverlappingPathAsync(folder.Path);
@@ -503,22 +438,8 @@ namespace FolderRewind.Services
             if (!sourceExists)
             {
                 Log(I18n.Format("BackupService_Log_SourceFolderMissing", sourcePath), LogLevel.Error);
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Folder_SourceNotFound");
-                    task.Status = I18n.Format("BackupService_Task_Failed");
-                    task.IsCompleted = true;
-                    task.IsIndeterminate = false;
-                    task.IsSuccess = false;
-                    task.ErrorMessage = I18n.Format("BackupService_Folder_SourceNotFound");
-                });
-
-                return CreateSourceOutcome(
-                    folder,
-                    BackupSourceExecutionStatus.Unavailable,
-                    errorMessage: I18n.Format("BackupReceipt_MissingPath", sourcePath),
-                    task: task, missingSource: true);
+                return await RejectCaptureAsync(folder, task, I18n.Format("BackupReceipt_MissingPath", sourcePath),
+                    "BackupService_Folder_SourceNotFound", missingSource: true);
             }
 
             var storagePaths = NativeArtifactHostService.IsIncrementalPolicy(runtimeConfig)
@@ -976,6 +897,28 @@ namespace FolderRewind.Services
                 warningDiagnostics: operationDiagnostics,
                 task: task);
         }
+
+        private static async Task<BackupSourceExecutionOutcome> RejectCaptureAsync(
+            ManagedFolder folder, BackupTask task, string message, string statusKey = "BackupService_Task_Failed",
+            bool blocked = false, bool missingSource = false)
+        {
+            await ShowSourceFailureAsync(folder, task, statusKey, missingSource ? I18n.Format(statusKey) : message);
+            return CreateSourceOutcome(folder, missingSource ? BackupSourceExecutionStatus.Unavailable : BackupSourceExecutionStatus.Failed,
+                errorMessage: message, operationOutcome: blocked ? OperationOutcome.Blocked : null, task: task, missingSource: missingSource);
+        }
+
+        private static Task ShowSourceFailureAsync(ManagedFolder folder, BackupTask? task, string statusKey, string message)
+            => RunOnUIAsync(() =>
+            {
+                folder.ExecutionStatus = SemanticStatus.Error;
+                folder.StatusText = I18n.Format(statusKey);
+                if (task is null) return;
+                task.Status = I18n.Format("BackupService_Task_Failed");
+                task.IsCompleted = true;
+                task.IsIndeterminate = false;
+                task.IsSuccess = false;
+                task.ErrorMessage = message;
+            });
 
         private static BackupSourceExecutionOutcome CreateSourceOutcome(
             ManagedFolder folder,

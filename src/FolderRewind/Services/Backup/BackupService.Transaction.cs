@@ -205,94 +205,14 @@ public static partial class BackupService
 
             // 如果任何配置下的 Source 无法可靠计算有效边界（如 Scope 插件丢失或参数损坏），则配置级权威 Snapshot 无法建立，必须提前阻断
             if (resolution.IsBoundaryBlocked)
-            {
-                var diagnostic = resolution.Diagnostics.LastOrDefault();
-                var message = diagnostic is null
-                    ? $"The v3 plugin policy could not resolve effective boundary for folder '{folder.DisplayName}'."
-                    : diagnostic.Code == NativeHistoryArtifactTransformPolicy.BlockedDiagnosticCode
-                        ? I18n.GetString("BackupService_ArtifactTransformNativeHistoryNotSupported")
-                        : diagnostic.Code.StartsWith("plugin.", StringComparison.Ordinal)
-                            ? OperationDiagnosticFormatter.Describe(diagnostic) : ExperimentalArtifactPolicyService.Describe(diagnostic);
-                Log($"[PluginV3] {message}", LogLevel.Error);
-
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Folder_BackupFailed");
-                });
-
-                BroadcastBackupLifecycle("command_failed", new Dictionary<string, string?>
-                {
-                    ["reason"] = "boundary_resolution_blocked",
-                    ["error"] = message,
-                    ["folder"] = folder.DisplayName
-                });
-                BroadcastBackupEvent(configIndex, config, folder, "backup_failed", new Dictionary<string, string?>
-                {
-                    ["error"] = "boundary_resolution_blocked",
-                    ["message"] = message
-                });
-
-                var blockedOutcome = CreateSourceOutcome(
-                    folder,
-                    BackupSourceExecutionStatus.Failed,
-                    errorMessage: message,
-                    operationOutcome: OperationOutcome.Blocked, errorDiagnostics: resolution.Diagnostics);
-
-                return new BackupTransactionExecutionResult
-                {
-                    Outcome = OperationOutcome.Blocked,
-                    CreatedNewArchive = false,
-                    SourceOutcomes = [blockedOutcome]
-                };
-            }
+                return await BlockBackupPolicyAsync(configIndex, config, folder, resolution, boundary: true).ConfigureAwait(false);
         }
 
-        // 检查请求捕获的文件夹是否有被 V3 策略阻断捕获就绪状态的
         foreach (var folder in requestedFolders)
         {
             var resolution = resolutions[folder.Id];
             if (resolution.IsCaptureBlocked)
-            {
-                var diagnostic = resolution.Diagnostics.LastOrDefault();
-                var message = diagnostic is null
-                    ? $"The v3 plugin policy blocked backup capture for '{folder.DisplayName}'."
-                    : diagnostic.Code == NativeHistoryArtifactTransformPolicy.BlockedDiagnosticCode
-                        ? I18n.GetString("BackupService_ArtifactTransformNativeHistoryNotSupported")
-                        : diagnostic.Code.StartsWith("plugin.", StringComparison.Ordinal)
-                            ? OperationDiagnosticFormatter.Describe(diagnostic) : ExperimentalArtifactPolicyService.Describe(diagnostic);
-                Log($"[PluginV3] {message}", LogLevel.Error);
-
-                await RunOnUIAsync(() =>
-                {
-                    folder.ExecutionStatus = SemanticStatus.Error;
-                    folder.StatusText = I18n.Format("BackupService_Folder_BackupFailed");
-                });
-
-                BroadcastBackupLifecycle("command_failed", new Dictionary<string, string?>
-                {
-                    ["reason"] = "plugin_policy_blocked",
-                    ["error"] = message
-                });
-                BroadcastBackupEvent(configIndex, config, folder, "backup_failed", new Dictionary<string, string?>
-                {
-                    ["error"] = "plugin_policy_blocked",
-                    ["message"] = message
-                });
-
-                var blockedOutcome = CreateSourceOutcome(
-                    folder,
-                    BackupSourceExecutionStatus.Failed,
-                    errorMessage: message,
-                    operationOutcome: OperationOutcome.Blocked, errorDiagnostics: resolution.Diagnostics);
-
-                return new BackupTransactionExecutionResult
-                {
-                    Outcome = OperationOutcome.Blocked,
-                    CreatedNewArchive = false,
-                    SourceOutcomes = [blockedOutcome]
-                };
-            }
+                return await BlockBackupPolicyAsync(configIndex, config, folder, resolution, boundary: false).ConfigureAwait(false);
         }
 
         // 2. 冻结配置级权威 HistoryConfigSnapshot
@@ -628,6 +548,40 @@ public static partial class BackupService
             SourceOutcomes = sourceOutcomes,
             CommittedBatch = committedBatch,
             FileReferences = fileReferences
+        };
+    }
+
+    private static string DescribeBlockedPolicy(IReadOnlyList<PluginDiagnostic> diagnostics, string fallback)
+    {
+        var diagnostic = diagnostics.LastOrDefault();
+        if (diagnostic is null) return fallback;
+        if (diagnostic.Code == NativeHistoryArtifactTransformPolicy.BlockedDiagnosticCode)
+            return I18n.GetString("BackupService_ArtifactTransformNativeHistoryNotSupported");
+        return diagnostic.Code.StartsWith("plugin.", StringComparison.Ordinal)
+            ? OperationDiagnosticFormatter.Describe(diagnostic) : ExperimentalArtifactPolicyService.Describe(diagnostic);
+    }
+
+    private static async Task<BackupTransactionExecutionResult> BlockBackupPolicyAsync(
+        int configIndex, BackupConfig config, ManagedFolder folder, PluginV3BackupSourceResolution resolution, bool boundary)
+    {
+        var reason = boundary ? "boundary_resolution_blocked" : "plugin_policy_blocked";
+        var message = DescribeBlockedPolicy(resolution.Diagnostics, boundary
+            ? $"The v3 plugin policy could not resolve effective boundary for folder '{folder.DisplayName}'."
+            : $"The v3 plugin policy blocked backup capture for '{folder.DisplayName}'.");
+        Log($"[PluginV3] {message}", LogLevel.Error);
+        await ShowSourceFailureAsync(folder, null, "BackupService_Folder_BackupFailed", message);
+        var fields = new Dictionary<string, string?> { ["reason"] = reason, ["error"] = message };
+        if (boundary) fields["folder"] = folder.DisplayName;
+        BroadcastBackupLifecycle("command_failed", fields);
+        BroadcastBackupEvent(configIndex, config, folder, "backup_failed", new Dictionary<string, string?>
+        {
+            ["error"] = reason, ["message"] = message
+        });
+        return new BackupTransactionExecutionResult
+        {
+            Outcome = OperationOutcome.Blocked,
+            SourceOutcomes = [CreateSourceOutcome(folder, BackupSourceExecutionStatus.Failed, errorMessage: message,
+                operationOutcome: OperationOutcome.Blocked, errorDiagnostics: resolution.Diagnostics)]
         };
     }
 
@@ -1029,27 +983,7 @@ public static partial class BackupService
         BackupTask? task,
         string errorMessage)
     {
-        if (task is not null)
-        {
-            await RunOnUIAsync(() =>
-            {
-                task.Status = I18n.Format("BackupService_Task_Failed");
-                task.IsCompleted = true;
-                task.IsIndeterminate = false;
-                task.IsSuccess = false;
-                task.ErrorMessage = errorMessage;
-                folder.ExecutionStatus = SemanticStatus.Error;
-                folder.StatusText = I18n.Format("BackupService_Folder_BackupFailed");
-            });
-        }
-        else
-        {
-            await RunOnUIAsync(() =>
-            {
-                folder.ExecutionStatus = SemanticStatus.Error;
-                folder.StatusText = I18n.Format("BackupService_Folder_BackupFailed");
-            });
-        }
+        await ShowSourceFailureAsync(folder, task, "BackupService_Folder_BackupFailed", errorMessage);
         BroadcastBackupEvent(configIndex, config, folder, "backup_failed", new Dictionary<string, string?>
         {
             ["error"] = "transaction_failed",
