@@ -4,7 +4,9 @@ using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
 using FolderRewind.History.Storage;
 using FolderRewind.History.Cloud;
+using FolderRewind.Services;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace FolderRewind.Tests;
 
@@ -49,6 +51,64 @@ public sealed class HistoryCommitCoordinatorTests
         runtime.CloudJobs.RequireCleanupSafe();
         await runtime.CloudJobs.ReplayAsync(runtime.Repository.ReadAllPacksAsync, default);
         Assert.AreEqual(1, releases);
+    }
+
+    [TestMethod]
+    [DataRow(4)]
+    [DataRow(10)]
+    public async Task ReplayFillsOnlyMissingAutomaticJobsAndDoesNotRereadForMatchingRuns(int count)
+    {
+        await using var runtime = await CreateRuntimeAsync();
+        var journal = runtime.CloudJobs;
+        var target = new CloudJobTarget("profile", "revision", "binding", "remote:backup", _configId.Value);
+        journal.ConfigureAdmission(target);
+        var batches = new List<HistoryCommitBatch>();
+        for (var i = 0; i < count; i++)
+        {
+            var source = SourceId.New();
+            var workspace = (await runtime.WorkspaceStore.LoadAsync()).Value;
+            batches.Add(await runtime.Commit.CommitAsync(Request(Snapshot(Source(source, $"source-{i}")), workspace,
+                CreateCapture(source, "data", workspace?.StateRevision ?? -1, null))));
+        }
+        var original = journal.Read();
+        Assert.HasCount(count, original.Jobs);
+        // A different credential revision, a metadata-only job and an explicit manual
+        // upload cannot stand in for the original automatic payload jobs.
+        var first = original.Jobs[0];
+        var last = original.Jobs[^1];
+        var jobs = original.Jobs
+            .SetItem(0, first with { Target = target with { CredentialRevision = "other" } })
+            .SetItem(1, original.Jobs[1] with { Phase = CloudJobPhase.Prepared })
+            .SetItem(2, original.Jobs[2] with { Phase = CloudJobPhase.Uploading })
+            .SetItem(count - 1, last with { MetadataOnly = true, Representations = [] });
+        await File.WriteAllBytesAsync(journal.JournalPath, JsonSerializer.SerializeToUtf8Bytes(
+            original with { Jobs = jobs }, CloudJobJsonContext.Default.HistoryCloudJournalDocument));
+        var manual = journal.RegisterManual(batches[0].Pack, target, first.Representations);
+        var packs = await runtime.Repository.ReadAllPacksAsync();
+        await using var gate = await runtime.MutationGate.EnterAsync();
+        var gaps = HistoryOperationDiagnostics.Begin("replay-gap");
+        using (gaps) journal.Replay(packs);
+        var repaired = journal.Read();
+        Assert.AreEqual(3L, gaps.Summary!.Counters["cloud-journal-writes"]);
+        Assert.HasCount(count + 3, repaired.Jobs);
+        Assert.IsTrue(repaired.Jobs.Any(j => j.JobId == manual.JobId));
+        var automatic = repaired.Jobs.Where(j => j.Automatic && !j.MetadataOnly && j.Target == target)
+            .ToDictionary(j => j.PackId);
+        foreach (var previous in original.Jobs)
+        {
+            var recovered = automatic[previous.PackId];
+            if (previous != first && previous != last) Assert.AreEqual(previous.JobId, recovered.JobId);
+            Assert.AreEqual(CloudJobPhase.Pending, recovered.Phase);
+            Assert.AreEqual(CloudProtectionDisposition.Held, recovered.Protection);
+            CollectionAssert.AreEqual(previous.Representations.ToArray(), recovered.Representations.ToArray());
+        }
+        var noGaps = HistoryOperationDiagnostics.Begin("replay-complete");
+        using (noGaps) journal.Replay(packs);
+        var final = journal.Read();
+        Assert.AreEqual(2L, noGaps.Summary!.Counters["cloud-journal-reads"]);
+        Assert.AreEqual(1L, noGaps.Summary.Counters["cloud-journal-writes"]);
+        Assert.AreEqual(repaired.Revision + 1, final.Revision);
+        CollectionAssert.AreEqual(repaired.Jobs.Select(j => j.JobId).ToArray(), final.Jobs.Select(j => j.JobId).ToArray());
     }
 
     [TestMethod]

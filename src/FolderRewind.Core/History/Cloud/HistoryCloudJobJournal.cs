@@ -292,19 +292,30 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
         if (!File.Exists(JournalPath)) return;
         var journals = history.Repository.Journals.EnumerateJournalPaths().Select(history.Repository.Journals.Load).ToArray();
         var codec = new HistoryPackCodec();
+        // Automatic jobs are unique independently of phase and payload protection. Manual
+        // uploads and handoffs for the same pack must never mask a missing automatic intent.
+        var automatic = document.Jobs.Where(j => j.Automatic)
+            .Select(j => (j.PackId, j.Target, j.MetadataOnly)).ToHashSet();
+        // Preserve schema checks even on a no-gap replay: unsupported representation
+        // or admitted run metadata must still stop cleanup.
         var graph = packs.SelectMany(p => p.Pack.Objects).Where(o => o.Kind == HistoryObjectKinds.VersionRepresentation)
-            .Select(o => (VersionRepresentation)codec.DeserializeKnown(o)).GroupBy(r => r.RepresentationId).Select(g => g.First()).ToArray();
+            .Select(o => (VersionRepresentation)codec.DeserializeKnown(o)).DistinctBy(r => r.RepresentationId).ToArray();
         foreach (var admission in document.Admissions)
         {
             var baseline = admission.BaselineTransactions.ToHashSet(); var end = admission.EndTransactions?.ToHashSet();
             foreach (var local in journals.Where(j => !baseline.Contains(j.TransactionId.ToString()) && (end is null || end.Contains(j.TransactionId.ToString()))))
             {
                 if (!map.TryGetValue(local.IntendedPackId, out var persisted)) continue;
+                var key = (local.IntendedPackId, admission.Target, admission.MetadataOnly);
                 var runs = persisted.Pack.Objects.Where(o => o.Kind == HistoryObjectKinds.BackupRun).Select(o => (BackupRun)codec.DeserializeKnown(o));
                 foreach (var run in runs.Where(r => r.Invocation is not (BackupInvocationKind.Migration or BackupInvocationKind.Recovery or BackupInvocationKind.Internal)
                     && r.SourceResults.Any(s => s.Outcome is BackupRunSourceOutcome.Captured or BackupRunSourceOutcome.Reused)))
                 {
-                    Add(Read(), admission.Id, persisted.Pack, admission.Target, Select(run, graph, null), CloudJobPhase.Pending, true, admission.MetadataOnly);
+                    if (automatic.Contains(key)) continue;
+                    var selected = admission.MetadataOnly ? ImmutableArray<RepresentationId>.Empty : Select(run, graph, null);
+                    // Each gap still persists independently against the latest validated document.
+                    Add(Read(), admission.Id, persisted.Pack, admission.Target, selected, CloudJobPhase.Pending, true, admission.MetadataOnly);
+                    automatic.Add(key);
                 }
             }
         }
