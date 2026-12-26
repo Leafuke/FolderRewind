@@ -274,7 +274,9 @@ namespace FolderRewind.Views
                 .FirstOrDefault(item => string.Equals(item.Id, anchor.FolderId, StringComparison.OrdinalIgnoreCase));
             if (folder is null) return;
             FolderList.ScrollIntoView(folder, ScrollIntoViewAlignment.Leading);
-            // A virtualized item may be realized on a later layout pass.
+            // ScrollIntoView and recycled containers can each cause a later layout pass.
+            // Verify the actual anchor after scrolling, unless the user has taken over.
+            var stable = 0;
             for (var attempt = 0; attempt < 8; attempt++)
             {
                 await Task.Delay(25);
@@ -283,8 +285,13 @@ namespace FolderRewind.Views
                     FindScrollViewer(FolderList) is not { } scroll) continue;
                 var top = container.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).Y;
                 var offset = Math.Clamp(scroll.VerticalOffset + top - anchor.Top, 0, scroll.ScrollableHeight);
+                if (Math.Abs(offset - scroll.VerticalOffset) <= 1)
+                {
+                    if (++stable == 2) return;
+                    continue;
+                }
+                stable = 0;
                 scroll.ChangeView(null, offset, null, disableAnimation: true);
-                return;
             }
         }
 

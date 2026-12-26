@@ -44,11 +44,8 @@ namespace FolderRewind.ViewModels
         private bool _refreshingFolders;
         private string _backupComment = string.Empty;
         private bool _mineRewindHintShown;
-        // Prevents N redundant RefreshCurrentFoldersView enqueues when
-        // SourceFolders.Add is called in a tight loop (e.g. by AddDiscoveredFolders,
-        // AddSubFolders). Only the first event enqueues; subsequent events in the
-        // same batch skip until the pending refresh runs.
-        private bool _currentFoldersRefreshPending;
+        // A posted refresh belongs to one active project. Explicit refreshes invalidate it.
+        private object? _pendingFolderRefresh;
 
         public event Action? PendingFolderSelectionRequested;
         internal event Action? CurrentFoldersViewRefreshing;
@@ -148,7 +145,10 @@ namespace FolderRewind.ViewModels
             if (_currentConfig is not null && !Configs.Contains(_currentConfig))
                 CurrentConfig = FindConfigById(_currentConfig.Id) ?? Configs.FirstOrDefault();
             else
+            {
+                RefreshCurrentFoldersView();
                 RefreshBedrockFolderMetadata();
+            }
         }
 
         public void Deactivate()
@@ -161,7 +161,7 @@ namespace FolderRewind.ViewModels
             // 与 Activate 成对解绑，防止重复回调与内存滞留。
             _isActive = false;
             CancelBedrockFolderMetadata();
-            _currentFoldersRefreshPending = false;
+            _pendingFolderRefresh = null;
             _context.InvalidatePending();
 
             ConfigService.Saved -= OnConfigurationSaved;
@@ -618,30 +618,23 @@ namespace FolderRewind.ViewModels
 
         private void OnCurrentFoldersChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
-            // When folder additions happen in a tight loop (AddDiscoveredFolders,
-            // AddSubFolders), each SourceFolders.Add fires CollectionChanged and
-            // would enqueue a separate full RefreshCurrentFoldersView. Skip
-            // redundant enqueues — only the first one is honoured, and the single
-            // pending rebuild will capture all accumulated changes.
-            if (_currentFoldersRefreshPending)
+            if (!_isActive || _pendingFolderRefresh is not null) return;
+            var request = _pendingFolderRefresh = new object();
+            try
             {
-                return;
-            }
-
-            _currentFoldersRefreshPending = true;
-            EnqueueOnUiThread(() =>
-            {
-                _currentFoldersRefreshPending = false;
-                if (!_isActive) return;
-                RefreshCurrentFoldersView();
-                RefreshBedrockFolderMetadata();
-
-                // 当前选中文件夹被删/移出后，立刻清空选择避免悬挂引用。
-                if (_selectedFolder != null && (CurrentConfig == null || !CurrentConfig.SourceFolders.Contains(_selectedFolder)))
+                // Enqueue executes inline on the UI thread. Post once after a synchronous batch.
+                UiDispatcherService.Post(() =>
                 {
-                    SetSelectedFolder(null, persistSelection: false);
-                }
-            });
+                    if (!ReferenceEquals(_pendingFolderRefresh, request)) return;
+                    RefreshCurrentFoldersView();
+                    RefreshBedrockFolderMetadata();
+                });
+            }
+            catch (InvalidOperationException error)
+            {
+                _pendingFolderRefresh = null;
+                LogService.LogWarning(error.Message, nameof(FolderManagerPageViewModel));
+            }
         }
 
         public void RefreshConfigsView()
@@ -657,6 +650,7 @@ namespace FolderRewind.ViewModels
 
         public void RefreshCurrentFoldersView()
         {
+            _pendingFolderRefresh = null;
             var configId = CurrentConfig?.Id;
             var desired = CurrentConfig?.SourceFolders.Cast<object>() ?? Enumerable.Empty<object>();
             var preserveViewport = configId is not null && configId == _foldersViewConfigId
