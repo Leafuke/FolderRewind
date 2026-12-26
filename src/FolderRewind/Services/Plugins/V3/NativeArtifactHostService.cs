@@ -22,10 +22,11 @@ internal static class NativeArtifactHostService
     internal static bool IsIncrementalPolicy(BackupConfig config)
         => NativeHistoryArtifactTransformPolicy.IsIncremental(config.ArtifactTransformPolicy);
 
-    internal static async Task<SourceCaptureBaseline?> RebuildIncrementalBaselineAsync(BackupConfig config,
-        Guid sourceId, CancellationToken token)
+    // The per-source policy view is not a registered project. Re-entering the gateway with that
+    // view would replace the runtime's restore-replay callback with an incomplete source list.
+    internal static async Task<SourceCaptureBaseline?> RebuildIncrementalBaselineAsync(
+        HistoryRuntime history, BackupConfig config, Guid sourceId, CancellationToken token)
     {
-        var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token);
         var workspace = (await history.WorkspaceStore.LoadAsync(token)).Value;
         var state = workspace?.SourceBaselines.SingleOrDefault(s => s.SourceId.Value == sourceId);
         if (state?.Relation != History.LocalState.WorkspaceBaselineRelation.Exact || state.RequiresFullCapture || state.BaseVersionId is not { } version) return null;
@@ -56,12 +57,12 @@ internal static class NativeArtifactHostService
         return null;
     }
 
-    internal static async Task<bool> IsIncrementalBaselineAvailableAsync(BackupConfig config, SourceCaptureBaseline baseline, CancellationToken token)
+    internal static async Task<bool> IsIncrementalBaselineAvailableAsync(
+        HistoryRuntime history, BackupConfig config, SourceCaptureBaseline baseline, CancellationToken token)
     {
         if (baseline.ArtifactRootId is not { } root) return false;
         try
         {
-            var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token);
             var workspace = (await history.WorkspaceStore.LoadAsync(token)).Value;
             var state = workspace?.GetSourceState(baseline.SourceId);
             if (state?.Relation != History.LocalState.WorkspaceBaselineRelation.Exact || state.RequiresFullCapture

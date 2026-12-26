@@ -152,14 +152,16 @@ public static partial class BackupService
             sourceId,
             cancellationToken).ConfigureAwait(false);
         if (captureBaseline?.ArtifactRootId is not null && useNative
-            && !await NativeArtifactHostService.IsIncrementalBaselineAvailableAsync(runtimeConfig, captureBaseline, cancellationToken).ConfigureAwait(false))
+            && !await NativeArtifactHostService.IsIncrementalBaselineAvailableAsync(
+                operationRuntime, runtimeConfig, captureBaseline, cancellationToken).ConfigureAwait(false))
         {
             var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
             await history.CaptureBaselines.RemoveAsync(sourceId, captureBaseline.Revision, cancellationToken).ConfigureAwait(false);
             captureBaseline = null;
         }
         if (!forceIndependentCapture && captureBaseline is null && useNative)
-            captureBaseline = await NativeArtifactHostService.RebuildIncrementalBaselineAsync(runtimeConfig, sourceId.Value, cancellationToken).ConfigureAwait(false);
+            captureBaseline = await NativeArtifactHostService.RebuildIncrementalBaselineAsync(
+                operationRuntime, runtimeConfig, sourceId.Value, cancellationToken).ConfigureAwait(false);
         if (!forceIndependentCapture && captureBaseline is null && !useNative)
         {
             var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
