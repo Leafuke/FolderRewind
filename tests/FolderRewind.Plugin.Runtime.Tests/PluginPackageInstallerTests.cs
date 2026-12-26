@@ -276,6 +276,9 @@ public sealed class PluginPackageInstallerTests
         using (File.Open(pointer, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             await Assert.ThrowsExactlyAsync<IOException>(() => installer.RecoverAsync().AsTask());
+            var blocked = new List<PluginId>();
+            await installer.RecoverAsync(reportBlocked: (id, _) => blocked.Add(id));
+            CollectionAssert.AreEqual(new[] { state.PluginId }, blocked);
             Assert.IsTrue(Directory.Exists(installed.InstalledPath));
             Assert.IsTrue(File.Exists(journal));
         }
@@ -353,6 +356,34 @@ public sealed class PluginPackageInstallerTests
     }
 
     [TestMethod]
+    public async Task MultipleDeferredUpdatesKeepTheLastConfirmedPinAndCanceledUninstallKeepsIt()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallQueuedPin");
+        var installer = new PluginPackageInstaller(Path.Combine(root.Path, "plugins"));
+        var v1 = CreatePackage(root.Path, "v1", "1.0.0");
+        var v2 = CreatePackage(root.Path, "v2", "2.0.0");
+        var v3 = CreatePackage(root.Path, "v3", "3.0.0");
+        var first = await installer.InstallAsync(v1, PluginInstallProvenance.Manual);
+        var second = await installer.InstallAsync(v2, PluginInstallProvenance.Manual);
+        var id = first.State.PluginId;
+        await installer.RollbackAndLockAsync(id, second.State.LastTransactionId, EmptyFacts);
+        await installer.InstallAsync(v2, PluginInstallProvenance.Manual, retainExistingVersions: true);
+        var pending = await installer.InstallAsync(v3, PluginInstallProvenance.Manual, retainExistingVersions: true);
+        Assert.AreEqual("1.0.0", pending.State.PreviousKnownGoodVersion);
+        Assert.IsTrue(pending.State.VersionLocked);
+        var restored = await installer.RollbackAndLockAsync(id, pending.State.LastTransactionId, EmptyFacts);
+        Assert.AreEqual("1.0.0", restored.CurrentVersion);
+        Assert.IsFalse(restored.UnlockAfterActivation);
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => installer.RemoveInstalledCodeAsync(id, canceled.Token).AsTask());
+        Assert.IsTrue((await installer.ReadStateAsync(id))!.VersionLocked);
+        await installer.RemoveInstalledCodeAsync(id);
+        await installer.RecoverAsync();
+        Assert.IsNull(await installer.ReadStateAsync(id));
+    }
+
+    [TestMethod]
     public async Task MissingOrModifiedOldFilesAndIncompatibleSettingsOrHistoryBlockRollback()
     {
         using var root = PackageTemporaryDirectory.Create("InstallRollbackChecks");
@@ -377,6 +408,16 @@ public sealed class PluginPackageInstallerTests
                 installer.RollbackAndLockAsync(id, transaction, (_, _) => ValueTask.FromResult(invalid)).AsTask());
         var dependency = Path.Combine(first.InstalledPath, "Fixture.PluginBase.dll");
         var bytes = await File.ReadAllBytesAsync(dependency);
+        var schema = Path.Combine(first.InstalledPath, "settings.schema.json");
+        var originalSchema = await File.ReadAllBytesAsync(schema);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+            installer.RollbackAndLockAsync(id, transaction, async (_, token) =>
+            {
+                // The settings JSON is still valid, but its bytes changed during compatibility validation.
+                await File.AppendAllTextAsync(schema, " ", token);
+                return empty;
+            }).AsTask());
+        await File.WriteAllBytesAsync(schema, originalSchema);
         await File.WriteAllBytesAsync(dependency, new byte[bytes.Length]);
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => installer.RollbackAndLockAsync(id, transaction, EmptyFacts).AsTask());
         File.Delete(dependency);
@@ -393,7 +434,8 @@ public sealed class PluginPackageInstallerTests
         var plugins = Path.Combine(root.Path, "plugins");
         var installer = new PluginPackageInstaller(plugins);
         await installer.InstallAsync(CreatePackage(root.Path, "v1", "1.0.0"), PluginInstallProvenance.Manual);
-        var current = (await installer.InstallAsync(CreatePackage(root.Path, "v2", "2.0.0"), PluginInstallProvenance.Manual)).State;
+        var originalPackage = CreatePackage(root.Path, "v2", "2.0.0");
+        var current = (await installer.InstallAsync(originalPackage, PluginInstallProvenance.Manual)).State;
         var path = Path.Combine(plugins, current.PluginId.Value, "install-state.v1.json");
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
         {
@@ -406,6 +448,11 @@ public sealed class PluginPackageInstallerTests
         Assert.AreEqual("2.0.0", (await installer.VerifyInstalledAsync(state)).Contract.Version);
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
             installer.RollbackAndLockAsync(current.PluginId, current.LastTransactionId, EmptyFacts).AsTask());
+        var verified = await installer.InstallAsync(originalPackage, PluginInstallProvenance.Manual);
+        Assert.IsFalse(verified.Updated);
+        Assert.AreEqual(current.LastTransactionId, verified.State.LastTransactionId);
+        var next = await installer.InstallAsync(CreatePackage(root.Path, "v3", "3.0.0"), PluginInstallProvenance.Manual);
+        Assert.AreEqual("2.0.0", next.State.RollbackCandidate!.Version);
     }
 
     private static ValueTask<PluginPackageInstallValidationFacts> EmptyFacts(ParsedPluginPackageManifest manifest, CancellationToken _)

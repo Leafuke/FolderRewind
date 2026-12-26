@@ -15,6 +15,20 @@ namespace FolderRewind.Services.Plugins.V3;
 public static partial class PluginV3PackageService
 {
     private static readonly ConcurrentDictionary<PluginId, string> BrokenPackages = new();
+    private static readonly ConcurrentDictionary<PluginId, string> ActivationErrors = new();
+
+    private static async ValueTask RestorePendingUpdateAsync(PluginInstallState pending, bool requiresRestart, CancellationToken token)
+    {
+        // A user-approved upgrade of a locked version was waiting for real activation.
+        // If it fails, revalidate the old version before restoring its pointer and lock.
+        var restored = await Installer.RollbackAndLockAsync(pending.PluginId, pending.LastTransactionId,
+            (manifest, ct) => BuildRollbackFactsAsync(manifest, !requiresRestart, ct), token).ConfigureAwait(false);
+        if (requiresRestart) return;
+        var transition = await ActivateInstalledWithoutLockAsync(restored, replace: false, CancellationToken.None,
+            requireStateMigration: true).ConfigureAwait(false);
+        if (!transition.Success)
+            LogService.LogError($"Restored plugin '{pending.PluginId}' requires attention.", "PluginV3");
+    }
 
     private static async ValueTask<ParsedPluginPackageManifest> VerifyInstallationAsync(
         PluginInstallState state, CancellationToken token)
@@ -94,6 +108,7 @@ public static partial class PluginV3PackageService
                 }
             }
             BrokenPackages.TryRemove(id, out _);
+            ActivationErrors.TryRemove(id, out _);
             return I18n.Format("PluginRecovery_Locked", selected.CurrentVersion);
         }
         finally { Gate.Release(); }

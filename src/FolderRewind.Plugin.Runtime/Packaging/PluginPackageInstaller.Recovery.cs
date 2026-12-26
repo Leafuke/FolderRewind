@@ -50,6 +50,10 @@ public sealed partial class PluginPackageInstaller
             var facts = await validationFacts(manifest, token).ConfigureAwait(false);
             var root = Path.Combine(PluginRoot(pluginId), "versions", target.Version);
             PluginStaticCandidateValidator.Validate(root, manifest, facts);
+            // Reading backup compatibility evidence may have taken time. Recheck the exact
+            // files at publication, including for disabled plugins that won't load an assembly.
+            if (target.PayloadSha256 != await PluginPayloadIntegrity.MeasureAsync(root, token).ConfigureAwait(false))
+                throw new InvalidDataException("The selected rollback files changed during validation.");
             token.ThrowIfCancellationRequested();
             return await PublishSwitchAsync(state with
             {

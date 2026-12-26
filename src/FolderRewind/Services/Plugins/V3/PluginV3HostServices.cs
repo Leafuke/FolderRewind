@@ -347,13 +347,17 @@ internal sealed class PluginV3HostServices : IPluginHostServices
     }
 }
 
-internal sealed class PluginV3ActivationStore : IPluginActivationStore
+internal sealed class PluginV3ActivationStore(bool isStartup = false) : IPluginActivationStore
 {
     public ValueTask CommitAsync(PluginActivationCommit commit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var settings = ConfigService.CurrentConfig.GlobalSettings.Plugins;
         var hadPreviousSettings = settings.TypedSettings.TryGetValue(commit.PluginId.Value, out var previousSettings);
+        // Only restart replay may reuse the configuration loaded from disk. Explicit saves
+        // and retries must still observe the real writer's success or failure.
+        if (isStartup && !ConfigService.IsRecoveryMode && commit.IsUnchanged(previousSettings))
+            return ValueTask.CompletedTask;
         var stateRollbacks = new List<StateRollback>();
         try
         {

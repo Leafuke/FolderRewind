@@ -101,7 +101,7 @@ public sealed partial class PluginPackageInstaller
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await RecoverWithoutLockAsync(cancellationToken).ConfigureAwait(false);
+            await RecoverWithoutLockAsync(cancellationToken, onlyPlugin: package.Manifest.Contract.PluginId).ConfigureAwait(false);
             var facts = validationFacts ?? PluginPackageInstallValidationFacts.Empty(package.Manifest.Contract.PluginId);
             PluginStaticCandidateValidator.ValidateFacts(package.Manifest, facts);
             var pluginRoot = PluginRoot(package.Manifest.Contract.PluginId);
@@ -152,9 +152,16 @@ public sealed partial class PluginPackageInstaller
                     && payloadHash == await PluginPayloadIntegrity.MeasureAsync(candidatePath, cancellationToken).ConfigureAwait(false);
                 if (intact && sameVersion)
                 {
+                    // A matching original ZIP supplies the integrity evidence missing from older records.
+                    var verified = prior! with
+                    {
+                        Versions = prior!.Versions.Select(v => v.Version == version
+                            ? v with { PayloadSha256 = payloadHash, Provenance = prior.Provenance } : v).ToArray()
+                    };
+                    await WriteAtomicallyAsync(statePath, verified, cancellationToken).ConfigureAwait(false);
                     Directory.Delete(staging, recursive: true);
                     await MarkTerminalAsync(journalPath, journal, PluginInstallTransactionPhase.RolledBack).ConfigureAwait(false);
-                    return new PluginInstallResult(prior!, package.Manifest, candidatePath, Updated: false);
+                    return new PluginInstallResult(verified, package.Manifest, candidatePath, Updated: false);
                 }
 
                 var installed = new InstalledPluginVersion(version, package.Sha256, DateTimeOffset.UtcNow)
@@ -163,9 +170,10 @@ public sealed partial class PluginPackageInstaller
                     Provenance = sameVersion ? prior!.Provenance : provenance
                 };
                 var versions = (prior?.Versions ?? []).Where(value => value.Version != version).Append(installed).ToArray();
+                var previous = prior?.UnlockAfterActivation == true ? prior.PreviousKnownGoodVersion : prior?.CurrentVersion;
                 state = sameVersion
                     ? prior! with { Versions = versions, LastTransactionId = transactionId }
-                    : new PluginInstallState(1, pluginId, version, prior?.CurrentVersion ?? string.Empty,
+                    : new PluginInstallState(1, pluginId, version, previous ?? string.Empty,
                         provenance, versions, transactionId)
                     {
                         VersionLocked = prior?.VersionLocked == true && (requireActivation || retainExistingVersions),
@@ -209,10 +217,11 @@ public sealed partial class PluginPackageInstaller
         }
     }
 
-    public async ValueTask RecoverAsync(CancellationToken cancellationToken = default)
+    public async ValueTask RecoverAsync(CancellationToken cancellationToken = default,
+        Action<PluginId, Exception>? reportBlocked = null)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { await RecoverWithoutLockAsync(cancellationToken).ConfigureAwait(false); }
+        try { await RecoverWithoutLockAsync(cancellationToken, reportBlocked: reportBlocked).ConfigureAwait(false); }
         finally { _gate.Release(); }
     }
 
@@ -252,7 +261,6 @@ public sealed partial class PluginPackageInstaller
         try
         {
             var pluginRoot = PluginRoot(pluginId);
-            var statePath = Path.Combine(pluginRoot, "install-state.v1.json");
             var state = await ReadStateAsync(pluginId, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Plugin has no committed install state.");
             if (expectedTransactionId is not null && state.LastTransactionId != expectedTransactionId)
@@ -274,19 +282,18 @@ public sealed partial class PluginPackageInstaller
                     PreviousKnownGoodVersion = state.CurrentVersion,
                     LastTransactionId = "rollback-" + Guid.NewGuid().ToString("N")
                 };
-                await WriteAtomicallyAsync(statePath, restored, CancellationToken.None).ConfigureAwait(false);
-                return restored;
+                return await PublishSwitchAsync(restored).ConfigureAwait(false);
             }
             var rolledBack = state with
             {
                 CurrentVersion = state.PreviousKnownGoodVersion,
                 PreviousKnownGoodVersion = state.CurrentVersion,
+                UnlockAfterActivation = false,
                 Provenance = state.Versions.Single(v => v.Version == state.PreviousKnownGoodVersion).Provenance
                     ?? state.Provenance,
                 LastTransactionId = "rollback-" + Guid.NewGuid().ToString("N")
             };
-            await WriteAtomicallyAsync(statePath, rolledBack, cancellationToken).ConfigureAwait(false);
-            return rolledBack;
+            return await PublishSwitchAsync(rolledBack).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }
@@ -300,24 +307,52 @@ public sealed partial class PluginPackageInstaller
         {
             cancellationToken.ThrowIfCancellationRequested();
             var pluginRoot = PluginRoot(pluginId);
-            if (Directory.Exists(pluginRoot)) Directory.Delete(pluginRoot, recursive: true);
+            if (!Directory.Exists(pluginRoot)) return;
+            // Removing files in place could erase install-state (including a pin) before
+            // encountering a locked DLL. A single same-volume rename commits removal.
+            var quarantine = Path.Combine(_transactions, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(quarantine);
+            Directory.Move(pluginRoot, Path.Combine(quarantine, "removed"));
+            TryClearRemovedCode(quarantine);
         }
         finally { _gate.Release(); }
     }
 
-    private async ValueTask RecoverWithoutLockAsync(CancellationToken cancellationToken)
+    private static void TryClearRemovedCode(string transactionRoot)
     {
-        foreach (var path in Directory.EnumerateFiles(_transactions, "journal.json", SearchOption.AllDirectories))
+        try { Directory.Delete(Path.Combine(transactionRoot, "removed"), recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A mapped DLL may still be open. Recovery retries only the quarantined copy.
+        }
+    }
+
+    private async ValueTask RecoverWithoutLockAsync(CancellationToken cancellationToken,
+        PluginId? onlyPlugin = null, Action<PluginId, Exception>? reportBlocked = null)
+    {
+        foreach (var directory in Directory.EnumerateDirectories(_transactions))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var journal = await ReadAsync<PluginInstallTransactionJournal>(path, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidDataException("Plugin install journal is empty.");
+            if (Directory.Exists(Path.Combine(directory, "removed")) && Guid.TryParseExact(Path.GetFileName(directory), "N", out _))
+                TryClearRemovedCode(directory);
+            var path = Path.Combine(directory, "journal.json");
+            var journal = await ReadAsync<PluginInstallTransactionJournal>(path, cancellationToken).ConfigureAwait(false);
+            if (journal is null || onlyPlugin.HasValue && journal.PluginId != onlyPlugin.Value) continue;
             if (journal.Phase is PluginInstallTransactionPhase.Committed or PluginInstallTransactionPhase.RolledBack) continue;
-            var state = await ReadStateAsync(journal.PluginId, cancellationToken).ConfigureAwait(false);
-            if (IsCommitted(journal, state))
-                await FinishCommittedAsync(path, journal, state!).ConfigureAwait(false);
-            else
-                await RollbackCandidateAsync(path, journal, state).ConfigureAwait(false);
+            try
+            {
+                var state = await ReadStateAsync(journal.PluginId, cancellationToken).ConfigureAwait(false);
+                if (state is null && !Directory.Exists(PluginRoot(journal.PluginId)) && journal.PriorVersion.Length != 0)
+                    continue; // A completed uninstall may outlive a pending cleanup journal.
+                if (IsCommitted(journal, state))
+                    await FinishCommittedAsync(path, journal, state!).ConfigureAwait(false);
+                else
+                    await RollbackCandidateAsync(path, journal, state).ConfigureAwait(false);
+            }
+            catch (Exception error) when (reportBlocked is not null && error is not OperationCanceledException)
+            {
+                reportBlocked(journal.PluginId, error);
+            }
         }
     }
 

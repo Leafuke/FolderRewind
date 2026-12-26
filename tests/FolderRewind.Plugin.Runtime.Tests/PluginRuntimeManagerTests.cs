@@ -451,6 +451,27 @@ public sealed partial class PluginRuntimeManagerTests
     }
 
     [TestMethod]
+    public void ReopeningAnUnchangedInstallationDoesNotRequireAnotherSettingsWrite()
+    {
+        var values = new Dictionary<string, JsonElement>
+        {
+            ["enabled"] = Json("true"),
+            ["legacy"] = Json("""{"opaque":["a",1]}""")
+        };
+        var commit = new PluginActivationCommit(PluginOneId, new(PluginOneId, values), []);
+        var persisted = values.ToDictionary(pair => pair.Key, pair => Json(pair.Value.GetRawText()));
+        Assert.IsTrue(commit.IsUnchanged(persisted));
+        Assert.IsFalse(commit.IsUnchanged(null));
+        var migration = commit with
+        {
+            ProviderStatePatches = [new(new("project", null), new(PluginOneId.Value), 0, 1, Json("{}"))]
+        };
+        Assert.IsFalse(migration.IsUnchanged(persisted));
+        persisted["legacy"] = Json("""{"opaque":["a",2]}""");
+        Assert.IsFalse(commit.IsUnchanged(persisted));
+    }
+
+    [TestMethod]
     public async Task RollbackChecksProviderStateBeforeReplacingSession()
     {
         var manager = new PluginRuntimeManager();

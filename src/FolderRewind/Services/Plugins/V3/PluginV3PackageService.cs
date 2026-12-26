@@ -111,18 +111,26 @@ public static partial class PluginV3PackageService
             if (_initialized) return;
             // Destructive uninstall recovery must run before migration, Manifest projection, or plugin loading.
             await PluginV3UninstallService.RecoverAsync(cancellationToken).ConfigureAwait(false);
-            await Installer.RecoverAsync(cancellationToken).ConfigureAwait(false);
+            var blocked = new HashSet<PluginId>();
+            await Installer.RecoverAsync(cancellationToken, (id, error) =>
+            {
+                blocked.Add(id);
+                BrokenPackages[id] = error.Message;
+                LogService.LogError($"Plugin '{id}' has unresolved install metadata.", "PluginV3", error);
+            }).ConfigureAwait(false);
             if (!PluginRuntimeModeService.IsSafeMode)
             {
                 // v2 migration may already be completed/suppressed. Existing official v3 packages
                 // still need the bundled update before any assembly is loaded.
-                await UpdateBundledOfficialBeforeActivationAsync(cancellationToken).ConfigureAwait(false);
+                if (!blocked.Contains(new PluginId(PluginV3OfflineUpgradeService.MineRewindId)))
+                    await UpdateBundledOfficialBeforeActivationAsync(cancellationToken).ConfigureAwait(false);
                 foreach (var directory in Directory.EnumerateDirectories(PluginsRoot))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     PluginId pluginId;
                     try { pluginId = new PluginId(Path.GetFileName(directory)); }
                     catch { continue; }
+                    if (blocked.Contains(pluginId)) continue;
                     try
                     {
                         var state = await Installer.ReadStateAsync(pluginId, cancellationToken).ConfigureAwait(false);
@@ -138,8 +146,11 @@ public static partial class PluginV3PackageService
                             .ConfigureAwait(false);
                         if (!transition.Success)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             LogService.LogError($"Plugin '{pluginId}' could not honor Enabled Intent during startup: "
                                 + string.Join(",", transition.Diagnostics.Select(value => value.Code)), "PluginV3");
+                            if (state.UnlockAfterActivation && !BrokenPackages.ContainsKey(pluginId))
+                                await RestorePendingUpdateAsync(state, transition.RequiresRestart, cancellationToken).ConfigureAwait(false);
                             continue;
                         }
                         if (state.UnlockAfterActivation)
@@ -494,7 +505,7 @@ public static partial class PluginV3PackageService
                 manifest.Contract.RequiredApi));
             var candidate = BuildCandidate(manifest.Contract, loaded, settingsOverride) with
             {
-                RequireStateMigration = requireStateMigration
+                RequireStateMigration = requireStateMigration || state.VersionLocked && !state.UnlockAfterActivation
             };
             var result = replace
                 ? await PluginV3RuntimeService.ReplaceAsync(candidate, cancellationToken).ConfigureAwait(false)
@@ -520,11 +531,14 @@ public static partial class PluginV3PackageService
                     result).ConfigureAwait(false);
             }
             Loaded[state.PluginId] = loaded;
+            ActivationErrors.TryRemove(state.PluginId, out _);
             return result;
         }
         catch (Exception ex)
         {
             var snapshot = PluginV3RuntimeService.Runtime.GetSnapshot(state.PluginId);
+            if (snapshot.State != PluginRuntimeState.Active && ex is not OperationCanceledException)
+                ActivationErrors[state.PluginId] = ex.Message;
             var failed = new PluginRuntimeTransitionResult(
                 false,
                 ex is OperationCanceledException ? OperationOutcome.Canceled : OperationOutcome.Failed,
@@ -575,7 +589,7 @@ public static partial class PluginV3PackageService
             settings,
             configs,
             new PluginV3HostServices(manifest.PluginId, DataRoot, TemporaryRoot),
-            new PluginV3ActivationStore(),
+            new PluginV3ActivationStore(isStartup: !_initialized),
             manifest);
     }
 
@@ -748,7 +762,8 @@ public static partial class PluginV3PackageService
             var snapshot = PluginV3RuntimeService.Runtime.GetSnapshot(pluginId);
             PluginInstallState? state = null;
             ParsedPluginPackageManifest? manifest = null;
-            var error = snapshot.LastError;
+            var error = string.IsNullOrEmpty(snapshot.LastError) && ActivationErrors.TryGetValue(pluginId, out var loadError)
+                ? loadError : snapshot.LastError;
             var damaged = BrokenPackages.TryGetValue(pluginId, out var damage);
             try
             {
