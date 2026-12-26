@@ -46,6 +46,7 @@ namespace FolderRewind.ViewModels
         private bool _mineRewindHintShown;
         // A posted refresh belongs to one active project. Explicit refreshes invalidate it.
         private object? _pendingFolderRefresh;
+        private readonly SourceReceiptLoader _receipts = new();
 
         public event Action? PendingFolderSelectionRequested;
         internal event Action? CurrentFoldersViewRefreshing;
@@ -78,9 +79,7 @@ namespace FolderRewind.ViewModels
 
                 _currentConfig = value;
                 _context.SwitchProject(value);
-                if (value is not null)
-                    foreach (var source in value.SourceFolders)
-                        TaskObserver.Observe(SourceBackupReceipt.LoadAsync(value.Id, source), nameof(FolderManagerPageViewModel));
+                _receipts.Select(_isActive ? value : null);
                 BackupComment = string.Empty;
 
                 OnPropertyChanged(nameof(CurrentConfig));
@@ -146,6 +145,7 @@ namespace FolderRewind.ViewModels
                 CurrentConfig = FindConfigById(_currentConfig.Id) ?? Configs.FirstOrDefault();
             else
             {
+                _receipts.Select(_currentConfig);
                 RefreshCurrentFoldersView();
                 RefreshBedrockFolderMetadata();
             }
@@ -160,6 +160,7 @@ namespace FolderRewind.ViewModels
 
             // 与 Activate 成对解绑，防止重复回调与内存滞留。
             _isActive = false;
+            _receipts.Select(null);
             CancelBedrockFolderMetadata();
             _pendingFolderRefresh = null;
             _context.InvalidatePending();

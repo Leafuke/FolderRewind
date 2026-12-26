@@ -214,6 +214,22 @@ internal static class ConfigurationRepairAcceptance
             Require(changes.SequenceEqual([System.Collections.Specialized.NotifyCollectionChangedAction.Replace])
                 && ReferenceEquals(preserved, model.CopySources[1]) && model.CopySources[0].LatestResult == "verified",
                 "A single receipt must replace only the matching row.");
+            // The actual local-state store has one receipt, with 499 sources missing a file.
+            await SourceBackupReceipt.RecordAsync(config.Id, source, null, "Success", target, copySummary: "on disk");
+            source.LastResult = null;
+            changes.Clear();
+            await SourceBackupReceipt.LoadProjectAsync(config, default);
+            Require(changes.SequenceEqual([System.Collections.Specialized.NotifyCollectionChangedAction.Replace])
+                && model.CopySources[0].LatestResult == "on disk", "Batch loading did not restore only the available receipt.");
+            using (var stop = new CancellationTokenSource())
+            {
+                source.LastResult = null;
+                stop.Cancel();
+                try { await SourceBackupReceipt.LoadProjectAsync(config, stop.Token); throw new InvalidOperationException("Expected cancellation."); }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                Require(source.LastResult is null, "An abandoned load still applied its receipt.");
+            }
+            await SourceBackupReceipt.LoadProjectAsync(config, default);
             model.Config.SourceFolders[0].CopyFolderName = "Renamed";
             Require(model.CopySources[0].LatestResult.Length == 0, "An old target receipt survived a rename.");
             model.BeginDraft(other.Id);

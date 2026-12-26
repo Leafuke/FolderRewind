@@ -14,6 +14,7 @@ namespace FolderRewind.ViewModels;
 
 public sealed partial class ConfigSettingsDialogViewModel
 {
+    private readonly SourceReceiptLoader _copyReceipts = new();
     private BackupConfig? _copyReceiptProject;
     private ManagedFolder[] _copyReceiptSources = [];
     private readonly Dictionary<string, ManagedFolder> _receiptsById = new(StringComparer.Ordinal);
@@ -140,6 +141,7 @@ public sealed partial class ConfigSettingsDialogViewModel
     {
         ConfigService.Saved -= RefreshCopyReceiptProject;
         foreach (var source in _copyReceiptSources) source.PropertyChanged -= OnCopyReceiptChanged;
+        _copyReceipts.Select(null);
         _copyReceiptSources = [];
         _receiptsById.Clear();
         _copyRowById.Clear();
@@ -160,8 +162,8 @@ public sealed partial class ConfigSettingsDialogViewModel
         {
             _receiptsById.TryAdd(source.Id, source);
             source.PropertyChanged += OnCopyReceiptChanged;
-            TaskObserver.Observe(SourceBackupReceipt.LoadAsync(Config.Id, source), nameof(ConfigSettingsDialogViewModel));
         }
+        _copyReceipts.Select(project);
         RefreshCopySources();
     }
 
