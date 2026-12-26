@@ -10,6 +10,11 @@ using FolderRewind.Services;
 
 // Explicitly isolated metadata workload. No real user data or archive processes are accessed.
 var outputRoot = Path.GetFullPath(args.ElementAtOrDefault(0) ?? Path.Combine(AppContext.BaseDirectory, "results"));
+if (args is [_, "--commit", _, _] or [_, "--replay", _])
+{
+    await HistoryOperationProbe.MeasureAsync(outputRoot, int.Parse(args[2]), args.Length == 4 ? int.Parse(args[3]) : null);
+    return;
+}
 var replayRepository = args.ElementAtOrDefault(2) is { } replayArgument
     ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(replayArgument)) : null;
 if (replayRepository is not null)

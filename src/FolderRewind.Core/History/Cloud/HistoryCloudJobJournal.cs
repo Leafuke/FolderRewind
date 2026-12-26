@@ -83,6 +83,8 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
                 snapshot.ReadExactly(bytes);
                 if (snapshot.ReadByte() != -1) throw new InvalidDataException("Cloud journal changed during inspection.");
             }
+            HistoryOperationDiagnostics.Current?.Count("cloud-journal-reads");
+            HistoryOperationDiagnostics.Current?.Count("cloud-journal-read-bytes", bytes.LongLength);
             var document = JsonSerializer.Deserialize(bytes, CloudJobJsonContext.Default.HistoryCloudJournalDocument)
                 ?? throw new InvalidDataException("Cloud journal is empty.");
             if (document.Jobs.IsDefault || document.Admissions.IsDefault || document.Jobs.Any(j => j is null || j.Target is null)
@@ -147,6 +149,8 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
             if (!File.Exists(JournalPath + ".required")) AtomicFileService.Write(JournalPath + ".required", s => s.WriteByte(1));
             Checkpoint?.Invoke("before-journal-write");
             AtomicFileService.Write(JournalPath, s => s.Write(bytes));
+            HistoryOperationDiagnostics.Current?.Count("cloud-journal-writes");
+            HistoryOperationDiagnostics.Current?.Count("cloud-journal-write-bytes", bytes.LongLength);
             history.ChangeFeed.Publish(history.ConfigId, HistoryChangeKind.CloudJobChanged);
         }
         catch (Exception ex)

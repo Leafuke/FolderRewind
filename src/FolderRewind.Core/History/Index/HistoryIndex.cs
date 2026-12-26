@@ -1,5 +1,6 @@
 using FolderRewind.History.Domain;
 using FolderRewind.History.Storage;
+using FolderRewind.Services;
 using Microsoft.Data.Sqlite;
 using System;
 using System.Collections.Generic;
@@ -247,6 +248,7 @@ public sealed class HistoryIndex : IDisposable
                 Execute(connection, transaction, "UPDATE IndexedPacks SET FileLength=$length,LastWriteUtcTicks=$ticks WHERE PackId=$id",
                     ("$length", file.Length), ("$ticks", file.LastWriteUtcTicks), ("$id", file.PackId.ToString()));
             transaction.Commit();
+            HistoryOperationDiagnostics.Current?.Count("history-index-inventory-updates", files.Count);
         }
         finally { _gate.Release(); }
     }
@@ -409,10 +411,13 @@ public sealed class HistoryIndex : IDisposable
 
     public Task<IReadOnlyList<SourceVersion>> GetAllVersionsAsync(
         CancellationToken cancellationToken = default)
-        => ReadPayloadsAsync<SourceVersion>(
+    {
+        HistoryOperationDiagnostics.Current?.Count("history-all-versions-queries");
+        return ReadPayloadsAsync<SourceVersion>(
             "SELECT PayloadJson FROM Versions ORDER BY CreatedAtUtc DESC, VersionId DESC",
             [],
             cancellationToken);
+    }
 
     public async Task<SourceVersion?> GetVersionAsync(
         VersionId versionId,
@@ -504,10 +509,13 @@ public sealed class HistoryIndex : IDisposable
 
     public Task<IReadOnlyList<VersionRepresentation>> GetAllRepresentationsAsync(
         CancellationToken cancellationToken = default)
-        => ReadPayloadsAsync<VersionRepresentation>(
+    {
+        HistoryOperationDiagnostics.Current?.Count("history-all-representations-queries");
+        return ReadPayloadsAsync<VersionRepresentation>(
             "SELECT PayloadJson FROM Representations ORDER BY RepresentationId",
             [],
             cancellationToken);
+    }
 
     public async Task<IReadOnlyList<MaterializationPolicyUpdate>> GetMaterializationPolicyTipsAsync(
         VersionId versionId,
