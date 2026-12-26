@@ -39,14 +39,25 @@ internal sealed class PluginV3SettingsDialog : ContentDialog
 
         _validation = new TextBlock
         {
+            Text = data.ValidationMessage,
             Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
             TextWrapping = TextWrapping.Wrap
         };
 
         var panel = new StackPanel { Spacing = 16 };
         panel.Children.Add(_validation);
+        var mineRewind = _pluginId.Value == Plugin.Runtime.Configuration.ConfigSchema.MineRewindPluginId;
+        if (mineRewind)
+            panel.Children.Add(new TextBlock
+            {
+                Text = I18n.GetString("Discovery_Tracking_PluginSettings"),
+                TextWrapping = TextWrapping.Wrap
+            });
         foreach (var definition in _schema.Settings)
+        {
+            if (mineRewind && definition.Key is "AutoDiscoverSaves" or "AutoCreateConfigs") continue;
             panel.Children.Add(CreateSettingEditor(definition));
+        }
 
         Content = new ScrollViewer
         {
@@ -115,7 +126,7 @@ internal sealed class PluginV3SettingsDialog : ContentDialog
             case PluginSettingValueType.Integer:
                 var number = new NumberBox
                 {
-                    Value = initial.HasValue && initial.Value.TryGetInt64(out var integer)
+                    Value = initial.HasValue && initial.Value.ValueKind == JsonValueKind.Number && initial.Value.TryGetInt64(out var integer)
                         ? integer
                         : 0,
                     Minimum = long.MinValue,

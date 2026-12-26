@@ -81,9 +81,35 @@ public sealed class DiscoveryCandidateMergerTests
 
         Assert.HasCount(1, merged);
         Assert.HasCount(2, merged[0].BackupSets);
+        Assert.AreSame(ludusavi.Definition, merged[0].BackupSets[0].OriginalDefinition);
+        Assert.AreSame(specialized.Definition, merged[0].BackupSets[1].OriginalDefinition);
         CollectionAssert.AreEquivalent(
             new[] { "ludusavi", "specialized" },
             merged[0].BackupSets.Select(set => set.Identity.ProviderId).ToArray());
+    }
+
+    [TestMethod]
+    public void IndependentDefinitionsKeepTheirOwnIdentityAndOverlappingIncludesRequireReview()
+    {
+        var first = CreateGame("recipe:game", "Custom", "", GameStore.Unknown, "", providerId: "recipe");
+        var second = CreateGame("ludusavi:game", "Other", "", GameStore.Unknown, "", providerId: "ludusavi");
+        static BackupResourceCandidate Resource(string id, string pattern) => new()
+        {
+            ResourceId = id, ProviderId = id, DisplayName = id, FixedRoot = @"C:\Data\Shared",
+            IncludePatterns = [pattern], IsSelectedByDefault = true, Kind = BackupResourceKind.FileSet
+        };
+        var local = Resource("local", "*.sav");
+        var manifest = Resource("upstream", "slot*.sav");
+        var separate = Resource("configuration", "*.ini");
+        first.BackupSets.Single().Resources.Add(local);
+        second.BackupSets.Single().Resources.Add(manifest);
+        second.BackupSets.Single().Resources.Add(separate);
+        var result = DiscoveryCandidateMerger.Merge([Result("provider", first, second)]);
+        Assert.HasCount(2, result);
+        Assert.IsTrue(local.RequiresExplicitConfirmation);
+        Assert.IsTrue(manifest.RequiresExplicitConfirmation);
+        Assert.IsFalse(local.IsSelectedByDefault);
+        Assert.IsTrue(separate.IsSelectedByDefault);
     }
 
     [TestMethod]

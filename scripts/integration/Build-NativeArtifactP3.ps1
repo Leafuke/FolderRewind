@@ -10,34 +10,18 @@ Push-Location -LiteralPath $folderRewindScriptRoot
 try {
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../release/PluginContractEvidence.ps1')
 $hostRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $pluginRoot = (Resolve-Path -LiteralPath $PluginRepository).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory)
-# Kept as a command-name compatibility entry point. Integration uses the committed
-# exact contract and source mapping; it never generates an ad-hoc experimental feed.
-& (Join-Path $pluginRoot 'tools/Verify-Contract.ps1')
-if (-not $?) { throw 'Committed contract verification failed.' }
+# PackFrPlugin verifies the committed contract against the restored SDK.
 $dirty = & git -C $pluginRoot status --porcelain
 if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Plugin source must be a clean committed checkout.' }
 $provenance = Get-Content (Join-Path $pluginRoot 'contracts/source-manifest.json') -Raw | ConvertFrom-Json
-function Read-GitBlob([string]$Repository, [string]$Path) {
-    $start = [Diagnostics.ProcessStartInfo]::new('git')
-    $start.UseShellExecute = $false; $start.CreateNoWindow = $true
-    $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
-    foreach($argument in @('-C', $Repository, 'show', ('HEAD:' + $Path))) { $start.ArgumentList.Add($argument) }
-    $process = [Diagnostics.Process]::Start($start)
-    $memory = [IO.MemoryStream]::new()
-    try {
-        $process.StandardOutput.BaseStream.CopyTo($memory)
-        $errorText = $process.StandardError.ReadToEnd(); $process.WaitForExit()
-        if ($process.ExitCode -ne 0) { throw $errorText }
-        return ,$memory.ToArray()
-    } finally { $process.Dispose(); $memory.Dispose() }
-}
-if ((& git -C $hostRoot status --porcelain -- FolderRewind.Plugin.Abstractions)) { throw 'Host contract has uncommitted changes.' }
+$dirty = & git -C $hostRoot status --porcelain -- src/FolderRewind.Plugin.Abstractions
+if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Host contract must be a clean checkout.' }
 foreach($source in $provenance.sources) {
-    $bytes = Read-GitBlob $hostRoot $source.path
-    if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$bytes)) -ine $source.sha256) {
+    if ((Get-GitBlobSha256 $hostRoot HEAD $source.path) -ine $source.sha256) {
         throw ('Host contract differs from the frozen package: ' + $source.path)
     }
 }

@@ -43,9 +43,11 @@ public sealed class NativePluginArtifactBackend(PluginRuntimeManager plugins, Fu
             return new(true, false, MaterializationFidelity.Exact, "Native closure is not registered on this device.");
         try
         {
-            await using var read = await storeFactory().OpenLazyAsync(new(root), token);
+            var store = storeFactory();
+            await using var read = await store.OpenLazyAsync(new(root), token);
             Validate(read, root, pluginId, binding, manifest);
-            return new(true, true, MaterializationFidelity.Exact, "metadata-and-availability-only");
+            return new(true, true, MaterializationFidelity.Exact, "metadata-and-availability-only")
+                { NativeRootPath = store.PayloadPath(read.Nodes.Single(n => n.ArtifactId.Value == root)) };
         }
         catch (InvalidDataException ex) when (ex.Message.StartsWith("[history.unsupported-experimental-format]", StringComparison.Ordinal))
         { return new(false, false, MaterializationFidelity.Unknown, ex.Message); }

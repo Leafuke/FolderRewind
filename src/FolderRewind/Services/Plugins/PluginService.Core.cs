@@ -20,6 +20,7 @@ public static partial class PluginService
     private static readonly object SyncRoot = new();
     private static readonly ObservableCollection<InstalledPluginInfo> Installed = new();
     private static bool _initialized;
+    private static bool _deferredInventory;
     private static Task _initializationTask = Task.CompletedTask;
 
     public static ReadOnlyObservableCollection<InstalledPluginInfo> InstalledPlugins { get; } = new(Installed);
@@ -31,18 +32,39 @@ public static partial class PluginService
         "FolderRewind",
         "plugins");
 
-    public static void Initialize()
+    public static void Initialize() => Initialize(deferUiProjection: false);
+
+    internal static void Initialize(bool deferUiProjection)
     {
         lock (SyncRoot)
         {
             if (_initialized) return;
             Directory.CreateDirectory(PluginRootDirectory);
             _initialized = true;
-            _initializationTask = Task.Run(InitializePluginSystemsAsync);
+            // 自动更新比较依赖 Installed，即使没有主界面也必须先填充。
+            var defer = deferUiProjection && !ConfigService.CurrentConfig.GlobalSettings.Plugins.AutoCheckUpdates;
+            _deferredInventory = defer;
+            _initializationTask = Task.Run(() => InitializePluginSystemsAsync(defer));
         }
     }
 
-    private static async Task InitializePluginSystemsAsync()
+    internal static void EnableUiProjection()
+    {
+        lock (SyncRoot)
+        {
+            if (!_deferredInventory) return;
+            _deferredInventory = false;
+        }
+        TaskObserver.Observe(LoadDeferredInventoryAsync(), nameof(PluginService));
+    }
+
+    private static async Task LoadDeferredInventoryAsync()
+    {
+        await Initialization.ConfigureAwait(false);
+        await RefreshInstalledListAsync().ConfigureAwait(false);
+    }
+
+    private static async Task InitializePluginSystemsAsync(bool deferInventory)
     {
         LogService.LogInfo("Plugin initialization started on the background worker.", "PluginV3");
         try
@@ -61,7 +83,7 @@ public static partial class PluginService
 
             await PluginV3PackageService.InitializeAsync().ConfigureAwait(false);
             if (!PluginRuntimeModeService.IsSafeMode)
-                await PluginV3DiscoveryService.RunStartupAutoCreateAsync().ConfigureAwait(false);
+                await PluginV3DiscoveryService.RunStartupDiscoveryAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -70,7 +92,7 @@ public static partial class PluginService
 
         try
         {
-            await UiDispatcherService.RunOnUiAsync(RefreshInstalledList).ConfigureAwait(false);
+            if (!deferInventory) await RefreshInstalledListAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -94,8 +116,24 @@ public static partial class PluginService
         });
     }
 
+    private static long _inventoryGeneration;
+
+    // Disk enumeration can be slow. Publish only the newest scan on the UI thread.
+    internal static async Task RefreshInstalledListAsync(CancellationToken ct = default)
+    {
+        var generation = Interlocked.Increment(ref _inventoryGeneration);
+        var snapshot = await Task.Run(() => PluginV3PackageService.GetInstalledPluginInfos(ct), ct).ConfigureAwait(false);
+        await UiDispatcherService.RunOnUiAsync(() =>
+        {
+            if (ct.IsCancellationRequested || generation != Volatile.Read(ref _inventoryGeneration)) return;
+            Installed.Clear();
+            foreach (var info in snapshot) Installed.Add(info);
+        }).ConfigureAwait(false);
+    }
+
     public static void RefreshInstalledList()
     {
+        Interlocked.Increment(ref _inventoryGeneration);
         lock (SyncRoot)
         {
             Installed.Clear();
@@ -150,8 +188,4 @@ public static partial class PluginService
             UseShellExecute = true
         });
     }
-
-    internal static InstalledPluginInfo? FindInstalled(string pluginId)
-        => Installed.FirstOrDefault(item =>
-            string.Equals(item.Id, pluginId, StringComparison.OrdinalIgnoreCase));
 }

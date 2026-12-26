@@ -90,11 +90,12 @@ Store updates are managed by Microsoft Store, and its version may differ from Gi
 | Protect Minecraft worlds | [Minecraft Guide](https://folderrewind.top/en/docs/guides/minecraft/overview) |
 | Move to another PC or installation channel | [Data Migration](https://folderrewind.top/en/docs/guides/data-migration) |
 
-## Plugins and Minecraft
+## Plugins
 
-| Name               | Description                                     | Author          | Download Link                                      |
+| Official plugin    | Description                                     | Author          | Download Link                                      |
 |----------------------|----------------------------------------|-------------|-------------------------------------------|
 | MineRewind | Minecraft Java / Bedrock save discovery and backup. Java adds maps, region scopes, lossless incremental representations, and semantic merging. Bedrock uses ordinary file backups; close the game first. | Leafuke | [Repository and Downloads](https://github.com/Leafuke/FolderRewind-Plugin-Minecraft/releases) |
+| TextRewind | Compare text or folders, merge three versions, and inspect or convert text formats without a project. Also supports history comparisons, conflict resolution by section or JSON field, and experimental file-level incremental backups. | Leafuke | [Repository and Downloads](https://github.com/Leafuke/FolderRewind-Plugin-Text/releases) |
 
 ## Development
 
@@ -133,7 +134,7 @@ For ARM64, change the platform to `ARM64` in tool preparation, restore, and buil
 
 The core test runner prepares pinned, hash-verified tools and sequentially checks plugin contracts, the runtime, host behavior, and fault recovery using isolated directories and local cloud backends. Normal tests reference production Core; recovery acceptance uses isolated outputs through `FolderRewindFaultInjection=true`.
 
-The website, MineRewind, Catalog, and templates are maintained separately; ordinary Host builds do not require their sources. See [development and verification](https://folderrewind.top/en/docs/architecture/development), [contribution rules](CONTRIBUTING.md), [Host constraints](docs/README.md), [installer entry points](Installer/README.md), and the [Setup release workflow](.github/workflows/release-setup.yml).
+The website, MineRewind, TextRewind, Catalog, and the backup recipe repository are maintained separately. Ordinary Host builds do not require their sources. See [development and verification](https://folderrewind.top/en/docs/architecture/development), [contribution rules](CONTRIBUTING.md), [Host constraints](docs/README.md), [installer entry points](Installer/README.md), and the [Setup release workflow](.github/workflows/release-setup.yml).
 
 ### Plugin Development
 

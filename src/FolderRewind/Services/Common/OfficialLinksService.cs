@@ -15,15 +15,10 @@ namespace FolderRewind.Services
             return IsChineseUi() ? ChineseOfficialWebsiteUrl : EnglishOfficialWebsiteUrl;
         }
 
-        public static string GetCloudGuideUrl()
-        {
-            return IsChineseUi() ? ChineseCloudGuideUrl : EnglishCloudGuideUrl;
-        }
+        public static string GetSponsorPolicyUrl() => GetOfficialWebsiteUrl() + "docs/support/";
 
-        public static string GetFirstLaunchGuideUrl()
-        {
-            return IsChineseUi() ? IntroVideoUrl : GetOfficialWebsiteUrl();
-        }
+        public static Uri GetSponsorListUri() => new(GetSponsorPolicyUrl()
+            + (IsChineseUi() ? "#公开赞助者" : "#public-sponsors"));
 
         public static bool IsChineseUi()
         {

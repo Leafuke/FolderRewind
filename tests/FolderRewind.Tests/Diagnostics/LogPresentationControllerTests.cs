@@ -7,11 +7,41 @@ namespace FolderRewind.Tests;
 [TestClass]
 public sealed class LogPresentationControllerTests
 {
+    [TestMethod]
+    public void OperationFilterKeepsOnlyItsOperationAndCanBeCleared()
+    {
+        var controller = new LogPresentationController();
+        controller.BeginSession();
+        controller.LoadSnapshot([new() { OperationId = "first" }, new() { OperationId = "second" }]);
+        controller.SetOperationFilter("second");
+        Assert.HasCount(1, controller.FilteredEntries);
+        Assert.AreEqual("second", controller.FilteredEntries[0].OperationId);
+        controller.SetOperationFilter(null);
+        Assert.HasCount(2, controller.FilteredEntries);
+    }
+
     private static LogEntry Entry(int index, LogLevel level = LogLevel.Info)
         => new() { Message = index.ToString(), Level = level, Sequence = index + 1 };
 
     private static LogEntry Published(long sequence)
         => new() { Message = sequence.ToString(), Sequence = sequence };
+
+    [TestMethod]
+    public void TrayRoundTripPreservesPausedRowsAndResumesFromLatestBoundedSnapshot()
+    {
+        var controller = new LogPresentationController(2);
+        var old = controller.BeginSession();
+        controller.LoadSnapshot([Published(1)]);
+        controller.SetLive(false);
+        controller.EndSession();
+        var current = controller.BeginSession();
+        controller.LoadSnapshot([Published(4), Published(5)], preservePausedView: true);
+        Assert.AreEqual("1", controller.FilteredEntries.Single().Message);
+        Assert.IsFalse(controller.Append(Published(9), old));
+        controller.SetLive(true);
+        Assert.IsFalse(controller.Append(Published(5), current));
+        CollectionAssert.AreEqual(new[] { "4", "5" }, controller.FilteredEntries.Select(e => e.Message).ToArray());
+    }
 
     [TestMethod]
     public void DelayedSnapshotEventsStayIgnoredAfterTheirEntriesAreEvicted()

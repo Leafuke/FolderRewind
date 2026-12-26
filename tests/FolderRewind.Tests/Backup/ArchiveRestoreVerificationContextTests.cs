@@ -12,6 +12,29 @@ namespace FolderRewind.Tests;
 public sealed class ArchiveRestoreVerificationContextTests
 {
     [TestMethod]
+    public async Task RetentionProofDoesNotFollowARepresentationToADifferentReplica()
+    {
+        await using var f = new HistoryChainRewriteFixture();
+        await f.InitializeAsync();
+        var node = await f.AddAsync(null, dir => File.WriteAllText(Path.Combine(dir, "file"), "content"));
+        var first = node.Entry.Locator.AbsolutePath;
+        var second = Path.Combine(Path.GetDirectoryName(first)!, "another.7z");
+        await File.WriteAllTextAsync(second, "invalid archive");
+        using var operation = new ArchiveRestoreVerificationContext(RestoreArchivePreflightMode.Strict)
+            { UseRestoreMaterialization = false, ReuseRetentionWitnesses = true };
+        Assert.IsTrue((await operation.VerifyAsync(f.Archive, node.Representation, first, default)).Success);
+        var proof = (await operation.ReadRetainedArchiveDigestAsync(first, default))!.Value;
+        Assert.IsTrue(operation.ProtectsRetainedArchive(first, proof.Length, proof.Sha256));
+
+        Assert.IsFalse((await operation.VerifyAsync(f.Archive, node.Representation, second, default)).Success);
+        Assert.IsFalse(operation.ProtectsRetainedArchive(first, proof.Length, proof.Sha256));
+        Assert.IsNull(await operation.ReadRetainedArchiveDigestAsync(second, default));
+        File.Copy(first, second, overwrite: true);
+        Assert.IsTrue((await operation.VerifyAsync(f.Archive, node.Representation, second, default)).Success);
+        Assert.AreEqual(proof, (await operation.ReadRetainedArchiveDigestAsync(second, default))!.Value);
+    }
+
+    [TestMethod]
     public async Task ChangedCredentialInvalidatesOperationAndWrongPasswordIsNotFallback()
     {
         await using var f = new HistoryChainRewriteFixture(encrypted: true); await f.InitializeAsync();
@@ -22,11 +45,10 @@ public sealed class ArchiveRestoreVerificationContextTests
         await Assert.ThrowsAsync<IOException>(async () => await operation.VerifyAsync(f.Archive, node.Representation, node.Entry.Locator.AbsolutePath!, default));
         using var next = new ArchiveRestoreVerificationContext(RestoreArchivePreflightMode.Balanced);
         var failure = await next.VerifyAsync(f.Archive, node.Representation, node.Entry.Locator.AbsolutePath!, default);
-        // 无加密头的归档可无需密码列清单；实际所需内容仍必须解密成功才允许提交。
-        Assert.IsTrue(failure.Success);
+        Assert.IsFalse(failure.Success, "Encrypted full archives also protect their file names.");
         var graph = await f.History.Query.GetAllRepresentationsAsync();
         var env = new RepresentationEnvironment((await f.History.LocalReplicaCatalogStore.LoadAsync()).Value!.Entries, [], []);
-        var error = await Assert.ThrowsAsync<InvalidDataException>(async () => await f.Engine.MaterializeAsync(
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () => await f.Engine.MaterializeAsync(
             node.Representation.RepresentationId, graph, env, MaterializationFidelity.Exact, Path.Combine(f.Root, "wrong-password"), default, next));
         Assert.IsFalse(error.Message.Contains(f.Password, StringComparison.Ordinal));
     }

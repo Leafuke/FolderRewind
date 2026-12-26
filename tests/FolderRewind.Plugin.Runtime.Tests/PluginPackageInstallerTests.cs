@@ -204,6 +204,261 @@ public sealed class PluginPackageInstallerTests
     }
 
     [TestMethod]
+    public async Task CommittedUpdateSurvivesLockedOldPayloadAndRecoveryRetriesCleanup()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallCommittedCleanup");
+        var plugins = Path.Combine(root.Path, "plugins");
+        var installer = new PluginPackageInstaller(plugins);
+        var first = await installer.InstallAsync(CreatePackage(root.Path, "v1", "1.0.0"), PluginInstallProvenance.Manual);
+        var second = await installer.InstallAsync(CreatePackage(root.Path, "v2", "2.0.0"), PluginInstallProvenance.Manual);
+        var thirdPackage = CreatePackage(root.Path, "v3", "3.0.0");
+        PluginInstallResult third;
+        using (File.OpenRead(Path.Combine(first.InstalledPath, first.Manifest.Contract.EntryAssembly)))
+        {
+            third = await installer.InstallAsync(thirdPackage, PluginInstallProvenance.Manual);
+            Assert.IsTrue(File.Exists(Path.Combine(third.InstalledPath, third.Manifest.Contract.EntryAssembly)));
+            Assert.AreEqual("3.0.0", (await installer.ReadStateAsync(first.State.PluginId))!.CurrentVersion);
+        }
+
+        for (var index = 0; index < 2; index++)
+        {
+            installer = new PluginPackageInstaller(plugins);
+            await installer.RecoverAsync();
+            var state = await installer.ReadStateAsync(first.State.PluginId);
+            Assert.AreEqual(third.State.LastTransactionId, state!.LastTransactionId);
+            Assert.AreEqual("2.0.0", state.PreviousKnownGoodVersion);
+            Assert.HasCount(2, state.Versions);
+            Assert.IsFalse(Directory.Exists(first.InstalledPath));
+            Assert.IsTrue(Directory.Exists(second.InstalledPath));
+            Assert.IsTrue(File.Exists(Path.Combine(third.InstalledPath, third.Manifest.Contract.EntryAssembly)));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task SamePackageIsIdempotentOnlyForAnIntactCurrentVersion(bool missingDirectory)
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallSameVersion");
+        var installer = new PluginPackageInstaller(Path.Combine(root.Path, "plugins"));
+        var package = CreatePackage(root.Path, "v2", "2.0.0");
+        var first = await installer.InstallAsync(CreatePackage(root.Path, "v1", "1.0.0"), PluginInstallProvenance.Manual);
+        var current = await installer.InstallAsync(package, PluginInstallProvenance.Manual);
+        var same = await installer.InstallAsync(package, PluginInstallProvenance.Manual);
+        Assert.IsFalse(same.Updated);
+        Assert.AreEqual(current.State.LastTransactionId, same.State.LastTransactionId);
+        var entry = Path.Combine(current.InstalledPath, current.Manifest.Contract.EntryAssembly);
+        var expected = await File.ReadAllBytesAsync(entry);
+        if (missingDirectory) Directory.Delete(current.InstalledPath, recursive: true);
+        else await File.WriteAllBytesAsync(entry, new byte[expected.Length]);
+
+        var repaired = await installer.InstallAsync(package, PluginInstallProvenance.Manual);
+        Assert.IsTrue(repaired.Repaired);
+        CollectionAssert.AreEqual(expected, await File.ReadAllBytesAsync(entry));
+        Assert.AreEqual(first.State.CurrentVersion, repaired.State.PreviousKnownGoodVersion);
+        Assert.IsFalse(repaired.Updated);
+    }
+
+    [TestMethod]
+    public async Task InterruptedCommitReadBackPreservesPayloadUntilPointerCanBeVerified()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallCommitReadBack");
+        var plugins = Path.Combine(root.Path, "plugins");
+        var installer = new PluginPackageInstaller(plugins);
+        var installed = await installer.InstallAsync(CreatePackage(root.Path, "v1", "1.0.0"), PluginInstallProvenance.Manual);
+        var state = installed.State;
+        var journal = Path.Combine(plugins, ".transactions", state.LastTransactionId, "journal.json");
+        // Simulate cancellation after the state file was replaced, before the commit was acknowledged.
+        var interrupted = new PluginInstallTransactionJournal(state.LastTransactionId, state.PluginId,
+            state.CurrentVersion, "", PluginInstallTransactionPhase.CandidateValidated, installed.InstalledPath, DateTimeOffset.UtcNow);
+        await File.WriteAllTextAsync(journal, JsonSerializer.Serialize(interrupted));
+        var pointer = Path.Combine(plugins, state.PluginId.Value, "install-state.v1.json");
+        using (File.Open(pointer, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsExactlyAsync<IOException>(() => installer.RecoverAsync().AsTask());
+            var blocked = new List<PluginId>();
+            await installer.RecoverAsync(reportBlocked: (id, _) => blocked.Add(id));
+            CollectionAssert.AreEqual(new[] { state.PluginId }, blocked);
+            Assert.IsTrue(Directory.Exists(installed.InstalledPath));
+            Assert.IsTrue(File.Exists(journal));
+        }
+        await installer.RecoverAsync();
+        await installer.RecoverAsync();
+        StringAssert.Contains(await File.ReadAllTextAsync(journal), "Committed");
+        Assert.IsTrue(Directory.Exists(installed.InstalledPath));
+        Assert.AreEqual(state.LastTransactionId, (await installer.ReadStateAsync(state.PluginId))!.LastTransactionId);
+    }
+
+    [TestMethod]
+    public async Task RollbackMustBelongToTheFailedSwitchAndRestoresPriorChannel()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallRollbackOwner");
+        var installer = new PluginPackageInstaller(Path.Combine(root.Path, "plugins"));
+        var first = await installer.InstallAsync(CreatePackage(root.Path, "v1", "1.0.0"), PluginInstallProvenance.OfficialCatalog);
+        var second = await installer.InstallAsync(CreatePackage(root.Path, "v2", "2.0.0"), PluginInstallProvenance.Manual);
+        var id = second.State.PluginId;
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            installer.RollbackToPreviousKnownGoodAsync(id, expectedTransactionId: first.State.LastTransactionId).AsTask());
+        Assert.AreEqual("2.0.0", (await installer.ReadStateAsync(id))!.CurrentVersion);
+        var restored = await installer.RollbackToPreviousKnownGoodAsync(id, expectedTransactionId: second.State.LastTransactionId);
+        Assert.AreEqual("1.0.0", restored.CurrentVersion);
+        Assert.AreEqual(PluginInstallProvenance.OfficialCatalog, restored.Provenance);
+    }
+
+    [TestMethod]
+    public async Task VerifiedRollbackPinsOnePluginUntilExplicitUnlockOrConfirmedUpdate()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallVersionPin");
+        var plugins = Path.Combine(root.Path, "plugins");
+        var installer = new PluginPackageInstaller(plugins);
+        var v1 = CreatePackage(root.Path, "v1", "1.0.0");
+        var v2 = CreatePackage(root.Path, "v2", "2.0.0");
+        var first = await installer.InstallAsync(v1, PluginInstallProvenance.OfficialCatalog);
+        var second = await installer.InstallAsync(v2, PluginInstallProvenance.OfficialCatalog);
+        var id = second.State.PluginId;
+        var rolledBack = await installer.RollbackAndLockAsync(id, second.State.LastTransactionId, EmptyFacts);
+        Assert.IsTrue(rolledBack.VersionLocked);
+        Assert.AreEqual("1.0.0", rolledBack.CurrentVersion);
+        for (var i = 0; i < 2; i++)
+        {
+            installer = new PluginPackageInstaller(plugins);
+            await installer.RecoverAsync();
+            Assert.IsNull(await PluginBundledPackageUpdater.UpdateAsync(installer, id, v2,
+                second.State.Versions.Single(v => v.Version == "2.0.0").Sha256, EmptyFacts));
+            Assert.IsTrue((await installer.ReadStateAsync(id))!.VersionLocked);
+            Assert.AreEqual("1.0.0", (await installer.ReadStateAsync(id))!.CurrentVersion);
+        }
+
+        var same = await installer.InstallAsync(v1, PluginInstallProvenance.OfficialCatalog);
+        Assert.IsTrue(same.State.VersionLocked);
+        File.Delete(Path.Combine(first.InstalledPath, "manifest.json"));
+        var repaired = await PluginBundledPackageUpdater.UpdateAsync(installer, id, v1,
+            first.State.Versions.Single().Sha256, EmptyFacts);
+        Assert.IsTrue(repaired!.Repaired);
+        Assert.IsTrue(repaired.State.VersionLocked);
+        Assert.AreEqual(PluginInstallProvenance.OfficialCatalog, repaired.State.Provenance);
+        var next = await installer.InstallAsync(v2, PluginInstallProvenance.OfficialCatalog, requireActivation: true);
+        Assert.IsTrue(next.State.VersionLocked);
+        Assert.IsTrue(next.State.UnlockAfterActivation);
+        var restored = await installer.RollbackToPreviousKnownGoodAsync(id, default, next.State.LastTransactionId, repaired.State);
+        Assert.IsTrue(restored.VersionLocked);
+        Assert.IsFalse(restored.UnlockAfterActivation);
+        Assert.AreEqual("1.0.0", restored.CurrentVersion);
+        var pending = await installer.InstallAsync(v2, PluginInstallProvenance.OfficialCatalog, retainExistingVersions: true);
+        installer = new PluginPackageInstaller(plugins);
+        await installer.RecoverAsync();
+        Assert.IsTrue((await installer.ReadStateAsync(id))!.VersionLocked);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => installer.UnlockVersionAsync(id, rolledBack.LastTransactionId).AsTask());
+        var confirmed = await installer.UnlockVersionAsync(id, pending.State.LastTransactionId);
+        Assert.IsFalse(confirmed.VersionLocked);
+        Assert.IsFalse(confirmed.UnlockAfterActivation);
+        Assert.AreEqual("2.0.0", confirmed.CurrentVersion);
+    }
+
+    [TestMethod]
+    public async Task MultipleDeferredUpdatesKeepTheLastConfirmedPinAndCanceledUninstallKeepsIt()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallQueuedPin");
+        var installer = new PluginPackageInstaller(Path.Combine(root.Path, "plugins"));
+        var v1 = CreatePackage(root.Path, "v1", "1.0.0");
+        var v2 = CreatePackage(root.Path, "v2", "2.0.0");
+        var v3 = CreatePackage(root.Path, "v3", "3.0.0");
+        var first = await installer.InstallAsync(v1, PluginInstallProvenance.Manual);
+        var second = await installer.InstallAsync(v2, PluginInstallProvenance.Manual);
+        var id = first.State.PluginId;
+        await installer.RollbackAndLockAsync(id, second.State.LastTransactionId, EmptyFacts);
+        await installer.InstallAsync(v2, PluginInstallProvenance.Manual, retainExistingVersions: true);
+        var pending = await installer.InstallAsync(v3, PluginInstallProvenance.Manual, retainExistingVersions: true);
+        Assert.AreEqual("1.0.0", pending.State.PreviousKnownGoodVersion);
+        Assert.IsTrue(pending.State.VersionLocked);
+        var restored = await installer.RollbackAndLockAsync(id, pending.State.LastTransactionId, EmptyFacts);
+        Assert.AreEqual("1.0.0", restored.CurrentVersion);
+        Assert.IsFalse(restored.UnlockAfterActivation);
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => installer.RemoveInstalledCodeAsync(id, canceled.Token).AsTask());
+        Assert.IsTrue((await installer.ReadStateAsync(id))!.VersionLocked);
+        await installer.RemoveInstalledCodeAsync(id);
+        await installer.RecoverAsync();
+        Assert.IsNull(await installer.ReadStateAsync(id));
+    }
+
+    [TestMethod]
+    public async Task MissingOrModifiedOldFilesAndIncompatibleSettingsOrHistoryBlockRollback()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallRollbackChecks");
+        var plugins = Path.Combine(root.Path, "plugins");
+        var installer = new PluginPackageInstaller(plugins);
+        var first = await installer.InstallAsync(CreatePackage(root.Path, "v1", "1.0.0"), PluginInstallProvenance.Manual);
+        var second = await installer.InstallAsync(CreatePackage(root.Path, "v2", "2.0.0"), PluginInstallProvenance.Manual);
+        var id = second.State.PluginId;
+        var transaction = second.State.LastTransactionId;
+        var empty = PluginPackageInstallValidationFacts.Empty(id);
+        var badSettings = empty with
+        {
+            PersistedSettings = new(id, new Dictionary<string, JsonElement> { ["required"] = JsonSerializer.SerializeToElement(5) })
+        };
+        var badHistory = empty with
+        {
+            ReachableOwnedArtifacts = [new(new(Guid.NewGuid()), new(new(id.Value), "missing"),
+                1, ArtifactCompleteness.Complete, new(id, "strategy"))]
+        };
+        foreach (var invalid in new[] { badSettings, badHistory })
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+                installer.RollbackAndLockAsync(id, transaction, (_, _) => ValueTask.FromResult(invalid)).AsTask());
+        var dependency = Path.Combine(first.InstalledPath, "Fixture.PluginBase.dll");
+        var bytes = await File.ReadAllBytesAsync(dependency);
+        var schema = Path.Combine(first.InstalledPath, "settings.schema.json");
+        var originalSchema = await File.ReadAllBytesAsync(schema);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+            installer.RollbackAndLockAsync(id, transaction, async (_, token) =>
+            {
+                // The settings JSON is still valid, but its bytes changed during compatibility validation.
+                await File.AppendAllTextAsync(schema, " ", token);
+                return empty;
+            }).AsTask());
+        await File.WriteAllBytesAsync(schema, originalSchema);
+        await File.WriteAllBytesAsync(dependency, new byte[bytes.Length]);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => installer.RollbackAndLockAsync(id, transaction, EmptyFacts).AsTask());
+        File.Delete(dependency);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => installer.RollbackAndLockAsync(id, transaction, EmptyFacts).AsTask());
+        var unchanged = await installer.ReadStateAsync(id);
+        Assert.AreEqual(transaction, unchanged!.LastTransactionId);
+        Assert.IsFalse(unchanged.VersionLocked);
+    }
+
+    [TestMethod]
+    public async Task LegacyInstallCanStartButPreviousDirectoryAloneIsNotRollbackEvidence()
+    {
+        using var root = PackageTemporaryDirectory.Create("InstallRollbackLegacy");
+        var plugins = Path.Combine(root.Path, "plugins");
+        var installer = new PluginPackageInstaller(plugins);
+        await installer.InstallAsync(CreatePackage(root.Path, "v1", "1.0.0"), PluginInstallProvenance.Manual);
+        var originalPackage = CreatePackage(root.Path, "v2", "2.0.0");
+        var current = (await installer.InstallAsync(originalPackage, PluginInstallProvenance.Manual)).State;
+        var path = Path.Combine(plugins, current.PluginId.Value, "install-state.v1.json");
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
+        {
+            current.SchemaVersion, current.PluginId, current.CurrentVersion, current.PreviousKnownGoodVersion, current.Provenance,
+            current.LastTransactionId, Versions = current.Versions.Select(v => new { v.Version, v.Sha256, v.InstalledAtUtc })
+        }));
+        var state = (await installer.ReadStateAsync(current.PluginId))!;
+        Assert.IsFalse(state.VersionLocked);
+        Assert.IsNull(state.RollbackCandidate);
+        Assert.AreEqual("2.0.0", (await installer.VerifyInstalledAsync(state)).Contract.Version);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+            installer.RollbackAndLockAsync(current.PluginId, current.LastTransactionId, EmptyFacts).AsTask());
+        var verified = await installer.InstallAsync(originalPackage, PluginInstallProvenance.Manual);
+        Assert.IsFalse(verified.Updated);
+        Assert.AreEqual(current.LastTransactionId, verified.State.LastTransactionId);
+        var next = await installer.InstallAsync(CreatePackage(root.Path, "v3", "3.0.0"), PluginInstallProvenance.Manual);
+        Assert.AreEqual("2.0.0", next.State.RollbackCandidate!.Version);
+    }
+
+    private static ValueTask<PluginPackageInstallValidationFacts> EmptyFacts(ParsedPluginPackageManifest manifest, CancellationToken _)
+        => ValueTask.FromResult(PluginPackageInstallValidationFacts.Empty(manifest.Contract.PluginId));
+
+    [TestMethod]
     public async Task ConsecutiveNextStartInstallsDoNotPruneExistingVersionDirectories()
     {
         using var root = PackageTemporaryDirectory.Create("M5-NextStartVersions");

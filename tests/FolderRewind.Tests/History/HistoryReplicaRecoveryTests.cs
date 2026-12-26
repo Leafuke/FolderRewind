@@ -41,6 +41,33 @@ public sealed class HistoryReplicaRecoveryTests
         var repeated = await service.InspectAsync(fixture.Backup); Assert.AreEqual(0, (await service.ApplyAsync(repeated, repeated.Candidates, new Archive(), true)).RegisteredReplicas);
         Assert.HasCount(1, (await runtime.LocalReplicaCatalogStore.LoadAsync()).Value!.Entries);
     }
+    [TestMethod] public async Task HintDigestCannotOverrideRecordedReplicaEvidence()
+    {
+        var fixture = await CreateAsync(true);
+        await using var runtime = fixture.Runtime;
+        var forged = Path.Combine(fixture.Backup, "extra.7z");
+        var observed = await HistoryReplicaRecoveryService.ReadFileFactsAsync(forged, default);
+        var hint = new HistoryReplicaRecoveryHint(fixture.Representation.RepresentationId, "extra.7z", observed.Size, observed.Hash);
+        var service = new HistoryReplicaRecoveryService(runtime);
+        var preview = await service.InspectAsync(fixture.Backup, [hint]);
+        Assert.IsTrue(preview.Candidates.Single().IdentityVerified);
+        Assert.AreEqual("original.7z", Path.GetFileName(preview.Candidates.Single().Path));
+        Assert.AreEqual(forged, preview.ConflictingCandidates.Single().Path);
+        Assert.IsNull(await service.InspectCandidateAsync(fixture.Backup, fixture.Representation, forged, [hint], default));
+    }
+    [TestMethod] public async Task HintWithoutIndependentEvidenceStillRequiresExplicitDeepCheck()
+    {
+        var fixture = await CreateAsync();
+        await using var runtime = fixture.Runtime;
+        var path = Path.Combine(fixture.Backup, "original.7z");
+        var observed = await HistoryReplicaRecoveryService.ReadFileFactsAsync(path, default);
+        var hint = new HistoryReplicaRecoveryHint(fixture.Representation.RepresentationId, "original.7z", observed.Size, observed.Hash);
+        var service = new HistoryReplicaRecoveryService(runtime);
+        var preview = await service.InspectAsync(fixture.Backup, [hint]);
+        Assert.IsFalse(preview.Candidates.Single().IdentityVerified);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.ApplyAsync(preview, preview.Candidates, new Archive(), false));
+        Assert.AreEqual(1, (await service.ApplyAsync(preview, preview.Candidates, new Archive(), true)).RegisteredReplicas);
+    }
     [TestMethod] public async Task KnownStorageHashRejectsCorruptedAndSameNamedUnrelatedPayloads()
     {
         var fixture = await CreateAsync(true); await using var runtime = fixture.Runtime;

@@ -1,5 +1,6 @@
 using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
+using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Services;
 using System;
 using System.Collections.Generic;
@@ -8,6 +9,13 @@ using System.IO;
 namespace FolderRewind.History.Storage;
 
 internal sealed record RestoreTreeEntry(string RelativePath, string FullPath, bool Directory, bool Managed);
+
+internal sealed class HistoryRestoreBoundaryView(HistoryRestoreSourceBinding binding) : IBackupSourceBoundaryView
+{
+    private readonly HistoryRestoreTreeScope _scope = new(binding);
+    public bool ContainsFile(string relativePath) => relativePath != "." && _scope.Includes(relativePath.Replace('\\', '/'));
+    public bool MayIntersectDirectory(string relativePath) => relativePath == "." || _scope.MayDescend(relativePath.Replace('\\', '/'));
+}
 
 /// <summary>所有读取/计划/发布检查使用相同范围；排除节点仅保留存在标记，不进入其子树。</summary>
 internal sealed class HistoryRestoreTreeScope

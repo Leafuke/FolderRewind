@@ -1,6 +1,7 @@
 using FolderRewind.Models;
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
 namespace FolderRewind.ViewModels;
 
@@ -46,7 +47,12 @@ public sealed partial class SettingsPageViewModel
     public string DefaultBackupRootPath { get => Settings.DefaultBackupRootPath; set => SetSetting(Settings.DefaultBackupRootPath, value ?? string.Empty, item => Settings.DefaultBackupRootPath = item); }
     public string RcloneExecutablePath { get => Settings.RcloneExecutablePath; set => SetSetting(Settings.RcloneExecutablePath, value ?? string.Empty, item => Settings.RcloneExecutablePath = item); }
     public string DefaultCloudRemoteBasePath { get => Settings.DefaultCloudRemoteBasePath; set => SetSetting(Settings.DefaultCloudRemoteBasePath, value ?? string.Empty, item => Settings.DefaultCloudRemoteBasePath = item); }
-    public bool AutoDownloadMissingCloudBackupsBeforeRestore { get => Settings.AutoDownloadMissingCloudBackupsBeforeRestore; set => SetSetting(Settings.AutoDownloadMissingCloudBackupsBeforeRestore, value, item => Settings.AutoDownloadMissingCloudBackupsBeforeRestore = item); }
+    public bool AutoDownloadMissingCloudBackupsBeforeRestore
+    {
+        get => Settings.AutoDownloadMissingCloudBackupsBeforeRestore;
+        set => SetSetting(Settings.AutoDownloadMissingCloudBackupsBeforeRestore, value,
+            item => Settings.AutoDownloadMissingCloudBackupsBeforeRestore = item);
+    }
     public int AppUpdatePreferredSource { get => Settings.AppUpdatePreferredSource; set => SetSetting(Settings.AppUpdatePreferredSource, value, item => Settings.AppUpdatePreferredSource = item); }
     public bool AppUpdateAutoFallback { get => Settings.AppUpdateAutoFallback; set => SetSetting(Settings.AppUpdateAutoFallback, value, item => Settings.AppUpdateAutoFallback = item); }
     public string AppUpdateCustomMirrorUrl { get => Settings.AppUpdateCustomMirrorUrl; set => SetSetting(Settings.AppUpdateCustomMirrorUrl, value ?? string.Empty, item => Settings.AppUpdateCustomMirrorUrl = item); }
@@ -71,6 +77,10 @@ public sealed partial class SettingsPageViewModel
             ObservePluginSettings();
         if (!string.IsNullOrWhiteSpace(e.PropertyName))
             OnPropertyChanged(e.PropertyName);
+        if (e.PropertyName == nameof(GlobalSettings.SponsorNavigationAnimation))
+            OnPropertyChanged(nameof(SponsorNavigationAnimationIndex));
+        if (!_isAppearanceOperationRunning && e.PropertyName?.StartsWith("Sponsor", StringComparison.Ordinal) == true)
+            RefreshAppearanceSchemeState();
     }
 
     private void ObservePluginSettings()
@@ -89,8 +99,10 @@ public sealed partial class SettingsPageViewModel
             OnPropertyChanged(nameof(PluginsAutoCheckUpdates));
     }
 
-    private void SetSetting<T>(T current, T value, Action<T> apply)
+    private void SetSetting<T>(T current, T value, Action<T> apply, [CallerMemberName] string propertyName = "")
     {
+        if (propertyName.StartsWith("Sponsor", StringComparison.Ordinal)
+            && (!IsSponsorUnlocked || _isAppearanceOperationRunning)) return;
         if (Equals(current, value)) return;
         apply(value);
         _isDirty = true;

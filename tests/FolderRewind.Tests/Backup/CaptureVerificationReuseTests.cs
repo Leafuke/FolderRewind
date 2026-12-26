@@ -44,7 +44,8 @@ public sealed class CaptureVerificationReuseTests
         using var read = new HistoryWorkingTreeReadLease(binding);
         using (var view = new HistoryRestoreSourceReadView(_root, binding, read))
         {
-            Assert.AreSame(view.RelativePaths, view.RelativePaths);
+            var initialPaths = view.RelativePaths;
+            Assert.AreSame(initialPaths, view.RelativePaths);
             await using var stream = await view.OpenReadAsync("file.bin", default);
             using var reader = new StreamReader(stream);
             Assert.AreEqual("content", await reader.ReadToEndAsync());
@@ -52,6 +53,21 @@ public sealed class CaptureVerificationReuseTests
         Assert.Throws<IOException>(() => File.WriteAllText(Path.Combine(_root, "file.bin"), "blocked"));
         read.Validate(); read.Dispose();
         File.WriteAllText(Path.Combine(_root, "file.bin"), "released");
+    }
+
+    [TestMethod]
+    public async Task RejectedNativeRetentionProofDoesNotKeepFilesLockedOrBecomeReusable()
+    {
+        var representation = new VersionRepresentation(RepresentationId.New(), VersionId.New(), RepresentationKind.PluginArtifact,
+            "test", [], MaterializationFidelity.Exact, null, null, new Dictionary<string, string>());
+        var path = Path.Combine(_root, "file.bin"); object owner = new(); int verifications = 0;
+        ValueTask<PayloadVerificationResult> Reject(CancellationToken token)
+        { verifications++; return ValueTask.FromResult(new PayloadVerificationResult(false, "", "rejected")); }
+        using var context = new ArchiveRestoreVerificationContext(RestoreArchivePreflightMode.Strict) { UseRestoreMaterialization = false };
+        Assert.IsFalse((await context.VerifyProtectedNativeAsync(owner, representation, "policy", "closure", [path], Reject, default)).Success);
+        File.WriteAllText(path, "unlocked");
+        Assert.IsFalse((await context.VerifyProtectedNativeAsync(owner, representation, "policy", "closure", [path], Reject, default)).Success);
+        Assert.AreEqual(2, verifications);
     }
 
     [TestMethod]

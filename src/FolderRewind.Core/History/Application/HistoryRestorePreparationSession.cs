@@ -77,6 +77,18 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
         && StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(root), Path.Combine(active._repository, "transactions"));
     internal static bool IsActiveStaging(string path) => Active.Value?.Journal.Workspaces.Any(workspace =>
         Path.GetFullPath(path).StartsWith(workspace.Location.Container + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) == true;
+    internal static void SecureNewContainer(string path)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Restore workspaces require Windows.");
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        using var current = WindowsIdentity.GetCurrent();
+        var user = current.User ?? throw new IOException("Cannot identify restore workspace owner.");
+        foreach (var identity in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+            security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(path).SetAccessControl(security);
+    }
     internal string CreateStaging(SourceId source)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Restore workspaces require Windows.");
@@ -92,13 +104,7 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
                 KnownObjects = [] };
             Set(index, registration);
             // 容器仅供本次进程用户和 SYSTEM 使用，发布时再恢复目标的权限继承。
-            var security = new DirectorySecurity();
-            security.SetAccessRuleProtection(true, false);
-            var user = WindowsIdentity.GetCurrent().User ?? throw new IOException("Cannot identify restore workspace owner.");
-            foreach (var identity in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
-                security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl,
-                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            new DirectoryInfo(registration.Location.Container).SetAccessControl(security);
+            SecureNewContainer(registration.Location.Container);
             var marker = Path.Combine(registration.Location.Container, "owner.json");
             using (var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -123,13 +129,21 @@ internal sealed class HistoryRestorePreparationSession : IDisposable
         if (Journal.Phase != HistoryRestoreTransactionPhase.Preparing) throw new InvalidOperationException("Restore preparation is already frozen.");
         Journal = Journal with { ExpectedWorkspace = expected, DesiredWorkspace = expected };
     }
-    internal HistoryRestoreTransactionJournal Freeze(HistoryRestoreFileSystemPlan plan, HistoryWorkspace expected, HistoryWorkspace desired)
+    internal HistoryRestoreTransactionJournal Freeze(HistoryRestoreFileSystemPlan plan, HistoryWorkspace expected, HistoryWorkspace desired,
+        HistoryStoppedRestoreRequirement? stoppedSource = null, string? newTreeDigest = null,
+        HistoryRestoreGuardEvidence? interopGuard = null)
     {
+        stoppedSource?.ValidateTarget(Journal.Workspaces);
+        if (newTreeDigest is not null && (stoppedSource is not null || newTreeDigest.Length != 64 || !newTreeDigest.All(Uri.IsHexDigit)
+            || Journal.Workspaces.Length != 1 || Journal.Workspaces[0].Location.TargetIdentity is not null || plan.Actions.Count != 1))
+            throw new InvalidDataException("Publishing a new checkout requires one atomic directory move.");
         var path = Path.Combine(_store.TransactionDirectory(Journal.TransactionId), "restore-plan.json");
         var proof = HistoryRestoreFileSystemPlanStore.Save(path, plan);
         HistoryRestoreFileSystemPlanStore.Reach("after-plan-before-prepared");
         var frozen = Journal with { Phase = HistoryRestoreTransactionPhase.Prepared, ExpectedWorkspace = expected, DesiredWorkspace = desired,
-            FileSystemPlan = proof, Workspaces = [.. Journal.Workspaces.Select(workspace => workspace with { KnownObjects = [] })] };
+            FileSystemPlan = proof, ProtocolVersion = newTreeDigest is not null ? 4 : stoppedSource is null ? 2 : 3,
+            StoppedSource = stoppedSource, NewDirectoryDigest = newTreeDigest, InteropGuard = interopGuard,
+            Workspaces = [.. Journal.Workspaces.Select(workspace => workspace with { KnownObjects = [] })] };
         _store.Save(frozen); Journal = frozen;
         HistoryRestoreFileSystemPlanStore.Reach("after-prepared"); return Journal;
     }

@@ -57,6 +57,10 @@ public sealed partial class ConfigSettingsDialogViewModel
             Config.ArtifactTransformPolicy = policy;
         }
     }
+    public bool ShowSemanticSettings => Config.ArtifactTransformPolicy?.ExperimentalEnabled == true
+        || _semanticUnavailableReason is null || Config.Kind.OwnerId != "folderrewind.core";
+    public bool ShowSemanticHelp => !ShowSemanticSettings;
+    public bool ShowSemanticProviderAction => ShowSemanticSettings && _semanticUnavailableReason == "SemanticBackup_ProviderUnavailable";
     public bool CanToggleSemanticBackup => !_semanticCheckpointRunning && (ExperimentalSemanticBackupEnabled || _semanticUnavailableReason is null);
     public bool CanEditSemanticBackup => !_semanticCheckpointRunning && ExperimentalSemanticBackupEnabled;
     public bool CanConfigureCoreSmartChain => !ExperimentalSemanticBackupEnabled;
@@ -89,6 +93,9 @@ public sealed partial class ConfigSettingsDialogViewModel
     {
         OnPropertyChanged(nameof(ExperimentalSemanticBackupEnabled));
         OnPropertyChanged(nameof(SemanticBackupFallbackEnabled));
+        OnPropertyChanged(nameof(ShowSemanticSettings));
+        OnPropertyChanged(nameof(ShowSemanticHelp));
+        OnPropertyChanged(nameof(ShowSemanticProviderAction));
         OnPropertyChanged(nameof(CanToggleSemanticBackup));
         OnPropertyChanged(nameof(CanEditSemanticBackup));
         OnPropertyChanged(nameof(CanConfigureCoreSmartChain));
@@ -99,7 +106,6 @@ public sealed partial class ConfigSettingsDialogViewModel
         SemanticCheckpointCommand?.NotifyCanExecuteChanged();
         CancelSemanticCheckpointCommand?.NotifyCanExecuteChanged();
         SaveCommand?.NotifyCanExecuteChanged();
-        DeleteCommand?.NotifyCanExecuteChanged();
         ActionCommand?.NotifyCanExecuteChanged();
     }
     private async Task CreateSemanticCheckpointCoreAsync(CancellationToken token)

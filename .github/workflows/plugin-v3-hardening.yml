@@ -8,33 +8,33 @@ on:
         type: boolean
         default: false
       plugin_ref:
-        description: Plugin source branch, tag or commit to validate against the API candidate
+        description: Optional MineRewind commit override (defaults to the pinned release source)
         type: string
-      cancellation_iterations:
-        description: Number of cancellation stress-test rounds
-        type: string
-        default: '20'
   pull_request:
   push:
     branches:
       - master
       - main
+      - 1.11.x
 
 permissions:
   contents: read
 
 jobs:
+  core-verification:
+    name: Core verification
+    uses: ./.github/workflows/core-test-verification.yml
+
   contracts-runtime-host:
     name: Contracts, Runtime, Host policies
+    needs: core-verification
     outputs:
       sdk-version: ${{ steps.sdk-version.outputs.version }}
     runs-on: windows-latest
-    env:
-      CANCELLATION_ITERATIONS: ${{ inputs.cancellation_iterations || vars.CANCELLATION_ITERATIONS || '20' }}
 
     steps:
       - name: Clean checkout without submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           submodules: false
 
@@ -57,84 +57,13 @@ jobs:
         run: '"version=$((Get-Content global.json -Raw | ConvertFrom-Json).sdk.version)" >> $env:GITHUB_OUTPUT'
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
 
-      - name: Restore Host solution
-        shell: pwsh
-        run: |
-          ./scripts/test/Test-RepositoryLayout.ps1
-          dotnet restore FolderRewind.slnx -p:Platform=x64
-
-      - name: Prepare required archive, rclone and crash recovery test tools
-        shell: pwsh
-        run: ./scripts/test/Initialize-CoreTestEnvironment.ps1
-
-      - name: Test approved Plugin API contract
-        shell: pwsh
-        run: dotnet test tests/FolderRewind.Plugin.Abstractions.Tests/FolderRewind.Plugin.Abstractions.Tests.csproj -c Release --no-restore --logger trx --results-directory artifacts/test-results/abstractions
-
-      - name: Test Runtime and Fake plugin behavior
-        shell: pwsh
-        run: dotnet test tests/FolderRewind.Plugin.Runtime.Tests/FolderRewind.Plugin.Runtime.Tests.csproj -c Release --no-restore --logger trx --results-directory artifacts/test-results/runtime
-
-      - name: Test Host policies
-        shell: pwsh
-        run: dotnet test tests/FolderRewind.Tests/FolderRewind.Tests.csproj -c Release --no-restore --filter 'TestCategory!=PerformanceBenchmark' --logger trx --results-directory artifacts/test-results/host --blame-hang-timeout 2m --blame-hang-dump-type none
-
-      - name: Test isolated recovery fault injection
-        shell: pwsh
-        run: dotnet test tests/FolderRewind.Core.Recovery.Tests/FolderRewind.Core.Recovery.Tests.csproj -c Release -p:FolderRewindFaultInjection=true --logger trx --results-directory artifacts/test-results/recovery
-
-      - name: Repeat upload cancellation at all three boundaries
-        shell: pwsh
-        run: ./scripts/test/Test-HistoryUploadCancellation.ps1 -ResultsDirectory artifacts/test-results/cloud-cancellation -Iterations ([int]$env:CANCELLATION_ITERATIONS)
-
-      - name: Require complete test evidence without skipped cases
-        shell: pwsh
-        run: |
-          $reports = @(Get-ChildItem -LiteralPath artifacts/test-results -Recurse -Filter '*.trx')
-          $suites = @('abstractions','runtime','host','recovery')
-          $iterations = [int]$env:CANCELLATION_ITERATIONS
-          if ($reports.Count -ne ($suites.Count + $iterations)) { throw "Missing full-suite or cancellation reports: $($reports.Count)." }
-          foreach ($suite in $suites) {
-            if (-not @($reports | Where-Object { $_.Directory.Name -ceq $suite }).Count) { throw "Missing test suite: $suite" }
-          }
-          foreach ($report in $reports) {
-            [xml]$result = Get-Content -LiteralPath $report.FullName
-            $counters = $result.TestRun.ResultSummary.Counters
-            if ([int]$counters.total -eq 0 -or [int]$counters.passed -ne [int]$counters.total) {
-              throw "Failed, skipped or missing tests in $($report.Name)."
-            }
-          }
-          $evidence = @(
-            '# Stage A automated acceptance',
-            "Commit: $env:GITHUB_SHA",
-            "SDK: $(dotnet --version)",
-            'Configuration: Release',
-            "Cancellation: $iterations rounds, all enumerated boundaries passed, zero skipped",
-            "Run: https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
-          )
-          foreach ($report in $reports | Where-Object { $_.Name -notlike 'cloud-cancellation-*' }) {
-            [xml]$result = Get-Content -LiteralPath $report.FullName
-            $counters = $result.TestRun.ResultSummary.Counters
-            $evidence += "$($report.Directory.Name): total=$($counters.total), passed=$($counters.passed), failed=$($counters.failed), skipped=$($counters.notExecuted)"
-          }
-          $evidence | Set-Content -LiteralPath artifacts/test-results/stage-a-acceptance.md -Encoding utf8
-          $evidence | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-
-      - name: Preserve test results even on failure
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage-a-test-results
-          path: artifacts/test-results/
-          if-no-files-found: warn
-
       - name: Preserve released migration fixture provenance
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: legacy182-fixture-evidence
           path: |
@@ -143,7 +72,7 @@ jobs:
 
       - name: Pack Plugin API
         shell: pwsh
-        run: dotnet pack src/FolderRewind.Plugin.Abstractions/FolderRewind.Plugin.Abstractions.csproj -c Release --no-restore -o artifacts/nuget
+        run: dotnet pack src/FolderRewind.Plugin.Abstractions/FolderRewind.Plugin.Abstractions.csproj -c Release -o artifacts/nuget "-p:RepositoryCommit=$env:GITHUB_SHA"
 
       - name: Verify Plugin API package boundary
         shell: pwsh
@@ -176,60 +105,94 @@ jobs:
           }
 
       - name: Preserve verified Plugin API candidate
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: plugin-api-candidate
           path: artifacts/nuget/*.nupkg
           if-no-files-found: error
 
   plugin-candidate:
-    name: Verify MineRewind against the same API candidate
+    name: Verify MineRewind and TextRewind against the same API candidate
     if: github.event_name == 'workflow_dispatch' && (inputs.publish_api || inputs.plugin_ref != '')
     needs: contracts-runtime-host
     runs-on: windows-latest
+    env:
+      PLUGIN_REF: ${{ inputs.plugin_ref || '288a29e1817e2a84585a9cf4da448ae3d9fc48c4' }}
+      TEXT_REF: 618b37173fbd38eb56207aa9e0a29b270fa60b60
     steps:
       - name: Require an explicit plugin source revision
         shell: pwsh
-        env:
-          PLUGIN_REF: ${{ inputs.plugin_ref }}
         run: |
-          if (-not $env:PLUGIN_REF) { throw 'plugin_ref is required for API publication.' }
-      - uses: actions/checkout@v4
+          if ($env:PLUGIN_REF -notmatch '^[0-9a-f]{40}$') { throw 'An exact plugin source SHA is required.' }
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: host
+      - uses: actions/checkout@v7.0.1
         with:
           repository: Leafuke/FolderRewind-Plugin-Minecraft
-          ref: ${{ inputs.plugin_ref }}
+          ref: ${{ env.PLUGIN_REF }}
           path: plugin
-      - uses: actions/setup-dotnet@v4
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: Leafuke/FolderRewind-Plugin-Text
+          ref: ${{ env.TEXT_REF }}
+          path: text
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: ${{ needs.contracts-runtime-host.outputs.sdk-version }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: plugin-api-candidate
           path: feed
       - name: Restore, build and test the independent plugin
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           NUGET_PACKAGES: ${{ runner.temp }}/api-candidate-packages
         run: |
-          $feed = [IO.Path]::GetFullPath('feed')
           $packages = @(Get-ChildItem feed -Filter '*.nupkg' -File)
-          if ($packages.Count -ne 1) { throw 'Expected one verified API candidate.' }
-          $archive = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
+          if ($packages.Count -ne 1) { throw 'Expected exactly one verified SDK.' }
+          ./host/scripts/release/New-DevelopmentPluginContract.ps1 -OutputDirectory candidate -CandidatePackage $packages[0].FullName
+          ./text/tools/Build-Plugin.ps1 -Provenance candidate/contract.candidate.json `
+            -NuGetConfig candidate/NuGet.Config -PackageCache $env:NUGET_PACKAGES
+          # Target only this disposable checkout at the candidate. Published MineRewind
+          # keeps its lower API floor and the checks for the public SDK stay intact.
+          $sdk = Get-Content candidate/contract.candidate.json -Raw | ConvertFrom-Json
+          $manifestFile = 'plugin/MineRewind/manifest.json'
+          $projectFile = 'plugin/MineRewind/MineRewind.csproj'
+          $manifest = Get-Content $manifestFile -Raw | ConvertFrom-Json
+          $current = "$($manifest.pluginApi.major).$($manifest.pluginApi.minor).0"
+          if ($manifest.pluginApi.major -ne 3 -or [version]$current -gt [version]$sdk.version) { throw 'Incompatible API candidate.' }
+          if ($current -cne $sdk.version) {
+            $project = Get-Content $projectFile -Raw
+            $from = ">$current</PluginApiPackageVersion>"
+            if (!$project.Contains($from)) { throw 'Unexpected plugin SDK declaration.' }
+            [IO.File]::WriteAllText((Resolve-Path $projectFile).Path, $project.Replace($from, ">$($sdk.version)</PluginApiPackageVersion>"))
+            $manifest.pluginApi.minor = ([version]$sdk.version).Minor
+            $manifest | ConvertTo-Json -Depth 100 | Set-Content $manifestFile -Encoding utf8
+          }
+          $destination = [IO.Path]::GetFullPath('artifacts/plugin-tests')
+          $plugin = Join-Path $destination 'MineRewind.candidate.frplugin'
+          ./plugin/tools/Build-Plugin.ps1 -Development -Provenance candidate/contract.candidate.json `
+            -NuGetConfig candidate/NuGet.Config -PackageCache $env:NUGET_PACKAGES -EvidenceDirectory $destination -PackageOutput $plugin
+          $env:FOLDERREWIND_TEST_MINEREWIND_PACKAGE = $plugin
+          $env:FOLDERREWIND_TEST_MINEREWIND_SHA256 = (Get-FileHash -LiteralPath $plugin).Hash
+          Push-Location host
           try {
-            $reader = [IO.StreamReader]::new(($archive.Entries | Where-Object FullName -Like '*.nuspec').Open())
-            try { [xml]$spec = $reader.ReadToEnd() } finally { $reader.Dispose() }
-            $apiVersion = [string]$spec.SelectSingleNode('//*[local-name()="metadata"]').version
-          } finally { $archive.Dispose() }
-          "<configuration><packageSources><clear/><add key='candidate' value='$feed'/><add key='nuget.org' value='https://api.nuget.org/v3/index.json'/></packageSources></configuration>" | Set-Content candidate.config
-          dotnet restore plugin/FolderRewind-Plugin-Minecraft.slnx -p:Platform=x64 "-p:PluginApiPackageVersion=$apiVersion" --configfile candidate.config --no-http-cache
-          if ($LASTEXITCODE) { throw 'Candidate plugin restore failed.' }
-          dotnet build plugin/FolderRewind-Plugin-Minecraft.slnx -c Release -p:Platform=x64 "-p:PluginApiPackageVersion=$apiVersion" --no-restore
-          if ($LASTEXITCODE) { throw 'Candidate plugin build failed.' }
-          dotnet test plugin/MineRewind.Tests/MineRewind.Tests.csproj -c Release -p:Platform=x64 "-p:PluginApiPackageVersion=$apiVersion" --no-restore --no-build --logger trx --results-directory artifacts/plugin-tests
-          if ($LASTEXITCODE) { throw 'Candidate plugin tests failed.' }
-          dotnet test plugin/MineRewind.World.Tests/MineRewind.World.Tests.csproj -c Release --no-restore --no-build --logger trx --results-directory artifacts/plugin-tests
-          if ($LASTEXITCODE) { throw 'Candidate World tests failed.' }
-      - uses: actions/upload-artifact@v4
+            ./scripts/test/Initialize-CoreTestEnvironment.ps1
+            dotnet test tests/FolderRewind.Tests/FolderRewind.Tests.csproj -c Release --filter '(FullyQualifiedName~MineRewindPhase3AcceptanceTests|FullyQualifiedName~MineRewindBackupSizeIntegrationTests|FullyQualifiedName~SemanticMergeIntegrationTests)&TestCategory!=PerformanceBenchmark' --logger trx --results-directory $destination
+            if ($LASTEXITCODE) { throw 'Host acceptance of exact plugin candidate failed.' }
+            $reports = @(Get-ChildItem -LiteralPath $destination -Filter '*.trx')
+            if ($reports.Count -ne 3) { throw 'Expected plugin, world and Host test reports.' }
+            foreach ($report in $reports) {
+              [xml]$result = Get-Content -LiteralPath $report.FullName
+              $counts = $result.TestRun.ResultSummary.Counters
+              if ([int]$counts.total -lt 1 -or [int]$counts.total -ne [int]$counts.passed) { throw "Incomplete candidate tests in $report." }
+            }
+          } finally { Pop-Location }
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: api-candidate-plugin-tests
@@ -240,18 +203,27 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_api && github.ref_name == github.event.repository.default_branch
     needs: [contracts-runtime-host, plugin-candidate, release-build]
     runs-on: windows-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: ${{ needs.contracts-runtime-host.outputs.sdk-version }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: plugin-api-candidate
           path: feed
+      - name: Log in to NuGet with OIDC
+        id: nuget_login
+        uses: NuGet/login@v1
+        with:
+          user: Leafuke
       - name: Push the tested package without replacing existing versions
         shell: pwsh
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
         run: |
           if (-not $env:NUGET_API_KEY) { throw 'NUGET_API_KEY is not configured.' }
           $packages = @(Get-ChildItem feed -Filter '*.nupkg' -File)
@@ -284,12 +256,12 @@ jobs:
 
     steps:
       - name: Clean checkout without submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           submodules: false
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
 
@@ -320,7 +292,7 @@ jobs:
 
       - name: Preserve migration payload evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: migration-payload-${{ matrix.platform }}
           path: artifacts/migration-payload-*.json

@@ -180,13 +180,13 @@ public static class CoreFeatureValidationService
 
     private static async Task PersistReportAsync(CoreFeatureValidationReport report, bool automatic)
     {
-        var saved = await ConfigService.UpdateAndSaveAsync(config =>
+        var saved = await ConfigService.UpdateAndSaveAsync((config, edit) =>
         {
             var settings = config.GlobalSettings;
-            if (automatic) settings.HasTriggeredInitialCoreValidation = true;
-            settings.LastCoreValidationPassed = report.Success;
-            settings.LastCoreValidationUtc = report.FinishedAtUtc;
-            settings.LastCoreValidationSummary = report.Summary;
+            if (automatic) edit.Set(() => settings.HasTriggeredInitialCoreValidation, v => settings.HasTriggeredInitialCoreValidation = v, true);
+            edit.Set(() => settings.LastCoreValidationPassed, v => settings.LastCoreValidationPassed = v, report.Success);
+            edit.Set(() => settings.LastCoreValidationUtc, v => settings.LastCoreValidationUtc = v, report.FinishedAtUtc);
+            edit.Set(() => settings.LastCoreValidationSummary, v => settings.LastCoreValidationSummary = v, report.Summary);
         });
         if (!saved.Success) LogService.LogWarning(I18n.Format("Config_SaveFailed", saved.ErrorMessage), nameof(CoreFeatureValidationService));
     }

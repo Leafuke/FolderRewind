@@ -17,19 +17,9 @@ public sealed class GameDiscoveryNavigationParameter
     public string UserRoot { get; init; } = string.Empty;
     public bool IncludeKnownLocations { get; init; }
     public bool ReturnDraftToSetup { get; init; }
+    public BackupStorageMode? SetupStorageMode { get; init; }
     public string? DraftGeneration { get; init; }
     public System.Collections.Generic.List<BackupSetupDraftSelection> ResumingSelections { get; init; } = [];
-
-    public static GameDiscoveryNavigationParameter ForPreset(
-        string presetShareId,
-        string? requestedConfigName = null,
-        bool returnDraftToSetup = false) => new()
-    {
-        Mode = GameDiscoveryNavigationMode.PresetTargeted,
-        ReturnDraftToSetup = returnDraftToSetup,
-        PresetShareId = presetShareId ?? string.Empty,
-        RequestedConfigName = requestedConfigName?.Trim() ?? string.Empty
-    };
 
     public static GameDiscoveryNavigationParameter ForPluginBatch(
         string pluginId,
@@ -53,7 +43,8 @@ public sealed class GameDiscoveryNavigationParameter
     public static GameDiscoveryNavigationParameter ForPluginDiscovery(
         string pluginId,
         bool returnDraftToSetup = false,
-        ConfigKindReference? configKind = null) => new()
+        ConfigKindReference? configKind = null,
+        BackupStorageMode? setupStorageMode = null) => new()
     {
         Mode = GameDiscoveryNavigationMode.PluginBatch,
         PluginId = pluginId?.Trim() ?? string.Empty,
@@ -63,6 +54,7 @@ public sealed class GameDiscoveryNavigationParameter
             KindId = configKind.KindId
         },
         IncludeKnownLocations = true,
-        ReturnDraftToSetup = returnDraftToSetup
+        ReturnDraftToSetup = returnDraftToSetup,
+        SetupStorageMode = setupStorageMode
     };
 }

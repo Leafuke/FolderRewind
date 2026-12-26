@@ -48,7 +48,7 @@ try {
     [Runtime.InteropServices.Marshal]::FinalReleaseComObject($database) | Out-Null
     [Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer) | Out-Null
 }
-$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.0\tools\net472\x64\wix.exe'
+$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.1\tools\net472\x64\wix.exe'
 $validationWork = Join-Path (Split-Path $path) ('ice-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $validationWork | Out-Null
 & $wix msi validate -acceptEula wix7 -intermediateFolder $validationWork -sice ICE57 -sice ICE105 $path

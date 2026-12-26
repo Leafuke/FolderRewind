@@ -7,20 +7,25 @@ $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $repository
 try {
     $projects = @(Get-ChildItem src,tests,tools,benchmarks -Recurse -Filter '*.csproj' -File |
-        Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]')
+        Where-Object FullName -NotMatch '[\\/](bin|obj|AppPackages|BundleArtifacts)[\\/]')
     $graph = @{}
     $core = [IO.Path]::GetFullPath((Join-Path $repository 'src/FolderRewind.Core/FolderRewind.Core.csproj'))
     $app = [IO.Path]::GetFullPath((Join-Path $repository 'src/FolderRewind/FolderRewind.csproj'))
     foreach ($project in $projects) {
         [xml]$xml = Get-Content -LiteralPath $project.FullName -Raw
         $references = @()
-        foreach ($item in $xml.SelectNodes('//ProjectReference')) {
-            $include = [string]$item.Include
-            if ($include -eq '$(FolderRewindHostProject)') {
-                $include = $xml.SelectSingleNode('//FolderRewindHostProject').InnerText
-            }
+        $includes = @($xml.SelectNodes('//ProjectReference') | ForEach-Object { [string]$_.Include })
+        if (@($includes | Where-Object { $_.Contains('$(') }).Count) {
+            $evaluation = & dotnet msbuild $project.FullName -nologo -getItem:ProjectReference
+            if ($LASTEXITCODE -ne 0) { throw "Could not evaluate project dependencies: $($project.FullName)" }
+            $evaluated = ($evaluation -join "`n") | ConvertFrom-Json
+            $includes = @($evaluated.Items.ProjectReference | ForEach-Object { [string]$_.FullPath })
+            if ($includes.Count -eq 0) { throw "No evaluated project dependencies: $($project.FullName)" }
+        }
+        foreach ($include in $includes) {
             if ($include.Contains('$(')) { throw "Unresolved project dependency: $($project.Name): $include" }
-            $reference = [IO.Path]::GetFullPath((Join-Path $project.DirectoryName $include))
+            if ([string]::IsNullOrWhiteSpace($include)) { throw "Empty project dependency: $($project.FullName)" }
+            $reference = [IO.Path]::GetFullPath($include, $project.DirectoryName)
             if (-not (Test-Path -LiteralPath $reference -PathType Leaf)) { throw "Missing project dependency: $reference" }
             if (-not $reference.StartsWith($repository + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
                 throw "Host project depends on an external source checkout: $reference"
@@ -74,14 +79,14 @@ try {
         if ($item.Path -like '*Core.Recovery.Tests*') { throw 'Fault-injection acceptance must use its separate entry point.' }
     }
     $sources = @(Get-ChildItem src,tests,tools,benchmarks,scripts,.github -Recurse -File |
-        Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $_.Extension -in @('.cs','.csproj','.xaml','.resw','.props','.ps1','.py','.yml') } |
+        Where-Object { $_.FullName -notmatch '[\\/](bin|obj|AppPackages|BundleArtifacts)[\\/]' -and $_.Extension -in @('.cs','.csproj','.xaml','.resw','.props','.ps1','.py','.yml') } |
         ForEach-Object { [IO.Path]::GetRelativePath($repository,$_.FullName) })
     $ignored = @($sources | git -c core.quotepath=false check-ignore --stdin)
     if ($ignored.Count) { throw "Source files are hidden by ignore rules: $($ignored -join ', ')" }
     $global:LASTEXITCODE = 0 # check-ignore returns 1 when no paths are ignored.
     $syntaxErrors = @()
     Get-ChildItem scripts,benchmarks,.github/scripts,tools -Recurse -Filter '*.ps1' -File |
-        Where-Object FullName -NotMatch '[\\/](bin|obj)[\\/]' | ForEach-Object {
+        Where-Object FullName -NotMatch '[\\/](bin|obj|AppPackages|BundleArtifacts)[\\/]' | ForEach-Object {
             $tokens = $null; $errors = $null
             [void][Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
             foreach ($errorItem in $errors) { $syntaxErrors += "$($_.FullName): $($errorItem.Message)" }

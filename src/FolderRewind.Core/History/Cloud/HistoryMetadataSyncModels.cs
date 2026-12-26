@@ -10,16 +10,12 @@ namespace FolderRewind.History.Cloud;
 public interface IHistoryMetadataTransport
 {
     Task<byte[]?> ReadDescriptorAsync(HistoryConfigId configId, CancellationToken cancellationToken);
+
+    /// <summary>Creates the descriptor if absent and succeeds only after verifying that the remote bytes match.</summary>
     Task CreateDescriptorOnceAsync(HistoryConfigId configId, byte[] canonicalBytes, CancellationToken cancellationToken);
     Task<IReadOnlyList<PackId>> ListPacksAsync(HistoryConfigId configId, CancellationToken cancellationToken);
     Task<byte[]> DownloadPackAsync(HistoryConfigId configId, PackId packId, CancellationToken cancellationToken);
     Task UploadPackOnceAsync(HistoryConfigId configId, PackId packId, byte[] bytes, CancellationToken cancellationToken);
-    Task<bool> LegacyHistoryExistsAsync(HistoryConfigId configId, CancellationToken cancellationToken);
-}
-
-public interface IHistoryLegacyCloudBridge
-{
-    Task<bool> TryBridgeAsync(CancellationToken cancellationToken);
 }
 
 public enum HistoryMetadataSyncStatus

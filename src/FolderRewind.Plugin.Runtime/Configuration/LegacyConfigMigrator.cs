@@ -23,7 +23,7 @@ public sealed class LegacyConfigMigrator
     public LegacyConfigMigrationResult Migrate(JsonObject legacy)
     {
         ArgumentNullException.ThrowIfNull(legacy);
-        if (ConfigDocumentValidator.TryGetInt(legacy, ConfigSchema.VersionPropertyName, out var existingVersion) && existingVersion == 1)
+        if (ConfigDocumentValidator.TryGetInt(legacy, ConfigSchema.VersionPropertyName, out var existingVersion) && existingVersion is 1 or 2)
         {
             var typed = (JsonObject)legacy.DeepClone();
             ConfigFilterRuleMigration.Upgrade(typed);
@@ -61,50 +61,9 @@ public sealed class LegacyConfigMigrator
             config["Cloud"] = new JsonObject { ["Enabled"] = false };
         }
 
-        MigratePresets(root, warnings);
         ConfigFilterRuleMigration.Upgrade(root);
 
         return new LegacyConfigMigrationResult(root, warnings);
-    }
-
-    private static void MigratePresets(JsonObject root, List<string> warnings)
-    {
-        if ((ConfigDocumentValidator.Get(root, "BackupPresets") ?? ConfigDocumentValidator.Get(root, "Templates")) is not JsonArray presets)
-        {
-            return;
-        }
-
-        for (var index = 0; index < presets.Count; index++)
-        {
-            if (presets[index] is not JsonObject preset)
-            {
-                warnings.Add($"Templates[{index}] was not an object and could not be migrated.");
-                continue;
-            }
-
-            preset["SchemaVersion"] = ConfigSchema.CurrentVersion;
-            preset["Cloud"] = new JsonObject { ["Enabled"] = false };
-            var configType = ConfigDocumentValidator.GetString(preset, "BaseConfigType")?.Trim();
-            var isMinecraft = string.Equals(configType, "Minecraft Saves", StringComparison.OrdinalIgnoreCase);
-            preset["Kind"] = isMinecraft
-                ? Kind(ConfigSchema.MineRewindPluginId, ConfigSchema.MineRewindKindId)
-                : Kind(ConfigSchema.CoreOwnerId, ConfigSchema.CoreDefaultKindId);
-            EnsureObject(preset, "ProviderDefaults");
-
-            if (isMinecraft)
-            {
-                var required = EnsureArray(preset, "RequiredPluginIds");
-                if (!required.Any(node => node is JsonValue value
-                                          && value.TryGetValue<string>(out var text)
-                                          && string.Equals(text, ConfigSchema.MineRewindPluginId, StringComparison.OrdinalIgnoreCase)))
-                {
-                    required.Add(ConfigSchema.MineRewindPluginId);
-                }
-            }
-
-            // clean break 后，已知 v2 字段只参与迁移，不能进入 schema v1 文档。
-            RemoveProperty(preset, "BaseConfigType");
-        }
     }
 
     private void MigrateConfig(
@@ -156,22 +115,8 @@ public sealed class LegacyConfigMigrator
             config["HostOrigin"] = hostOrigin;
         }
 
-        var providerData = new JsonObject();
-        CopyStringIfPresent(extended, "MinecraftVersion", providerData);
-        CopyStringIfPresent(extended, "MinecraftInstancePath", providerData);
-        if (providerData.Count > 0)
-        {
-            var states = EnsureObject(config, "ProviderStates");
-            states[ConfigSchema.MineRewindPluginId] = new JsonObject
-            {
-                ["SchemaVersion"] = 0,
-                ["Data"] = providerData
-            };
-        }
-        else
-        {
-            EnsureObject(config, "ProviderStates");
-        }
+        // Historical hints remain in LegacyPreservation; new migrations create no unused provider state.
+        EnsureObject(config, "ProviderStates");
 
         var scope = EnsureObject(config, "BackupScope");
         var legacyScopeId = ConfigDocumentValidator.GetString(scope, "PluginScopeId")?.Trim() ?? string.Empty;

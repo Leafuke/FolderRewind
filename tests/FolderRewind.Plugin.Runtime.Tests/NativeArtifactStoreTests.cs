@@ -7,12 +7,108 @@ using FolderRewind.Plugin.Runtime.Artifacts;
 namespace FolderRewind.Plugin.Runtime.Tests;
 
 [TestClass]
-public sealed class NativeArtifactStoreTests
+public sealed partial class NativeArtifactStoreTests
 {
     private static readonly PluginId Id = new("com.example.native");
     private static readonly ArtifactFormatRef Format = new(new(Id.Value), "full");
     private static readonly RestoreStrategyId Strategy = new(Id, "restore");
     private static readonly ConfigKindRef Kind = new(new(Id.Value), "world");
+
+    [TestMethod]
+    public async Task CaptureSharesVerifiedBaselineRootUntilTransformEndsAndReleasesItOnRejection()
+    {
+        using var fixture = new Fixture();
+        var codec = new ZipCodec();
+        var (store, root) = await fixture.CaptureAsync(suppliedCodec: codec);
+        int start = codec.Unpacks;
+        async Task ReadRoot(NativeArtifactReadLease? lease, CancellationToken token)
+        {
+            var node = lease!.Artifacts.Single(a => a.ArtifactId == root);
+            await using var stream = await lease.Read.OpenReadAsync(node.Content, "root.txt", token);
+            using var reader = new StreamReader(stream);
+            Assert.AreEqual("root bytes", await reader.ReadToEndAsync(token));
+        }
+        bool transformed = false;
+        var plugin = new GraphPlugin(false) { InspectInputsAsync = async (request, token) =>
+        {
+            var node = request.ReadableArtifacts.Single(a => a.ArtifactId == root);
+            await using var stream = await request.ArtifactRead.OpenReadAsync(node.Content, "root.txt", token);
+            Assert.AreEqual('r', (char)stream.ReadByte());
+            Assert.AreEqual(start + 1, codec.Unpacks, "Host evidence and plugin access must decode the old root only once.");
+            transformed = true;
+        } };
+        await fixture.CaptureAsync(baseRoot: root, suppliedCodec: codec, suppliedPlugin: plugin, validateCaptureInput: ReadRoot);
+        Assert.IsTrue(transformed);
+        var revision = (await store.Ledger.LoadAsync()).Revision;
+        transformed = false;
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.CaptureAsync(baseRoot: root, suppliedCodec: codec, suppliedPlugin: plugin,
+            validateCaptureInput: async (lease, token) => { await ReadRoot(lease, token); throw new InvalidDataException("Wrong evidence identity."); }));
+        Assert.IsFalse(transformed);
+        Assert.AreEqual(revision, (await store.Ledger.LoadAsync()).Revision);
+        Assert.IsEmpty(store.Pending());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var gate = await store.EnterAsync(timeout.Token);
+    }
+
+    [TestMethod]
+    public async Task ExplicitCheckpointRejectsInheritedPackEvenWhenProviderDidNotRequestFullVerification()
+    {
+        using var fixture = new Fixture();
+        var (store, root) = await fixture.CaptureAsync();
+        var before = await store.Ledger.LoadAsync();
+        var error = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.CaptureAsync(baseRoot: root, checkpoint: true));
+        StringAssert.Contains(error.Message, "self-contained");
+        Assert.AreEqual(before.Revision, (await store.Ledger.LoadAsync()).Revision);
+        Assert.IsEmpty(store.Pending());
+    }
+
+    [TestMethod]
+    public async Task RedirectedStorageCompletesCaptureAndVerifiedReadWhilePinningItsAlias()
+    {
+        using var fixture = new Fixture();
+        Directory.CreateDirectory(fixture.Root);
+        var physical = Path.Combine(fixture.Root, "physical"); Directory.CreateDirectory(physical);
+        var alias = Path.Combine(fixture.Root, "redirected"); Directory.CreateSymbolicLink(alias, physical);
+        try
+        {
+            var (store, root) = await fixture.CaptureAsync(storageRoot: Path.Combine(alias, "store"));
+            await using (var read = await store.OpenAsync(root, default))
+            {
+                foreach (var artifact in read.Artifacts)
+                    Assert.IsNotEmpty(await read.Read.ListFilesAsync(artifact.Content, default));
+                Assert.ThrowsExactly<IOException>(() => Directory.Delete(alias));
+            }
+            Assert.IsEmpty(Directory.GetDirectories(Path.Combine(store.Root, ".read")));
+        }
+        finally { Directory.Delete(alias); }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SealedStatisticsCountPhysicalEnvelopesAndOnlyNewNodesWhenReusingPacks(bool encrypted)
+    {
+        using var fixture = new Fixture();
+        NativeArtifactStorageStatistics? firstSizes = null;
+        var (store, root) = await fixture.CaptureAsync(diamond: true, encrypted: encrypted,
+            observe: prepared => firstSizes = prepared.StorageStatistics);
+        var original = (await store.Ledger.LoadAsync()).Artifacts.ToDictionary(n => n.ArtifactId);
+        long Bytes(ArtifactLedgerEntry node) => new FileInfo(store.PayloadPath(node)).Length
+            + new FileInfo(Path.Combine(Path.GetDirectoryName(store.PayloadPath(node))!, "envelope.json")).Length;
+        Assert.IsNotNull(firstSizes);
+        Assert.AreEqual(original.Values.Sum(Bytes), firstSizes.AddedStoredBytes);
+        Assert.AreEqual(firstSizes.AddedStoredBytes, firstSizes.RestoreDependencyBytes);
+        Assert.AreEqual(Bytes(original[root]), firstSizes.RootStoredBytes);
+        NativeArtifactStorageStatistics? nextSizes = null;
+        var (_, nextRoot) = await fixture.CaptureAsync(baseRoot: root, encrypted: encrypted,
+            observe: prepared => nextSizes = prepared.StorageStatistics);
+        var graph = await store.Ledger.LoadAsync();
+        var closure = NativeArtifactClosureLimits.Validate(graph, nextRoot).Reachable;
+        Assert.IsNotNull(nextSizes);
+        Assert.AreEqual(graph.Artifacts.Where(n => !original.ContainsKey(n.ArtifactId)).Sum(Bytes), nextSizes.AddedStoredBytes);
+        Assert.AreEqual(graph.Artifacts.Where(n => closure.Contains(n.ArtifactId)).Sum(Bytes), nextSizes.RestoreDependencyBytes);
+        Assert.IsGreaterThan(nextSizes.AddedStoredBytes, nextSizes.RestoreDependencyBytes);
+    }
 
     [TestMethod]
     [DataRow(false)]
@@ -217,6 +313,13 @@ public sealed class NativeArtifactStoreTests
         var imported = new NativeArtifactStore(Path.Combine(fixture.Root, "objects-import"), new ZipCodec());
         await imported.ImportObjectsAsync(descriptor, root, node.StorageSha256, "config", fixture.Folder.FolderId, transport, default);
         await using (var read = await imported.OpenAsync(root, default)) Assert.HasCount(2, read.Artifacts);
+        var downloads = transport.Downloads;
+        await imported.ImportObjectsAsync(descriptor, root, node.StorageSha256, "config", fixture.Folder.FolderId, transport, default);
+        Assert.AreEqual(downloads, transport.Downloads, "Healthy local objects must not be downloaded on retry.");
+        await File.WriteAllTextAsync(imported.PayloadPath(node), "damaged");
+        await imported.ImportObjectsAsync(descriptor, root, node.StorageSha256, "config", fixture.Folder.FolderId, transport, default);
+        Assert.AreEqual(downloads + 1, transport.Downloads, "Only the damaged realization should be repaired.");
+        await using (await imported.OpenAsync(root, default)) { }
         var key = transport.Bytes.Keys.First(); transport.Bytes[key][0] ^= 0x40;
         var rejected = new NativeArtifactStore(Path.Combine(fixture.Root, "rejected"), new ZipCodec());
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => rejected.ImportObjectsAsync(descriptor, root,
@@ -236,10 +339,51 @@ public sealed class NativeArtifactStoreTests
         Assert.IsFalse(File.Exists(descriptor));
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ImportAndVerifiedReadSupportDecodedTreesBeyondWindowsLegacyPathLimit(bool objects)
+    {
+        using var fixture = new Fixture(); var (store, root) = await fixture.CaptureAsync();
+        var node = (await store.Ledger.LoadAsync()).Artifacts.Single(n => n.ArtifactId == root);
+        var descriptor = Path.Combine(fixture.Root, "long-objects.json"); var transport = new ObjectTransport();
+        var bundle = Path.Combine(fixture.Root, "long-transfer.zip");
+        if (objects) await store.ExportObjectsAsync(root, descriptor, transport, default);
+        else await store.ExportAsync(root, bundle, default);
+        var directory = Path.Combine(fixture.Root, "long-import");
+        while (directory.Length < 245) directory = Path.Combine(directory, new string('p', 24));
+        var imported = new NativeArtifactStore(directory, new ZipCodec());
+        if (objects) await imported.ImportObjectsAsync(descriptor, root, node.StorageSha256,
+            "config", fixture.Folder.FolderId, transport, default);
+        else await imported.ImportAsync(bundle, root, node.StorageSha256, "config", fixture.Folder.FolderId, default);
+        await using var read = await imported.OpenAsync(root, default);
+        Assert.HasCount(2, read.Artifacts);
+        var content = read.Artifacts.Single(a => a.ArtifactId == root).Content;
+        Assert.AreEqual("root.txt", (await read.Read.ListFilesAsync(content, default)).Single().RelativePath);
+    }
+
+    [TestMethod]
+    public async Task CanceledDirectObjectImportCannotPublishAPartialClosure()
+    {
+        using var fixture = new Fixture(); var (store, root) = await fixture.CaptureAsync();
+        var descriptor = Path.Combine(fixture.Root, "objects.json");
+        var transport = new ObjectTransport { CancelAtDownload = 2 };
+        await store.ExportObjectsAsync(root, descriptor, transport, default);
+        var node = (await store.Ledger.LoadAsync()).Artifacts.Single(n => n.ArtifactId == root);
+        var imported = new NativeArtifactStore(Path.Combine(fixture.Root, "import"), new ZipCodec());
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => imported.ImportObjectsAsync(descriptor, root,
+            node.StorageSha256, "config", fixture.Folder.FolderId, transport, default));
+        Assert.IsEmpty((await imported.Ledger.LoadAsync()).Artifacts);
+        await imported.ImportObjectsAsync(descriptor, root, node.StorageSha256, "config", fixture.Folder.FolderId, transport, default);
+        await using (var read = await imported.OpenAsync(root, default)) Assert.HasCount(2, read.Artifacts);
+    }
+
     private sealed class ObjectTransport : INativeArtifactObjectTransport
     {
         public Dictionary<string, byte[]> Bytes { get; } = [];
         public int Uploads { get; private set; }
+        public int Downloads { get; private set; }
+        public int CancelAtDownload { get; init; }
         public bool CancelUpload { get; init; }
         public Task<bool> HasVerifiedObjectAsync(string key, long size, string sha256, CancellationToken token)
             => Task.FromResult(Bytes.TryGetValue(key, out var bytes) && bytes.LongLength == size
@@ -249,6 +393,7 @@ public sealed class NativeArtifactStoreTests
         public async Task DownloadObjectAsync(string key, string path, long expectedLength, ArtifactTransferBudget budget, CancellationToken token)
         {
             await using var target = File.Create(path);
+            if (++Downloads == CancelAtDownload) throw new OperationCanceledException();
             await budget.CopyAsync(new MemoryStream(Bytes[key], false), target, expectedLength, token);
         }
     }
@@ -305,20 +450,26 @@ public sealed class NativeArtifactStoreTests
     }
 
     [TestMethod]
-    [DataRow("RepairPrepared:after")]
-    [DataRow("RepairOldMoved:after")]
-    [DataRow("RepairInstalled:after")]
-    public async Task ImportRepairsSurviveDirectorySwapInterruptionAndRepeatedRecovery(string fault)
+    [DataRow("RepairPrepared:after", false)]
+    [DataRow("RepairOldMoved:after", false)]
+    [DataRow("RepairInstalled:after", false)]
+    [DataRow("RepairPrepared:after", true)]
+    [DataRow("RepairOldMoved:after", true)]
+    [DataRow("RepairInstalled:after", true)]
+    public async Task ImportRepairsSurviveDirectorySwapInterruptionAndRepeatedRecovery(string fault, bool objects)
     {
         using var fixture = new Fixture();
         var (store, root) = await fixture.CaptureAsync();
         var node = (await store.Ledger.LoadAsync()).Artifacts.Single(n => n.ArtifactId == root);
         var bundle = Path.Combine(fixture.Root, "repair.zip"); await store.ExportAsync(root, bundle, default);
+        var descriptor = Path.Combine(fixture.Root, "repair.json"); var transport = new ObjectTransport();
+        if (objects) await store.ExportObjectsAsync(root, descriptor, transport, default);
         await File.WriteAllTextAsync(store.PayloadPath(node), "damaged");
         var failed = new NativeArtifactStore(store.Root, new ZipCodec(), stage =>
         { if (stage == fault) throw new IOException("injected repair interruption"); });
-        await Assert.ThrowsExactlyAsync<IOException>(() => failed.ImportAsync(bundle, root, node.StorageSha256,
-            "config", fixture.Folder.FolderId, default));
+        await Assert.ThrowsExactlyAsync<IOException>(() => objects
+            ? failed.ImportObjectsAsync(descriptor, root, node.StorageSha256, "config", fixture.Folder.FolderId, transport, default)
+            : failed.ImportAsync(bundle, root, node.StorageSha256, "config", fixture.Folder.FolderId, default));
         await store.RecoverAsync((_, _) => Task.FromResult(false), default);
         await store.RecoverAsync((_, _) => Task.FromResult(false), default);
         await using (await store.OpenAsync(root, default)) { }
@@ -346,6 +497,27 @@ public sealed class NativeArtifactStoreTests
         Assert.IsTrue(nodes.All(n => !File.Exists(store.PayloadPath(n))));
         await store.AcknowledgeCollectionsAsync(receipts.Select(r => r.Id), default);
         Assert.IsEmpty(await store.CollectAsync([], default));
+    }
+
+    [TestMethod]
+    public async Task BudgetedCollectionPersistsRemainderAndOrdinaryRecoveryDefersIt()
+    {
+        using var fixture = new Fixture(); var (store, _) = await fixture.CaptureAsync();
+        var nodes = (await store.Ledger.LoadAsync()).Artifacts;
+        var limited = new NativeArtifactStore(store.Root, new ZipCodec()) { MaximumCollectionDeletes = 1, DeferGarbageRecovery = true };
+        Assert.IsEmpty(await limited.CollectDetailedAsync([], default));
+        Assert.IsTrue(limited.HasPendingCollections);
+        Assert.HasCount(1, nodes.Where(n => File.Exists(store.PayloadPath(n))).ToArray());
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => limited.CollectDetailedAsync([nodes[0].ArtifactId], default));
+        Assert.HasCount(1, nodes.Where(n => File.Exists(store.PayloadPath(n))).ToArray(), "Missing protection must fail before resuming physical deletion.");
+        await limited.RecoverAsync((_, _) => Task.FromResult(false), default);
+        Assert.HasCount(1, nodes.Where(n => File.Exists(store.PayloadPath(n))).ToArray());
+        var resumed = new NativeArtifactStore(store.Root, new ZipCodec()) { MaximumCollectionDeletes = 1 };
+        var receipts = await resumed.CollectDetailedAsync([], default);
+        Assert.HasCount(2, receipts.SelectMany(r => r.Objects).ToArray());
+        Assert.IsFalse(resumed.HasPendingCollections); Assert.IsTrue(nodes.All(n => !File.Exists(store.PayloadPath(n))));
+        await resumed.AcknowledgeCollectionsAsync(receipts.Select(r => r.Id), default);
+        Assert.IsEmpty(await resumed.CollectDetailedAsync([], default));
     }
 
     [TestMethod]
@@ -445,23 +617,26 @@ public sealed class NativeArtifactStoreTests
 
     private sealed class Fixture : IDisposable
     {
+        public PluginRuntimeManager? Runtime { get; private set; }
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "NativeArtifactTests", Guid.NewGuid().ToString("N"));
         public FolderSnapshot Folder { get; } = new(Guid.NewGuid(), "unused", "world", new Dictionary<StateOwnerId, ProviderStateSnapshot>());
         public async Task<(NativeArtifactStore Store, ArtifactId Root)> CaptureAsync(bool complete = true, bool diamond = false,
             string? storageRoot = null, string configId = "config", bool validatePrepared = false, ZipCodec? suppliedCodec = null, bool transferPendingOwnership = false, bool borrowedOperation = false, bool discardPrepared = false,
-            GraphPlugin? suppliedPlugin = null, bool expectPrepareFailure = false)
+            GraphPlugin? suppliedPlugin = null, bool expectPrepareFailure = false, bool encrypted = false,
+            ArtifactId? baseRoot = null, Action<PreparedNativeArtifact>? observe = null, bool checkpoint = false,
+            Func<NativeArtifactReadLease?, CancellationToken, Task>? validateCaptureInput = null)
         {
             Directory.CreateDirectory(Root);
             var source = Path.Combine(Root, "primary"); Directory.CreateDirectory(source);
             File.WriteAllText(Path.Combine(source, "input"), "input bytes");
-            var runtime = new PluginRuntimeManager();
+            var runtime = Runtime = new PluginRuntimeManager();
             var manifest = new PluginManifestContract(Id, "1.0.0", PluginApiVersion.HostVersion, "unused.dll", "Unused",
                 new("test", new Dictionary<string,string>()), new("test", new Dictionary<string,string>()), [], "unused.json",
                 [HostServiceKind.ArtifactRead, HostServiceKind.ArtifactTransformStaging, HostServiceKind.RestoreMaterializationWorkspace],
                 [PluginCapabilityKind.BackupArtifactTransformer, PluginCapabilityKind.RestoreMaterializer],
                 [new(Format, 1, 1, new("full", new Dictionary<string,string>()))],
-                [new(new(Id, "full"), [Kind], [CoreCaptureMode.Full], [ArtifactCompleteness.Complete],
-                    JsonDocument.Parse("{\"type\":\"object\"}").RootElement.Clone(), [ArtifactTransformFailureBehavior.RequireTransform])],
+                [new(new(Id, "full"), [Kind], [CoreCaptureMode.Full, CoreCaptureMode.Smart], [ArtifactCompleteness.Complete, ArtifactCompleteness.Partial],
+                    JsonDocument.Parse("{\"type\":\"object\"}").RootElement.Clone(), [ArtifactTransformFailureBehavior.RequireTransform]) { SupportsIncrementalInput = true }],
                 [new(Strategy, [new(Format, 1, 1)], [ArtifactCompleteness.Complete], [RestoreMode.Clean])], false);
             var config = new ConfigSnapshot(configId, new("revision"), Kind, "world", [Folder], new Dictionary<StateOwnerId, ProviderStateSnapshot>());
             var result = await runtime.ActivateAsync(new(Id, () => suppliedPlugin ?? new GraphPlugin(diamond), new(Id, new Dictionary<string, JsonElement>()), [config], new Host(), new ActivationStore(), manifest));
@@ -487,11 +662,15 @@ public sealed class NativeArtifactStoreTests
                 return (store, default);
             }
             var prepared = await store.PrepareAsync(runtime, config, Folder, Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), source,
-                new(new(Id, "full"), new Dictionary<string, JsonElement>(), ArtifactTransformFailureBehavior.RequireTransform), false, default, operation: operation);
+                new(new(Id, "full"), new Dictionary<string, JsonElement>(), ArtifactTransformFailureBehavior.RequireTransform), encrypted, default,
+                incrementalInput: baseRoot is { } baseline ? new ArtifactIncrementalInput(Guid.NewGuid(), ArtifactCaptureInputKind.ChangesOnly,
+                    "boundary", "size-mtime-v1", "version", "representation", baseline, [], [], [], checkpoint) : null,
+                operation: operation, validateCaptureInput: validateCaptureInput);
             var capturedRoot = prepared.Intent.Root;
             await using (prepared)
             {
             await prepared.SealAndCommitGraphAsync(default);
+            observe?.Invoke(prepared);
             if (discardPrepared) { await prepared.DiscardUncommittedAsync(default); return (store, capturedRoot); }
             if (transferPendingOwnership) prepared.TransferPendingOwnership();
             if (validatePrepared)
@@ -524,6 +703,8 @@ public sealed class NativeArtifactStoreTests
 
     private sealed class GraphPlugin(bool diamond) : IFolderRewindPlugin, IBackupArtifactTransformerCapability, IRestoreMaterializerCapability
     {
+        internal Action<ArtifactTransformRequest>? BeforeTransform { get; set; }
+        internal Func<ArtifactTransformRequest, CancellationToken, Task>? InspectInputsAsync { get; init; }
         internal bool FailWithOpenStream { get; init; }
         internal Stream? HeldStream { get; private set; }
         public ArtifactTransformerId TransformerId => new(Id, "full");
@@ -535,11 +716,22 @@ public sealed class NativeArtifactStoreTests
         public ValueTask DeactivateAsync(CancellationToken token) => ValueTask.CompletedTask;
         public async ValueTask<ArtifactTransformResult> TransformAsync(ArtifactTransformRequest request, PluginInvocationContext context)
         {
+            BeforeTransform?.Invoke(request);
+            if (InspectInputsAsync is not null) await InspectInputsAsync(request, context.OperationCancellation);
             if (FailWithOpenStream)
             {
                 var unfinished = await request.Staging.CreateArtifactAsync(default);
                 HeldStream = await request.Staging.OpenWriteAsync(unfinished.Staging, "open.txt", default);
                 throw new IOException("injected transform failure");
+            }
+            if (request.IncrementalInput is { Kind: ArtifactCaptureInputKind.ChangesOnly })
+            {
+                var previousPack = request.ReadableArtifacts.Single(a => a.Dependencies.Count == 0).ArtifactId;
+                var next = await request.Staging.CreateArtifactAsync(default);
+                await using (var stream = await request.Staging.OpenWriteAsync(next.Staging, "root.txt", default))
+                    await stream.WriteAsync("new root bytes"u8.ToArray());
+                return new(OperationOutcome.Success, new(request.ExpectedGraphRevision,
+                    [new(next.ArtifactId, next.Staging, Format, 1, Strategy, ArtifactCompleteness.Complete, CoreCaptureMode.Smart, [previousPack])], next.ArtifactId), []);
             }
             var dependency = await request.Staging.CreateArtifactAsync(default);
             var root = await request.Staging.CreateArtifactAsync(default);
@@ -583,6 +775,8 @@ public sealed class NativeArtifactStoreTests
     }
     private sealed class ZipCodec(int concurrency = 1) : IConcurrentArtifactEnvelopeCodec, IBoundedArtifactEnvelopeCodec
     {
+        private int _packs;
+        public int Packs => _packs;
         private int _unpacks;
         public int Unpacks => _unpacks;
         public int MaximumConcurrency => concurrency;
@@ -598,7 +792,10 @@ public sealed class NativeArtifactStoreTests
             finally { Interlocked.Decrement(ref Workers); }
         }
         public Task PackAsync(string source, string payload, bool encrypted, CancellationToken token)
-            => Work(() => ZipFile.CreateFromDirectory(source, payload), token);
+        {
+            Interlocked.Increment(ref _packs);
+            return Work(() => ZipFile.CreateFromDirectory(source, payload), token);
+        }
         public Task UnpackAsync(string payload, string target, bool encrypted, long maximumBytes, ArtifactExtractionBudget budget, CancellationToken token)
         {
             using var zip = ZipFile.OpenRead(payload);

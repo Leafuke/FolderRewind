@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OutputDirectory = "$PSScriptRoot/../../artifacts/installer-native-api/7.0.0")
+param([string]$OutputDirectory = "$PSScriptRoot/../../artifacts/installer-native-api/7.0.1")
 . (Join-Path $PSScriptRoot '../common/Repository.ps1')
 $folderRewindScriptRoot = Get-FolderRewindRoot -Start $PSScriptRoot
 if ($OutputDirectory) { $OutputDirectory = Resolve-FolderRewindPath -Path $OutputDirectory -Root $folderRewindScriptRoot }
@@ -10,15 +10,15 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($OutputDirectory)
 [IO.Directory]::CreateDirectory($root) | Out-Null
 $hashes = @{
-    'WixToolset.BootstrapperApplicationApi' = 'exMTJnplE3VsXvoJfoOf/6QaG3rsfXxc3BDj1eOiymdGVtxlh0q4R7ceZnn7Xo8A/EYZgmQJKygaGkMKwlqFQQ=='
-    'WixToolset.WixStandardBootstrapperApplicationFunctionApi' = 'boM/Sj2v/Q3JCUBct+JeKNmCVxjmKBJhCThk+rsnMcPl8EVX7NVUIYW8Msxs9gPgDmewjVDtlW634VzcLLficQ=='
-    'WixToolset.DUtil' = 'eBBrfNIbOsc8oI4Cy6f9lc26ndbyjWzNl7MTFx0CQao/BKMoXs1y+VKFCHVFaMoURwlZ2op6tugvRMPu5bte2A=='
+    'WixToolset.BootstrapperApplicationApi' = 'TExzMCt85VDKs9XJjRdZ2eIXib16k1YZ/9PhCRmQkrQBbFVwMREHyZAIC3li231t6Y828oZ3c3GcjUn0fREuzw=='
+    'WixToolset.WixStandardBootstrapperApplicationFunctionApi' = 'UDNMXr6UC2kVi6CDkT8FCr+TrgU57UQ0L3Lw9OpK0Lx97egNcg2wUMsHulz8CUFxD2ZUoXV41g+MmL9BQAz9rw=='
+    'WixToolset.DUtil' = 'QiMC7Prz8bisBfhSFWVX6GlVJRyPSlR4W9tI2b6FA1gUF7Kom6ZnpS2YfHalvXjPrSoEZdk+DKFsrvk30pGkgA=='
 }
 foreach ($id in @('WixToolset.BootstrapperApplicationApi','WixToolset.WixStandardBootstrapperApplicationFunctionApi','WixToolset.DUtil')) {
     $destination = Join-Path $root $id
     if ((Test-Path -LiteralPath (Join-Path $destination 'lib\native\include')) -or (Test-Path -LiteralPath (Join-Path $destination 'build\native\include'))) { continue }
     $name = $id.ToLowerInvariant()
-    $uri = "https://api.nuget.org/v3-flatcontainer/$name/7.0.0/$name.7.0.0.nupkg"
+    $uri = "https://api.nuget.org/v3-flatcontainer/$name/7.0.1/$name.7.0.1.nupkg"
     $archivePath = Join-Path $root "$name.zip"
     Invoke-WebRequest -Uri $uri -OutFile $archivePath
     $expected = $hashes[$id]

@@ -11,7 +11,10 @@ internal sealed record MigrationProjectPaths(string BackupRoot, ImmutableArray<M
 internal sealed record MigrationArchiveSelection(string RepresentationId, string Path, long Size, string Sha256, bool ConfirmedLegacy);
 internal sealed record MigrationBranchSelection(string SourceId, string? UpdateId);
 internal sealed record MigrationArchiveCandidate(string Path, long Size, string Sha256, bool IdentityVerified, bool ArchiveVerified = false, DateTimeOffset? ModifiedAtUtc = null);
-internal sealed record MigrationArchiveChoice(string RepresentationId, string SourceName, string FileName, ImmutableArray<MigrationArchiveCandidate> Candidates);
+internal sealed record MigrationArchiveChoice(string RepresentationId, string SourceName, string FileName, ImmutableArray<MigrationArchiveCandidate> Candidates)
+{
+    internal bool HasHashMismatch { get; init; }
+}
 internal sealed record MigrationBranchCandidate(string UpdateId, string Name, string VersionId);
 internal sealed record MigrationBranchChoice(string SourceId, string SourceName, bool HasHistory, bool RequiresReconciliation,
     string? SuggestedUpdateId, ImmutableArray<MigrationBranchCandidate> Candidates);
@@ -25,6 +28,7 @@ internal sealed record MigrationWorkflowProject(string ConfigId, string Name)
     public bool RecoveryVerified { get; init; }
     public string RecoveryEvidence { get; init; } = "";
     public bool ImportPending { get; init; }
+    public bool HistoryImported { get; init; }
     public bool RetainMissingArchives { get; init; }
     public bool BackupSelected { get; init; } = true;
     public bool CloudSelected { get; init; }

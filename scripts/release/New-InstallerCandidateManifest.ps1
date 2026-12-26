@@ -27,7 +27,7 @@ foreach ($relative in @(git -C $repo -c core.quotepath=false ls-files --cached -
 $sourceJson = ConvertTo-Json -InputObject @($sources.ToArray()) -Depth 4 -Compress
 $sourceHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($sourceJson))).ToLowerInvariant()
 $sourceJson | Set-Content (Join-Path $output 'source-files.json') -Encoding utf8
-$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.0\tools\net472\x64\wix.exe'
+$wix = Join-Path $env:USERPROFILE '.nuget\packages\wixtoolset.sdk\7.0.1\tools\net472\x64\wix.exe'
 $assets = @(); $internal = @(); $scenarios = @()
 foreach ($requestedArchitecture in $Architectures) {
     $architecture = $requestedArchitecture.ToLowerInvariant()

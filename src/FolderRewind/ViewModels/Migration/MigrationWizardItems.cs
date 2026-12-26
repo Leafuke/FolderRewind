@@ -92,6 +92,7 @@ public sealed class MigrationWizardProjectItem : ObservableObject
         {
             _backup = state.BackupSelected; _cloud = state.CloudSelected;
             Status = I18n.GetString("MigrationWizard_Phase_" + state.Phase);
+            if (state.HistoryImported) Status += "\n" + I18n.GetString("MigrationWizard_HistoryImported");
             if (state.RecoveryVerified) Status += "\n" + I18n.Format("MigrationWizard_VersionCounts", state.ReadyVersions, state.TotalVersions);
             if (state.Phase == MigrationProjectPhase.Completed && state.CloudConfigured && !state.CloudPermissionGranted)
                 Status += "\n" + I18n.GetString("MigrationWizard_CloudStillPaused");
@@ -113,6 +114,7 @@ public sealed class MigrationWizardArchiveItem : ObservableObject
     private readonly List<MigrationArchiveCandidate> _candidates = [];
     private int _selectedIndex = -1;
     private bool _confirmed;
+    private readonly bool _hasHashMismatch;
     public int SelectedIndex
     {
         get => _selectedIndex;
@@ -120,10 +122,12 @@ public sealed class MigrationWizardArchiveItem : ObservableObject
     }
     public bool ConfirmLegacy { get => _confirmed; set => SetProperty(ref _confirmed, value); }
     public bool NeedsLegacyConfirmation => SelectedIndex >= 0 && SelectedIndex < _candidates.Count && !_candidates[SelectedIndex].IdentityVerified;
-    public string SelectedPath => SelectedIndex >= 0 && SelectedIndex < _candidates.Count ? _candidates[SelectedIndex].Path : I18n.GetString("MigrationWizard_ArchiveMissing");
+    public string SelectedPath => SelectedIndex >= 0 && SelectedIndex < _candidates.Count ? _candidates[SelectedIndex].Path
+        : I18n.GetString(_hasHashMismatch ? "MigrationWizard_ArchiveHashMismatch" : "MigrationWizard_ArchiveMissing");
     internal MigrationWizardArchiveItem(MigrationArchiveChoice choice, MigrationWorkflowProject project)
     {
         Id = choice.RepresentationId; Name = choice.SourceName + " · " + choice.FileName;
+        _hasHashMismatch = choice.HasHashMismatch;
         foreach (var candidate in choice.Candidates) Add(candidate);
         var previous = project.ArchiveSelections.FirstOrDefault(s => s.RepresentationId == Id);
         _selectedIndex = previous is null ? (_candidates.Count == 1 ? 0 : -1) : _candidates.FindIndex(c => c.Path == previous.Path && c.Sha256 == previous.Sha256 && c.Size == previous.Size);
@@ -134,9 +138,13 @@ public sealed class MigrationWizardArchiveItem : ObservableObject
         var existing = _candidates.FindIndex(c => c.Path == candidate.Path && c.Sha256 == candidate.Sha256);
         if (existing >= 0) { SelectedIndex = existing; return; }
         _candidates.Add(candidate);
-        Options.Add(candidate.Path + " · " + (candidate.Size / 1024d / 1024d).ToString("0.##") + " MB · "
-            + I18n.GetString(candidate.IdentityVerified ? "Migration_HashMatched" : candidate.ArchiveVerified ? "MigrationWizard_ArchiveVerified" : "MigrationWizard_ArchiveUnverified")
-            + (candidate.ModifiedAtUtc is { } modified ? " · " + modified.LocalDateTime.ToString("g") : ""));
+        var status = I18n.GetString(candidate.IdentityVerified ? "Migration_HashMatched"
+            : candidate.ArchiveVerified ? "MigrationWizard_ArchiveVerified" : "MigrationWizard_ArchiveUnverified");
+        var summary = I18n.Format("MigrationWizard_ArchiveOption", candidate.Path,
+            UserDisplayFormatter.Number(candidate.Size / 1024d / 1024d, 2), status);
+        Options.Add(candidate.ModifiedAtUtc is { } modified
+            ? I18n.Format("MigrationWizard_ArchiveOptionWithTime", summary, UserDisplayFormatter.ShortDateTime(modified.LocalDateTime))
+            : summary);
         SelectedIndex = _candidates.Count - 1;
     }
     internal MigrationArchiveSelection? Capture() => SelectedIndex >= 0 && SelectedIndex < _candidates.Count

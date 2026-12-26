@@ -9,7 +9,6 @@ namespace FolderRewind.Services.Hotkeys
     internal sealed class NativeHotkeyService : IDisposable
     {
         private const int WM_HOTKEY = 0x0312;
-        private const int GWL_WNDPROC = -4;
 
         private const uint MOD_ALT = 0x0001;
         private const uint MOD_CONTROL = 0x0002;
@@ -17,7 +16,7 @@ namespace FolderRewind.Services.Hotkeys
         private const uint MOD_WIN = 0x0008;
         private const uint MOD_NOREPEAT = 0x4000;
 
-        private delegate IntPtr WndProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        private delegate IntPtr WndProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam, nuint subclass, nuint data);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -25,27 +24,28 @@ namespace FolderRewind.Services.Hotkeys
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
-        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        [DllImport("comctl32.dll", SetLastError = true)]
+        private static extern bool SetWindowSubclass(IntPtr hWnd, WndProc proc, nuint id, nuint data);
 
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
-        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+        [DllImport("comctl32.dll")]
+        private static extern bool RemoveWindowSubclass(IntPtr hWnd, WndProc proc, nuint id);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr CallWindowProc(IntPtr lpPrevWndFunc, IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("comctl32.dll")]
+        private static extern IntPtr DefSubclassProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         private readonly IntPtr _hwnd;
         private readonly WndProc _newWndProc;
-        private IntPtr _oldWndProc;
         private bool _hooked;
 
         private int _nextId = 0x2000;
         private readonly Dictionary<int, Func<bool>> _callbacks = new();
         private readonly Dictionary<string, int> _idByHotkeyId = new(StringComparer.OrdinalIgnoreCase);
 
-        public NativeHotkeyService(Window window)
+        public NativeHotkeyService(Window window) : this(WindowNative.GetWindowHandle(window)) { }
+
+        internal NativeHotkeyService(IntPtr handle)
         {
-            _hwnd = WindowNative.GetWindowHandle(window);
+            _hwnd = handle;
             _newWndProc = WindowProc;
         }
 
@@ -54,9 +54,8 @@ namespace FolderRewind.Services.Hotkeys
             if (_hooked) return;
             try
             {
-                _oldWndProc = GetWindowLongPtr(_hwnd, GWL_WNDPROC);
-                var newPtr = Marshal.GetFunctionPointerForDelegate(_newWndProc);
-                SetWindowLongPtr(_hwnd, GWL_WNDPROC, newPtr);
+                if (!SetWindowSubclass(_hwnd, _newWndProc, 2, 0))
+                    throw new System.ComponentModel.Win32Exception();
                 _hooked = true;
             }
             catch (Exception ex)
@@ -114,32 +113,17 @@ namespace FolderRewind.Services.Hotkeys
             return m;
         }
 
-        private IntPtr WindowProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam)
+        private IntPtr WindowProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam, nuint subclass, nuint data)
         {
-            try
+            if (msg == WM_HOTKEY && _callbacks.TryGetValue(unchecked((int)wParam), out var callback))
             {
-                if (msg == WM_HOTKEY)
+                try { if (callback()) return IntPtr.Zero; }
+                catch (Exception ex)
                 {
-                    int id = wParam.ToInt32();
-                    if (_callbacks.TryGetValue(id, out var cb))
-                    {
-                        try
-                        {
-                            // 返回true表示已处理该热键了，直接忽略
-                            if (cb()) return IntPtr.Zero;
-                        }
-                        catch (Exception ex)
-                        {
-                            LogService.LogError(I18n.Format("Hotkeys_InvokeFailed", ex.Message), nameof(NativeHotkeyService), ex);
-                        }
-                    }
+                    LogService.LogError(I18n.Format("Hotkeys_InvokeFailed", ex.Message), nameof(NativeHotkeyService), ex);
                 }
             }
-            catch
-            {
-            }
-
-            return CallWindowProc(_oldWndProc, hWnd, msg, wParam, lParam);
+            return DefSubclassProc(hWnd, msg, wParam, lParam);
         }
 
         public void Dispose()
@@ -154,9 +138,10 @@ namespace FolderRewind.Services.Hotkeys
 
             try
             {
-                if (_hooked && _oldWndProc != IntPtr.Zero)
+                if (_hooked)
                 {
-                    SetWindowLongPtr(_hwnd, GWL_WNDPROC, _oldWndProc);
+                    RemoveWindowSubclass(_hwnd, _newWndProc, 2);
+                    _hooked = false;
                 }
             }
             catch

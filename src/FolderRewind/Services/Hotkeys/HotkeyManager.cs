@@ -1,6 +1,5 @@
 using FolderRewind.Models;
 using FolderRewind.Services.Plugins;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using System;
@@ -29,10 +28,8 @@ namespace FolderRewind.Services.Hotkeys
 
         private static readonly object _lock = new();
 
-        private static Window? _window;
         private static UIElement? _root;
         private static NativeHotkeyService? _native;
-        private static DispatcherQueue? _dispatcherQueue;
 
         private static readonly Dictionary<string, HotkeyDefinition> _definitions = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, Func<HotkeyTrigger, Task>> _handlers = new(StringComparer.OrdinalIgnoreCase);
@@ -42,13 +39,33 @@ namespace FolderRewind.Services.Hotkeys
         public static event EventHandler<HotkeyInvokedEventArgs>? Invoked;
         public static event EventHandler? DefinitionsChanged;
 
+        internal static void InitializeGlobal(IntPtr messageWindow)
+        {
+            lock (_lock)
+            {
+                _native ??= new NativeHotkeyService(messageWindow);
+                _native.Hook();
+                EnsureCoreDefinitionsRegistered();
+                ApplyBindingsToUiAndNative();
+            }
+        }
+
+        internal static void Shutdown()
+        {
+            lock (_lock)
+            {
+                _native?.Dispose();
+                _native = null;
+                _root = null;
+                _installedAccelerators.Clear();
+            }
+        }
+
         public static void Initialize(Window window, UIElement rootElement)
         {
             lock (_lock)
             {
-                _window = window;
                 _root = rootElement;
-                _dispatcherQueue = rootElement.DispatcherQueue;
 
                 try
                 {
@@ -210,39 +227,23 @@ namespace FolderRewind.Services.Hotkeys
             ApplyBindingsToUiAndNative();
         }
 
-        public static void ApplyBindingsToUiAndNative()
+        public static void ApplyBindingsToUiAndNative() => UiDispatcherService.Enqueue(ApplyBindings);
+
+        private static void ApplyBindings()
         {
-            DispatcherQueue? dispatcherQueue;
             lock (_lock)
             {
-                dispatcherQueue = _dispatcherQueue;
-            }
-
-            if (dispatcherQueue != null && !dispatcherQueue.HasThreadAccess)
-            {
-                if (!dispatcherQueue.TryEnqueue(ApplyBindingsToUiAndNative))
-                {
-                    LogService.LogWarning(
-                        "Failed to enqueue hotkey binding refresh on the UI thread.",
-                        nameof(HotkeyManager));
-                }
-                return;
-            }
-
-            lock (_lock)
-            {
-                if (_root == null) return;
+                if (_native == null) return;
 
                 // Remove previously installed accelerators
                 foreach (var acc in _installedAccelerators)
                 {
-                    try { _root.KeyboardAccelerators.Remove(acc); } catch { }
+                    try { _root?.KeyboardAccelerators.Remove(acc); } catch { }
                 }
                 _installedAccelerators.Clear();
 
                 _native?.ClearAll();
 
-                // ��ͻ����
                 var usedShortcut = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var usedGlobal = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -259,6 +260,7 @@ namespace FolderRewind.Services.Hotkeys
 
                     if (def.Scope == HotkeyScope.Shortcut)
                     {
+                        if (_root == null) continue;
                         var key = gesture.ToString();
                         if (usedShortcut.TryGetValue(key, out var existing))
                         {
@@ -306,30 +308,11 @@ namespace FolderRewind.Services.Hotkeys
 
         private static void NotifyDefinitionsChangedAndApplyBindings()
         {
-            DispatcherQueue? dispatcherQueue;
-            lock (_lock)
-            {
-                dispatcherQueue = _dispatcherQueue;
-            }
-
-            void NotifyAndApply()
+            UiDispatcherService.Enqueue(() =>
             {
                 DefinitionsChanged?.Invoke(null, EventArgs.Empty);
-                ApplyBindingsToUiAndNative();
-            }
-
-            if (dispatcherQueue != null && !dispatcherQueue.HasThreadAccess)
-            {
-                if (!dispatcherQueue.TryEnqueue(NotifyAndApply))
-                {
-                    LogService.LogWarning(
-                        "Failed to enqueue hotkey definition refresh on the UI thread.",
-                        nameof(HotkeyManager));
-                }
-                return;
-            }
-
-            NotifyAndApply();
+                ApplyBindings();
+            });
         }
 
         public static async Task InvokeAsync(string hotkeyId, HotkeyTrigger trigger)

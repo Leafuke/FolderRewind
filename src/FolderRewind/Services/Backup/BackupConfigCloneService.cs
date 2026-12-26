@@ -12,7 +12,11 @@ namespace FolderRewind.Services
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
 
-            return JsonCloneService.Clone(source, AppJsonContext.Default.BackupConfig, errorMessage);
+            var clone = JsonCloneService.Clone(source, AppJsonContext.Default.BackupConfig, errorMessage);
+            HistoryOperationDiagnostics.Current?.Count("runtime-config-clones");
+            HistoryOperationDiagnostics.Current?.Count("runtime-config-cloned-folders", clone.SourceFolders.Count);
+            clone.OperationBackupScopeOverride = ConfigSnapshotMapper.Copy(source.OperationBackupScopeOverride);
+            return clone;
         }
     }
 }

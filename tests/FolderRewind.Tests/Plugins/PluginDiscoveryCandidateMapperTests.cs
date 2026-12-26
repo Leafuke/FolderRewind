@@ -80,6 +80,24 @@ public sealed class PluginDiscoveryCandidateMapperTests
     }
 
     [TestMethod]
+    public void WorldAndOptionalModsKeepTheSameInstanceWithoutSelectingModsByDefault()
+    {
+        var candidate = CreateCandidate(_root);
+        var original = candidate.ConfigDrafts.Single();
+        var mods = new FolderDraft(Directory.CreateDirectory(Path.Combine(_root, "mods")).FullName, "Shared mods",
+            new Dictionary<StateOwnerId, ProviderStateDraft>()) { IsAuxiliary = true };
+        var game = Map(candidate with { ConfigDrafts = [original with { Folders = [original.Folders.Single(), mods] }] });
+        var resources = game.BackupSets.Single().Resources;
+        var primary = resources.Single(resource => resource.Role == "primary");
+        var auxiliary = resources.Single(resource => resource.Role == "auxiliary");
+        Assert.AreEqual(candidate.CandidateId, primary.InstanceId);
+        Assert.AreEqual(primary.InstanceId, auxiliary.InstanceId);
+        Assert.IsTrue(primary.IsSelectedByDefault);
+        Assert.IsTrue(auxiliary.IsAuxiliary);
+        Assert.IsFalse(auxiliary.IsSelectedByDefault);
+    }
+
+    [TestMethod]
     public void RelativeFolderIsRetainedAsBlockedUnselectedResource()
     {
         var mapped = Map(CreateCandidate("relative\\world"));

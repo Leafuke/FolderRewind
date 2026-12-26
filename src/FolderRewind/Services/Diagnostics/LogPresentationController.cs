@@ -25,6 +25,14 @@ internal sealed class LogPresentationController
         _capacity = capacity;
     }
 
+    internal static string? HealthResourceKey(LogHealthSnapshot health)
+        => health.LifecycleState == LogLifecycleState.Faulted ? "LogPersistence_Faulted"
+            : health.RejectedAfterStopCount > 0 ? "LogPersistence_Rejected"
+            : health.WriterState == LogWriterState.Disabled ? "LogPersistence_Disabled"
+            : health.WriterState == LogWriterState.Degraded ? "LogPersistence_Unavailable"
+            : health.HasPersistenceGap ? "LogPersistence_Gap"
+            : health.LastMaintenanceFailure is not null ? "LogPersistence_Maintenance" : null;
+
     public BatchObservableCollection<LogEntry> FilteredEntries { get; } = new();
     public bool IsLive { get; private set; } = true;
 
@@ -40,7 +48,7 @@ internal sealed class LogPresentationController
         Interlocked.Increment(ref _generation);
     }
 
-    public void LoadSnapshot(IEnumerable<LogEntry> snapshot)
+    public void LoadSnapshot(IEnumerable<LogEntry> snapshot, bool preservePausedView = false)
     {
         _entries.Clear();
         _seen.Clear();
@@ -50,7 +58,7 @@ internal sealed class LogPresentationController
             if (_seen.Add(entry)) _entries.AddLast(entry);
             _discardThrough = Math.Max(_discardThrough, entry.Sequence);
         }
-        RefreshFiltered();
+        if (IsLive || !preservePausedView) RefreshFiltered();
     }
 
     public bool Append(LogEntry entry, long generation)

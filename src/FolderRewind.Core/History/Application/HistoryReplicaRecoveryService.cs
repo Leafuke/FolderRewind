@@ -19,12 +19,15 @@ public sealed record HistoryReplicaRecoveryCandidate(RepresentationId Representa
     long Size, string StorageSha256, bool IdentityVerified);
 public sealed record HistoryReplicaRecoveryPreview(HistoryConfigId ConfigId, long CatalogRevision,
     string BackupRoot, ImmutableArray<HistoryReplicaRecoveryCandidate> Candidates,
-    ImmutableArray<RepresentationId> Missing);
+    ImmutableArray<RepresentationId> Missing)
+{
+    public ImmutableArray<HistoryReplicaRecoveryCandidate> ConflictingCandidates { get; init; } = [];
+}
 public sealed record HistoryReplicaRecoveryFailure(RepresentationId RepresentationId, string Diagnostic);
 public sealed record HistoryReplicaRecoveryResult(int RegisteredReplicas, ImmutableArray<VersionAssessment> Versions,
     ImmutableArray<HistoryReplicaRecoveryFailure> Failures);
 
-/// <summary>File names locate candidates; hashes or explicit confirmation establish the binding.</summary>
+/// <summary>Recovery hints locate candidate bytes. Independent History or a verified installation establishes their identity.</summary>
 public sealed class HistoryReplicaRecoveryService(HistoryRuntime runtime)
 {
     public async Task<HistoryReplicaRecoveryPreview> InspectAsync(string backupRoot,
@@ -34,44 +37,115 @@ public sealed class HistoryReplicaRecoveryService(HistoryRuntime runtime)
         var catalog = await runtime.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false);
         RequireReadable(catalog);
         var representations = await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
-        var replicas = await runtime.Query.GetAllStorageReplicasAsync(token).ConfigureAwait(false);
+        var replicas = (await runtime.Query.GetAllStorageReplicasAsync(token).ConfigureAwait(false)).ToLookup(r => r.RepresentationId);
+        var installed = HistoryMigrationBundleService.ReadInstalledArchiveEvidence(runtime, root).ToLookup(h => h.RepresentationId);
         var hintMap = (hints ?? []).GroupBy(h => h.RepresentationId).ToDictionary(g => g.Key, g => g.ToArray());
-        var files = Directory.Exists(root) ? EnumerateFiles(root, token).GroupBy(Path.GetFileName,
-            StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key!, g => g.ToArray(), StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hint in hintMap.Values.SelectMany(group => group))
+            if (ResolveHint(root, hint.RelativePath) is null)
+                throw new InvalidDataException("Unsafe migration archive hint.");
+        var files = Directory.Exists(root) ? EnumerateFiles(root, token).ToArray() : [];
+        var byName = files.ToLookup(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase);
+        var bySize = new Lazy<ILookup<long, string>>(() => files.ToLookup(p => new FileInfo(p).Length));
+        var read = new Dictionary<string, (long Size, string Hash)>(StringComparer.OrdinalIgnoreCase);
         var candidates = ImmutableArray.CreateBuilder<HistoryReplicaRecoveryCandidate>();
+        var conflicts = ImmutableArray.CreateBuilder<HistoryReplicaRecoveryCandidate>();
         var missing = ImmutableArray.CreateBuilder<RepresentationId>();
         foreach (var representation in representations.Where(r => r.Kind != RepresentationKind.PluginArtifact))
         {
             token.ThrowIfCancellationRequested();
-            var declared = hintMap.GetValueOrDefault(representation.RepresentationId) ?? [];
-            var paths = declared.Select(h => ResolveUnderRoot(root, h.RelativePath)).Where(File.Exists).ToList();
+            var id = representation.RepresentationId;
+            var declared = hintMap.GetValueOrDefault(id) ?? [];
+            var receipts = installed[id].ToArray();
+            var directPaths = declared.Concat(receipts).Select(h => ResolveHint(root, h.RelativePath)).Where(p => p is not null).Select(p => p!);
             var name = representation.RepresentationSpecificMetadata.GetValueOrDefault("fileName")
                 ?? representation.RepresentationSpecificMetadata.GetValueOrDefault("legacyFileName");
-            if (name is not null && name == Path.GetFileName(name) && files.TryGetValue(name, out var matching))
-                paths.AddRange(matching);
-            paths.AddRange((catalog.Value?.Entries ?? []).Where(e => e.RepresentationId == representation.RepresentationId
+            var registered = (catalog.Value?.Entries ?? []).Where(e => e.RepresentationId == id
                 && e.Locator.Kind == LocalReplicaLocatorKind.ControlledAbsolutePath && File.Exists(e.Locator.AbsolutePath)
-                && IsUnderRoot(root, e.Locator.AbsolutePath)).Select(e => e.Locator.AbsolutePath));
+                && IsUnderRoot(root, e.Locator.AbsolutePath)).Select(e => e.Locator.AbsolutePath)
+                .Where(p => ResolveHint(root, Path.GetRelativePath(root, p).Replace('\\', '/')) is not null);
+            var paths = directPaths.Concat(name is not null && name == Path.GetFileName(name) ? byName[name] : [])
+                .Concat(registered).Where(p => !PreviewStoragePaths.IsReserved(p) && File.Exists(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var found = false;
-            foreach (var path in paths.Where(p => !PreviewStoragePaths.IsReserved(p)).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var path in paths)
+                found |= await AddCandidateAsync(path).ConfigureAwait(false);
+            if (!found && declared.Length > 0)
             {
-                RequireRegularPath(root, path);
-                var facts = await ReadFileFactsAsync(path, token).ConfigureAwait(false);
-                var expected = declared.Where(h => ResolveUnderRoot(root, h.RelativePath).Equals(path, StringComparison.OrdinalIgnoreCase)).ToArray();
-                var shared = replicas.Where(r => r.RepresentationId == representation.RepresentationId
-                    && !string.IsNullOrEmpty(r.ExpectedStorageSha256)).ToArray();
-                bool hasIdentity = expected.Length > 0 || shared.Length > 0;
-                bool matches = expected.Any(h => h.Size == facts.Size && EqualHash(h.StorageSha256, facts.Hash))
-                    || shared.Any(r => (r.ExpectedSize is null || r.ExpectedSize == facts.Size) && EqualHash(r.ExpectedStorageSha256!, facts.Hash));
-                if (hasIdentity && !matches) continue;
-                candidates.Add(new(representation.RepresentationId, path, facts.Size, facts.Hash, matches));
-                found = true;
+                foreach (var path in declared.Select(h => h.Size).Distinct().SelectMany(size => bySize.Value[size]).Where(paths.Add))
+                {
+                    var facts = await ReadAsync(path).ConfigureAwait(false);
+                    if (declared.Any(h => Matches(h, facts))) found |= await AddCandidateAsync(path).ConfigureAwait(false);
+                }
             }
-            if (!found) missing.Add(representation.RepresentationId);
+            if (!found) missing.Add(id);
+
+            async Task<bool> AddCandidateAsync(string path)
+            {
+                var facts = await ReadAsync(path).ConfigureAwait(false);
+                var evidence = CheckIdentity(representation, replicas[id], receipts, root, path, facts);
+                var matchesHint = declared.Any(h => Matches(h, facts));
+                var candidate = new HistoryReplicaRecoveryCandidate(id, path, facts.Size, facts.Hash, evidence == ArchiveIdentity.Verified);
+                if (evidence == ArchiveIdentity.Conflict || (evidence == ArchiveIdentity.Unverified && declared.Length > 0 && !matchesHint))
+                {
+                    if (matchesHint || directPaths.Contains(path, StringComparer.OrdinalIgnoreCase)) conflicts.Add(candidate);
+                    return false;
+                }
+                candidates.Add(candidate);
+                return true;
+            }
         }
-        return new(runtime.ConfigId, catalog.Value?.CatalogRevision ?? -1, root, candidates.ToImmutable(), missing.ToImmutable());
+        return new(runtime.ConfigId, catalog.Value?.CatalogRevision ?? -1, root, candidates.ToImmutable(), missing.ToImmutable())
+        { ConflictingCandidates = conflicts.ToImmutable() };
+
+        async Task<(long Size, string Hash)> ReadAsync(string path)
+        {
+            token.ThrowIfCancellationRequested();
+            if (read.TryGetValue(path, out var facts)) return facts;
+            RequireRegularPath(root, path);
+            facts = await ReadFileFactsAsync(path, token).ConfigureAwait(false);
+            read.Add(path, facts);
+            return facts;
+        }
     }
+
+    internal async Task<HistoryReplicaRecoveryCandidate?> InspectCandidateAsync(string backupRoot, VersionRepresentation representation,
+        string path, IEnumerable<HistoryReplicaRecoveryHint> hints, CancellationToken token)
+    {
+        var root = Path.GetFullPath(backupRoot);
+        RequireRegularPath(root, path);
+        if (PreviewStoragePaths.IsReserved(path) || ResolveHint(root, Path.GetRelativePath(root, path).Replace('\\', '/')) is null)
+            return null;
+        var facts = await ReadFileFactsAsync(path, token).ConfigureAwait(false);
+        var replicas = (await runtime.Query.GetAllStorageReplicasAsync(token).ConfigureAwait(false)).Where(r => r.RepresentationId == representation.RepresentationId);
+        var installed = HistoryMigrationBundleService.ReadInstalledArchiveEvidence(runtime, root).Where(h => h.RepresentationId == representation.RepresentationId);
+        var evidence = CheckIdentity(representation, replicas, installed, root, path, facts);
+        if (evidence == ArchiveIdentity.Conflict || (evidence == ArchiveIdentity.Unverified && hints.Any() && !hints.Any(h => Matches(h, facts))))
+            return null;
+        return new(representation.RepresentationId, path, facts.Size, facts.Hash, evidence == ArchiveIdentity.Verified);
+    }
+
+    private enum ArchiveIdentity { Unverified, Verified, Conflict }
+
+    private static ArchiveIdentity CheckIdentity(VersionRepresentation representation, IEnumerable<StorageReplica> replicas,
+        IEnumerable<HistoryReplicaRecoveryHint> installed, string root, string path, (long Size, string Hash) facts)
+    {
+        if (representation.RepresentationSpecificMetadata.TryGetValue("storageSha256", out var immutableHash))
+            return EqualHash(immutableHash, facts.Hash) ? ArchiveIdentity.Verified : ArchiveIdentity.Conflict;
+        var known = replicas.Where(r => !string.IsNullOrEmpty(r.ExpectedStorageSha256)).ToArray();
+        if (known.Length > 0)
+            return known.Any(r => (r.ExpectedSize is null || r.ExpectedSize == facts.Size) && EqualHash(r.ExpectedStorageSha256!, facts.Hash))
+                ? ArchiveIdentity.Verified : ArchiveIdentity.Conflict;
+        var receipts = installed.Where(h => ResolveUnderRoot(root, h.RelativePath).Equals(path, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (receipts.Length > 0)
+            return receipts.Any(h => Matches(h, facts)) ? ArchiveIdentity.Verified : ArchiveIdentity.Conflict;
+        return ArchiveIdentity.Unverified;
+    }
+
+    private static bool Matches(HistoryReplicaRecoveryHint hint, (long Size, string Hash) facts)
+        => hint.Size == facts.Size && EqualHash(hint.StorageSha256, facts.Hash);
+
+    private string? ResolveHint(string root, string relative)
+        => HistoryMigrationBundleService.IsPortablePath(relative) || HistoryMigrationBundleService.IsLegacyRewriteHint(relative, runtime.ConfigId)
+            ? ResolveUnderRoot(root, relative) : null;
 
     public async Task<HistoryReplicaRecoveryResult> ApplyAsync(HistoryReplicaRecoveryPreview preview,
         IReadOnlyCollection<HistoryReplicaRecoveryCandidate> selected, IArchiveRepresentationBackend archive,
@@ -88,6 +162,8 @@ public sealed class HistoryReplicaRecoveryService(HistoryRuntime runtime)
         if ((catalog.Value?.CatalogRevision ?? -1) != preview.CatalogRevision)
             throw new DeviceLocalStateConflictException("Replica catalog changed after recovery preview.");
         var graph = await runtime.Query.GetAllRepresentationsAsync(token).ConfigureAwait(false);
+        var replicas = (await runtime.Query.GetAllStorageReplicasAsync(token).ConfigureAwait(false)).ToLookup(r => r.RepresentationId);
+        var installed = HistoryMigrationBundleService.ReadInstalledArchiveEvidence(runtime, preview.BackupRoot).ToLookup(h => h.RepresentationId);
         var entries = (catalog.Value?.Entries ?? []).ToList();
         var failures = ImmutableArray.CreateBuilder<HistoryReplicaRecoveryFailure>();
         var added = 0;
@@ -99,7 +175,11 @@ public sealed class HistoryReplicaRecoveryService(HistoryRuntime runtime)
             if (facts.Size != candidate.Size || !EqualHash(facts.Hash, candidate.StorageSha256))
                 throw new IOException("Archive changed after recovery preview.");
             var representation = graph.Single(r => r.RepresentationId == candidate.RepresentationId);
-            if (!credentialReady && !candidate.IdentityVerified)
+            var evidence = CheckIdentity(representation, replicas[representation.RepresentationId],
+                installed[representation.RepresentationId], preview.BackupRoot, candidate.Path, facts);
+            if (evidence == ArchiveIdentity.Conflict || evidence == ArchiveIdentity.Unverified && !confirmUnverified)
+            { failures.Add(new(candidate.RepresentationId, "ArchiveHashMismatch")); continue; }
+            if (!credentialReady && evidence != ArchiveIdentity.Verified)
             { failures.Add(new(candidate.RepresentationId, "CredentialRequired")); continue; }
             if (credentialReady)
             {
@@ -176,7 +256,11 @@ public sealed class HistoryReplicaRecoveryService(HistoryRuntime runtime)
                 if (++count > 200000) throw new IOException("Backup candidate scan exceeds its entry limit.");
                 var attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
-                if ((attributes & FileAttributes.Directory) != 0) pending.Push(entry); else yield return entry;
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    if (!HistoryMigrationBundleService.UsesManagedDirectory(Path.GetRelativePath(root, entry).Replace('\\', '/'))) pending.Push(entry);
+                }
+                else if (HistoryMigrationBundleService.IsPortablePath(Path.GetRelativePath(root, entry).Replace('\\', '/'))) yield return entry;
             }
     }
     private static bool EqualHash(string first, string second) => StringComparer.OrdinalIgnoreCase.Equals(first, second);

@@ -115,7 +115,20 @@ public sealed record LocalReplicaCatalogEntry(
     RepresentationId RepresentationId,
     LocalReplicaId LocalReplicaId,
     LocalReplicaLocator Locator,
-    DateTimeOffset RegisteredAtUtc);
+    DateTimeOffset RegisteredAtUtc)
+{
+    /// <summary>Records a verified device-cache retrieval. Reclamation also requires installation ownership.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LocalOfflineCacheOrigin? OfflineCache { get; init; }
+}
+
+public sealed record LocalOfflineCacheOrigin(ReplicaId ReplicaId, long Size, string StorageSha256, Guid? ArchiveId)
+{
+    public LocalOfflineFileIdentity? ArchiveFileIdentity { get; init; }
+    public ImmutableArray<Guid> NativeObjects { get; init; } = [];
+}
+
+public sealed record LocalOfflineFileIdentity(ulong Volume, ulong Low, ulong High);
 
 public sealed record LocalReplicaCatalog
 {

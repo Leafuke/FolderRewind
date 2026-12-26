@@ -13,12 +13,19 @@ public sealed record PluginActivationCandidate(
 {
     // Host-only guard acquired after draining the prior session, held through registry publication.
     public Func<CancellationToken, ValueTask<IAsyncDisposable>>? CommitGuard { get; init; }
+    public bool RequireStateMigration { get; init; }
 }
 
 public sealed record PluginActivationCommit(
     PluginId PluginId,
     PluginSettingsSnapshot Settings,
-    IReadOnlyList<ProviderStatePatch> ProviderStatePatches);
+    IReadOnlyList<ProviderStatePatch> ProviderStatePatches)
+{
+    public bool IsUnchanged(IReadOnlyDictionary<string, System.Text.Json.JsonElement>? persisted)
+        => ProviderStatePatches.Count == 0 && persisted is not null && persisted.Count == Settings.Values.Count
+           && Settings.Values.All(pair => persisted.TryGetValue(pair.Key, out var current)
+               && System.Text.Json.JsonElement.DeepEquals(current, pair.Value));
+}
 
 /// <summary>
 /// The Host implementation must commit settings and state patches as one
@@ -36,6 +43,7 @@ public sealed record PluginRuntimeTransitionResult(
     IReadOnlyList<PluginDiagnostic> Diagnostics,
     bool RequiresRestart = false)
 {
+    public string CleanupOutcome { get; init; } = "NotRequired";
     public static PluginRuntimeTransitionResult Completed(
         PluginRuntimeState state,
         IReadOnlyList<PluginDiagnostic>? diagnostics = null,

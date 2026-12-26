@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>FolderRewind</RootNamespace>
-    <Version>1.10.0.0</Version>
+    <Version>1.11.5.0</Version>
     <ApplicationIcon>Assets\MsiApp.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
@@ -18,17 +18,16 @@
     <StartupObject>FolderRewind.Program</StartupObject>
     <TieredPGO>true</TieredPGO>
     <!--
-      Keep the Windows App SDK version and the 2.3.1 XAML performance opt-ins
-      overridable for the local A/B benchmark. Normal builds use 2.6.4 with
-      all four validated optional changes enabled on SDK 2.3.1 and later.
+      Keep the 2.3.1 XAML performance opt-ins overridable for the local A/B
+      benchmark. Directory.Build.props supplies the default Windows App SDK.
       Keep the historical Xaml231 property names for benchmark compatibility.
     -->
-    <FolderRewindWindowsAppSdkVersion Condition="'$(FolderRewindWindowsAppSdkVersion)'==''">2.6.4</FolderRewindWindowsAppSdkVersion>
     <FolderRewindEnableXaml231Optimizations Condition="'$(FolderRewindEnableXaml231Optimizations)'==''">true</FolderRewindEnableXaml231Optimizations>
     <FolderRewindXaml231OptionalChanges>DeferContextFlyoutInit,IconNoGridOptimization,DefaultStyleOptimizations,OptimizeApplyStyles</FolderRewindXaml231OptionalChanges>
     <EnabledXamlOptionalChanges Condition="'$(EnabledXamlOptionalChanges)'=='' and '$(FolderRewindEnableXaml231Optimizations)'=='true' and $([MSBuild]::VersionGreaterThanOrEquals('$(FolderRewindWindowsAppSdkVersion)', '2.3.1'))">$(FolderRewindXaml231OptionalChanges)</EnabledXamlOptionalChanges>
     <!-- 普通开发和 Store/侧载构建仍为打包应用；MSI 发布在工作流中显式传入 Msi。 -->
     <FolderRewindDistributionChannel Condition="'$(FolderRewindDistributionChannel)'==''">Packaged</FolderRewindDistributionChannel>
+    <SevenZipExecutable Condition="'$(SevenZipExecutable)'=='' and '$(SevenZipPayloadRoot)'!=''">$(SevenZipPayloadRoot)/$(Platform)/payload/7za.exe</SevenZipExecutable>
     <SevenZipExecutable Condition="'$(SevenZipExecutable)'==''">$(FolderRewindRepositoryRoot)7za.exe</SevenZipExecutable>
   </PropertyGroup>
 
@@ -38,6 +37,37 @@
   -->
   <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true'">
     <DefineConstants>$(DefineConstants);NATIVE_ARTIFACT_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true' and '$(FolderRewindFaultInjection)'=='true'">
+    <DefineConstants>$(DefineConstants);TEXTREWIND_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true' and '$(FolderManagerUiAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);FOLDER_MANAGER_UI_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true' and '$(PerformancePostRunAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);PERFORMANCE_POST_RUN_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true' and '$(PerformanceUiProfiling)'=='true'">
+    <DefineConstants>$(DefineConstants);PERFORMANCE_UI_PROFILING</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NativeArtifactAcceptance)'=='true' and '$(SpatialWorkspaceUiAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);SPATIAL_WORKSPACE_UI_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(ConfigurationRepairAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);CONFIGURATION_REPAIR_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateConfigurationRepairAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(ConfigurationRepairAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+    <Error Text="Configuration repair acceptance requires both FolderRewindFaultInjection=true and NativeArtifactAcceptance=true." />
+  </Target>
+  <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(CloudCredentialUiAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);CLOUD_CREDENTIAL_UI_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateCloudCredentialUiAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(CloudCredentialUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+    <Error Text="Cloud credential UI acceptance requires both FolderRewindFaultInjection=true and NativeArtifactAcceptance=true." />
+  </Target>
+  <!-- Include .NET in the x64 and ARM64 Store packages. Windows App SDK keeps its framework package. -->
+  <PropertyGroup Condition="'$(Configuration)'=='Release' and '$(FolderRewindDistributionChannel)'=='Packaged'">
+    <SelfContained>true</SelfContained>
   </PropertyGroup>
   <PropertyGroup Condition="'$(FolderRewindDistributionChannel)'=='Msi'">
     <DefineConstants>$(DefineConstants);FOLDERREWIND_MSI</DefineConstants>
@@ -52,6 +82,18 @@
     <DebugType>None</DebugType>
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(MinecraftCoordinationUiAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);MINECRAFT_COORDINATION_UI_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateMinecraftCoordinationUiAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(MinecraftCoordinationUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+    <Error Text="Minecraft coordination UI acceptance requires isolated fault-injection and Native acceptance output." />
+  </Target>
+  <PropertyGroup Condition="'$(FolderRewindFaultInjection)'=='true' and '$(NativeArtifactAcceptance)'=='true' and '$(MinecraftRealUiAcceptance)'=='true'">
+    <DefineConstants>$(DefineConstants);MINECRAFT_REAL_UI_ACCEPTANCE</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateMinecraftRealUiAcceptance" BeforeTargets="PrepareForBuild" Condition="'$(MinecraftRealUiAcceptance)'=='true' and ('$(FolderRewindFaultInjection)'!='true' or '$(NativeArtifactAcceptance)'!='true')">
+    <Error Text="Minecraft real UI acceptance requires isolated fault-injection and Native acceptance output." />
+  </Target>
 
   <!-- dotnet CLI 默认 Platform=AnyCPU，但打包 WinUI3 不允许中性架构；这里将 AnyCPU 映射为 x64。 -->
   <PropertyGroup Condition="'$(Platform)'=='' Or '$(Platform)'=='AnyCPU'">
@@ -97,6 +139,7 @@
     </Content>
     <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
     <Content Include="Assets\logo.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
     <Content Include="Assets\StoreLogo.png" />
@@ -134,18 +177,13 @@
     Microsoft.UI.Xaml/Themes/themeresources.xaml in an unpackaged build. Always
     restore the merged index after Publish so local and CI MSI payloads behave alike.
   -->
-  <Target Name="UseMergedResourceIndexForMsiPublish"
-          AfterTargets="Publish"
-          Condition="'$(FolderRewindDistributionChannel)'=='Msi'">
+  <Target Name="UseMergedResourceIndexForMsiPublish" AfterTargets="Publish" Condition="'$(FolderRewindDistributionChannel)'=='Msi'">
     <PropertyGroup>
       <_MsiMergedPri>$(TargetDir)$(AssemblyName).pri</_MsiMergedPri>
       <_MsiPublishedPri>$(PublishDir)$(AssemblyName).pri</_MsiPublishedPri>
     </PropertyGroup>
-    <Error Condition="!Exists('$(_MsiMergedPri)')"
-           Text="The dependency-merged MSI resource index was not generated: $(_MsiMergedPri)" />
-    <Copy SourceFiles="$(_MsiMergedPri)"
-          DestinationFiles="$(_MsiPublishedPri)"
-          SkipUnchangedFiles="false" />
+    <Error Condition="!Exists('$(_MsiMergedPri)')" Text="The dependency-merged MSI resource index was not generated: $(_MsiMergedPri)" />
+    <Copy SourceFiles="$(_MsiMergedPri)" DestinationFiles="$(_MsiPublishedPri)" SkipUnchangedFiles="false" />
   </Target>
 
   <ItemGroup>
@@ -175,13 +213,12 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.AI" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.ML" ExcludeAssets="all" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Search" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Search" ExcludeAssets="all" PrivateAssets="all" Condition="'$(FolderRewindHistoricalWindowsAppSdk)' != 'true'" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Windows.AI.MachineLearning" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="DiffPlex" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
-    <PackageReference Include="H.NotifyIcon.WinUI" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="YamlDotNet" />
@@ -204,6 +241,8 @@
     <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
     <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">False</PublishTrimmed>
     <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
+    <!-- Preserve the device-family versions declared in Package.appxmanifest. -->
+    <AppxAddDefaultTargetDeviceFamilyItem>false</AppxAddDefaultTargetDeviceFamilyItem>
     <AppxPackageSigningEnabled>False</AppxPackageSigningEnabled>
     <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
     <AppxAutoIncrementPackageRevision>False</AppxAutoIncrementPackageRevision>
@@ -234,7 +273,7 @@
       GitHub Actions 通过环境变量 SIDELOAD_CERT_PASSWORD 提供密码，再由这里接入 MSBuild。
     -->
     <PackageCertificatePassword Condition="'$(PackageCertificatePassword)'=='' and '$(SIDELOAD_CERT_PASSWORD)'!=''">$(SIDELOAD_CERT_PASSWORD)</PackageCertificatePassword>
-    <PackageCertificateThumbprint>883C19BCC7CF69295C8CC4081629EC13FF18934A</PackageCertificateThumbprint>
+    <PackageCertificateThumbprint>F232CFF3EC52AB817F4827E579432F52D06440F0</PackageCertificateThumbprint>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FolderRewind.Core/FolderRewind.Core.csproj" GlobalPropertiesToRemove="Version;AssemblyVersion;FileVersion;InformationalVersion" />

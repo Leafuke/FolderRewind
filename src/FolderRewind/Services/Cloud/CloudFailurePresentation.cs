@@ -16,12 +16,18 @@ internal static class CloudFailurePresentation
 
     internal static string Kind(string code, string diagnostic)
     {
+        if (code == "connection.path-unsafe" || diagnostic.StartsWith("[connection.path-unsafe]", StringComparison.Ordinal)) return "Path";
         var text = code + " " + diagnostic;
+        if (text.Contains("[cloud.publication-descriptor-missing]", StringComparison.Ordinal)) return "PublicationDescriptorMissing";
+        if (text.Contains("[cloud.publication-initialization-required]", StringComparison.Ordinal)) return "PublicationInitializationRequired";
+        if (text.Contains("[cloud.publication-anchor-", StringComparison.Ordinal)) return "PublicationAnchor";
+        if (text.Contains("[cloud.publication-pack-mismatch]", StringComparison.Ordinal)) return "PublicationPack";
         if (text.Contains("tool-unavailable", StringComparison.Ordinal)) return "Tool";
         if (text.Contains("source-config-unavailable", StringComparison.Ordinal) || text.Contains("credentials-missing", StringComparison.Ordinal)
             || text.Contains("snapshot-", StringComparison.Ordinal)) return "Configuration";
         if (Regex.IsMatch(text, @"\b(?:401|Unauthorized|invalid_grant)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return "Authentication";
         if (Regex.IsMatch(text, @"\b(?:403|Forbidden|permission denied|access denied)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return "Permission";
+        if (text.Contains("[cloud.manifest-write-failed]", StringComparison.Ordinal)) return "PublicationManifest";
         if (text.Contains("timed out", StringComparison.OrdinalIgnoreCase) || text.Contains("timeout", StringComparison.OrdinalIgnoreCase)
             || text.Contains("deadline exceeded", StringComparison.OrdinalIgnoreCase)) return "Timeout";
         if (text.Contains("connectex", StringComparison.OrdinalIgnoreCase) || text.Contains("connection refused", StringComparison.OrdinalIgnoreCase)
@@ -34,5 +40,6 @@ internal static class CloudFailurePresentation
         return "Unknown";
     }
 
-    internal static string Message(string kind) => I18n.GetString("CloudFailure_" + kind);
+    internal static bool OffersInlineRepair(string kind) => kind is not ("Input" or "Path");
+    internal static string Message(string kind) => I18n.GetString(kind == "Path" ? "CloudConnection_PathUnsafe" : "CloudFailure_" + kind);
 }

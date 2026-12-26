@@ -15,7 +15,7 @@ internal static class PluginV3SpatialComparison
 {
     internal static async Task<SpatialComparisonDescription> DescribeAsync(SpatialComparisonRequest request, CancellationToken token)
     {
-        using var lease = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialComparisonCapability>(new(request.Left.Config.Kind.OwnerId.Value), c => c.Kind == request.Left.Config.Kind, token)
+        using var lease = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialComparisonCapability>(new(request.Left.Kind.OwnerId.Value), c => c.Kind == request.Left.Kind, token)
             ?? throw new InvalidOperationException(I18n.GetString("SpatialWorkspace_ComparisonUnavailable"));
         using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
         var result = await lease.Capability.DescribeComparisonAsync(request, lease.Context).ConfigureAwait(false);
@@ -27,11 +27,13 @@ internal static class PluginV3SpatialComparison
     internal static async IAsyncEnumerable<SpatialComparisonPage> ReadAsync(SpatialComparisonRequest initial,
         [EnumeratorCancellation] CancellationToken token)
     {
+        var independent = initial.Left.Config is null && initial.Right.Config is null && initial.Left.StandaloneKind is not null
+            && initial.Left.StandaloneKind == initial.Right.StandaloneKind;
         if (initial.Left.FixedInput is null || initial.Right.FixedInput is null
-            || initial.Left.Config.ConfigId != initial.Right.Config.ConfigId || initial.Left.Config.Kind != initial.Right.Config.Kind
-            || initial.Left.Folder.FolderId != initial.Right.Folder.FolderId)
+            || !independent && (initial.Left.Config is not { } left || initial.Right.Config is not { } right || left.ConfigId != right.ConfigId || initial.Left.Kind != initial.Right.Kind
+            || initial.Left.Folder.FolderId != initial.Right.Folder.FolderId))
             throw new InvalidDataException("Spatial comparison requires two fixed views of the same Source.");
-        using var lease = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialComparisonCapability>(new(initial.Left.Config.Kind.OwnerId.Value), c => c.Kind == initial.Left.Config.Kind, token)
+        using var lease = PluginV3RuntimeService.Runtime.TryAcquire<ISpatialComparisonCapability>(new(initial.Left.Kind.OwnerId.Value), c => c.Kind == initial.Left.Kind, token)
             ?? throw new InvalidOperationException(I18n.GetString("SpatialWorkspace_ComparisonUnavailable"));
         using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
         try

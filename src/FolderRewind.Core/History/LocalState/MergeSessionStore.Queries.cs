@@ -90,6 +90,39 @@ public sealed partial class MergeSessionStore
         while (read.Read()) rows.Add(read.GetString(0), (Decode<MergeConflict>(read.GetString(1)), read.IsDBNull(2) ? null : Decode<MergeResolution>(read.GetString(2))));
         return rows;
     }
+    internal (int MapDecisions, int OtherDecisions, HashSet<(SourceId Source, string Path)> ExplicitDeletions) ReviewDecisions(MergeSession session)
+    {
+        using var db = Open();
+        using var counts = Command(db, """
+            SELECT COUNT(*),COALESCE(SUM(spatial),0) FROM (
+                SELECT MAX(COALESCE(json_array_length(c.data,'$.semanticSubject.spatialLocations'),0)>0) AS spatial
+                FROM conflicts c LEFT JOIN semantic_override_units u ON u.session=c.session AND u.plan=c.revision AND u.id=c.id
+                WHERE c.session=$s AND c.revision=$r AND c.resolution IS NOT NULL
+                    AND json_extract(c.resolution,'$.choice')<>$automatic AND NOT COALESCE(json_extract(c.data,'$.automaticDisplayOnly'),0)
+                GROUP BY json_extract(c.data,'$.subject.sourceId'),u.id IS NOT NULL,
+                    CASE WHEN u.id IS NULL THEN c.id ELSE json_extract(c.data,'$.semanticSubject.groupId') END)
+            """, ("$s", session.Id.ToString()), ("$r", session.Plan.Revision.ToString()), ("$automatic", (int)MergeResolutionChoice.Automatic));
+        int total, map;
+        using (var reader = counts.ExecuteReader())
+        {
+            reader.Read();
+            total = reader.GetInt32(0);
+            map = reader.GetInt32(1);
+        }
+        using var deletes = Command(db, """
+            SELECT data FROM conflicts WHERE session=$s AND revision=$r AND json_extract(resolution,'$.choice')=$delete
+            AND json_extract(data,'$.semanticSubject') IS NULL
+            """, ("$s", session.Id.ToString()), ("$r", session.Plan.Revision.ToString()), ("$delete", (int)MergeResolutionChoice.Delete));
+        var explicitDeletions = new HashSet<(SourceId, string)>();
+        using var rows = deletes.ExecuteReader();
+        while (rows.Read())
+        {
+            var conflict = Decode<MergeConflict>(rows.GetString(0));
+            foreach (var path in conflict.Subject.Paths) explicitDeletions.Add((conflict.Subject.SourceId, path));
+        }
+        return (map, total - map, explicitDeletions);
+    }
+
     public (int Total, int Unresolved, int Resolved) ConflictCounts(MergeSession session)
     {
         using var db = Open();

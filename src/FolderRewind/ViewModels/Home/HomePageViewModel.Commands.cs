@@ -31,18 +31,12 @@ public sealed partial class HomePageViewModel
         bool CreatePluginBatch,
         bool DiscoverKnownLocations = false);
 
-    internal sealed record CreateConfigFromTemplateRequest(
-        BackupPreset Template,
-        string ConfigName,
-        PluginConfigKindOption? ConfigKind);
-
     public IAsyncRelayCommand<ManagedFolder> QuickBackupCommand { get; private set; } = null!;
     public IAsyncRelayCommand<BackupConfig> BackupAllCommand { get; private set; } = null!;
     public IRelayCommand<BackupConfig> OpenDestinationCommand { get; private set; } = null!;
     public IAsyncRelayCommand<BackupConfig> DeleteConfigCommand { get; private set; } = null!;
     public IAsyncRelayCommand<string> ChangeSortModeCommand { get; private set; } = null!;
     internal IAsyncRelayCommand<CreateConfigRequest> CreateConfigCommand { get; private set; } = null!;
-    internal IAsyncRelayCommand<CreateConfigFromTemplateRequest> CreateConfigFromTemplateCommand { get; private set; } = null!;
     public IRelayCommand AutoDiscoverGamesCommand { get; private set; } = null!;
 
     public bool IsOperationBusy => Volatile.Read(ref _operationBusy) != 0;
@@ -55,7 +49,6 @@ public sealed partial class HomePageViewModel
         DeleteConfigCommand = new AsyncRelayCommand<BackupConfig>(DeleteConfigCommandAsync, CanExecuteItem);
         ChangeSortModeCommand = new AsyncRelayCommand<string>(ChangeSortModeCommandAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         CreateConfigCommand = new AsyncRelayCommand<CreateConfigRequest>(CreateConfigCommandAsync, CanExecuteItem);
-        CreateConfigFromTemplateCommand = new AsyncRelayCommand<CreateConfigFromTemplateRequest>(CreateConfigFromTemplateCommandAsync, CanExecuteItem);
         AutoDiscoverGamesCommand = new RelayCommand(() => _interactions.NavigateToGameDiscovery());
     }
 
@@ -65,35 +58,8 @@ public sealed partial class HomePageViewModel
         return PluginService.GetAllSupportedConfigKinds(includeEncrypted: true).ToArray();
     }
 
-    internal IReadOnlyList<BackupPreset> GetTemplates()
-        => BackupPresetService.GetTemplates()
-            .OrderBy(template => template.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
-
-    internal IReadOnlyList<string> GetMissingRequiredPluginIds(BackupPreset template)
-        => BackupPresetService.GetMissingRequiredPluginIds(template);
-
     internal PluginBatchProviderAvailability GetPluginBatchAvailability(string? pluginId)
         => GameDiscoveryProviderFactory.GetPluginBatchAvailability(pluginId);
-
-    internal async Task<HomeOfficialTemplateImportResult> PickAndImportOfficialTemplateAsync(
-        string searchText,
-        CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            return await _interactions.PickAndImportOfficialTemplateAsync(searchText, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return new(false, true, string.Empty, null);
-        }
-        catch (Exception ex)
-        {
-            LogService.LogError("[HomePageViewModel] Official template import failed.", nameof(HomePageViewModel), ex);
-            return new(false, false, ex.Message, null);
-        }
-    }
 
     private Task QuickBackupCommandAsync(ManagedFolder? folder, CancellationToken cancellationToken)
         => folder is null
@@ -151,29 +117,7 @@ public sealed partial class HomePageViewModel
                         return;
                     }
 
-                    var configs = ConfigService.CurrentConfig?.BackupConfigs;
-                    if (configs is null)
-                    {
-                        return;
-                    }
-
-                    var index = configs.IndexOf(config);
-                    if (index < 0)
-                    {
-                        return;
-                    }
-
-                    await ConfigEditTransaction.ApplyAsync(
-                        () => configs.RemoveAt(index),
-                        () =>
-                        {
-                            if (!configs.Contains(config)) configs.Insert(Math.Min(index, configs.Count), config);
-                        },
-                        () => ConfigService.SaveAsync(),
-                        I18n.GetString("Common_Failed"),
-                        token);
-
-                    await NativeHistoryCoreGateway.DetachActiveConfigAsync(config.Id);
+                    await BackupProjectDeletionService.DeleteAsync(config, token);
                 },
                 cancellationToken);
 
@@ -202,7 +146,7 @@ public sealed partial class HomePageViewModel
                     () => ConfigService.SaveAsync(),
                     I18n.GetString("Common_Failed"),
                     lifetime.Token);
-                RefreshConfigsView();
+                // ConfigService.Saved schedules the refresh for the active page.
             }
             finally
             {
@@ -285,90 +229,6 @@ public sealed partial class HomePageViewModel
         NavigationService.NavigateTo("BackupSetup", new BackupSetupNavigationParameter(config));
     }
 
-    private Task CreateConfigFromTemplateCommandAsync(
-        CreateConfigFromTemplateRequest? request,
-        CancellationToken cancellationToken)
-        => request is null
-            ? Task.CompletedTask
-            : ExecuteOperationAsync(
-                "template configuration create",
-                token => CreateConfigFromTemplateCoreAsync(request, token),
-                cancellationToken);
-
-    private async Task CreateConfigFromTemplateCoreAsync(
-        CreateConfigFromTemplateRequest request,
-        CancellationToken cancellationToken)
-    {
-        PluginService.Initialize();
-        var unavailable = (request.Template.RequiredPluginIds ?? []).Where(id => !PluginService.GetPluginEnabled(id)).ToArray();
-        if (unavailable.Length > 0)
-        {
-            await _interactions.ShowMessageAsync(I18n.GetString("Template_CreateFrom_Home_Title"),
-                I18n.Format("Template_CreateFrom_MissingPlugins", string.Join(", ", unavailable)), cancellationToken);
-            return;
-        }
-        var mode = BackupPresetApplicationClassifier.Classify(request.Template);
-        if (mode == BackupPresetApplicationMode.ProviderTargeted)
-        {
-            _interactions.NavigateToGameDiscovery(
-                GameDiscoveryNavigationParameter.ForPreset(request.Template.ShareId, request.ConfigName, returnDraftToSetup: true));
-            return;
-        }
-        if (mode == BackupPresetApplicationMode.Invalid)
-        {
-            await _interactions.ShowMessageAsync(
-                I18n.GetString("Template_CreateFrom_Home_Title"),
-                I18n.GetString("Template_CreateFrom_Home_InvalidPreset"),
-                cancellationToken);
-            return;
-        }
-
-        var result = BackupPresetService.CreateConfigFromTemplate(
-            request.Template,
-            request.ConfigName,
-            request.ConfigKind);
-        if (!result.Success || result.Config is null)
-        {
-            await _interactions.ShowMessageAsync(
-                I18n.GetString("Template_CreateFrom_Home_Title"),
-                result.Message,
-                cancellationToken);
-            return;
-        }
-
-        if (request.ConfigKind is not null)
-        {
-            PluginService.ApplyConfigKind(result.Config, request.ConfigKind);
-        }
-        if (result.MissingPluginIds.Count > 0)
-        {
-            await _interactions.ShowMessageAsync(I18n.GetString("Template_CreateFrom_Home_Title"),
-                I18n.Format("Template_CreateFrom_MissingPlugins", string.Join(", ", result.MissingPluginIds)), cancellationToken);
-            return;
-        }
-        if (mode == BackupPresetApplicationMode.ManualSources)
-        {
-            NavigationService.NavigateTo("BackupSetup", new BackupSetupNavigationParameter(result.Config, request.Template.ShareId));
-            return;
-        }
-        var folders = await _interactions.ConfirmTemplateFoldersAsync(
-            request.Template,
-            result.FolderCandidates,
-            cancellationToken);
-        if (folders is null)
-        {
-            return;
-        }
-        foreach (var folder in folders)
-        {
-            result.Config.SourceFolders.Add(folder);
-        }
-
-        result.Config.SummaryText = ResourceLoader.GetForViewIndependentUse()
-            .GetString("HomePage_NewConfigSummary");
-        NavigationService.NavigateTo("BackupSetup", new BackupSetupNavigationParameter(result.Config, request.Template.ShareId));
-    }
-
     private bool CanExecuteItem<T>(T? item) where T : class
         => item is not null && !IsOperationBusy;
 
@@ -416,7 +276,6 @@ public sealed partial class HomePageViewModel
         OpenDestinationCommand.NotifyCanExecuteChanged();
         DeleteConfigCommand.NotifyCanExecuteChanged();
         CreateConfigCommand.NotifyCanExecuteChanged();
-        CreateConfigFromTemplateCommand.NotifyCanExecuteChanged();
     }
 
     internal void ReportInteractionFailure(Exception exception)

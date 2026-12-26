@@ -29,17 +29,7 @@
                     <StackPanel x:Name="TemplatesBody" x:Load="{x:Bind TemplatesSection.IsCreated, Mode=OneWay}">
                         <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
                             <StackPanel Orientation="Horizontal" Spacing="8" SizeChanged="OnActionRowSizeChanged">
-                                <Button x:Uid="SettingsPage_BrowseOfficialTemplates" AutomationProperties.AutomationId="SettingsBrowseOfficialTemplates" Style="{StaticResource SettingsActionRowButtonStyle}" Click="OnBrowseOfficialTemplatesClick" />
-                                <Button x:Uid="SettingsPage_ImportTemplate" AutomationProperties.AutomationId="SettingsImportTemplate" Style="{StaticResource SettingsActionRowButtonStyle}" Click="OnImportTemplateClick" />
-                                <Button x:Uid="SettingsTemplates_More" AutomationProperties.AutomationId="SettingsTemplatesMore">
-                                    <FontIcon Glyph="&#xE712;"/>
-                                    <Button.Flyout><MenuFlyout>
-                                        <MenuFlyoutItem x:Uid="SettingsTemplates_ExportMenu" AutomationProperties.AutomationId="SettingsTemplatesExportMenu" Click="OnExportTemplateClick"/>
-                                        <MenuFlyoutItem x:Uid="SettingsTemplates_ShareCodeMenu" AutomationProperties.AutomationId="SettingsTemplatesShareCodeMenu" Click="OnUseTemplateShareCodeClick"/>
-                                        <MenuFlyoutItem x:Uid="SettingsTemplates_SubmitMenu" AutomationProperties.AutomationId="SettingsTemplatesSubmitMenu" Click="OnPrepareTemplateSubmissionClick"/>
-                                        <MenuFlyoutItem x:Uid="SettingsTemplates_ManageMenu" AutomationProperties.AutomationId="SettingsTemplatesManageMenu" Click="OnManageTemplatesClick"/>
-                                    </MenuFlyout></Button.Flyout>
-                                </Button>
+                                <Button x:Uid="Recipes_Open" AutomationProperties.AutomationId="SettingsOpenRecipes" Click="OnOpenRecipes" />
                             </StackPanel>
                         </toolkit:SettingsCard>
                             </StackPanel>

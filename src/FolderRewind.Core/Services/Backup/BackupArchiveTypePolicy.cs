@@ -38,7 +38,7 @@ namespace FolderRewind.Services
 
         /// <summary>
         /// A self-contained archive can restore its snapshot without another archive.
-        /// Overwrite is accepted only as a legacy on-disk type; new writes use Rolling.
+        /// Rolling and Overwrite archives remain readable as self-contained historical snapshots.
         /// </summary>
         public static bool IsSelfContained(string? backupType, string? archiveFileName = null)
         {

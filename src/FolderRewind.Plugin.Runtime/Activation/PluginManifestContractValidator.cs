@@ -17,11 +17,29 @@ public static class PluginManifestContractValidator
         }
         RequireUnique(manifest.RequestedHostServices, "requested Host service");
         RequireUnique(manifest.Capabilities, "capability");
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.SpatialPreview) && manifest.RequiredApi.Minor < 18)
+            throw new InvalidDataException("Spatial preview requires the API 3.18 demand contract. Upgrade the plugin.");
         RequireUnique(manifest.ConfigKinds.Select(value => value.Kind), "Config Kind");
         RequireUnique(manifest.ArtifactFormats.Select(value => value.Format), "Artifact Format");
         RequireUnique(manifest.ArtifactTransformers.Select(value => value.TransformerId), "Artifact Transformer");
         RequireUnique(manifest.RestoreStrategies.Select(value => value.RestoreStrategyId), "Restore Strategy");
         RequireUnique(manifest.MergeProviders.Select(value => value.ProviderId), "Merge Provider");
+        RequireUnique(manifest.FileComparisonProviders.Select(provider => provider.ProviderId), "File comparison provider");
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.FileComparison) != (manifest.FileComparisonProviders.Count > 0))
+            throw new InvalidDataException("File comparison provider declarations must match the capability.");
+        foreach (var provider in manifest.FileComparisonProviders)
+        {
+            _ = new MergeProviderId(expectedPluginId, provider.ProviderId);
+            if (manifest.RequiredApi.Minor < 26 || provider.CompatibleConfigKinds.Count == 0 || string.IsNullOrWhiteSpace(provider.DisplayName.Default))
+                throw new InvalidDataException("File comparison requires API 3.26, compatible Kinds and a display name.");
+            RequireUnique(provider.CompatibleConfigKinds, "File comparison compatible Kind");
+        }
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.BackupRunCoordination) && manifest.RequiredApi.Minor < 18)
+            throw new InvalidDataException("Backup run coordination requires API 3.18.");
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.StandaloneSpatialTransfer) && manifest.RequiredApi.Minor < 23)
+            throw new InvalidDataException("Standalone spatial transfer requires API 3.23.");
+        if (manifest.Capabilities.Contains(PluginCapabilityKind.StoppedSourceProtection) && manifest.RequiredApi.Minor < 19)
+            throw new InvalidDataException("Stopped source protection requires API 3.19.");
         if (manifest.Capabilities.Any(c => c is PluginCapabilityKind.SpatialComparison or PluginCapabilityKind.SpatialScopeSelection)
             && !new PluginApiVersion(3, 14).IsSatisfiedBy(manifest.RequiredApi))
             throw new InvalidDataException("Spatial workspace capabilities require API 3.14.");
@@ -143,14 +161,26 @@ public static class PluginManifestContractValidator
         CapabilityRegistrationSet registrations)
     {
         var runtimeKinds = registrations.Capabilities.SelectMany(GetKinds).Distinct().ToHashSet();
+        if (registrations.Capabilities.OfType<ISpatialPreviewCapability>().Any(p => p is not ISpatialPreviewDemandCapability))
+            throw new InvalidDataException("Spatial preview providers must implement ISpatialPreviewDemandCapability. Upgrade the plugin.");
+        if (registrations.Capabilities.OfType<IBackupRunCoordinationCapability>()
+            .Any(c => !manifest.ConfigKinds.Any(k => k.Kind == c.Kind)))
+            throw new InvalidDataException("Backup run coordination Kind is not declared by the Manifest.");
+        if (registrations.Capabilities.OfType<IStoppedSourceProtectionCapability>()
+            .Any(c => !manifest.ConfigKinds.Any(k => k.Kind == c.Kind)))
+            throw new InvalidDataException("Stopped source protection Kind is not declared by the Manifest.");
         if (!runtimeKinds.SetEquals(manifest.Capabilities))
         {
             throw new InvalidDataException("Runtime capability registrations do not match the static Manifest.");
         }
+        if (!registrations.Capabilities.OfType<IFileComparisonCapability>().Select(provider => provider.ProviderId)
+            .ToHashSet(StringComparer.Ordinal).SetEquals(manifest.FileComparisonProviders.Select(provider => provider.ProviderId)))
+            throw new InvalidDataException("Runtime file comparison providers do not match the manifest.");
         if (registrations.Capabilities.OfType<ISpatialPreviewCapability>()
             .Any(preview => !manifest.ConfigKinds.Any(kind => kind.Kind == preview.Kind)))
             throw new InvalidDataException("Spatial preview Kind is not declared by the Manifest.");
         if (registrations.Capabilities.OfType<ISpatialComparisonCapability>().Select(c => c.Kind)
+            .Concat(registrations.Capabilities.OfType<IStandaloneSpatialTransferCapability>().Select(c => c.Kind))
             .Concat(registrations.Capabilities.OfType<ISpatialScopeSelectionCapability>().Select(c => c.Kind))
             .Any(kind => !manifest.ConfigKinds.Any(k => k.Kind == kind)))
             throw new InvalidDataException("Spatial workspace Kind is not declared by the Manifest.");
@@ -183,6 +213,10 @@ public static class PluginManifestContractValidator
 
     private static IEnumerable<PluginCapabilityKind> GetKinds(IPluginCapability capability)
     {
+        if (capability is IBackupRunCoordinationCapability) yield return PluginCapabilityKind.BackupRunCoordination;
+        if (capability is IStoppedSourceProtectionCapability) yield return PluginCapabilityKind.StoppedSourceProtection;
+        if (capability is IFileComparisonCapability) yield return PluginCapabilityKind.FileComparison;
+        if (capability is IStandaloneSpatialTransferCapability) yield return PluginCapabilityKind.StandaloneSpatialTransfer;
         if (capability is ISpatialComparisonCapability) yield return PluginCapabilityKind.SpatialComparison;
         if (capability is ISpatialScopeSelectionCapability) yield return PluginCapabilityKind.SpatialScopeSelection;
         if (capability is IMergeProviderCapability) yield return PluginCapabilityKind.MergeProvider;

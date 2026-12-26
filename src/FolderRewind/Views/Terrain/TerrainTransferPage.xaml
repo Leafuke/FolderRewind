@@ -1,0 +1,131 @@
+<Page xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:FolderRewind.Controls" x:Class="FolderRewind.Views.TerrainTransferPage">
+    <Grid Padding="14,8" RowSpacing="8" RowDefinitions="Auto,Auto,*,Auto">
+        <Grid x:Name="Toolbar" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+            <HyperlinkButton x:Uid="Tools_Breadcrumb" Click="OnReturnTools" AutomationProperties.AutomationId="TerrainReturnTools"/>
+            <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Grid.Column="2" x:Uid="Terrain_Title" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="3" x:Uid="Terrain_Inputs" Click="OnInputs"/>
+            <Button Grid.Column="4" x:Uid="SpatialWorkspace2_List" Click="OnToggleList"/>
+        </Grid>
+        <ContentControl Grid.Row="1" x:Name="InputsPanel" HorizontalContentAlignment="Stretch">
+            <StackPanel Spacing="6">
+                <TextBlock x:Uid="Terrain_Intro" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="5">
+                        <TextBlock x:Uid="Terrain_Source" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                            <TextBox x:Name="SourcePath" x:Uid="Terrain_SourcePath" AutomationProperties.AutomationId="TerrainSourcePath" TextChanging="OnSourcePathChanging"/>
+                            <Button Grid.Column="1" x:Uid="Terrain_Browse" Click="OnBrowseSource" AutomationProperties.AutomationId="TerrainBrowseSource"/>
+                        </Grid>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="5">
+                        <TextBlock x:Uid="Terrain_Target" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                            <TextBox x:Name="TargetPath" x:Uid="Terrain_TargetPath" AutomationProperties.AutomationId="TerrainTargetPath" TextChanging="OnTargetPathChanging"/>
+                            <Button Grid.Column="1" x:Uid="Terrain_Browse" Click="OnBrowseTarget" AutomationProperties.AutomationId="TerrainBrowseTarget"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+                <Button x:Uid="Terrain_Load" AutomationProperties.AutomationId="TerrainLoadMaps" Click="OnLoad"/>
+            </StackPanel>
+        </ContentControl>
+        <SplitView Grid.Row="2" x:Name="Workspace" IsPaneOpen="True" DisplayMode="Inline" OpenPaneLength="280" PaneBackground="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+            <SplitView.Pane>
+                <Border Padding="10" Margin="0,0,8,0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                        <StackPanel Spacing="6">
+                            <TextBox x:Name="Search" x:Uid="Terrain_Search" TextChanged="OnFilter"/>
+                            <ComboBox x:Name="CellFilter" HorizontalAlignment="Stretch" SelectionChanged="OnFilterChanged"/>
+                            <TextBlock x:Name="SelectionStatus" TextWrapping="Wrap" AutomationProperties.AutomationId="TerrainSelectionSummary"/>
+                        </StackPanel>
+                        <ListView Grid.Row="1" x:Name="Cells" SelectionChanged="OnLocateCell"/>
+                        <ScrollViewer Grid.Row="2" MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="6">
+                                <StackPanel x:Name="Pagination" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
+                                    <Button x:Name="Previous" x:Uid="Terrain_Previous" Click="OnPrevious"/>
+                                    <Button x:Name="Next" x:Uid="Terrain_Next" Click="OnNext"/>
+                                </StackPanel>
+                                <TextBlock x:Name="MapDetails" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Uid="Terrain_SelectHelp" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"/>
+                                <ToggleButton x:Name="Brush" x:Uid="Terrain_SelectBrush" Click="OnBrush"/>
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Button x:Uid="Terrain_Coordinates">
+                                        <Button.Flyout>
+                                            <Flyout>
+                                                <StackPanel Width="300" Spacing="8">
+                                                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                                                        <TextBox x:Name="LeftX" x:Uid="Terrain_MinX" Text="0" AutomationProperties.AutomationId="TerrainMinX"/>
+                                                        <TextBox Grid.Column="1" x:Name="TopZ" x:Uid="Terrain_MinZ" Text="0" AutomationProperties.AutomationId="TerrainMinZ"/>
+                                                        <TextBox Grid.Row="1" x:Name="RightX" x:Uid="Terrain_MaxX" Text="16" AutomationProperties.AutomationId="TerrainMaxX"/>
+                                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="BottomZ" x:Uid="Terrain_MaxZ" Text="16" AutomationProperties.AutomationId="TerrainMaxZ"/>
+                                                    </Grid>
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <Button x:Uid="Terrain_Add" AutomationProperties.AutomationId="TerrainAddArea" Click="OnAdd"/>
+                                                        <Button x:Uid="Terrain_Remove" AutomationProperties.AutomationId="TerrainRemoveArea" Click="OnRemove"/>
+                                                    </StackPanel>
+                                                    <Button x:Uid="Terrain_ResetChoices" Click="OnReset"/>
+                                                </StackPanel>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                    <Button x:Uid="Terrain_Clear" Click="OnClear"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Button x:Uid="Terrain_Keep" Click="OnKeep"/>
+                                    <Button x:Uid="Terrain_UseSource" Click="OnReplace"/>
+                                </StackPanel>
+                                <Button x:Name="Preview" x:Uid="Terrain_Preview" Click="OnPreview" AutomationProperties.AutomationId="TerrainPreview"/>
+                                <Button x:Name="Generate" x:Uid="Terrain_Generate" Click="OnGenerate" Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="TerrainGenerate"/>
+                                <StackPanel x:Name="PublishedResult" Visibility="Collapsed" Spacing="6">
+                                    <TextBlock x:Name="PublishedResultPath" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="TerrainPublishedResultPath"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="OpenResult" x:Uid="Terrain_OpenResult" AutomationProperties.AutomationId="TerrainOpenResultFolder" Click="OnOpenResult"/>
+                                        <Button x:Name="PreviewResult" x:Uid="Terrain_PreviewResult" AutomationProperties.AutomationId="TerrainPreviewResult" Click="OnPreviewResult"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </SplitView.Pane>
+            <Grid>
+                <controls:SpatialWorkspaceMaps x:Name="MapWorkspace" FitRequested="OnFit">
+                    <controls:SpatialWorkspaceMaps.LeftHeader>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <TextBlock x:Uid="Terrain_Source" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="SourceWorlds" Grid.Column="1" x:Uid="Terrain_ChooseWorld" HorizontalAlignment="Stretch" SelectionChanged="OnWorldChanged" AutomationProperties.AutomationId="TerrainSourceWorld"/>
+                        </Grid>
+                    </controls:SpatialWorkspaceMaps.LeftHeader>
+                    <controls:SpatialWorkspaceMaps.RightHeader>
+                        <Grid>
+                            <Grid x:Name="OriginalTargetHeader" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <TextBlock x:Uid="Terrain_Target" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="TargetWorlds" Grid.Column="1" x:Uid="Terrain_ChooseWorld" HorizontalAlignment="Stretch" SelectionChanged="OnWorldChanged" AutomationProperties.AutomationId="TerrainTargetWorld"/>
+                            </Grid>
+                            <Grid x:Name="ResultHeader" Visibility="Collapsed" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                                <TextBlock x:Name="ResultTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <Button Grid.Column="1" x:Uid="Terrain_BackToInputs" Click="OnPreviewResult"/>
+                            </Grid>
+                        </Grid>
+                    </controls:SpatialWorkspaceMaps.RightHeader>
+                    <controls:SpatialWorkspaceMaps.NavigationTools>
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button x:Name="SwitchSide" Click="OnSwitchSide" Visibility="Collapsed"/>
+                            <Button x:Uid="Terrain_Player" Click="OnLocatePlayer"/>
+                        </StackPanel>
+                    </controls:SpatialWorkspaceMaps.NavigationTools>
+                </controls:SpatialWorkspaceMaps>
+                <ProgressBar x:Name="Progress" VerticalAlignment="Top" IsIndeterminate="True" Visibility="Collapsed"/>
+            </Grid>
+        </SplitView>
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+            <TextBlock x:Name="ResultSummary" TextWrapping="Wrap" AutomationProperties.AutomationId="TerrainSummary" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock Grid.Column="1" x:Name="Position"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                <Rectangle x:Name="ScaleLine" Height="2" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                <TextBlock x:Name="ScaleLabel"/>
+            </StackPanel>
+            <Button Grid.Column="3" x:Name="Cancel" x:Uid="Terrain_Cancel" Click="OnCancel" Visibility="Collapsed"/>
+        </Grid>
+    </Grid>
+</Page>

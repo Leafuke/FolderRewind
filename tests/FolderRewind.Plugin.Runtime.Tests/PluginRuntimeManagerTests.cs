@@ -7,7 +7,7 @@ using FolderRewind.Plugin.Runtime.Settings;
 namespace FolderRewind.Plugin.Runtime.Tests;
 
 [TestClass]
-public sealed class PluginRuntimeManagerTests
+public sealed partial class PluginRuntimeManagerTests
 {
     private static readonly PluginId PluginOneId = new("com.folderrewind.test-one");
     private static readonly PluginId PluginTwoId = new("com.folderrewind.test-two");
@@ -286,6 +286,24 @@ public sealed class PluginRuntimeManagerTests
     }
 
     [TestMethod]
+    public async Task IdleDurationStartsAfterBothOperationAndCapabilityLeasesEnd()
+    {
+        var manager = new PluginRuntimeManager();
+        Assert.AreEqual(TimeSpan.MaxValue, manager.IdleDuration);
+        Assert.IsTrue((await manager.ActivateAsync(Candidate(PluginOneId, PluginWithDiscovery("old"), new FakeStore()))).Success);
+        using var operation = manager.TryAcquireOperation(PluginOneId);
+        using var lease = manager.TryAcquire<IDiscoveryCapability>(PluginOneId);
+        Assert.IsNotNull(operation);
+        Assert.IsNotNull(lease);
+        Assert.AreEqual(TimeSpan.Zero, manager.IdleDuration);
+        operation.Dispose();
+        Assert.AreEqual(TimeSpan.Zero, manager.IdleDuration);
+        lease.Dispose();
+        Assert.IsTrue(SpinWait.SpinUntil(() => manager.IdleDuration > TimeSpan.Zero, TimeSpan.FromSeconds(1)));
+        Assert.IsTrue(manager.IdleDuration < TimeSpan.FromMinutes(5));
+    }
+
+    [TestMethod]
     public async Task PinnedOperationKeepsOneSessionCapabilitiesAvailableDuringReplacementDrain()
     {
         var manager = new PluginRuntimeManager();
@@ -341,6 +359,7 @@ public sealed class PluginRuntimeManagerTests
         Assert.AreEqual(OperationOutcome.SuccessWithWarnings, result.Outcome);
         Assert.AreEqual(PluginRuntimeState.Failed, result.State);
         Assert.IsTrue(result.RequiresRestart);
+        Assert.AreEqual("TimedOut", result.CleanupOutcome);
         Assert.IsTrue(manager.GetSnapshot(PluginOneId).RequiresRestart);
         Assert.IsNull(manager.TryAcquire<IDiscoveryCapability>(PluginOneId));
         Assert.AreEqual(1, manager.RestartRetainedCount);
@@ -432,6 +451,42 @@ public sealed class PluginRuntimeManagerTests
     }
 
     [TestMethod]
+    public void ReopeningAnUnchangedInstallationDoesNotRequireAnotherSettingsWrite()
+    {
+        var values = new Dictionary<string, JsonElement>
+        {
+            ["enabled"] = Json("true"),
+            ["legacy"] = Json("""{"opaque":["a",1]}""")
+        };
+        var commit = new PluginActivationCommit(PluginOneId, new(PluginOneId, values), []);
+        var persisted = values.ToDictionary(pair => pair.Key, pair => Json(pair.Value.GetRawText()));
+        Assert.IsTrue(commit.IsUnchanged(persisted));
+        Assert.IsFalse(commit.IsUnchanged(null));
+        var migration = commit with
+        {
+            ProviderStatePatches = [new(new("project", null), new(PluginOneId.Value), 0, 1, Json("{}"))]
+        };
+        Assert.IsFalse(migration.IsUnchanged(persisted));
+        persisted["legacy"] = Json("""{"opaque":["a",2]}""");
+        Assert.IsFalse(commit.IsUnchanged(persisted));
+    }
+
+    [TestMethod]
+    public async Task RollbackChecksProviderStateBeforeReplacingSession()
+    {
+        var manager = new PluginRuntimeManager();
+        var config = ConfigWithState(new(new("config", null), new(PluginOneId.Value), 2, Json("{}")));
+        await manager.ActivateAsync(Candidate(PluginOneId, PluginWithDiscovery("running"), new FakeStore(), [config]));
+        var store = new FakeStore();
+        var transition = await manager.ReplaceAsync(Candidate(PluginOneId, PluginWithDiscovery("older"), store, [config])
+            with { RequireStateMigration = true });
+        Assert.IsFalse(transition.Success);
+        Assert.IsEmpty(store.Commits);
+        using var lease = manager.TryAcquire<IDiscoveryCapability>(PluginOneId);
+        Assert.AreEqual("running", ((FakeDiscovery)lease!.Capability).Marker);
+    }
+
+    [TestMethod]
     public async Task ProviderMigrationIsStagedWithDataStoreDisabledThenCommittedOnce()
     {
         var owner = new StateOwnerId("com.folderrewind.state");
@@ -486,37 +541,6 @@ public sealed class PluginRuntimeManagerTests
         using var lease = manager.TryAcquire<IDiscoveryCapability>(PluginOneId);
         Assert.IsNotNull(lease);
         Assert.AreEqual("old", ((FakeDiscovery)lease.Capability).Marker);
-    }
-
-    [TestMethod]
-    public async Task InvalidSettingsCandidateNeverCreatesOrCommitsPluginInstance()
-    {
-        var schema = PluginSettingsSchema.Parse(Encoding.UTF8.GetBytes("""
-            {
-              "schemaVersion": 1,
-              "settings": [{ "key": "setting", "type": "boolean", "required": true }]
-            }
-            """));
-        var factoryCalls = 0;
-        var store = new FakeStore();
-        var manager = new PluginRuntimeManager();
-        var coordinator = new PluginSettingsTransactionCoordinator(manager);
-        var candidate = Candidate(
-            PluginOneId,
-            () =>
-            {
-                factoryCalls++;
-                return PluginWithDiscovery("invalid");
-            },
-            store);
-
-        var result = await coordinator.ApplyAsync(schema, candidate);
-
-        Assert.IsFalse(result.Success);
-        Assert.IsNull(result.Transition);
-        Assert.AreEqual(0, factoryCalls);
-        Assert.IsEmpty(store.Commits);
-        Assert.AreEqual(PluginRuntimeState.Inactive, manager.GetSnapshot(PluginOneId).State);
     }
 
     private static PluginActivationCandidate Candidate(

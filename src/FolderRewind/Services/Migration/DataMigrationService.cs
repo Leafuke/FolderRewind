@@ -186,7 +186,13 @@ internal static class DataMigrationService
         if (IsAwaitingHistory(snapshot)) throw new InvalidOperationException(I18n.GetString("Migration_AwaitingHistory"));
         var id = new HistoryConfigId(snapshot.Id);
         var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(snapshot.Id, token).ConfigureAwait(false);
-        if (runtime.Health == HistoryRuntimeHealth.LocalStateInitializationRequired)
+        // An empty repository is readable before local state exists. Continuation still
+        // requires a Workspace, including for a configuration-only import before startup
+        // takeover has run. Never infer replacement state from a non-empty repository.
+        var emptyRepositoryNeedsLocalState = runtime.Repository.GetPackFiles().Count == 0
+            && ((await runtime.WorkspaceStore.LoadAsync(token).ConfigureAwait(false)).Status == DeviceLocalStateStatus.Missing
+                || (await runtime.LocalReplicaCatalogStore.LoadAsync(token).ConfigureAwait(false)).Status == DeviceLocalStateStatus.Missing);
+        if ((runtime.Health & HistoryRuntimeHealth.LocalStateInitializationRequired) != 0 || emptyRepositoryNeedsLocalState)
         {
             runtime.MigrationState.MarkImported();
             await new HistoryMigrationInitializationService(runtime).InitializeAsync(snapshot.SourceFolders.Select(f => new SourceId(Guid.Parse(f.Id))), token).ConfigureAwait(false);
@@ -224,6 +230,18 @@ internal static class DataMigrationService
         var signature = NativeHistoryConfigLease.Signature(snapshot);
         var live = (await MigrationBatchRecoveryService.CaptureAsync().ConfigureAwait(false)).Single(c => id.Matches(c.Id));
         if (NativeHistoryConfigLease.Signature(live) != signature) throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
+        var directory = ConfigService.ConfigDirectory;
+        var state = DataMigrationStateStore.Load(directory, id);
+        IReadOnlyDictionary<SourceId, HistoryContinuationCandidate>? adoptedTips = null;
+        if (snapshot.CloudAdoptionPermissionId is { } adoptionToken && MigrationSetupStateStore.IsBackupPending(directory, snapshot.Id, adoptionToken))
+        {
+            _ = CloudAdoptionStateStore.RequiredToken(directory, id, adoptionToken);
+            var intent = CloudAdoptionStateStore.Load(directory, id);
+            if (intent is not { Phase: CloudAdoptionPhase.Active } || state is null)
+                throw new InvalidDataException(I18n.GetString("Migration_RecoveryPending"));
+            adoptedTips = CloudAdoptionLocalEvidence.ReadConfirmedTips(directory, intent, state);
+            CloudAdoptionLocalEvidence.RequireAllSelections(adoptedTips, selections);
+        }
         var credentialRequired = await NativeMigrationConsumerSession.RequiresCredentialAsync(snapshot, context.Runtime, token).ConfigureAwait(false);
         var credentialReady = !credentialRequired || EncryptionService.HasStoredPassword(snapshot.Id);
         var archive = BackupPasswordPreparationService.CreateBackend(snapshot);
@@ -239,12 +257,14 @@ internal static class DataMigrationService
         await BackupService.SynchronizeCaptureBaselinesWithWorkspaceAsync(snapshot, selections.Select(s => s.SourceId), token).ConfigureAwait(false);
         live = (await MigrationBatchRecoveryService.CaptureAsync().ConfigureAwait(false)).Single(c => id.Matches(c.Id));
         if (NativeHistoryConfigLease.Signature(live) != signature) throw new InvalidOperationException(I18n.GetString("Migration_CheckExpired"));
-        var state = DataMigrationStateStore.Load(ConfigService.ConfigDirectory, id) ?? new(1,
+        state ??= new(1,
             new(id, snapshot.Name, [.. snapshot.SourceFolders.Select(f => new HistoryTransferSource(new(Guid.Parse(f.Id)), f.DisplayName, f.Path))],
                 0, 0, ImmutableSortedDictionary<string, string>.Empty), "", "");
-        DataMigrationStateStore.Save(ConfigService.ConfigDirectory, state with { RecoveryCompleted = credentialReady, CompletedConfigSignature = signature,
+        DataMigrationStateStore.Save(directory, state with { RecoveryCompleted = credentialReady, CompletedConfigSignature = signature,
             ConfigImportId = new ConfigImportTransactionStore(ConfigService.ConfigFilePath).PendingToken(snapshot.Id) ?? "",
-            NativeEvidence = await NativeMigrationConsumerSession.EvidenceAsync(snapshot, context.Runtime, token).ConfigureAwait(false) });
+            NativeEvidence = await NativeMigrationConsumerSession.EvidenceAsync(snapshot, context.Runtime, token).ConfigureAwait(false),
+            CloudAdoptionWorkspaceSha256 = adoptedTips is null ? state.CloudAdoptionWorkspaceSha256
+                : CloudAdoptionLocalEvidence.WorkspaceFingerprint(workspace, adoptedTips) });
         return new(replicas, workspace, credentialReady);
     }
 }

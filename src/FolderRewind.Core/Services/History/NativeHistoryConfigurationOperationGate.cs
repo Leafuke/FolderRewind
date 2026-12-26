@@ -13,6 +13,9 @@ namespace FolderRewind.Services;
 internal static class NativeHistoryConfigurationOperationGate
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
+    private static int _foreground;
+    internal static int ForegroundOperations => Volatile.Read(ref _foreground);
+    internal static event Action? ForegroundRequested;
 
     public static ValueTask<Lease> EnterAsync(
         string configId,
@@ -23,14 +26,21 @@ internal static class NativeHistoryConfigurationOperationGate
         return EnterHistoryAsync(new HistoryConfigId(configId), cancellationToken);
     }
 
-    internal static async ValueTask<Lease> EnterHistoryAsync(HistoryConfigId configId, CancellationToken cancellationToken = default)
+    internal static async ValueTask<Lease> EnterHistoryAsync(HistoryConfigId configId, CancellationToken cancellationToken = default,
+        bool maintenance = false)
     {
         var gate = Gates.GetOrAdd(configId.Value, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return new Lease(configId, gate);
+        if (!maintenance) Interlocked.Increment(ref _foreground);
+        try
+        {
+            if (!maintenance) ForegroundRequested?.Invoke();
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new Lease(configId, gate, !maintenance);
+        }
+        catch { if (!maintenance) Interlocked.Decrement(ref _foreground); throw; }
     }
 
-    internal sealed class Lease(HistoryConfigId configId, SemaphoreSlim gate) : IAsyncDisposable
+    internal sealed class Lease(HistoryConfigId configId, SemaphoreSlim gate, bool foreground = true) : IAsyncDisposable
     {
         private int _released;
 
@@ -42,7 +52,8 @@ internal static class NativeHistoryConfigurationOperationGate
 
         public ValueTask DisposeAsync()
         {
-            if (Interlocked.Exchange(ref _released, 1) == 0) gate.Release();
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            { gate.Release(); if (foreground) Interlocked.Decrement(ref _foreground); }
             return ValueTask.CompletedTask;
         }
     }

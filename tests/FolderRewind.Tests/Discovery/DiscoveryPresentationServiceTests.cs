@@ -66,10 +66,30 @@ public sealed class DiscoveryPresentationServiceTests
         Assert.AreSame(
             renamed,
             DiscoverySetIdentityMatcher.FindUnique(identity, new[] { renamed }, origin => origin));
+        var otherInstance = Origin("Same Game", "42");
+        otherInstance.Identity.SetId = "another-instance";
+        Assert.IsNull(DiscoverySetIdentityMatcher.FindUnique(identity, [otherInstance], origin => origin));
         Assert.IsNull(DiscoverySetIdentityMatcher.FindUnique(
             identity,
             new[] { renamed, Origin("Another Old Title", "42") },
             origin => origin));
+    }
+
+    [TestMethod]
+    public void BulkSelectionCannotRestoreDeletedItemsOrDefeatAnIncludeBoundary()
+    {
+        var excluded = Resource("old", BackupResourceSupportState.Supported, selected: true);
+        excluded.WasExcluded = true;
+        Assert.IsTrue(DiscoveryPresentationService.CanSelect(excluded));
+        Assert.IsFalse(DiscoveryPresentationService.CanSelectTogether(excluded));
+        Assert.IsFalse(DiscoveryPresentationService.IsSelectedByDefault(excluded));
+        var scope = new BackupSourceScope { Mode = BackupSourceScopeMode.Include, IncludePatterns = ["*.sav"] };
+        Assert.IsFalse(DiscoveryPresentationService.MatchesReviewedScope(excluded, scope));
+        var partial = new BackupResourceCandidate
+        {
+            ResourceId = "partial", ProviderId = "test", DisplayName = "Selected", IncludePatterns = ["*.sav"]
+        };
+        Assert.IsTrue(DiscoveryPresentationService.MatchesReviewedScope(partial, scope));
     }
 
     [TestMethod]

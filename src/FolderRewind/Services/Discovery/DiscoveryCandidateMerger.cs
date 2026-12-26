@@ -1,15 +1,18 @@
 using FolderRewind.Models;
+using FolderRewind.History.LocalState;
+using FolderRewind.History.Merge;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace FolderRewind.Services.Discovery;
 
 public static class DiscoveryCandidateMerger
 {
     public static IReadOnlyList<DiscoveredGameCandidate> Merge(
-        IEnumerable<DiscoveryProviderResult> providerResults)
+        IEnumerable<DiscoveryProviderResult> providerResults, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(providerResults);
 
@@ -18,6 +21,7 @@ public static class DiscoveryCandidateMerger
                      .Where(result => result != null)
                      .SelectMany(result => result.Candidates ?? Array.Empty<DiscoveredGameCandidate>()))
         {
+            token.ThrowIfCancellationRequested();
             var existing = merged.FirstOrDefault(item => IsSameGame(item, candidate));
             if (existing == null)
             {
@@ -29,10 +33,7 @@ public static class DiscoveryCandidateMerger
             MergeBackupSets(existing, candidate);
         }
 
-        foreach (var candidate in merged)
-        {
-            ApplySpecializedSuppression(candidate);
-        }
+        CheckScopes(merged, token);
 
         return merged
             .OrderBy(candidate => candidate.Definition.DisplayName, StringComparer.CurrentCultureIgnoreCase)
@@ -99,15 +100,16 @@ public static class DiscoveryCandidateMerger
             StableKey = source.StableKey,
             Definition = source.Definition,
             Installations = source.Installations.Where(item => DiscoveryPathPolicy.IsValidOrReport(item.BasePath)).ToList(),
-            BackupSets = source.BackupSets.Select(CloneBackupSet).ToList()
+            BackupSets = source.BackupSets.Select(set => CloneBackupSet(set, source.Definition)).ToList()
         };
     }
 
-    private static BackupSetCandidate CloneBackupSet(BackupSetCandidate source)
+    private static BackupSetCandidate CloneBackupSet(BackupSetCandidate source, GameDefinition definition)
     {
         return new BackupSetCandidate
         {
             StableKey = source.StableKey,
+            OriginalDefinition = source.OriginalDefinition ?? definition,
             Identity = source.Identity,
             DisplayName = source.DisplayName,
             DiscoveryRevision = source.DiscoveryRevision,
@@ -145,7 +147,7 @@ public static class DiscoveryCandidateMerger
                 item.Identity.HasSameStableIdentity(backupSet.Identity));
             if (existing == null)
             {
-                target.BackupSets.Add(CloneBackupSet(backupSet));
+                target.BackupSets.Add(CloneBackupSet(backupSet, incoming.Definition));
                 continue;
             }
 
@@ -160,42 +162,71 @@ public static class DiscoveryCandidateMerger
         }
     }
 
-    private static void ApplySpecializedSuppression(DiscoveredGameCandidate candidate)
+    private static void CheckScopes(IEnumerable<DiscoveredGameCandidate> candidates, CancellationToken token)
     {
-        var resources = candidate.BackupSets
-            .SelectMany(set => set.Resources)
-            .OrderByDescending(resource => resource.IsSpecializedProvider)
-            .ThenByDescending(resource => resource.ProviderPriority)
-            .ToList();
-        for (var index = 0; index < resources.Count; index++)
+        var directories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var roots = new Dictionary<string, List<(string Game, BackupResourceCandidate Resource)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var game in candidates)
+        foreach (var resource in game.BackupSets.SelectMany(set => set.Resources))
         {
-            var winner = resources[index];
-            if (!winner.IsSpecializedProvider || winner.IsSuppressed)
+            token.ThrowIfCancellationRequested();
+            if (resource.SupportState != BackupResourceSupportState.Supported || resource.Kind == BackupResourceKind.Registry
+                || !DiscoveryPathPolicy.TryNormalizeAbsolutePath(resource.FixedRoot, out var path)) continue;
+            if (!directories.TryGetValue(path, out var physical))
             {
+                physical = resource.FixedRootExists && !path.StartsWith(@"\\", StringComparison.Ordinal)
+                    ? WorkspaceSourceDirectory.TryRead(path)?.PhysicalPath ?? path : path;
+                directories[path] = physical;
+            }
+            if (!roots.TryGetValue(physical, out var entries)) roots[physical] = entries = [];
+            entries.Add((game.StableKey, resource));
+        }
+
+        foreach (var (path, entries) in roots)
+        {
+            token.ThrowIfCancellationRequested();
+            var sorted = entries.OrderByDescending(item => item.Resource.IsSpecializedProvider)
+                .ThenByDescending(item => item.Resource.ProviderPriority).ToArray();
+            // Bound the cost of pairwise glob comparisons for a heavily shared directory.
+            if (sorted.Length > 64)
+            {
+                foreach (var item in sorted.Skip(1)) Warn(sorted[0].Resource, item.Resource);
+                for (var parent = Path.GetDirectoryName(path); parent != null; parent = Path.GetDirectoryName(parent))
+                    if (roots.TryGetValue(parent, out var parents))
+                        foreach (var entry in parents) Warn(sorted[0].Resource, entry.Resource);
                 continue;
             }
-
-            for (var otherIndex = index + 1; otherIndex < resources.Count; otherIndex++)
+            for (var index = 0; index < sorted.Length; index++)
             {
-                var other = resources[otherIndex];
-                if (other.IsSpecializedProvider || other.IsSuppressed)
+                var (game, first) = sorted[index];
+                if (first.IsSuppressed) continue;
+                for (var otherIndex = index + 1; otherIndex < sorted.Length; otherIndex++)
                 {
-                    continue;
+                    token.ThrowIfCancellationRequested();
+                    var (otherGame, second) = sorted[otherIndex];
+                    if (second.IsSuppressed || ReferenceEquals(first, second)) continue;
+                    if (first.IsSpecializedProvider && !second.IsSpecializedProvider && game == otherGame
+                        && !first.IsAuxiliary && !second.RequiresAccountConfirmation && second.AccountId.Length == 0
+                        && ResourcesEquivalent(first, second))
+                    {
+                        second.SuppressedByProviderId = first.ProviderId;
+                        second.SuppressionReason = string.Format(I18n.GetString("GameDiscovery_Suppression_EquivalentScope"), first.ResourceId);
+                    }
+                    else if (ScopesOverlap(first, second, token)) Warn(first, second);
                 }
-
-                if (ResourcesEquivalent(winner, other))
-                {
-                    other.SuppressedByProviderId = winner.ProviderId;
-                    other.SuppressionReason = string.Format(I18n.GetString("GameDiscovery_Suppression_EquivalentScope"), winner.ResourceId);
-                }
-                else if (ResourcesMayOverlap(winner, other))
-                {
-                    var warning = string.Format(I18n.GetString("GameDiscovery_Conflict_SpecializedResource"), winner.ResourceId, winner.ProviderId);
-                    other.ConflictWarning = warning;
-                    winner.ConflictWarning = string.Format(I18n.GetString("GameDiscovery_Conflict_GenericResource"), other.ResourceId);
-                }
+                for (var parent = Path.GetDirectoryName(path); parent != null; parent = Path.GetDirectoryName(parent))
+                    if (roots.TryGetValue(parent, out var parents))
+                        foreach (var entry in parents.Where(item => !item.Resource.IsSuppressed)) Warn(first, entry.Resource);
             }
         }
+    }
+
+    private static void Warn(BackupResourceCandidate first, BackupResourceCandidate second)
+    {
+        if (first.ConflictWarning.Length == 0)
+            first.ConflictWarning = string.Format(I18n.GetString("Discovery_Rules_Conflict"), second.DisplayName);
+        if (second.ConflictWarning.Length == 0)
+            second.ConflictWarning = string.Format(I18n.GetString("Discovery_Rules_Conflict"), first.DisplayName);
     }
 
     private static bool ResourcesEquivalent(BackupResourceCandidate left, BackupResourceCandidate right)
@@ -216,30 +247,22 @@ public static class DiscoveryCandidateMerger
                    .SetEquals(right.IncludePatterns);
     }
 
-    private static bool ResourcesMayOverlap(BackupResourceCandidate left, BackupResourceCandidate right)
+    private static bool ScopesOverlap(BackupResourceCandidate left, BackupResourceCandidate right, CancellationToken token)
     {
-        if (left.Kind == BackupResourceKind.Registry || right.Kind == BackupResourceKind.Registry)
+        if (left.IncludePatterns.Count == 0 || right.IncludePatterns.Count == 0
+            || !PathEquals(left.FixedRoot, right.FixedRoot)
+            || left.IncludePatterns.Intersect(right.IncludePatterns, StringComparer.OrdinalIgnoreCase).Any()
+            || left.IncludePatterns.Concat(right.IncludePatterns).Any(pattern => pattern.Contains('['))) return true;
+        try
         {
-            return false;
+            var a = new MergePathLanguage();
+            var b = new MergePathLanguage();
+            foreach (var pattern in left.IncludePatterns) a.AddGlob("", pattern);
+            foreach (var pattern in right.IncludePatterns) b.AddGlob("", pattern);
+            return MergePathLanguage.Counterexample(a, b, false, token) != null;
         }
-
-        if (!DiscoveryPathPolicy.TryNormalizeAbsolutePath(left.FixedRoot, out var leftRoot)
-            || !DiscoveryPathPolicy.TryNormalizeAbsolutePath(right.FixedRoot, out var rightRoot)) return false;
-        if (PathEquals(leftRoot, rightRoot))
-        {
-            return left.IncludePatterns.Count == 0
-                   || right.IncludePatterns.Count == 0
-                   || left.IncludePatterns.Intersect(right.IncludePatterns, StringComparer.OrdinalIgnoreCase).Any();
-        }
-
-        return IsDescendant(leftRoot, rightRoot) || IsDescendant(rightRoot, leftRoot);
+        catch (MergePathLanguage.LimitException) { return true; }
     }
-
-    private static bool IsDescendant(string candidate, string parent) =>
-        candidate.Length > parent.Length
-        && candidate.StartsWith(parent, StringComparison.OrdinalIgnoreCase)
-        && (parent.EndsWith(Path.DirectorySeparatorChar)
-            || candidate[parent.Length] is '\\' or '/');
 
     private static bool PathEquals(string left, string right) => DiscoveryPathPolicy.Equals(left, right);
 

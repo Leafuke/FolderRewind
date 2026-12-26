@@ -18,6 +18,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using FolderRewind.Services.Plugins.V3;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
 
 namespace FolderRewind.Views;
 
@@ -25,23 +27,31 @@ public sealed partial class SpatialWorkspacePage : Page
 {
     public SpatialWorkspaceViewModel ViewModel { get; } = new();
     private bool _binding, _syncing, _active, _rightOnly, _overlayLoading, _overlayPending, _zoomNext;
+    internal bool IsStandalone { get; private set; }
     private string? _cameraKey;
     private bool _cameraInitialized;
     private long _overlayGeneration;
+    private CancellationTokenSource? _overlayCancellation;
+    private Task _overlayWork = Task.CompletedTask;
+    private readonly record struct OverlayView(string? World, string? Layer, string Search, string Filter,
+        string Category, string? Focus, SpatialPreviewBounds Bounds, double Scale);
+    private OverlayView? _overlayView;
     private (string? World, string? Layer, double X, double Y, double Scale)? _beforeLocation;
     private readonly DispatcherTimer _overlayTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private SpatialPreviewCanvas LeftMap => MapWorkspace.LeftMap;
+    private SpatialPreviewCanvas RightMap => MapWorkspace.RightMap;
+    private TextBlock LeftEmpty => MapWorkspace.LeftEmpty;
+    private TextBlock RightEmpty => MapWorkspace.RightEmpty;
     private SpatialPreviewCanvas VisibleMap => _rightOnly && !ViewModel.IsScope ? RightMap : LeftMap;
     public SpatialWorkspacePage()
     {
         InitializeComponent();
-        LeftMap.UseRoundedClip = RightMap.UseRoundedClip = true;
-        LeftMap.MaximumCachedTiles = RightMap.MaximumCachedTiles = 128;
-        LeftMap.MaximumConcurrentRequests = RightMap.MaximumConcurrentRequests = 2;
         AutomationProperties.SetAutomationId(LeftMap, "SpatialWorkspace_LeftMap");
         AutomationProperties.SetAutomationId(RightMap, "SpatialWorkspace_RightMap");
         ViewModel.MapsChanged += UpdateMaps; ViewModel.ChoicesChanged += UpdateChoices;
         ViewModel.OverlayChanged += QueueOverlays; ViewModel.LocateRequested += Locate;
+        ViewModel.IndexChanging += InvalidateOverlays;
         LeftMap.SelectionRequested += Select; RightMap.SelectionRequested += Select;
         LeftMap.CameraChanged += (x, y, scale) => Camera(LeftMap, RightMap, x, y, scale);
         RightMap.CameraChanged += (x, y, scale) => Camera(RightMap, LeftMap, x, y, scale);
@@ -49,11 +59,16 @@ public sealed partial class SpatialWorkspacePage : Page
         LeftMap.OverlayInvoked += Overlay; RightMap.OverlayInvoked += Overlay;
         LeftMap.CursorChanged += Position; RightMap.CursorChanged += Position;
         LeftMap.ScaleChanged += UpdateScale; RightMap.ScaleChanged += UpdateScale;
-        LeftMap.ActivityChanged += (loading, refining) => ViewModel.SetMapActivity(true, loading, refining);
-        RightMap.ActivityChanged += (loading, refining) => ViewModel.SetMapActivity(false, loading, refining);
+        LeftMap.ActivityChanged += (loading, hasWarnings) => ViewModel.SetMapActivity(true, loading, hasWarnings);
+        RightMap.ActivityChanged += (loading, hasWarnings) => ViewModel.SetMapActivity(false, loading, hasWarnings);
         LeftMap.StatusChanged += text => ViewModel.SetMapStatus(true, text);
         RightMap.StatusChanged += text => ViewModel.SetMapStatus(false, text);
-        _overlayTimer.Tick += async (_, _) => { _overlayTimer.Stop(); await UpdateOverlaysAsync(); };
+        _overlayTimer.Tick += async (_, _) =>
+        {
+            _overlayTimer.Stop();
+            if (_overlayLoading) { _overlayPending = true; return; }
+            await (_overlayWork = UpdateOverlaysAsync());
+        };
         _searchTimer.Tick += async (_, _) => { _searchTimer.Stop(); await GuardAsync(() => ViewModel.ReloadRowsAsync(true)); };
         SizeChanged += (_, _) => { Resize(); InitializeCamera(); };
         SidePanel.SizeChanged += (_, _) => DetailsScroll.MaxHeight = Math.Max(40, SidePanel.ActualHeight * .4 - 48);
@@ -61,15 +76,27 @@ public sealed partial class SpatialWorkspacePage : Page
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e); _active = true;
-        if (e.Parameter is SpatialWorkspaceNavigationParameter navigation) await ViewModel.InitializeAsync(navigation);
+#if SPATIAL_WORKSPACE_UI_ACCEPTANCE
+        Services.Development.MergeWorkspaceUiAcceptance.ObserveSpatial(this);
+#endif
+        IsStandalone = e.Parameter is LocalWorldPair;
+        if (e.Parameter is LocalWorldPair pair) await ViewModel.InitializeStandaloneAsync(pair);
+        else if (e.Parameter is SpatialWorkspaceNavigationParameter navigation) await ViewModel.InitializeAsync(navigation);
         if (_active) { UpdateChoices(); UpdateMaps(); Resize(); }
     }
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
-        _active = false; _overlayGeneration++; _overlayTimer.Stop(); _searchTimer.Stop();
+        _active = false; InvalidateOverlays(); _overlayPending = false; _overlayTimer.Stop(); _searchTimer.Stop();
         ViewModel.MapsChanged -= UpdateMaps; ViewModel.ChoicesChanged -= UpdateChoices; ViewModel.OverlayChanged -= QueueOverlays; ViewModel.LocateRequested -= Locate;
+        ViewModel.IndexChanging -= InvalidateOverlays;
         LeftMap.NavigationEnabled = RightMap.NavigationEnabled = false;
-        LeftMap.Clear(); RightMap.Clear(); TaskObserver.Observe(ViewModel.DisposeAsync().AsTask(), "Spatial workspace disposal"); base.OnNavigatedFrom(e);
+        LeftMap.Clear(); RightMap.Clear(); TaskObserver.Observe(DisposeWorkspaceAsync(), "Spatial workspace disposal"); base.OnNavigatedFrom(e);
+    }
+    private async Task DisposeWorkspaceAsync()
+    {
+        var disposal = ViewModel.DisposeAsync().AsTask();
+        await _overlayWork;
+        await disposal;
     }
     private void UpdateChoices()
     {
@@ -100,7 +127,7 @@ public sealed partial class SpatialWorkspacePage : Page
     private void UpdateMaps()
     {
         if (!_active) return;
-        _overlayGeneration++;
+        InvalidateOverlays();
         if (_cameraKey != ViewModel.CameraKey && (ViewModel.LeftSession is not null || ViewModel.RightSession is not null))
         {
             if (_cameraKey is not null && _cameraInitialized) { var camera = VisibleMap.Camera; ViewModel.RememberCamera(_cameraKey, camera.X, camera.Y, camera.Scale); }
@@ -120,7 +147,9 @@ public sealed partial class SpatialWorkspacePage : Page
             empty.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
             map.NavigationEnabled = ViewModel.LeftSession is not null || ViewModel.RightSession is not null;
             map.SelectionTool = !ViewModel.IsCompare && (SelectionTool.IsChecked == true || ScopeAdd.IsChecked == true || ScopeRemove.IsChecked == true);
-            map.SetOverlays([]); map.SetSource(available ? session : null, available ? layer : null, (int)ViewModel.Height, false, ViewModel.Mode?.Id);
+            // A temporarily unavailable layer releases tiles, not this canvas's identity in the generation.
+            map.SetOverlays([]);
+            map.SetSource(session, available ? layer : null, (int)ViewModel.Height, false, ViewModel.Mode?.Id);
         }
     }
     private void InitializeCamera()
@@ -149,18 +178,41 @@ public sealed partial class SpatialWorkspacePage : Page
     }
     private void UpdateScale(double units, double pixels)
     { ScaleLine.Width = Math.Min(120, pixels); ScaleText.Text = units + " " + ((ViewModel.LeftDescription?.DistanceUnit ?? ViewModel.RightDescription?.DistanceUnit) is { } unit ? PluginV3SpatialPreview.Localize(unit) : ""); }
-    private void QueueOverlays() { if (_active && !_overlayTimer.IsEnabled) _overlayTimer.Start(); }
+    private void InvalidateOverlays() { _overlayGeneration++; _overlayCancellation?.Cancel(); }
+    private void QueueOverlays()
+    {
+        if (!_active) return;
+        var view = new OverlayView(ViewModel.World?.Id, ViewModel.Layer?.Id, ViewModel.Search, ViewModel.Filter,
+            ViewModel.Category, ViewModel.SelectedItem?.Id, VisibleMap.VisibleBounds, VisibleMap.Camera.Scale);
+        if (_overlayView != view) { _overlayView = view; InvalidateOverlays(); }
+        if (!_overlayTimer.IsEnabled) _overlayTimer.Start();
+    }
     private async Task UpdateOverlaysAsync()
     {
         if (_overlayLoading) { _overlayPending = true; return; }
-        _overlayLoading = true; var generation = ++_overlayGeneration;
+        if (!_active) return;
+        _overlayLoading = true; var generation = _overlayGeneration;
+        using var cancellation = _overlayCancellation = new();
         try
         {
-            var overlays = await ViewModel.OverlaysAsync(VisibleMap.VisibleBounds, VisibleMap.Camera.Scale);
-            if (_active && generation == _overlayGeneration) { LeftMap.SetOverlays(overlays); RightMap.SetOverlays(overlays); }
+            var overlays = await ViewModel.OverlaysAsync(VisibleMap.VisibleBounds, VisibleMap.Camera.Scale, cancellation.Token);
+            var diagnostics = ViewModel.SpatialDiagnostics;
+            var startedAt = diagnostics is null ? 0 : Stopwatch.GetTimestamp();
+            var published = false;
+            try
+            {
+                if (_active && !cancellation.IsCancellationRequested && generation == _overlayGeneration)
+                { LeftMap.SetOverlays(overlays); RightMap.SetOverlays(overlays); published = true; }
+            }
+            finally { diagnostics?.RecordOverlayUi(generation, ViewModel.LastOverlayReadVersion, startedAt, published); }
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex) { if (_active) Details(ex.Message); }
-        finally { _overlayLoading = false; if (_overlayPending) { _overlayPending = false; QueueOverlays(); } }
+        finally
+        {
+            _overlayCancellation = null; _overlayLoading = false;
+            if (_overlayPending) { _overlayPending = false; QueueOverlays(); }
+        }
     }
     private async void Select(SpatialPreviewBounds bounds, bool additive, bool remove) => await GuardAsync(() => ViewModel.SelectAreaAsync(bounds, ViewModel.IsScope || additive, ScopeRemove.IsChecked == true || remove));
     private async Task GuardAsync(Func<Task> action)
@@ -207,8 +259,7 @@ public sealed partial class SpatialWorkspacePage : Page
         var display = ActualWidth < 1200 ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         if (Workspace.DisplayMode != display) { Workspace.DisplayMode = display; Workspace.IsPaneOpen = display == SplitViewDisplayMode.Inline; }
         var leftVisible = ViewModel.IsScope || !narrow || !_rightOnly; var rightVisible = !ViewModel.IsScope && (!narrow || _rightOnly);
-        LeftPane.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed; RightPane.Visibility = rightVisible ? Visibility.Visible : Visibility.Collapsed;
-        LeftColumn.Width = leftVisible ? new(1, GridUnitType.Star) : new(0); RightColumn.Width = rightVisible ? new(1, GridUnitType.Star) : new(0);
+        MapWorkspace.ShowSides(leftVisible, rightVisible);
         SingleSide.Visibility = narrow && !ViewModel.IsScope ? Visibility.Visible : Visibility.Collapsed;
         Worlds.Visibility = ActualWidth < 900 || ViewModel.Worlds.Count < 2 ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -216,6 +267,12 @@ public sealed partial class SpatialWorkspacePage : Page
     {
         if (_binding || !_active || ViewModel.IsBusy || sender is ComboBox { SelectedItem: null }) return;
         ViewModel.Left = LeftInput.SelectedItem as SpatialWorkspaceChoice; ViewModel.Right = RightInput.SelectedItem as SpatialWorkspaceChoice;
+        if (IsStandalone && ViewModel.Left == ViewModel.Right)
+        {
+            var other = ViewModel.Inputs.First(i => i != ViewModel.Left);
+            if (ReferenceEquals(sender, LeftInput)) ViewModel.Right = other;
+            else ViewModel.Left = other;
+        }
         await ViewModel.ChangeInputsAsync(); UpdateChoices(); UpdateMaps();
     }
     private async void OnWorldChanged(object sender, SelectionChangedEventArgs e)
@@ -226,11 +283,11 @@ public sealed partial class SpatialWorkspacePage : Page
     { if (_binding || !_active || Modes.SelectedItem is null) return; ViewModel.Mode = Modes.SelectedItem as SpatialWorkspaceChoice; ViewModel.ChangeMode(); }
     private void OnHeightChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     { if (_binding || !_active || !double.IsFinite(args.NewValue)) return; ViewModel.Height = args.NewValue; UpdateMaps(); }
-    private void OnSearch(object sender, TextChangedEventArgs e) { if (_active) { _searchTimer.Stop(); _searchTimer.Start(); } }
+    private void OnSearch(object sender, TextChangedEventArgs e) { if (_active) { InvalidateOverlays(); _searchTimer.Stop(); _searchTimer.Start(); } }
     private async void OnFilter(object sender, SelectionChangedEventArgs e)
-    { if (!_active || _binding || Filter.SelectedItem is null) return; ViewModel.Filter = (Filter.SelectedItem as SpatialWorkspaceChoice)?.Id ?? ""; await GuardAsync(() => ViewModel.ReloadRowsAsync(true)); }
+    { if (!_active || _binding || Filter.SelectedItem is null) return; ViewModel.Filter = (Filter.SelectedItem as SpatialWorkspaceChoice)?.Id ?? ""; QueueOverlays(); await GuardAsync(() => ViewModel.ReloadRowsAsync(true)); }
     private async void OnCategory(object sender, SelectionChangedEventArgs e)
-    { if (!_active || _binding || CategoryFilter.SelectedItem is null) return; ViewModel.Category = (CategoryFilter.SelectedItem as SpatialWorkspaceChoice)?.Id ?? "$all"; await GuardAsync(() => ViewModel.ReloadRowsAsync(true)); }
+    { if (!_active || _binding || CategoryFilter.SelectedItem is null) return; ViewModel.Category = (CategoryFilter.SelectedItem as SpatialWorkspaceChoice)?.Id ?? "$all"; QueueOverlays(); await GuardAsync(() => ViewModel.ReloadRowsAsync(true)); }
     private async void OnItemClick(object sender, ItemClickEventArgs e)
     { if (e.ClickedItem is SpatialWorkspaceItem item) { await ViewModel.SelectItemAsync(item, false); DetailsExpander.IsExpanded = true; } }
     private void OnItemContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -244,7 +301,20 @@ public sealed partial class SpatialWorkspacePage : Page
     }
     private void OnLocateSelected(object sender, RoutedEventArgs e) => ViewModel.LocateSelected();
     private void OnZoomSelected(object sender, RoutedEventArgs e) { _zoomNext = true; ViewModel.LocateSelected(); }
-    private void OnBack(object sender, RoutedEventArgs e) { if (Frame.CanGoBack) Frame.GoBack(); }
+    private void OnReturnReview(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.OtherPending > 0 && Frame.BackStack.LastOrDefault()?.Parameter is MergeNavigationParameter previous)
+        {
+            var entry = Frame.BackStack[^1];
+            Frame.BackStack[^1] = new Microsoft.UI.Xaml.Navigation.PageStackEntry(entry.SourcePageType,
+                previous with { FocusRemaining = true }, entry.NavigationTransitionInfo);
+        }
+        OnBack(sender, e);
+    }
+    private Visibility DownloadReturnVisibility(bool needsDownload)
+        => needsDownload && Frame?.CanGoBack == true ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnBack(object sender, RoutedEventArgs e) { if (Frame?.CanGoBack == true) Frame.GoBack(); }
     private void OnToggleList(object sender, RoutedEventArgs e) => Workspace.IsPaneOpen = !Workspace.IsPaneOpen;
     private async void OnBatchScope(object sender, RoutedEventArgs e)
     { if (sender is CheckBox box) await GuardAsync(() => ViewModel.ChangeBatchModeAsync(box.IsChecked != false)); }
@@ -253,8 +323,6 @@ public sealed partial class SpatialWorkspacePage : Page
     { var add = ReferenceEquals(sender, ScopeAdd); ScopeAdd.IsChecked = add; ScopeRemove.IsChecked = !add; LeftMap.SelectionTool = true; }
     private void OnPan(object sender, RoutedEventArgs e) { ScopeAdd.IsChecked = ScopeRemove.IsChecked = SelectionTool.IsChecked = false; LeftMap.SelectionTool = RightMap.SelectionTool = false; }
     private void OnFit(object sender, RoutedEventArgs e) => Fit();
-    private void OnZoomIn(object sender, RoutedEventArgs e) => VisibleMap.Zoom(2);
-    private void OnZoomOut(object sender, RoutedEventArgs e) => VisibleMap.Zoom(.5);
     private void OnSwitchSide(object sender, RoutedEventArgs e) { _rightOnly = !_rightOnly; SingleSide.Content = I18n.GetString(_rightOnly ? "SpatialWorkspace_ShowA" : "SpatialWorkspace_ShowB"); Resize(); }
     private async void OnSwap(object sender, RoutedEventArgs e)
     { if (ViewModel.IsBusy) return; (ViewModel.Left, ViewModel.Right) = (ViewModel.Right, ViewModel.Left); await ViewModel.ChangeInputsAsync(); UpdateChoices(); }
@@ -271,7 +339,7 @@ public sealed partial class SpatialWorkspacePage : Page
     private async Task<bool> ConfirmAsync(string key, string? summary = null)
     {
         var text = I18n.GetString(key) + "\n" + (summary ?? ViewModel.Counts);
-        if (key == "SpatialWorkspace_ConfirmScope") text += "\n\n" + ViewModel.Details;
+        if (key is "SpatialWorkspace_ConfirmScope" or "MinecraftRegionBackup_ConfirmInactive") text += "\n\n" + ViewModel.Details;
         var content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true } };
         var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = I18n.GetString("SpatialWorkspace_ConfirmTitle"), Content = content,
             PrimaryButtonText = I18n.GetString("SpatialWorkspace_Confirm"), CloseButtonText = I18n.GetString("SpatialWorkspace_CancelText"), DefaultButton = ContentDialogButton.Close };
@@ -295,7 +363,12 @@ public sealed partial class SpatialWorkspacePage : Page
     private async void OnNextConflict(object sender, RoutedEventArgs e) => await GuardAsync(() => ViewModel.NextUnresolvedAsync());
     private async void OnGenerate(object sender, RoutedEventArgs e) => await ViewModel.GenerateResultAsync();
     private async void OnPreviewScope(object sender, RoutedEventArgs e) => await ViewModel.PreviewScopeAsync();
-    private async void OnSaveScope(object sender, RoutedEventArgs e) { await ViewModel.PreviewScopeAsync(); if (string.IsNullOrEmpty(ViewModel.Error) && await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.SaveScopeAsync(); }
+    private async void OnSaveScope(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.PreviewScopeAsync();
+        if (ViewModel.HasScopeFilePreview && string.IsNullOrEmpty(ViewModel.Error) && await ConfirmAsync(ViewModel.IsScopeInactive
+            ? "MinecraftRegionBackup_ConfirmInactive" : "SpatialWorkspace_ConfirmScope")) await ViewModel.SaveScopeAsync();
+    }
     private async void OnInheritScope(object sender, RoutedEventArgs e) { if (await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.ResetScopeAsync(true); }
     private async void OnFullScope(object sender, RoutedEventArgs e) { if (await ConfirmAsync("SpatialWorkspace_ConfirmScope")) await ViewModel.ResetScopeAsync(false); }
 }

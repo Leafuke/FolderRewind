@@ -1,7 +1,7 @@
 <?xml version="1.0" ?>
-<Page xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FolderRewind.ViewModels" xmlns:models="using:FolderRewind.Models" xmlns:toolkit="using:CommunityToolkit.WinUI.Controls" xmlns:controls="using:FolderRewind.Controls" x:Class="FolderRewind.Views.MinecraftIntegrationPage" SizeChanged="OnMinecraftPageSizeChanged">
-    <ScrollViewer Padding="24">
-        <StackPanel x:Name="MinecraftLayout" Spacing="16" MaxWidth="960" HorizontalAlignment="Left">
+<Page xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FolderRewind.ViewModels" xmlns:models="using:FolderRewind.Models" xmlns:toolkit="using:CommunityToolkit.WinUI.Controls" xmlns:controls="using:FolderRewind.Controls" x:Class="FolderRewind.Views.MinecraftIntegrationPage">
+    <ScrollViewer Padding="24" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16">
             <TextBlock x:Uid="MinecraftCheck_Title" Style="{StaticResource TitleTextBlockStyle}"/>
             <TextBlock x:Name="SourceContext" TextWrapping="Wrap"/>
             <toolkit:SettingsCard x:Name="WorldCard" x:Uid="MinecraftCheck_WorldPicker" SizeChanged="OnComponentCardSizeChanged">
@@ -15,6 +15,10 @@
             </toolkit:SettingsCard>
             <TextBlock x:Uid="MinecraftCheck_Help" TextWrapping="Wrap"/>
             <Button x:Name="CheckButton" x:Uid="MinecraftCheck_Check" Click="OnCheck" AutomationProperties.AutomationId="MinecraftIntegrationCheck"/>
+            <StackPanel x:Name="GameBackupActions" Spacing="8" Visibility="Collapsed">
+                <Button x:Uid="MinecraftGameBackup_Setup" Click="OnGameBackup" Visibility="{x:Bind ShowGameBackupSetup(GameBackup.IsConnected), Mode=OneWay}" IsEnabled="{x:Bind GameBackup.CanConfigure, Mode=OneWay}" AutomationProperties.AutomationId="MinecraftIntegrationGameBackup"/>
+                <InfoBar IsOpen="{x:Bind GameBackup.HasMessage, Mode=OneWay}" Message="{x:Bind GameBackup.Message, Mode=OneWay}" Severity="{x:Bind GameBackup.Severity, Mode=OneWay}" IsClosable="False" AutomationProperties.AutomationId="MinecraftIntegrationGameBackupStatus" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
             <TextBlock x:Name="CheckResults" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite"/>
             <TextBlock Visibility="{x:Bind HasItems(HostChecks.Count), Mode=OneWay}" x:Uid="MinecraftCheck_HostGroup" Style="{StaticResource SubtitleTextBlockStyle}"/>
             <ItemsControl ItemsSource="{x:Bind HostChecks, Mode=OneWay}">

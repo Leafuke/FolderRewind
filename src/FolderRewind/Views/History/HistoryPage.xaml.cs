@@ -23,6 +23,8 @@ public sealed partial class HistoryPage : Page
 
     public HistoryPageViewModel ViewModel { get; }
 
+    private void OnClearEmptySearch(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => ViewModel.CommentFilterText = string.Empty;
+
     public HistoryPage()
     {
         ViewModel = new HistoryPageViewModel(new HistoryInteractionService(() => XamlRoot));
@@ -107,7 +109,6 @@ public sealed partial class HistoryPage : Page
                             entry.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
             }
         }
-        SetHistorySizeVisibility(grid.Children[0], narrow);
         ReflowHistoryMetadata(grid.Children[0], narrow);
     }
 
@@ -117,9 +118,16 @@ public sealed partial class HistoryPage : Page
         {
             foreach (var child in metadata.Children.OfType<FrameworkElement>())
             {
+                if (child is Button { Tag: NativeHistoryVersionViewItem })
+                {
+                    Grid.SetRow(child, 0);
+                    Grid.SetColumn(child, 0);
+                    Grid.SetColumnSpan(child, narrow ? 4 : 1);
+                    continue;
+                }
                 var tag = child.Tag as string;
                 if (tag is not ("HistoryReadiness" or "HistoryBranch" or "HistoryCreation")) continue;
-                Grid.SetRow(child, narrow ? tag == "HistoryBranch" ? 1 : tag == "HistoryCreation" ? 2 : 0 : 0);
+                Grid.SetRow(child, narrow ? tag == "HistoryBranch" ? 2 : tag == "HistoryCreation" ? 3 : 1 : 0);
                 Grid.SetColumn(child, narrow ? 0 : tag == "HistoryReadiness" ? 1 : tag == "HistoryCreation" ? 2 : 3);
                 Grid.SetColumnSpan(child, narrow ? 4 : 1);
             }
@@ -130,14 +138,6 @@ public sealed partial class HistoryPage : Page
     }
 
     private async void OnLoadErrorAction(object sender, RoutedEventArgs e) => await ViewModel.ExecuteLoadErrorActionAsync();
-
-    private static void SetHistorySizeVisibility(DependencyObject parent, bool narrow)
-    {
-        if (parent is FrameworkElement { Tag: "HistorySize" } size)
-            size.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-            SetHistorySizeVisibility(VisualTreeHelper.GetChild(parent, i), narrow);
-    }
 
     private void OnHistoryContainerContentChanging(
         ListViewBase sender,
@@ -233,7 +233,8 @@ public sealed partial class HistoryPage : Page
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
-        if (e.SourcePageType == typeof(MergePage))
+        _sizeFlyout?.Hide();
+        if (e.SourcePageType == typeof(MergePage) || e.SourcePageType == typeof(HistoryComparisonPage))
             _mergeReturnContext = ViewModel.CaptureReturnContext(FindHistoryScroll(HistoryList)?.VerticalOffset ?? 0);
         _legacyNoticeActive = false;
         ResetLegacyMigrationNotice();
@@ -402,11 +403,25 @@ public sealed partial class HistoryPage : Page
     private void OnCreateBranchFromVersionClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.CreateBranchFromVersionCommand);
 
+    private async void OnCloudHistoryAction(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string action } || !ViewModel.TryGetCurrentConfig(out var project) || project is null) return;
+        if (action == "settings" || project.Cloud.ConnectionProfileId is null)
+        {
+            NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(project.Id, "Cloud"));
+            return;
+        }
+        await ViewModel.RunCloudHistoryAsync(action);
+    }
+
     private void OnUploadToCloudClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.UploadVersionCommand);
 
     private void OnDownloadFromCloudClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.DownloadVersionCommand);
+
+    private void OnManageOfflineVersionClick(object sender, RoutedEventArgs e)
+        => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.ManageOfflineVersionCommand);
 
     private void OnRestoreClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.RestoreVersionCommand);
@@ -415,8 +430,17 @@ public sealed partial class HistoryPage : Page
     private void OnCompareWorldClick(object sender, RoutedEventArgs e)
         => ViewModel.CompareWorld((sender as FrameworkElement)?.Tag as NativeHistoryVersionViewItem);
 
+    private void OnCompareParent(object sender, RoutedEventArgs e)
+        => ViewModel.CompareVersions((sender as FrameworkElement)?.Tag as NativeHistoryVersionViewItem, true);
+
+    private void OnCompareVersion(object sender, RoutedEventArgs e)
+        => ViewModel.CompareVersions((sender as FrameworkElement)?.Tag as NativeHistoryVersionViewItem, false);
+
     private void OnExportClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.ExportVersionCommand);
+
+    private void OnSendMergedWorldHandoffClick(object sender, RoutedEventArgs e)
+        => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.SendMergedWorldHandoffCommand);
 
     private void OnDeleteClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         => ExecuteItemCommand<NativeHistoryVersionViewItem>(sender, ViewModel.DeleteVersionCommand);
@@ -465,11 +489,4 @@ public sealed partial class HistoryPage : Page
         }
     }
 
-    private void CommentFilterBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (sender is TextBox textBox)
-        {
-            ViewModel.CommentFilterText = textBox.Text;
-        }
-    }
 }

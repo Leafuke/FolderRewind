@@ -60,7 +60,42 @@ internal sealed class PluginV3HostServices : IPluginHostServices
         }
     }
 
-    private sealed class BackupRequests : IBackupRequestService
+    // The manifest gate supplies the original services. Only this invocation gets the hotkey backup adapter.
+    internal sealed class HotkeyBackupInvocation : IPluginHostServices, IDisposable
+    {
+        private readonly IPluginHostServices _services;
+        private readonly CancellationTokenSource _lifetime;
+
+        private HotkeyBackupInvocation(PluginInvocationContext context)
+        {
+            _services = context.HostServices;
+            _lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.OperationCancellation, context.PluginLifetime);
+            Backups = new BackupRequests(_lifetime.Token);
+            Context = context with { HostServices = this };
+        }
+
+        internal static HotkeyBackupInvocation? TryCreate(PluginInvocationContext context)
+            => context.HostServices.Backups is BackupRequests ? new(context) : null;
+
+        internal PluginInvocationContext Context { get; }
+        public IReadOnlyConfigQueryService Configs => _services.Configs;
+        public IBackupRequestService Backups { get; }
+        public IRestoreRequestService Restores => _services.Restores;
+        public IHistoryQueryService History => _services.History;
+        public IPluginNotificationService Notifications => _services.Notifications;
+        public IKnotLinkHostService KnotLink => _services.KnotLink;
+        public IPluginDataStore DataStore => _services.DataStore;
+        public IPluginTemporaryStorage TemporaryStorage => _services.TemporaryStorage;
+        public IPluginLogger Logger => _services.Logger;
+
+        public void Dispose()
+        {
+            try { _lifetime.Cancel(); }
+            finally { _lifetime.Dispose(); }
+        }
+    }
+
+    private sealed class BackupRequests(CancellationToken? hotkeyLifetime = null) : IBackupRequestService
     {
         public ValueTask<OperationOutcome> RequestAsync(
             string configId,
@@ -76,21 +111,36 @@ internal sealed class PluginV3HostServices : IPluginHostServices
         {
             if (NativeHostMutationContext.IsNestedMutationBlocked)
                 return OperationOutcome.Blocked;
+            if (hotkeyLifetime is { IsCancellationRequested: true })
+                return OperationOutcome.Canceled;
             ArgumentNullException.ThrowIfNull(options);
             var config = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(value =>
                 string.Equals(value.Id, configId, StringComparison.OrdinalIgnoreCase));
-            if (config is null) return OperationOutcome.Blocked;
+            if (config is null) return MissingTarget();
             var folders = folderId.HasValue
                 ? config.SourceFolders.Where(folder => Guid.TryParse(folder.Id, out var id) && id == folderId.Value).ToArray()
                 : config.SourceFolders.ToArray();
-            if (folders.Length == 0) return OperationOutcome.Blocked;
+            if (folders.Length == 0) return MissingTarget();
+
+            using var lifetime = hotkeyLifetime is { } hotkey
+                ? CancellationTokenSource.CreateLinkedTokenSource(hotkey, cancellationToken)
+                : null;
+            if (lifetime?.IsCancellationRequested == true) return OperationOutcome.Canceled;
+            var invocation = lifetime is not null ? BackupInvocationOptions.ForPluginHotkey() : BackupInvocationOptions.ForInternal();
             var result = await BackupService.BackupConfigurationForPluginAsync(
                 config,
                 folders,
-                // 注释属于本次请求的 History 元数据，不能写入全局配置或跨请求复用。
-                BackupInvocationOptions.ForInternal().WithComment(options.Comment),
-                cancellationToken).ConfigureAwait(false);
+                invocation.WithComment(options.Comment),
+                lifetime?.Token ?? cancellationToken).ConfigureAwait(false);
             return result.Outcome;
+        }
+
+        private OperationOutcome MissingTarget()
+        {
+            if (hotkeyLifetime is not null)
+                LogService.LogWarning("event=minecraft.hotkey; stage=target_selection; reason=target_not_found; outcome=Blocked",
+                    nameof(PluginV3HostServices));
+            return OperationOutcome.Blocked;
         }
     }
 
@@ -198,7 +248,7 @@ internal sealed class PluginV3HostServices : IPluginHostServices
 
     private sealed class KnotLinkServiceAdapter : IKnotLinkHostService
     {
-        public bool IsAvailable => Services.KnotLinkService.IsSenderRunning;
+        public bool IsAvailable => Services.KnotLinkService.IsSenderRunning && !FolderRewind.Services.KnotLink.KnotLinkCoordinationChannel.Gate.NeedsReset;
 
         public async ValueTask SendAsync(
             string eventName,
@@ -206,10 +256,14 @@ internal sealed class PluginV3HostServices : IPluginHostServices
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (NativeHistoryRestoreOrchestrator.IsCheckingMutationSafety)
+                throw new InvalidOperationException("Read-only mutation safety validation cannot send KnotLink requests.");
+            if (eventName is "pre_hot_restore" || eventName == "handshake" && arguments.GetValueOrDefault("action") == "restore")
+                await FolderRewind.Services.KnotLink.KnotLinkCoordinationChannel.AdmitInteractionAsync(cancellationToken).ConfigureAwait(false);
             var sent = await Services.KnotLinkService.TryBroadcastEventAsync(
                 context: null,
                 eventName,
-                arguments.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal));
+                arguments.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal), cancellationToken);
             if (!sent) throw new InvalidOperationException("KnotLink did not accept the plugin event.");
         }
     }
@@ -282,21 +336,28 @@ internal sealed class PluginV3HostServices : IPluginHostServices
     private sealed class LoggerService(PluginId pluginId) : IPluginLogger
     {
         public void Log(DiagnosticSeverity severity, string message, Exception? exception = null)
-            => LogService.Log(
-                $"[PluginV3:{pluginId}] {message}{(exception is null ? string.Empty : " " + exception)}",
+        {
+            using var diagnostic = NotificationOperationScope.EnterChild(c => c with { PluginId = pluginId.Value });
+            LogService.Log(
+                DiagnosticPrivacy.Text(message),
                 severity == DiagnosticSeverity.Error
                     ? LogLevel.Error
-                    : severity == DiagnosticSeverity.Warning ? LogLevel.Warning : LogLevel.Info);
+                    : severity == DiagnosticSeverity.Warning ? LogLevel.Warning : LogLevel.Info, "Plugin:" + pluginId.Value, exception);
+        }
     }
 }
 
-internal sealed class PluginV3ActivationStore : IPluginActivationStore
+internal sealed class PluginV3ActivationStore(bool isStartup = false) : IPluginActivationStore
 {
     public ValueTask CommitAsync(PluginActivationCommit commit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var settings = ConfigService.CurrentConfig.GlobalSettings.Plugins;
         var hadPreviousSettings = settings.TypedSettings.TryGetValue(commit.PluginId.Value, out var previousSettings);
+        // Only restart replay may reuse the configuration loaded from disk. Explicit saves
+        // and retries must still observe the real writer's success or failure.
+        if (isStartup && !ConfigService.IsRecoveryMode && commit.IsUnchanged(previousSettings))
+            return ValueTask.CompletedTask;
         var stateRollbacks = new List<StateRollback>();
         try
         {

@@ -19,7 +19,10 @@ namespace FolderRewind.Services.Plugins.V3;
 
 public sealed record PluginV3SettingsEditorData(
     PluginSettingsSchema Schema,
-    PluginSettingsSnapshot Settings);
+    PluginSettingsSnapshot Settings)
+{
+    public string ValidationMessage { get; init; } = string.Empty;
+}
 
 public sealed record PluginV3InstallOperationResult(
     OperationOutcome Outcome,
@@ -44,7 +47,7 @@ public sealed record PluginV3InstallOperationResult(
         => IsNewInstall && !EnabledAfterOperation && !RequiresRestart;
 }
 
-public static class PluginV3PackageService
+public static partial class PluginV3PackageService
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly ConcurrentDictionary<PluginId, LoadedPluginAssembly> Loaded = new();
@@ -108,30 +111,55 @@ public static class PluginV3PackageService
             if (_initialized) return;
             // Destructive uninstall recovery must run before migration, Manifest projection, or plugin loading.
             await PluginV3UninstallService.RecoverAsync(cancellationToken).ConfigureAwait(false);
-            await Installer.RecoverAsync(cancellationToken).ConfigureAwait(false);
+            var blocked = new HashSet<PluginId>();
+            await Installer.RecoverAsync(cancellationToken, (id, error) =>
+            {
+                blocked.Add(id);
+                BrokenPackages[id] = error.Message;
+                LogService.LogError($"Plugin '{id}' has unresolved install metadata.", "PluginV3", error);
+            }).ConfigureAwait(false);
             if (!PluginRuntimeModeService.IsSafeMode)
             {
                 // v2 migration may already be completed/suppressed. Existing official v3 packages
                 // still need the bundled update before any assembly is loaded.
-                await UpdateBundledOfficialBeforeActivationAsync(cancellationToken).ConfigureAwait(false);
+                if (!blocked.Contains(new PluginId(PluginV3OfflineUpgradeService.MineRewindId)))
+                    await UpdateBundledOfficialBeforeActivationAsync(cancellationToken).ConfigureAwait(false);
                 foreach (var directory in Directory.EnumerateDirectories(PluginsRoot))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     PluginId pluginId;
                     try { pluginId = new PluginId(Path.GetFileName(directory)); }
                     catch { continue; }
-                    var state = await Installer.ReadStateAsync(pluginId, cancellationToken).ConfigureAwait(false);
-                    if (state is null || !EnabledIntent(pluginId)) continue;
-                    var transition = await ActivateInstalledWithoutLockAsync(
-                        state,
-                        replace: false,
-                        cancellationToken).ConfigureAwait(false);
-                    if (!transition.Success)
+                    if (blocked.Contains(pluginId)) continue;
+                    try
                     {
-                        LogService.LogError(
-                            $"Plugin '{pluginId}' could not honor Enabled Intent during startup: "
-                            + string.Join(",", transition.Diagnostics.Select(value => value.Code)),
-                            "PluginV3");
+                        var state = await Installer.ReadStateAsync(pluginId, cancellationToken).ConfigureAwait(false);
+                        if (state is null) continue;
+                        if (!EnabledIntent(pluginId))
+                        {
+                            await VerifyInstallationAsync(state, cancellationToken).ConfigureAwait(false);
+                            if (state.UnlockAfterActivation)
+                                await Installer.UnlockVersionAsync(pluginId, state.LastTransactionId, cancellationToken).ConfigureAwait(false);
+                            continue;
+                        }
+                        var transition = await ActivateInstalledWithoutLockAsync(state, replace: false, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (!transition.Success)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            LogService.LogError($"Plugin '{pluginId}' could not honor Enabled Intent during startup: "
+                                + string.Join(",", transition.Diagnostics.Select(value => value.Code)), "PluginV3");
+                            if (state.UnlockAfterActivation && !BrokenPackages.ContainsKey(pluginId))
+                                await RestorePendingUpdateAsync(state, transition.RequiresRestart, cancellationToken).ConfigureAwait(false);
+                            continue;
+                        }
+                        if (state.UnlockAfterActivation)
+                            await Installer.UnlockVersionAsync(pluginId, state.LastTransactionId).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                    catch (Exception error)
+                    {
+                        LogService.LogError($"Plugin '{pluginId}' could not be initialized: {error.Message}", "PluginV3", error);
                     }
                 }
             }
@@ -171,7 +199,8 @@ public static class PluginV3PackageService
         string packagePath,
         PluginInstallProvenance provenance,
         string? expectedSha256 = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        InstalledPluginInfo? repair = null)
     {
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
         await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -181,6 +210,10 @@ public static class PluginV3PackageService
                 packagePath, expectedSha256, cancellationToken: cancellationToken).ConfigureAwait(false);
             var prior = await Installer.ReadStateAsync(package.Manifest.Contract.PluginId, cancellationToken)
                 .ConfigureAwait(false);
+            if (repair is not null && (prior is null || repair.Id != prior.PluginId.Value
+                || repair.InstallTransactionId != prior.LastTransactionId || prior.CurrentVersion != package.Manifest.Contract.Version
+                || repair.Provenance != prior.Provenance || string.IsNullOrWhiteSpace(expectedSha256)))
+                throw new InvalidDataException(I18n.GetString("PluginRecovery_RepairFailed"));
             if (prior?.Provenance == PluginInstallProvenance.Manual
                 && provenance == PluginInstallProvenance.OfficialCatalog)
                 throw new InvalidOperationException("Official background updates cannot replace a manually installed build.");
@@ -195,13 +228,25 @@ public static class PluginV3PackageService
             }
 
             var runtimeBeforeInstall = PluginV3RuntimeService.Runtime.GetSnapshot(package.Manifest.Contract.PluginId);
+            if (prior is not null && prior.CurrentVersion != package.Manifest.Contract.Version)
+            {
+                if (PluginSemanticVersion.ComparePrecedence(package.Manifest.Contract.Version, prior.CurrentVersion) < 0)
+                    throw new InvalidOperationException(I18n.GetString("PluginRecovery_UseRollback"));
+                await VerifyInstallationAsync(prior, cancellationToken).ConfigureAwait(false);
+            }
+            var shouldActivate = !PluginRuntimeModeService.IsSafeMode
+                && (runtimeBeforeInstall.State == PluginRuntimeState.Active || EnabledIntent(package.Manifest.Contract.PluginId));
             var result = await Installer.InstallAsync(
                 packagePath,
                 provenance,
-                expectedSha256,
+                package.Sha256,
                 await BuildInstallValidationFactsAsync(package.Manifest, cancellationToken).ConfigureAwait(false),
                 cancellationToken,
-                retainExistingVersions: runtimeBeforeInstall.RequiresRestart).ConfigureAwait(false);
+                retainExistingVersions: runtimeBeforeInstall.RequiresRestart,
+                requireActivation: shouldActivate).ConfigureAwait(false);
+            BrokenPackages.TryRemove(result.State.PluginId, out _);
+            if (result.CleanupPending)
+                LogService.LogWarning($"Cleanup pending for plugin install {result.State.LastTransactionId}.", "PluginV3");
 
             PluginRuntimeTransitionResult? transition = null;
             if (runtimeBeforeInstall.RequiresRestart)
@@ -212,19 +257,22 @@ public static class PluginV3PackageService
                     result.State.PluginId,
                     "The update was installed and will take effect after FolderRewind restarts.");
             }
-            else if (prior is not null && PluginV3RuntimeService.IsActive(result.State.PluginId))
+            else if (shouldActivate && (result.Updated || (result.Repaired && runtimeBeforeInstall.State != PluginRuntimeState.Active)))
             {
                 transition = await ActivateInstalledWithoutLockAsync(
-                    result.State, replace: true, cancellationToken).ConfigureAwait(false);
+                    result.State, replace: runtimeBeforeInstall.State == PluginRuntimeState.Active, cancellationToken).ConfigureAwait(false);
                 if (!transition.Success)
                 {
                     var diagnostics = transition.Diagnostics;
                     var rollbackCompleted = false;
                     try
                     {
-                        await Installer.RollbackToPreviousKnownGoodAsync(result.State.PluginId, CancellationToken.None)
-                            .ConfigureAwait(false);
-                        rollbackCompleted = true;
+                        if (result.Updated)
+                        {
+                            await Installer.RollbackToPreviousKnownGoodAsync(result.State.PluginId, CancellationToken.None,
+                                result.State.LastTransactionId, prior).ConfigureAwait(false);
+                            rollbackCompleted = true;
+                        }
                     }
                     catch (Exception rollbackFailure)
                     {
@@ -255,6 +303,9 @@ public static class PluginV3PackageService
                 }
             }
 
+            if (result.Updated && result.State.UnlockAfterActivation && transition is { Success: true, RequiresRestart: false })
+                result = result with { State = await Installer.UnlockVersionAsync(result.State.PluginId,
+                    result.State.LastTransactionId).ConfigureAwait(false) };
             var runtimeAfterOperation = PluginV3RuntimeService.Runtime.GetSnapshot(result.State.PluginId);
             var outcome = transition?.Outcome ?? OperationOutcome.Success;
             if (runtimeAfterOperation.RequiresRestart)
@@ -366,7 +417,8 @@ public static class PluginV3PackageService
         PluginInstallState state,
         bool replace,
         CancellationToken cancellationToken,
-        PluginSettingsSnapshot? settingsOverride = null)
+        PluginSettingsSnapshot? settingsOverride = null,
+        bool requireStateMigration = false)
     {
         var beforeLoad = PluginV3RuntimeService.Runtime.GetSnapshot(state.PluginId);
         if (PluginV3RuntimeService.Runtime.IsSafeMode)
@@ -437,14 +489,24 @@ public static class PluginV3PackageService
         try
         {
             var root = Path.Combine(PluginsRoot, state.PluginId.Value, "versions", state.CurrentVersion);
-            var manifest = ReadManifest(root);
+            var manifest = await VerifyInstallationAsync(state, cancellationToken).ConfigureAwait(false);
+            if (settingsOverride is null)
+            {
+                var validation = ReadSettings(manifest.Contract, root).Validation;
+                if (!validation.IsValid)
+                    throw new InvalidDataException(FormatSettingsErrors(validation));
+                settingsOverride = validation.NormalizedSettings;
+            }
             loaded = PluginAssemblyLoader.Load(new PluginLoadRequest(
                 state.PluginId,
                 root,
                 manifest.Contract.EntryAssembly,
                 manifest.Contract.EntryType,
                 manifest.Contract.RequiredApi));
-            var candidate = BuildCandidate(manifest.Contract, loaded, settingsOverride);
+            var candidate = BuildCandidate(manifest.Contract, loaded, settingsOverride) with
+            {
+                RequireStateMigration = requireStateMigration || state.VersionLocked && !state.UnlockAfterActivation
+            };
             var result = replace
                 ? await PluginV3RuntimeService.ReplaceAsync(candidate, cancellationToken).ConfigureAwait(false)
                 : await PluginV3RuntimeService.ActivateAsync(candidate, cancellationToken).ConfigureAwait(false);
@@ -469,11 +531,14 @@ public static class PluginV3PackageService
                     result).ConfigureAwait(false);
             }
             Loaded[state.PluginId] = loaded;
+            ActivationErrors.TryRemove(state.PluginId, out _);
             return result;
         }
         catch (Exception ex)
         {
             var snapshot = PluginV3RuntimeService.Runtime.GetSnapshot(state.PluginId);
+            if (snapshot.State != PluginRuntimeState.Active && ex is not OperationCanceledException)
+                ActivationErrors[state.PluginId] = ex.Message;
             var failed = new PluginRuntimeTransitionResult(
                 false,
                 ex is OperationCanceledException ? OperationOutcome.Canceled : OperationOutcome.Failed,
@@ -515,10 +580,8 @@ public static class PluginV3PackageService
     private static PluginActivationCandidate BuildCandidate(
         PluginManifestContract manifest,
         LoadedPluginAssembly loaded,
-        PluginSettingsSnapshot? settingsOverride = null)
+        PluginSettingsSnapshot settings)
     {
-        var settings = settingsOverride
-            ?? ReadSettings(manifest.PluginId, loaded.Request.RootDirectory, manifest.SettingsSchema);
         var configs = ConfigService.CurrentConfig.BackupConfigs.Select(PluginV3ModelMapper.ToSnapshot).ToArray();
         return new PluginActivationCandidate(
             manifest.PluginId,
@@ -526,7 +589,7 @@ public static class PluginV3PackageService
             settings,
             configs,
             new PluginV3HostServices(manifest.PluginId, DataRoot, TemporaryRoot),
-            new PluginV3ActivationStore(),
+            new PluginV3ActivationStore(isStartup: !_initialized),
             manifest);
     }
 
@@ -587,29 +650,17 @@ public static class PluginV3PackageService
     private static ParsedPluginPackageManifest ReadManifest(string root)
         => PluginPackageManifestReader.Parse(File.ReadAllBytes(Path.Combine(root, "manifest.json")));
 
-    private static PluginSettingsSnapshot ReadSettings(PluginId pluginId, string root, string schemaPath)
+    private static (PluginSettingsSchema Schema, PluginSettingsValidationResult Validation) ReadSettings(
+        PluginManifestContract manifest, string root)
     {
-        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        using (var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, schemaPath))))
-        {
-            if (document.RootElement.TryGetProperty("settings", out var settings)
-                && settings.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var setting in settings.EnumerateArray())
-                {
-                    if (!setting.TryGetProperty("key", out var keyElement)
-                        || !setting.TryGetProperty("default", out var defaultElement)) continue;
-                    var key = keyElement.GetString();
-                    if (!string.IsNullOrWhiteSpace(key)) values[key] = defaultElement.Clone();
-                }
-            }
-        }
-        if (ConfigService.CurrentConfig.GlobalSettings.Plugins.TypedSettings.TryGetValue(pluginId.Value, out var persisted))
-        {
-            foreach (var (key, value) in persisted) values[key] = value.Clone();
-        }
-        return new PluginSettingsSnapshot(pluginId, values);
+        var schema = PluginSettingsSchema.Parse(File.ReadAllBytes(Path.Combine(root, manifest.SettingsSchema)));
+        ConfigService.CurrentConfig.GlobalSettings.Plugins.TypedSettings.TryGetValue(manifest.PluginId.Value, out var values);
+        return (schema, schema.Validate(new PluginSettingsSnapshot(manifest.PluginId, values ?? [])));
     }
+
+    private static string FormatSettingsErrors(PluginSettingsValidationResult validation)
+        => validation.IsValid ? string.Empty : I18n.Format("Plugins_SettingsValidationFailed", string.Join(", ",
+            validation.Issues.Where(issue => issue.Severity == DiagnosticSeverity.Error).Select(issue => issue.Key).Distinct()));
 
     private static bool EnabledIntent(PluginId pluginId)
         => ConfigService.CurrentConfig.GlobalSettings.Plugins.EnabledIntent.TryGetValue(pluginId.Value, out var enabled)
@@ -646,13 +697,13 @@ public static class PluginV3PackageService
             if (state is null) return null;
             var root = GetCurrentVersionRoot(state);
             var manifest = ReadManifest(root);
-            var schema = PluginSettingsSchema.Parse(
-                File.ReadAllBytes(Path.Combine(root, manifest.Contract.SettingsSchema)));
-            var validation = schema.Validate(ReadSettings(
-                pluginId,
-                root,
-                manifest.Contract.SettingsSchema));
-            return new PluginV3SettingsEditorData(schema, validation.NormalizedSettings);
+            PluginManifestContractValidator.ValidateStatic(manifest.Contract, pluginId);
+            var (schema, validation) = ReadSettings(manifest.Contract, root);
+            // Even invalid values must be available to the editor so the user can correct them.
+            return new PluginV3SettingsEditorData(schema, validation.NormalizedSettings)
+            {
+                ValidationMessage = FormatSettingsErrors(validation)
+            };
         }
         finally { Gate.Release(); }
     }
@@ -671,11 +722,10 @@ public static class PluginV3PackageService
                 ?? throw new InvalidOperationException("The plugin is not installed.");
             var root = GetCurrentVersionRoot(state);
             var manifest = ReadManifest(root);
+            PluginManifestContractValidator.ValidateStatic(manifest.Contract, pluginId);
             var schema = PluginSettingsSchema.Parse(
                 File.ReadAllBytes(Path.Combine(root, manifest.Contract.SettingsSchema)));
-            var validation = schema.Validate(new PluginSettingsSnapshot(
-                pluginId,
-                values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal)));
+            var validation = schema.Validate(new PluginSettingsSnapshot(pluginId, values));
             if (!validation.IsValid) return new PluginSettingsApplyResult(validation, null);
 
             var snapshot = PluginV3RuntimeService.Runtime.GetSnapshot(pluginId);
@@ -709,38 +759,45 @@ public static class PluginV3PackageService
             PluginId pluginId;
             try { pluginId = new PluginId(Path.GetFileName(directory)); }
             catch { continue; }
-            var state = ReadInstallState(directory);
-            if (state is null) continue;
-            var runtimeSnapshot = PluginV3RuntimeService.Runtime.GetSnapshot(pluginId);
+            var snapshot = PluginV3RuntimeService.Runtime.GetSnapshot(pluginId);
+            PluginInstallState? state = null;
+            ParsedPluginPackageManifest? manifest = null;
+            var error = string.IsNullOrEmpty(snapshot.LastError) && ActivationErrors.TryGetValue(pluginId, out var loadError)
+                ? loadError : snapshot.LastError;
+            var damaged = BrokenPackages.TryGetValue(pluginId, out var damage);
             try
             {
-                var manifest = ReadManifest(Path.Combine(directory, "versions", state.CurrentVersion));
-                result.Add(new InstalledPluginInfo
-                {
-                    Id = pluginId.Value,
-                    Name = Resolve(manifest.Contract.Name),
-                    Version = state.CurrentVersion,
-                    Author = manifest.Author,
-                    Description = Resolve(manifest.Contract.Description),
-                    InstallPath = directory,
-                    IsEnabled = EnabledIntent(pluginId),
-                    LoadError = runtimeSnapshot.LastError,
-                    RequiresRestart = runtimeSnapshot.RequiresRestart
-                });
+                state = ReadInstallState(directory);
+                if (state is null) continue;
+                if (damaged) error = damage;
+                else manifest = ReadManifest(GetCurrentVersionRoot(state));
             }
             catch (Exception ex)
             {
-                result.Add(new InstalledPluginInfo
-                {
-                    Id = pluginId.Value,
-                    Name = pluginId.Value,
-                    Version = state.CurrentVersion,
-                    InstallPath = directory,
-                    IsEnabled = EnabledIntent(pluginId),
-                    LoadError = ex.Message,
-                    RequiresRestart = runtimeSnapshot.RequiresRestart
-                });
+                damaged = true;
+                error = ex.Message;
             }
+            var contract = manifest?.Contract;
+            result.Add(new InstalledPluginInfo
+            {
+                Id = pluginId.Value,
+                Name = contract is null ? pluginId.Value : Resolve(contract.Name),
+                Version = state?.CurrentVersion ?? string.Empty,
+                Author = manifest?.Author ?? string.Empty,
+                Description = contract is null ? string.Empty : Resolve(contract.Description),
+                RequiredApi = contract?.RequiredApi.ToString(),
+                Architectures = manifest is null ? string.Empty : string.Join(", ", manifest.Architectures),
+                InstallPath = directory,
+                Provenance = state?.Provenance ?? PluginInstallProvenance.Manual,
+                PackageSha256 = state?.Versions.FirstOrDefault(v => v.Version == state.CurrentVersion)?.Sha256,
+                IsEnabled = EnabledIntent(pluginId),
+                LoadError = error,
+                RequiresRestart = snapshot.RequiresRestart,
+                NeedsRepair = damaged,
+                InstallTransactionId = state?.LastTransactionId ?? string.Empty,
+                RollbackVersion = state?.RollbackCandidate?.Version,
+                VersionLocked = state?.VersionLocked == true
+            });
         }
         return result;
     }
@@ -763,10 +820,10 @@ public static class PluginV3PackageService
         foreach (var directory in Directory.EnumerateDirectories(PluginsRoot))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var state = ReadInstallState(directory);
-            if (state is null) continue;
             try
             {
+                var state = ReadInstallState(directory);
+                if (state is null || BrokenPackages.ContainsKey(state.PluginId)) continue;
                 var manifest = ReadManifest(GetCurrentVersionRoot(state));
                 PluginManifestContractValidator.ValidateStatic(manifest.Contract, state.PluginId);
                 foreach (var kind in manifest.Contract.ConfigKinds)
@@ -916,10 +973,10 @@ public static class PluginV3PackageService
         foreach (var directory in Directory.EnumerateDirectories(PluginsRoot))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var state = ReadInstallState(directory);
-            if (state is null || state.PluginId == candidate.Contract.PluginId) continue;
             try
             {
+                var state = ReadInstallState(directory);
+                if (state is null || state.PluginId == candidate.Contract.PluginId || BrokenPackages.ContainsKey(state.PluginId)) continue;
                 var manifest = ReadManifest(GetCurrentVersionRoot(state));
                 PluginManifestContractValidator.ValidateStatic(manifest.Contract, state.PluginId);
                 installed.Add(manifest.Contract);
@@ -944,7 +1001,7 @@ public static class PluginV3PackageService
                 artifact.Format,
                 artifact.FormatVersion,
                 artifact.Completeness,
-                artifact.RestoreStrategyId)).ToArray());
+                artifact.RestoreStrategyId) { ConfigId = artifact.ConfigId }).ToArray());
     }
 
     private static async ValueTask<IReadOnlyList<ArtifactLedgerEntry>> LoadOwnedArtifactsAsync(
@@ -985,9 +1042,11 @@ public static class PluginV3PackageService
     private static PluginInstallState? ReadInstallState(string pluginDirectory)
     {
         var path = Path.Combine(pluginDirectory, "install-state.v1.json");
-        return File.Exists(path)
-            ? JsonSerializer.Deserialize<PluginInstallState>(File.ReadAllBytes(path), InstallStateJson)
-            : null;
+        if (!File.Exists(path)) return null;
+        var state = JsonSerializer.Deserialize<PluginInstallState>(File.ReadAllBytes(path), InstallStateJson)
+            ?? throw new InvalidDataException("Empty plugin install metadata.");
+        PluginPackageInstaller.ValidateState(state, new PluginId(Path.GetFileName(pluginDirectory)));
+        return state;
     }
 
 }

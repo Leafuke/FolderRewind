@@ -5,6 +5,9 @@
  */
 
 using System;
+using System.Collections.Concurrent;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace FolderRewind.Services.KnotLink
@@ -16,6 +19,10 @@ namespace FolderRewind.Services.KnotLink
         private readonly string _openSocketId;
         private readonly string _host;
         private readonly int _port;
+        private readonly SemaphoreSlim _slots = new(8);
+        private readonly ConcurrentDictionary<string, Task> _inflight = new();
+        public Func<string, bool>? SlowRequest { get; init; }
+        public Func<string, string>? OnOverloaded { get; init; }
 
         public Func<string, Task<string>>? OnQuestionAsync { get; set; }
         public Func<Exception, Task>? OnErrorAsync
@@ -28,14 +35,15 @@ namespace FolderRewind.Services.KnotLink
             string openSocketId,
             string host = "127.0.0.1",
             int port = 6378,
-            Func<string, Task<string>>? onQuestionAsync = null)
+            Func<string, Task<string>>? onQuestionAsync = null,
+            bool strictUtf8 = false, int sizeLimit = 16 * 1024 * 1024)
         {
             _appId = appId;
             _openSocketId = openSocketId;
             _host = host;
             _port = port;
             OnQuestionAsync = onQuestionAsync;
-            _client = new KlTcpClient();
+            _client = new KlTcpClient(strictUtf8:strictUtf8, sizeLimit:sizeLimit);
             _client.OnDataReceivedAsync = HandleDataAsync;
         }
 
@@ -65,7 +73,31 @@ namespace FolderRewind.Services.KnotLink
             if (OnQuestionAsync == null)
                 throw new InvalidOperationException("OnQuestionAsync callback is not set. Call SetRecvFunc or set OnQuestionAsync before receiving data.");
 
-            string reply = await OnQuestionAsync(payload).ConfigureAwait(false);
+            if (SlowRequest?.Invoke(payload) == true)
+            {
+                if (!_slots.Wait(0))
+                {
+                    await _client.SendAsync(questionId + "&*&" + OnOverloaded!(payload)).ConfigureAwait(false);
+                    return;
+                }
+                var job = Task.Run(() => ReplyAsync(questionId, payload));
+                _inflight[questionId] = job;
+                _ = ObserveAsync(questionId, job);
+                return;
+            }
+            await ReplyAsync(questionId, payload).ConfigureAwait(false);
+        }
+
+        private async Task ObserveAsync(string id, Task job)
+        {
+            try { await job.ConfigureAwait(false); }
+            catch (Exception error) { if (OnErrorAsync != null) await OnErrorAsync(error).ConfigureAwait(false); }
+            finally { _inflight.TryRemove(id, out _); _slots.Release(); }
+        }
+
+        private async Task ReplyAsync(string questionId, string payload)
+        {
+            string reply = await OnQuestionAsync!(payload).ConfigureAwait(false);
             string response = questionId + "&*&" + reply;
             await _client.SendAsync(response).ConfigureAwait(false);
         }
@@ -75,9 +107,10 @@ namespace FolderRewind.Services.KnotLink
             _client.Dispose();
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
-            return _client.DisposeAsync();
+            await _client.DisposeAsync().ConfigureAwait(false);
+            try { await Task.WhenAll(_inflight.Values.ToArray()).ConfigureAwait(false); } catch { /* Observed per request. */ }
         }
     }
 }

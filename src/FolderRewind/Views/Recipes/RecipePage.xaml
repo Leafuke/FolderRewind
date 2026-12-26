@@ -1,0 +1,40 @@
+<Page
+    x:Class="FolderRewind.Views.RecipePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    NavigationCacheMode="Disabled">
+    <Grid Padding="24,20,24,12" RowSpacing="12" MaxWidth="1140">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border x:Name="CardSurface" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Visibility="Collapsed"/>
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Uid="Recipes_Title" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <ProgressRing x:Name="Activity" IsActive="False" Width="22" Height="22"/>
+                <Button x:Name="CancelOperation" x:Uid="Recipes_Stop" Click="Stop" Visibility="Collapsed"/>
+            </StackPanel>
+        </Grid>
+        <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Uid="Recipes_Library" AutomationProperties.AutomationId="RecipeLibrary" Click="LibraryClick"/>
+                <Button x:Uid="Recipes_Official" AutomationProperties.AutomationId="RecipeOfficial" Click="OfficialClick"/>
+                <Button x:Uid="Recipes_Instances" AutomationProperties.AutomationId="RecipeInstances" Click="InstancesClick"/>
+                <Button x:Uid="Recipes_Tracking" AutomationProperties.AutomationId="RecipeTracking" Click="TrackingClick"/>
+            </StackPanel>
+        </ScrollViewer>
+        <InfoBar x:Name="Banner" Grid.Row="2" IsOpen="False" IsClosable="True"
+                 AutomationProperties.AutomationId="RecipeFeedback"/>
+        <ScrollViewer Grid.Row="3" x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Body" Spacing="12" Padding="0,2,12,24"/>
+        </ScrollViewer>
+    </Grid>
+</Page>

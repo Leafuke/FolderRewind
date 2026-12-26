@@ -5,6 +5,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace FolderRewind.History.Storage;
 
@@ -159,6 +161,25 @@ internal static class WindowsRestoreFileSystem
         {
             using (entries) if (entries.MoveNext()) throw new IOException("Restore cleanup directory has new members.");
         }
+        DeleteByHandle(handle);
+    }
+
+    internal static async Task DeleteVerifiedFileAsync(string path, RestoreObjectIdentity expected, long expectedSize, string expectedHash,
+        Func<Stream, CancellationToken, Task<string>> readHash, Func<CancellationToken, Task<IDisposable>> recheck, CancellationToken token)
+    {
+        using var handle = Open(path, 0x80010080, 1);
+        RequireOrdinary(handle);
+        if (expected.Directory || Identity(handle) != expected) throw new IOException("Archive reclamation object changed.");
+        using var stream = new FileStream(handle, FileAccess.Read);
+        if (stream.Length != expectedSize || !StringComparer.Ordinal.Equals(expectedHash, await readHash(stream, token).ConfigureAwait(false)))
+            throw new IOException("Archive reclamation contents changed.");
+        using var references = await recheck(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        DeleteByHandle(handle);
+    }
+
+    private static void DeleteByHandle(SafeFileHandle handle)
+    {
         var disposition = Marshal.AllocHGlobal(4);
         try
         {
@@ -175,15 +196,30 @@ internal static class WindowsRestoreFileSystem
         finally { Marshal.FreeHGlobal(disposition); }
     }
     internal static SafeFileHandle Open(string path, uint access, uint share)
+        => Open(path, access, share, allowMissing: false)!;
+
+    // A failed access check, unsupported name or sharing violation is never interpreted as absence.
+    internal static SafeFileHandle? OpenStorageEntry(string path)
+        => Open(path, 0x81, 3, allowMissing: true);
+
+    private static SafeFileHandle? Open(string path, uint access, uint share, bool allowMissing)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Restore moves require Windows NTFS.");
         var absolute = Path.GetFullPath(path);
         var handle = CreateFileW(ExtendedPath(absolute), access, share, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
         if (!handle.IsInvalid) return handle;
         var error = Marshal.GetLastWin32Error(); handle.Dispose();
+        if (allowMissing && error is 2 or 3) return null;
         if (error == 2) throw new FileNotFoundException("Restore object is absent.", path);
         if (error == 3) throw new DirectoryNotFoundException("Restore object parent is absent.");
         throw new IOException("Cannot protect restore object.", new Win32Exception(error));
+    }
+    internal static string StorageVolumePath(SafeFileHandle handle)
+    {
+        var buffer = new StringBuilder(512);
+        var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 1); // VOLUME_NAME_GUID
+        if (length == 0 || length >= buffer.Capacity) throw Error("Cannot resolve storage entry.");
+        return Path.TrimEndingDirectorySeparator(buffer.ToString());
     }
     internal static string ExtendedPath(string path)
     {
@@ -209,7 +245,6 @@ internal static class WindowsRestoreFileSystem
     [StructLayout(LayoutKind.Sequential)] private struct UnicodeString { internal ushort Length, MaximumLength; internal IntPtr Buffer; }
     [StructLayout(LayoutKind.Sequential)] private struct ObjectAttributes { internal uint Length; internal IntPtr Root, Name; internal uint Attributes; internal IntPtr Security, SecurityQuality; }
     [StructLayout(LayoutKind.Sequential)] private struct IoStatusBlock { internal IntPtr Status; internal nuint Information; }
-    [StructLayout(LayoutKind.Sequential)] private struct FileBasicInfo { internal long Creation, Access, Write, Change; internal uint Attributes; }
     [StructLayout(LayoutKind.Sequential)] private struct FileInformation
     {
         internal uint Attributes; internal System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
@@ -217,16 +252,14 @@ internal static class WindowsRestoreFileSystem
     }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int kind, out FileIdInfo info, uint size);
-    [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetRawInformation(SafeFileHandle handle, int kind, IntPtr info, uint size);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation info);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, IntPtr info, uint size);
-    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetBasicInformation(SafeFileHandle handle, int kind, ref FileBasicInfo info, uint size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetVolumeInformationByHandleW(SafeFileHandle handle, StringBuilder? name, uint nameSize,
         out uint serial, out uint maxComponentLength, out uint flags, StringBuilder fileSystem, uint fileSystemSize);

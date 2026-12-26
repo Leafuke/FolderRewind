@@ -1,4 +1,4 @@
-﻿using FolderRewind.Models;
+using FolderRewind.Models;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using System;
@@ -13,6 +13,42 @@ namespace FolderRewind.ViewModels
 {
     public sealed partial class ConfigSettingsDialogViewModel : ViewModelBase
     {
+        public int PublicationMode
+        {
+            get => !_cloud.Enabled ? 0 : _cloud.PublishMetadataOnly ? 1 : 2;
+            set
+            {
+                if (value is < 0 or > 2 || value == PublicationMode) return;
+                if (value > 0 && (!IsVersionHistory || !HasWritableCloud))
+                {
+                    NotificationService.ShowWarning(I18n.GetString("CloudJob_WriteVerificationRequired"));
+                    OnPropertyChanged(nameof(PublicationMode));
+                    return;
+                }
+                _cloud.PublishMetadataOnly = value == 1;
+                _cloud.Enabled = value > 0;
+                RaiseCloudUiProperties();
+            }
+        }
+        public bool HasWritableCloud => _cloud.ConnectionProfileId is not null && _cloud.WritableEvidence.Length > 0 && !_cloud.LegacyConversionRequired;
+        public bool HasReadableCloud => HasWritableCloud || _cloud.ConnectionProfileId is not null && _cloud.ReadableEvidence.Length > 0;
+        public string FolderTransferDirectory
+        {
+            get => _cloud.FolderTransferDirectory;
+            set => _cloud.FolderTransferDirectory = value;
+        }
+        public string CloudLocationDescription
+        {
+            get
+            {
+                var profile = ConfigService.CurrentConfig.CloudConnections.FirstOrDefault(p => p.Id == _cloud.ConnectionProfileId);
+                if (profile is null) return I18n.GetString("ProjectCloud_Unbound");
+                var access = _cloud.WritableEvidence.Length != 0 ? "ProjectCloud_Writable" : _cloud.ReadableEvidence.Length != 0 ? "ProjectCloud_Readable" : "ProjectCloud_Unverified";
+                var suffix = _cloud.RemotePathSuffix;
+                return profile.DisplayName + "  ·  /" + suffix.TrimStart('/') + "  ·  " + I18n.GetString(access);
+            }
+        }
+
         public bool AutoUploadEnabled
         {
             get => _cloud.Enabled;
@@ -48,83 +84,9 @@ namespace FolderRewind.ViewModels
 
         public bool CanUseManualCloudActions => CloudSyncService.CanUseManualCloudActions(_config);
 
-        public bool IsLegacyCustomCommandMode => _cloud.CommandMode == CloudCommandMode.Custom;
+        public bool IsLegacyCustomCommandMode => _cloud.CommandMode == CloudCommandMode.Custom || _cloud.LegacyConversionRequired;
 
-        public bool ShowCloudTemplateOptions => !IsLegacyCustomCommandMode;
-
-        public string EffectiveCloudExecutablePath => CloudSyncService.GetEffectiveExecutablePath(_config);
-
-        public string CloudExecutablePathText
-        {
-            get
-            {
-                string configured = _cloud.ExecutablePath?.Trim() ?? string.Empty;
-                string global = ConfigService.CurrentConfig?.GlobalSettings?.RcloneExecutablePath?.Trim() ?? string.Empty;
-                bool usesGlobalFallback = string.IsNullOrWhiteSpace(configured)
-                    || string.Equals(configured, "rclone.exe", StringComparison.OrdinalIgnoreCase);
-                if (usesGlobalFallback && !string.IsNullOrWhiteSpace(global))
-                {
-                    return global;
-                }
-
-                return string.IsNullOrWhiteSpace(configured) ? "rclone.exe" : configured;
-            }
-            set
-            {
-                string normalized = value?.Trim() ?? string.Empty;
-                string global = ConfigService.CurrentConfig?.GlobalSettings?.RcloneExecutablePath?.Trim() ?? string.Empty;
-                bool usesGlobalFallback = string.IsNullOrWhiteSpace(_cloud.ExecutablePath)
-                    || string.Equals(_cloud.ExecutablePath, "rclone.exe", StringComparison.OrdinalIgnoreCase);
-
-                if (!string.IsNullOrWhiteSpace(global)
-                    && usesGlobalFallback
-                    && string.Equals(normalized, global, StringComparison.OrdinalIgnoreCase))
-                {
-                    _cloud.ExecutablePath = "rclone.exe";
-                }
-                else
-                {
-                    _cloud.ExecutablePath = string.IsNullOrWhiteSpace(normalized) ? "rclone.exe" : normalized;
-                }
-
-                RaiseCloudUiProperties();
-            }
-        }
-
-        public string CloudExecutableDescription => I18n.Format("ConfigSettingsDialog_CloudExecutableDesc", EffectiveCloudExecutablePath);
-
-        public string CloudWorkingDirectoryText
-        {
-            get => _cloud.WorkingDirectory;
-            set
-            {
-                string normalized = value?.Trim() ?? string.Empty;
-                if (string.Equals(_cloud.WorkingDirectory, normalized, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                _cloud.WorkingDirectory = normalized;
-                RaiseCloudUiProperties();
-            }
-        }
-
-        public string CloudRemoteBasePathText
-        {
-            get => ConfigService.CurrentConfig.CloudConnections.FirstOrDefault(p => p.Id == _cloud.ConnectionProfileId) is { } profile
-                ? profile.RemoteName + ":" + _cloud.RemotePathSuffix : _cloud.RemoteBasePath;
-            set
-            {
-                string normalized = value?.Trim() ?? string.Empty;
-                if (string.Equals(_cloud.RemoteBasePath, normalized, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                _cloud.RemoteBasePath = normalized;
-                RaiseCloudUiProperties();
-            }
-        }
+        public string CloudRemoteBasePathText => CloudConnectionCatalog.RemoteRoot(ConfigService.CurrentConfig, _config);
 
         public int CloudTimeoutSeconds
         {

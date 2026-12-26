@@ -1,7 +1,6 @@
 using FolderRewind.Models;
 using System;
 using System.Text.Json;
-using FolderRewind.Plugin.Abstractions;
 
 namespace FolderRewind.Services.Plugins.V3;
 
@@ -22,7 +21,7 @@ internal static class NativeHistoryArtifactTransformPolicy
             && !string.IsNullOrWhiteSpace(policy.Transformer?.TransformerId)
             && Enum.IsDefined(policy.FailureBehavior);
 
-    internal static bool SupportsCapture(CoreCaptureMode mode, int sourceCount, bool pluginScopeSelected, bool hasPartialSource)
-        => mode is CoreCaptureMode.Smart or CoreCaptureMode.Full && sourceCount > 0 && !pluginScopeSelected && !hasPartialSource;
+    internal static bool SupportsCapture(BackupMode mode, int sourceCount, bool pluginScopeSelected, bool hasPartialSource)
+        => mode is BackupMode.Smart or BackupMode.Full && sourceCount > 0 && !pluginScopeSelected && !hasPartialSource;
 
 }

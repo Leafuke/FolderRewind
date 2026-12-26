@@ -15,7 +15,7 @@ internal static class SetupBackupPresentationPolicy
         var sources = snapshots.SelectMany(r => r.Sources).ToArray();
         if (snapshots.Any(r => r.RecoveryRequired) || sources.Any(s => s.Outcome == SetupSourceOutcome.NeedsRecovery))
             return SetupBackupSummaryState.NeedsRecovery;
-        var successful = sources.Count(s => s.Outcome == SetupSourceOutcome.NoChange
+        var successful = sources.Count(s => s.Outcome is SetupSourceOutcome.NoChange or SetupSourceOutcome.Copied
             || s.Outcome == SetupSourceOutcome.Captured && s.VersionId is not null);
         if (projectErrors != 0 || successful != sources.Length || sources.Length == 0)
         {

@@ -1,6 +1,8 @@
 ﻿using FolderRewind.History.Application;
 using FolderRewind.History.Domain;
+using FolderRewind.History.LocalState;
 using FolderRewind.History.Representation;
+using FolderRewind.History.Retention;
 using FolderRewind.History.Legacy;
 using FolderRewind.Models;
 using FolderRewind.Services;
@@ -62,6 +64,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         if (_presentationMode == mode) return;
         _presentationMode = mode;
         _branchAssessmentRequests.CancelCurrent();
+        _sizeRequests.CancelCurrent();
         CancelWorkingComparison();
         if (!IsAdvancedHistory) SelectedBranch = Branches.FirstOrDefault(branch => branch.IsActive);
         OnPropertyChanged(nameof(IsAdvancedHistory));
@@ -71,14 +74,15 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         foreach (var item in _allRuns) item.IsAdvanced = IsAdvancedHistory;
         ApplyFilter();
         if (IsAdvancedHistory) _ = AssessSelectedBranchAsync();
-        if (Settings is not null)
+        await ConfigService.UpdateAndSaveAsync((config, edit) =>
         {
-            Settings.LastHistoryPresentationMode = mode;
-            _ = await ConfigService.SaveAsync(cancellationToken: cancellationToken);
-        }
+            var settings = config.GlobalSettings;
+            edit.Set(() => settings.LastHistoryPresentationMode, v => settings.LastHistoryPresentationMode = v, mode);
+        }, cancellationToken: cancellationToken);
     }
     public BatchObservableCollection<SafetySnapshotViewItem> ActiveSafetySnapshots { get; } = [];
-    public ObservableCollection<BackupConfig> Configs => ConfigService.CurrentConfig?.BackupConfigs ?? [];
+    public IReadOnlyList<BackupConfig> Configs => ConfigService.CurrentConfig?.BackupConfigs
+        .Where(c => c.StorageMode == BackupStorageMode.VersionHistory).ToArray() ?? [];
     private GlobalSettings? _observedSettings;
     private GlobalSettings? Settings => ConfigService.CurrentConfig?.GlobalSettings;
     public bool IsEmpty { get => _isEmpty; private set => SetProperty(ref _isEmpty, value); }
@@ -157,6 +161,17 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
     }
     public string HistoryLoadMessageTitle => I18n.GetString(IsAwaitingHistoryImport ? "Migration_AwaitingHistoryTitle" : "HistoryPage_LoadError.Title");
     public bool ShowEmptyState => IsEmpty && !IsLoading && !HasError && !HasPendingMigration;
+    private bool _hasHistoryInScope;
+    public bool CanClearEmptySearch => _hasHistoryInScope && !string.IsNullOrWhiteSpace(CommentFilterText) && (IsGroupedRunView || _currentFolder is not null);
+    public string EmptyHistoryMessage => !IsGroupedRunView && _currentFolder is null ? I18n.GetString("HistoryPage_EmptyState.Text")
+        : CanClearEmptySearch ? I18n.Format("HistoryEmpty_NoMatch", (IsGroupedRunView ? _currentConfig?.Name : _currentFolder?.DisplayName) ?? "", CommentFilterText)
+        : I18n.GetString("HistoryEmpty_NoVersions");
+    private void NotifyEmptyHistory()
+    {
+        OnPropertyChanged(nameof(EmptyHistoryMessage));
+        OnPropertyChanged(nameof(CanClearEmptySearch));
+        OnPropertyChanged(nameof(ShowEmptyState));
+    }
     public bool HasMissing => _missingCount > 0;
     public bool IsGroupedRunView => _viewMode == HistoryViewMode.ByRun;
     public bool ShowGroupedRunHistory => IsGroupedRunView;
@@ -262,6 +277,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         MigrationWorkflowCoordinator.Changed += OnMigrationWorkflowChanged;
         _refreshRequests.CancelCurrent();
         _branchAssessmentRequests.CancelCurrent();
+        _sizeRequests.CancelCurrent();
         CancelWorkingComparison();
         CancelScheduledChangeRefresh();
         DisposeChangeSubscription();
@@ -319,16 +335,6 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             await PersistSelectionAsync(config, folder, request.Token);
     }
 
-    public void ClearCurrentSelection()
-    {
-        Suspend();
-        _currentConfig = null;
-        _currentFolder = null;
-        ClearPresentation();
-        ErrorMessage = string.Empty;
-        NotifyContextChanged();
-    }
-
     public void Suspend()
     {
         MigrationWorkflowCoordinator.Changed -= OnMigrationWorkflowChanged;
@@ -340,6 +346,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         _selectionRequests.CancelCurrent();
         _refreshRequests.CancelCurrent();
         _branchAssessmentRequests.CancelCurrent();
+        _sizeRequests.CancelCurrent();
         CancelWorkingComparison();
         CancelScheduledChangeRefresh();
         DisposeChangeSubscription();
@@ -402,6 +409,7 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
     {
         if (!_isActive) return;
         using var request = _refreshRequests.Begin(cancellationToken);
+        _sizeRequests.CancelCurrent();
         var token = request.Token;
         var selectedBranchId = SelectedBranch?.BranchId;
         var config = _currentConfig;
@@ -434,11 +442,12 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
                     CommentFilterText, Cursor: append ? _nextCursor : null,
                     OutcomeNames: Enum.GetValues<BackupRunOutcome>().ToDictionary(outcome => outcome, BackupRunViewItem.GetRunOutcomeText)), token);
             var snapshot = page.Snapshot;
-            var presentation = await BuildPresentationAsync(config, snapshot, token, migrationStatus);
+            var presentation = await BuildPresentationAsync(config, runtime, snapshot, token, migrationStatus);
             token.ThrowIfCancellationRequested();
             if (!request.IsCurrent || !_isActive) return;
             _nextCursor = page.Next;
             _missingCount = page.MissingCount;
+            _hasHistoryInScope = page.HasHistoryInScope;
             OnPropertyChanged(nameof(HasMoreHistory));
             OnPropertyChanged(nameof(CanLoadMore));
             OnPropertyChanged(nameof(HasMissing));
@@ -470,11 +479,11 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
     {
         if (_viewMode == mode) return;
         _viewMode = mode;
-        if (Settings is not null)
+        await ConfigService.UpdateAndSaveAsync((config, edit) =>
         {
-            Settings.LastHistoryViewMode = mode;
-            _ = await ConfigService.SaveAsync(cancellationToken: cancellationToken);
-        }
+            var settings = config.GlobalSettings;
+            edit.Set(() => settings.LastHistoryViewMode, v => settings.LastHistoryViewMode = v, mode);
+        }, cancellationToken: cancellationToken);
         NotifyViewModeChanged();
         SelectedBranch = null;
         await RefreshCurrentHistoryAsync(cancellationToken);
@@ -532,7 +541,6 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         }
         return recovered;
     }
-    public string? GetBackupFilePath(NativeHistoryVersionViewItem item) => item.LocalPath;
     public bool TryRevealBackupFile(NativeHistoryVersionViewItem item, out string? errorMessage)
     {
         errorMessage = null;
@@ -660,27 +668,8 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             suppressed: true).ConfigureAwait(false);
         return true;
     }
-    public async Task<bool> UploadToCloudAsync(NativeHistoryVersionViewItem item)
-    {
-        if (_currentConfig is null
-            || item.RepresentationId is not { } representationId
-            || string.IsNullOrWhiteSpace(item.LocalPath)) return false;
-        return await CloudSyncService.UploadRepresentationAsync(
-            _currentConfig,
-            representationId,
-            item.LocalPath).ConfigureAwait(false);
-    }
-    public async Task<bool> DownloadFromCloudAsync(NativeHistoryVersionViewItem item)
-    {
-        if (_currentConfig is null
-            || _currentFolder is null
-            || item.RepresentationId is not { } representationId) return false;
-        return await CloudSyncService.DownloadRepresentationAsync(
-            _currentConfig,
-            _currentFolder,
-            representationId,
-            item.FileName).ConfigureAwait(false);
-    }
+    public Task<bool> UploadToCloudAsync(NativeHistoryVersionViewItem item) => _currentConfig is null
+        ? Task.FromResult(false) : PublishSelectedAsync(_currentConfig, item.VersionId, default);
     public async Task<HistoryRestoreResult?> RestoreVersionAsync(
         NativeHistoryVersionViewItem item,
         BackupService.RestoreMode mode)
@@ -779,6 +768,10 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         try
         {
             var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config).ConfigureAwait(false);
+            if (Path.IsPathFullyQualified(item.LocalPath)
+                && HistoryChainRewriteJournalStore.ProtectedWitnessPaths(runtime.Repository.Paths.LocalStateRoot)
+                    .Contains(Path.GetFullPath(item.LocalPath)))
+                return I18n.GetString("History_Rewrite_WitnessProtected");
             await runtime.MaterializationPolicies
                 .EnsureCanReleaseAsync(item.VersionId, default).ConfigureAwait(false);
             return null;
@@ -812,6 +805,8 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
                 I18n.GetString("History_Rewrite_Changed"),
             "The selected archive path is shared by another retained local replica." =>
                 I18n.GetString("History_Rewrite_Shared"),
+            var detail when detail.Contains(HistoryChainRewriteJournalStore.WitnessProtected, StringComparison.Ordinal) =>
+                I18n.GetString("History_Rewrite_WitnessProtected"),
             var detail when detail.Contains("Insufficient temporary space", StringComparison.Ordinal) =>
                 I18n.GetString("History_Rewrite_InsufficientSpace"),
             var detail when detail.Contains("unsupported", StringComparison.OrdinalIgnoreCase)
@@ -881,28 +876,30 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             branch.Tips[0].UpdateId).ConfigureAwait(false);
     }
 
-    internal HistoryConfigurationRepairResult RepairMissingSource(
+    internal Task<HistoryConfigurationRepairResult> RepairMissingSourceAsync(
         MissingHistoricalSource missing,
         string confirmedPath,
-        string expectedConfigRevision)
+        string expectedConfigRevision,
+        CancellationToken cancellationToken = default)
         => _currentConfig is null
-            ? new(HistoryConfigurationRepairStatus.StaleConfig, "No active configuration is selected.")
-            : HistorySourceBindingRepairService.RestoreMissingBinding(
+            ? Task.FromResult(new HistoryConfigurationRepairResult(HistoryConfigurationRepairStatus.StaleConfig, "No active configuration is selected."))
+            : HistorySourceBindingRepairService.RestoreMissingBindingAsync(
                 _currentConfig,
                 missing,
                 confirmedPath,
-                expectedConfigRevision);
+                expectedConfigRevision, cancellationToken);
 
-    internal HistoryConfigurationRepairResult RepairHistoricalBoundary(
+    internal Task<HistoryConfigurationRepairResult> RepairHistoricalBoundaryAsync(
         HistorySourceBoundaryMismatch mismatch,
-        string expectedConfigRevision)
+        string expectedConfigRevision,
+        CancellationToken cancellationToken = default)
         => _currentConfig is null
-            ? new(HistoryConfigurationRepairStatus.StaleConfig, "No active configuration is selected.")
-            : HistorySourceBindingRepairService.RestoreHistoricalBoundary(
+            ? Task.FromResult(new HistoryConfigurationRepairResult(HistoryConfigurationRepairStatus.StaleConfig, "No active configuration is selected."))
+            : HistorySourceBindingRepairService.RestoreHistoricalBoundaryAsync(
                 _currentConfig,
                 mismatch,
                 expectedConfigRevision,
-                acceptConfigWideFilterImpact: true);
+                acceptConfigWideFilterImpact: true, cancellationToken);
 
     public string? CurrentConfigRevision => _currentConfig?.ConfigRevision;
 
@@ -939,10 +936,11 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
 
     private static Task<HistoryPresentationResult> BuildPresentationAsync(
         BackupConfig config,
+        HistoryRuntime runtime,
         HistoryPresentationSnapshot snapshot,
         CancellationToken cancellationToken,
         MigrationHistoryStatus migrationStatus = MigrationHistoryStatus.None)
-        => Task.Run(() =>
+        => Task.Run(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var branchNames = snapshot.Branches.ToDictionary(branch => branch.BranchId, branch => branch.Name);
@@ -951,9 +949,23 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             foreach (var entry in snapshot.Timeline) sourceNames.TryAdd(entry.SourceId, entry.DisplayName);
             var canPreview = Services.Plugins.V3.PluginV3SpatialPreview.CanPreview(config);
             var canCompare = Services.Plugins.V3.PluginV3SpatialPreview.CanUseWorkspace(config, SpatialWorkspaceMode.Compare);
+            var offline = runtime.Offline.Read();
+            var pins = offline.Pins.ToDictionary(pin => pin.VersionId);
+            var storedMerges = new HashSet<VersionId>();
+            if (config.Kind.OwnerId == "com.folderrewind.minerewind" && snapshot.Timeline.Any())
+            {
+                var updates = await runtime.Query.GetAllBranchUpdatesAsync(cancellationToken).ConfigureAwait(false);
+                var merged = updates.Where(update => update.Reason == BranchUpdateReason.Merged && update.MergeProvenance is not null && !update.IsDeleted)
+                    .Select(update => update.TargetCheckpointId).OfType<CheckpointId>().ToHashSet();
+                if (merged.Count > 0)
+                    storedMerges.UnionWith((await runtime.Query.GetAllCheckpointsAsync(cancellationToken).ConfigureAwait(false))
+                        .Where(checkpoint => merged.Contains(checkpoint.CheckpointId)).Select(checkpoint => checkpoint.VersionId));
+            }
             var versions = snapshot.Timeline.Select(item => new NativeHistoryVersionViewItem(item, branchNames,
                 MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness))
-                { CanCompareWorld = canCompare && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness), CanPreviewWorld = canPreview && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness)
+                { OfflineStatus = pins.GetValueOrDefault(item.VersionId)?.Status ?? (offline.Sources.Contains(item.SourceId) ? HistoryOfflineStatus.Pending : null),
+                    CanSendMergedHandoff = storedMerges.Contains(item.VersionId) && item.Fidelity == MaterializationFidelity.Exact,
+                    CanCompareWorld = canCompare && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness), CanPreviewWorld = canPreview && !MigrationHistoryStatusPolicy.ShowPendingVersion(migrationStatus, item.Readiness)
                     && config.SourceFolders.Any(f => Guid.TryParse(f.Id, out var id) && id == item.SourceId.Value) }).ToArray();
             var runs = snapshot.Runs.Select(item => new BackupRunViewItem(item, sourceNames)).ToArray();
             var branches = snapshot.Branches.Select(branch => new BranchViewItem(branch, null)).ToArray();
@@ -983,8 +995,8 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
 
         OnPropertyChanged(nameof(CurrentBranchDisplay));
         OnPropertyChanged(nameof(HasBranchDivergence));
-        foreach (var item in _allVersions) item.IsAdvanced = IsAdvancedHistory;
-        foreach (var item in _allRuns) item.IsAdvanced = IsAdvancedHistory;
+        foreach (var item in presentation.Versions) item.IsAdvanced = IsAdvancedHistory;
+        foreach (var item in presentation.Runs) item.IsAdvanced = IsAdvancedHistory;
         NotifyBranchSelectionChanged();
         if (append)
         {
@@ -997,7 +1009,8 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             FilteredRuns.ReplaceAll(_allRuns);
         }
         IsEmpty = IsGroupedRunView ? FilteredRuns.Count == 0 : FilteredHistory.Count == 0;
-        UpdateSemanticStatusPreferences(_allVersions);
+        NotifyEmptyHistory();
+        UpdateSemanticStatusPreferences(presentation.Versions);
         NotifyContextChanged();
         _ = AssessSelectedBranchAsync();
     }
@@ -1058,7 +1071,9 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
             _refreshingBranches = false;
         }
         _missingCount = 0;
+        _hasHistoryInScope = false;
         IsEmpty = true;
+        NotifyEmptyHistory();
         OnPropertyChanged(nameof(HasMissing));
         OnPropertyChanged(nameof(CurrentBranchDisplay));
         OnPropertyChanged(nameof(HasBranchDivergence));
@@ -1187,10 +1202,18 @@ public sealed partial class HistoryPageViewModel : ViewModelBase
         ManagedFolder? folder,
         CancellationToken cancellationToken)
     {
-        if (Settings is null) return; bool changed = false;
-        if (config is not null && Settings.LastHistoryConfigId != config.Id) { Settings.LastHistoryConfigId = config.Id; changed = true; }
-        if (folder is not null && Settings.LastHistoryFolderPath != folder.Path) { Settings.LastHistoryFolderPath = folder.Path; changed = true; }
-        if (changed) _ = await ConfigService.SaveAsync(cancellationToken: cancellationToken);
+        var configId = config?.Id;
+        var path = folder?.Path;
+        if ((configId is null || Settings?.LastHistoryConfigId == configId)
+            && (path is null || Settings?.LastHistoryFolderPath == path)) return;
+        await ConfigService.UpdateAndSaveAsync((current, edit) =>
+        {
+            var settings = current.GlobalSettings;
+            if (configId is not null)
+                edit.Set(() => settings.LastHistoryConfigId, v => settings.LastHistoryConfigId = v, configId);
+            if (path is not null)
+                edit.Set(() => settings.LastHistoryFolderPath, v => settings.LastHistoryFolderPath = v, path);
+        }, cancellationToken: cancellationToken);
     }
 
     private sealed record HistoryPresentationResult(
@@ -1233,7 +1256,7 @@ public sealed class NativeHistoryVersionViewItem(
 {
     private readonly bool _hasLocalFile = summary.LocalPath is not null && File.Exists(summary.LocalPath);
     private readonly bool _isLocalPayloadMissing = summary.IsLocalPayloadMissing;
-    private readonly string _fileSizeDisplay = GetFileSizeDisplay(summary.LocalPath);
+    public BackupSizeViewModel Sizes { get; } = new(summary.SizeStatistics, summary.BackupType);
     private SemanticStatus _readinessStatus = migrationPending ? SemanticStatus.Info : MapReadiness(summary.Readiness);
 
     private bool _isAdvanced;
@@ -1255,11 +1278,22 @@ public sealed class NativeHistoryVersionViewItem(
     public bool IsImportant => summary.IsPinned;
     public bool CanPreviewWorld { get; init; }
     public bool CanCompareWorld { get; init; }
-    public bool IsPartialBackup => summary.CaptureScope == CaptureScope.PartialSource || summary.Fidelity == MaterializationFidelity.Partial;
+    public bool CanCompareVersion => !migrationPending && summary.Readiness == HistoryPresentationReadiness.Ready;
+    public bool CanCompareParent => CanCompareVersion && !summary.ParentVersionIds.IsEmpty;
+    public IReadOnlyList<VersionId> ParentVersionIds => summary.ParentVersionIds;
+    public bool IsPartialBackup => IsPartial(summary);
+    private static bool IsPartial(TimelineEntrySummary entry)
+        => entry.CaptureScope == CaptureScope.PartialSource || entry.Fidelity == MaterializationFidelity.Partial;
     public bool IsMissing => summary.Readiness is HistoryPresentationReadiness.Unavailable or HistoryPresentationReadiness.PayloadReleased or HistoryPresentationReadiness.MetadataOnly;
     public bool HasLocalFile => _hasLocalFile;
     public bool IsLocalPayloadMissing => _isLocalPayloadMissing;
     public bool HasCloudCopy => summary.Readiness == HistoryPresentationReadiness.PreparationRequired;
+    public bool CanSendMergedHandoff { get; init; }
+    internal HistoryOfflineStatus? OfflineStatus { get; init; }
+    public bool HasOfflineStatus => OfflineStatus.HasValue;
+    public string DeviceOfflineStatusText => OfflineStatus is { } status
+        ? HistoryPageViewModel.OfflineStatusText(status == HistoryOfflineStatus.Ready && Readiness != HistoryPresentationReadiness.Ready
+            ? HistoryOfflineStatus.Pending : status) : string.Empty;
     public bool IsCloudOnly => HasCloudCopy && !HasLocalFile;
     public IReadOnlyList<BranchId> BranchIds => summary.BranchIds;
     public CheckpointId? BranchableCheckpointId => summary.BranchableCheckpointId;
@@ -1270,27 +1304,27 @@ public sealed class NativeHistoryVersionViewItem(
         1 => I18n.GetString("History_Branch_CreateFromHereHint"),
         _ => I18n.GetString("History_Branch_CreateUnavailableAmbiguousCheckpoint")
     };
-    public string FileSizeDisplay => _fileSizeDisplay;
     public string BranchDisplay => string.Join(" · ", summary.BranchIds
         .Select(branchId => branchNames?.GetValueOrDefault(branchId))
         .Where(name => !string.IsNullOrWhiteSpace(name)));
     public bool HasBranchDisplay => BranchDisplay.Length > 0;
     public string CloudStatusText => HasCloudCopy ? I18n.GetString("History_CloudStatus_CloudAvailable") : string.Empty;
-    public bool CanUploadToCloud => RepresentationId is not null && HasLocalFile && !HasCloudCopy;
+    public bool CanUploadToCloud => RepresentationId is not null && HasLocalFile;
     public bool CanDownloadFromCloud => RepresentationId is not null && HasCloudCopy && !HasLocalFile;
     public string CloudActionHintText => ReadinessText;
     public string DownloadFromCloudHintText => ReadinessText;
     public HistoryPresentationReadiness Readiness => summary.Readiness;
-    public string ReadinessText => migrationPending ? I18n.GetString("MigrationWizard_HistoryPending") : summary.Readiness switch
+    public string ReadinessText => I18n.GetString(migrationPending ? "MigrationWizard_HistoryPending" : ReadinessResource(summary));
+    internal static string ReadinessResource(TimelineEntrySummary entry) => entry.Readiness switch
     {
-        HistoryPresentationReadiness.Ready => I18n.GetString(IsPartialBackup
-            ? summary.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedPartial" : "History_NativeReadiness_PartialReady"
-            : summary.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedReady" : "History_NativeReadiness_Ready"),
-        HistoryPresentationReadiness.PreparationRequired => I18n.GetString(IsPartialBackup ? "History_NativeReadiness_PartialPreparation" : "History_NativeReadiness_PreparationRequired"),
-        HistoryPresentationReadiness.PluginOrCredentialRequired => I18n.GetString("History_NativeReadiness_PluginRequired"),
-        HistoryPresentationReadiness.PayloadReleased => I18n.GetString("History_NativeReadiness_Released"),
-        HistoryPresentationReadiness.MetadataOnly => I18n.GetString("History_NativeReadiness_MetadataOnly"),
-        _ => I18n.GetString("History_NativeReadiness_Unavailable")
+        HistoryPresentationReadiness.Ready => IsPartial(entry)
+            ? entry.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedPartial" : "History_NativeReadiness_PartialReady"
+            : entry.BoundaryConfidence == HistoricalBoundaryConfidence.Unknown ? "History_NativeReadiness_RestrictedReady" : "History_NativeReadiness_Ready",
+        HistoryPresentationReadiness.PreparationRequired => IsPartial(entry) ? "History_NativeReadiness_PartialPreparation" : "History_NativeReadiness_PreparationRequired",
+        HistoryPresentationReadiness.PluginOrCredentialRequired => "History_NativeReadiness_PluginRequired",
+        HistoryPresentationReadiness.PayloadReleased => "History_NativeReadiness_Released",
+        HistoryPresentationReadiness.MetadataOnly => "History_NativeReadiness_MetadataOnly",
+        _ => "History_NativeReadiness_Unavailable"
     };
     public SemanticStatus ReadinessStatus
     {
@@ -1313,22 +1347,6 @@ public sealed class NativeHistoryVersionViewItem(
         _ => SemanticStatus.Error
     };
 
-    private static string GetFileSizeDisplay(string? localPath)
-    {
-        if (string.IsNullOrWhiteSpace(localPath) || !File.Exists(localPath)) return string.Empty;
-        try
-        {
-            var bytes = new FileInfo(localPath).Length;
-            if (bytes < 1024) return $"{UserDisplayFormatter.Number(bytes)} B";
-            if (bytes < 1024L * 1024) return $"{UserDisplayFormatter.Number(bytes / 1024d, 1)} KB";
-            if (bytes < 1024L * 1024 * 1024) return $"{UserDisplayFormatter.Number(bytes / 1024d / 1024d, 1)} MB";
-            return $"{UserDisplayFormatter.Number(bytes / 1024d / 1024d / 1024d, 2)} GB";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return string.Empty;
-        }
-    }
 }
 
 public sealed class BackupRunViewItem(RunSummary summary, IReadOnlyDictionary<SourceId, string>? sourceNames = null) : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
@@ -1345,7 +1363,7 @@ public sealed class BackupRunViewItem(RunSummary summary, IReadOnlyDictionary<So
     public bool CanRestore => summary.Sources.Any(s => s.VersionId is not null && s.Outcome is BackupRunSourceOutcome.Captured or BackupRunSourceOutcome.Reused);
     public bool HasPartialBackup => summary.HasPartialCapture;
     public IReadOnlyList<BranchId> BranchIds => summary.BranchIds;
-    public IReadOnlyList<BackupRunSourceViewItem> Sources { get; } = summary.Sources.Select(item => new BackupRunSourceViewItem(summary.RunId, item, sourceNames?.GetValueOrDefault(item.SourceId), summary.HistoricalBranchNames?.GetValueOrDefault(item.BranchUpdateId ?? default), summary.BranchableCheckpointIds?.Contains(item.CheckpointId ?? default) == true)).ToArray();
+    public IReadOnlyList<BackupRunSourceViewItem> Sources { get; } = summary.Sources.Select(item => new BackupRunSourceViewItem(summary.RunId, item, sourceNames?.GetValueOrDefault(item.SourceId), summary.HistoricalBranchNames?.GetValueOrDefault(item.BranchUpdateId ?? default), summary.BranchableCheckpointIds?.Contains(item.CheckpointId ?? default) == true, summary.SourceSizeStatistics?.GetValueOrDefault(item.SourceId))).ToArray();
 
     internal static string GetRunOutcomeText(BackupRunOutcome outcome) => outcome switch
     {
@@ -1357,12 +1375,16 @@ public sealed class BackupRunViewItem(RunSummary summary, IReadOnlyDictionary<So
     };
 }
 
-public sealed class BackupRunSourceViewItem(RunId runId, BackupRunSourceResult result, string? sourceName = null, string? branchName = null, bool canCreateBranch = false)
+public sealed class BackupRunSourceViewItem(RunId runId, BackupRunSourceResult result, string? sourceName = null, string? branchName = null, bool canCreateBranch = false,
+    HistorySourceSizeSummary? sizeSummary = null)
     : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
     private bool _isAdvanced;
     public bool IsAdvanced { get => _isAdvanced; set => SetProperty(ref _isAdvanced, value); }
     public RunId RunId => runId;
+    public string AutomationIdentity => $"{runId}_{result.SourceId}";
+    public RepresentationId? RepresentationId => sizeSummary?.RepresentationId;
+    public BackupSizeViewModel Sizes { get; } = new(sizeSummary?.Statistics, sizeSummary?.BackupType ?? HistoryBackupType.Unknown);
     public SourceId SourceId => result.SourceId;
     public VersionId? VersionId => result.VersionId;
     public CheckpointId? CheckpointId => result.CheckpointId;

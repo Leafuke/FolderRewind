@@ -21,28 +21,33 @@ namespace FolderRewind.Tests;
 public sealed class SemanticMergeIntegrationTests
 {
     [TestMethod]
-    [DataRow(false, false, false)]
-    [DataRow(true, false, false)]
-    [DataRow(false, true, false)]
-    [DataRow(false, false, true)]
-    [DataRow(true, false, true)]
-    [DataRow(false, true, true)]
-    public async Task ExactBundledMineRewindPackageMergesCoreHistoryWithoutArtifactTransformEnablement(bool smart, bool blocked, bool typed)
+    [DataRow(false, false, false, false)]
+    [DataRow(true, false, false, false)]
+    [DataRow(false, true, false, false)]
+    [DataRow(false, false, true, false)]
+    [DataRow(true, false, true, false)]
+    [DataRow(false, true, true, false)]
+    [DataRow(false, false, false, true)]
+    public async Task ExactBundledMineRewindPackageMergesCoreHistoryWithoutArtifactTransformEnablement(bool smart, bool blocked, bool typed, bool cleared)
     {
         var repo = new DirectoryInfo(AppContext.BaseDirectory);
         while (repo is not null && !Directory.Exists(Path.Combine(repo.FullName, "src", "FolderRewind", "Assets", "Plugins"))) repo = repo.Parent;
         Assert.IsNotNull(repo);
-        using var preset = JsonDocument.Parse(File.ReadAllText(Path.Combine(repo.FullName, "src", "FolderRewind", "Assets", "PluginPresets", "minecraft-enhanced-experience.v1.json")));
-        var relative = preset.RootElement.GetProperty("actions").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "install-minerewind").GetProperty("packagePath").GetString()!;
-        var package = Path.Combine(repo.FullName, "src", "FolderRewind", relative);
+        var package = MineRewindIntegrationPackage.Resolve(Path.Combine(repo.FullName, "src", "FolderRewind"));
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package)));
         Assert.AreEqual(hash, File.ReadAllText(package + ".sha256").Trim().Split(' ')[0].ToUpperInvariant());
         var extraction = Path.Combine(AppContext.BaseDirectory, "merge-package-fixtures", Guid.NewGuid().ToString("N"));
         ZipFile.ExtractToDirectory(package, extraction);
         Assert.IsFalse(File.Exists(Path.Combine(extraction, "FolderRewind.Plugin.Abstractions.dll")));
         var manifest = PluginPackageManifestReader.Parse(File.ReadAllBytes(Path.Combine(extraction, "manifest.json"))).Contract;
+        if (cleared && Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_MINEREWIND_PACKAGE") is null
+            && manifest.MergeProviders.SelectMany(provider => provider.Policies).Any(policy => policy.PolicyId == "conservative" && policy.Version == "4"))
+            Assert.Inconclusive("Use the candidate MineRewind package with conservative merge policy 5 to test zero-byte region review.");
         using var loaded = PluginAssemblyLoader.Load(new(manifest.PluginId, extraction, manifest.EntryAssembly, manifest.EntryType, manifest.RequiredApi));
         var resolver = await Resolver.Create(loaded.Instance, manifest, hash, smart ? "terrain-first" : null);
+        using var metadataProvider = resolver.Runtime.TryAcquire<IVersionMetadataProviderCapability>(manifest.PluginId,
+            c => c.Kind == resolver.Binding.Kind);
+        Assert.IsNull(metadataProvider);
         var legacyRules = new[] { "session.lock", "**/session.lock", "voxy/**", "**/distanthorizons.sqlite", "**/distanthorizons.sqlite-shm", "**/distanthorizons.sqlite-wal", "*.log" }
             .Concat(blocked ? ["region/*.mca"] : Array.Empty<string>()).ToArray();
         PathFilterRule[] typedRules = [new("session.lock", PathFilterTarget.File), new("voxy", PathFilterTarget.Directory),
@@ -53,12 +58,14 @@ public sealed class SemanticMergeIntegrationTests
             Boundary = typed ? EffectiveSourceBoundarySnapshot.CreateTyped(EffectiveBoundaryScopeMode.All, [], EffectiveBoundaryFilterMode.Blacklist, typedRules, false)
                 : new(EffectiveBoundaryScopeMode.All, [], EffectiveBoundaryFilterMode.Blacklist, legacyRules, false) };
         SemanticMergeEngine Engine(HistoryRuntime history) => new(history.MergeSessions, resolver.Binding, resolver);
+        var levelDat = LevelDat();
         await fixture.SeedAsync((root, side) =>
         {
             Directory.CreateDirectory(Path.Combine(root, "region"));
-            File.WriteAllBytes(Path.Combine(root, "level.dat"), LevelDat());
+            File.WriteAllBytes(Path.Combine(root, "level.dat"), levelDat);
             var bytes = Region(side == 1 ? 2 : 1, side == 2 ? 3 : 1, smart);
             if (side != 2) bytes = bytes[..(12288 + 4 + BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(12288)))];
+            if (cleared && side == 2) bytes = [];
             File.WriteAllBytes(Path.Combine(root, "region", "r.0.0.mca"), bytes);
             if (smart)
             {
@@ -67,25 +74,11 @@ public sealed class SemanticMergeIntegrationTests
                 Directory.CreateDirectory(Path.Combine(root, "poi"));
                 File.WriteAllBytes(Path.Combine(root, "poi", "r.0.0.mca"), Region(100 * (side + 1), side == 2 ? 300 : 100));
             }
-        }, Engine, blocked ? MergeSessionState.Resolving : MergeSessionState.Ready);
+        }, Engine, blocked || cleared ? MergeSessionState.Resolving : MergeSessionState.Ready);
         Assert.AreEqual(smart ? RepresentationKind.CoreSmartDelta : RepresentationKind.CoreFull, fixture.Ours.NewRepresentations.Single().Kind);
         await fixture.ReopenAsync();
         var restore = fixture.Restore(); var engine = Engine(fixture.History);
-        async Task<IReadOnlyList<VersionMetadataSnapshot>> CaptureMetadata(SourceVersion version, string staging, CancellationToken token)
-        {
-            using var lease = resolver.Runtime.TryAcquire<IVersionMetadataProviderCapability>(manifest.PluginId,
-                c => c.Kind == resolver.Binding.Kind, token);
-            Assert.IsNotNull(lease);
-            var folder = new FolderSnapshot(Guid.NewGuid(), fixture.Target, "World", new Dictionary<StateOwnerId, ProviderStateSnapshot>());
-            var config = new ConfigSnapshot(fixture.Config.ToString(), new("fixture-v1"), resolver.Binding.Kind, "Test",
-                [folder], new Dictionary<StateOwnerId, ProviderStateSnapshot>());
-            var captured = await lease.Capability.CaptureAsync(new(config, folder, new MetadataSource(staging)), lease.Context);
-            Assert.IsEmpty(captured.Diagnostics);
-            Assert.HasCount(1, captured.Snapshots);
-            return captured.Snapshots.Select(m => new VersionMetadataCandidate(manifest.PluginId.Value,
-                m.SchemaId, m.SchemaVersion, m.Payload).ToSnapshot(version)).ToArray();
-        }
-        var builder = new HistoryMergeCommitBuilder(fixture.History, restore, fixture.Archives, fixture.Archives, CaptureMetadata, engine);
+        var builder = new HistoryMergeCommitBuilder(fixture.History, restore, fixture.Archives, fixture.Archives, semantic: engine);
         if (blocked)
         {
             var row = fixture.History.MergeSessions.QuerySemanticChanges(fixture.Session, "", "Unresolved", 0, 100).Rows.Single(r => r.Conflict.SemanticSubject?.IsBlocked == true);
@@ -97,14 +90,22 @@ public sealed class SemanticMergeIntegrationTests
             Assert.IsTrue((await resolver.Runtime.DeactivateAsync(manifest.PluginId)).Success);
             return;
         }
-        Assert.AreEqual(2, fixture.History.MergeSessions.QuerySemanticChanges(fixture.Session, "", "Automatic", 0, 100).Rows.Count(r => r.Conflict.SemanticSubject is not null));
-        var prepared = await builder.BuildAsync(fixture.Session);
-        var metadata = prepared.Facts.OfType<VersionMetadataSnapshot>().Single();
-        Assert.AreEqual(prepared.Sources.Single().Version.CreatedAtUtc, metadata.CapturedAtUtc);
-        Assert.AreEqual("Metadata World", metadata.Payload.GetProperty("levelName").GetString());
+        var session = fixture.Session;
+        if (cleared)
+        {
+            var row = fixture.History.MergeSessions.QuerySemanticChanges(session, "", "Unresolved", 0, 100).Rows.Single(r => r.Conflict.SemanticSubject is not null);
+            StringAssert.Contains(row.Conflict.SemanticSubject!.Description.Default, "zero-byte");
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => builder.BuildAsync(session));
+            session = fixture.History.MergeSessions.Resolve(session,
+                new(session.Plan.Revision, row.Conflict.Id, row.Conflict.InputSignature, MergeResolutionChoice.Theirs));
+        }
+        else Assert.AreEqual(2, fixture.History.MergeSessions.QuerySemanticChanges(session, "", "Automatic", 0, 100).Rows.Count(r => r.Conflict.SemanticSubject is not null));
+        byte[] expectedRegion = cleared ? [] : Region(2, 3, smart);
+        var prepared = await builder.BuildAsync(session);
         Assert.IsEmpty(prepared.Sources.Single().RequiredAbsentPaths, "Core file inventories do not establish complete directory absence.");
         File.WriteAllText(Path.Combine(fixture.Target, "debug.log"), "keep excluded live content");
-        CollectionAssert.AreEqual(Region(2, 3, smart), File.ReadAllBytes(Path.Combine(prepared.Sources.Single().StagingDirectory, "region", "r.0.0.mca")));
+        CollectionAssert.AreEqual(levelDat, File.ReadAllBytes(Path.Combine(prepared.Sources.Single().StagingDirectory, "level.dat")));
+        CollectionAssert.AreEqual(expectedRegion, File.ReadAllBytes(Path.Combine(prepared.Sources.Single().StagingDirectory, "region", "r.0.0.mca")));
         if (smart)
         {
             CollectionAssert.AreEqual(Region(20, 20), File.ReadAllBytes(Path.Combine(prepared.Sources.Single().StagingDirectory, "entities", "r.0.0.mca")));
@@ -113,25 +114,16 @@ public sealed class SemanticMergeIntegrationTests
             Assert.AreEqual("1", warning.Arguments["count"]);
             StringAssert.Contains(warning.Arguments["message.zh-CN"], "固定为目标分支");
         }
-        var result = await new HistoryMergeApplyService(fixture.History, restore, builder, provider: engine.Descriptor).ApplyAsync(fixture.Session, ready: prepared);
+        var result = await new HistoryMergeApplyService(fixture.History, restore, builder, provider: engine.Descriptor).ApplyAsync(session, ready: prepared);
         Assert.IsTrue(result.Succeeded, result.Diagnostic);
-        Assert.AreEqual(metadata.MetadataSnapshotId,
-            (await fixture.History.Query.GetVersionMetadataSnapshotsAsync(metadata.VersionId)).Single().MetadataSnapshotId);
+        var snapshots = await fixture.History.Query.GetVersionMetadataSnapshotsAsync(prepared.Sources.Single().Version.VersionId);
+        Assert.IsFalse(snapshots.Any(snapshot => snapshot.ProducerPluginId == manifest.PluginId.Value));
         Assert.AreEqual("keep excluded live content", File.ReadAllText(Path.Combine(fixture.Target, "debug.log")));
-        CollectionAssert.AreEqual(Region(2, 3, smart), File.ReadAllBytes(Path.Combine(fixture.Target, "region", "r.0.0.mca")));
+        CollectionAssert.AreEqual(levelDat, File.ReadAllBytes(Path.Combine(fixture.Target, "level.dat")));
+        CollectionAssert.AreEqual(expectedRegion, File.ReadAllBytes(Path.Combine(fixture.Target, "region", "r.0.0.mca")));
         if (smart) CollectionAssert.AreEqual(Region(20, 20), File.ReadAllBytes(Path.Combine(fixture.Target, "entities", "r.0.0.mca")));
         Assert.IsTrue((await resolver.Runtime.DeactivateAsync(manifest.PluginId)).Success);
         // Extracted assemblies live under this test build's bin tree, separate from user plugin state.
-    }
-
-    private sealed class MetadataSource(string staging) : IVersionMetadataSourceView
-    {
-        public ValueTask<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Assert.AreEqual("level.dat", relativePath);
-            return ValueTask.FromResult<Stream>(File.OpenRead(Path.Combine(staging, relativePath)));
-        }
     }
 
     private static byte[] LevelDat()
@@ -254,6 +246,91 @@ public sealed class SemanticMergeIntegrationTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [TestMethod]
+    public async Task PreviewedFileSurvivesOtherGroupDecisionAndRestartAndRejectsDifferentRebuild()
+    {
+        await using var fixture = new HistoryMergeArchiveFixture(); await fixture.SeedAsync();
+        var provider = new PreviewPlugin();
+        var resolver = await Resolver.Create(provider);
+        var store = fixture.History.MergeSessions;
+        var engine = new SemanticMergeEngine(store, resolver.Binding, resolver);
+        var service = new HistoryMergeService(fixture.History, fixture.Restore(), semantic: engine);
+        var session = (await service.StartAsync(fixture.Theirs.NewBranchUpdates.Single().BranchId, "fixture-v1", [new(fixture.Source, fixture.Target)]))!;
+        var rows = service.AllConflicts(session).Select(row => row.Conflict).ToDictionary(c => c.SemanticSubject!.SubjectId);
+        var a = rows["a.txt"]; var b = rows["b.txt"];
+        MergeSession Choose(MergeConflict conflict, MergeResolutionChoice choice = MergeResolutionChoice.Ours)
+            => store.Resolve(session, new(session.Plan.Revision, conflict.Id, conflict.InputSignature, choice));
+        session = Choose(a);
+        Assert.AreEqual(MergeSessionState.Resolving, session.State);
+        var delayed = provider.DelayNext();
+        var old = engine.PreviewCandidateAsync(session, store.Sources(session).Single(), a.SemanticSubject!, default);
+        try
+        {
+            await delayed.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            session = Choose(a, MergeResolutionChoice.Theirs);
+            var latest = await engine.PreviewCandidateAsync(session, store.Sources(session).Single(), a.SemanticSubject!, default);
+            Assert.AreEqual("base-a", latest!.Text);
+        }
+        finally { delayed.Continue.TrySetResult(); }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => old);
+        session = Choose(a);
+        var preview = await engine.PreviewCandidateAsync(session, store.Sources(session).Single(), a.SemanticSubject!, default);
+        Assert.AreEqual("ours-a", preview!.Text);
+        var previous = session;
+        session = Choose(b);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => engine.PreviewCandidateAsync(previous, store.Sources(previous).Single(), a.SemanticSubject!, default));
+        session = store.Load(session.Id);
+        var builder = new HistoryMergeCommitBuilder(fixture.History, fixture.Restore(), fixture.Archives, fixture.Archives,
+            semantic: new SemanticMergeEngine(store, resolver.Binding, resolver));
+        provider.Corrupt = true;
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => builder.BuildAsync(session));
+        provider.Corrupt = false;
+        var prepared = await builder.BuildAsync(session);
+        Assert.AreEqual(preview.Text, await File.ReadAllTextAsync(Path.Combine(prepared.Sources.Single().StagingDirectory, "a.txt")));
+    }
+
+    private sealed class PreviewPlugin : IFolderRewindPlugin, IMergeProviderCapability
+    {
+        internal sealed record Delay(TaskCompletionSource Started, TaskCompletionSource Continue);
+        private Delay? _next;
+        internal Delay DelayNext() => _next = new(new(TaskCreationOptions.RunContinuationsAsynchronously), new(TaskCreationOptions.RunContinuationsAsynchronously));
+        public bool Corrupt { get; set; }
+        public MergeProviderId ProviderId => new(new("com.test.preview"), "text");
+        public int ContractVersion => 1;
+        public ValueTask<PluginActivationResult> ActivateAsync(IPluginActivationContext context, CancellationToken token)
+        { context.RegisterCapability<IMergeProviderCapability>(this); return ValueTask.FromResult(PluginActivationResult.Empty); }
+        public ValueTask DeactivateAsync(CancellationToken token) => ValueTask.CompletedTask;
+        public async ValueTask<MergeProviderResult> AnalyzeAsync(MergeAnalysisRequest request, IMergePlanWriter writer, PluginInvocationContext context)
+        {
+            foreach (var path in new[] { "a.txt", "b.txt" })
+            {
+                var label = new LocalizedText(path, new Dictionary<string, string>());
+                var data = JsonSerializer.SerializeToElement(new { mode = "line", formatConflict = false, conflicts = Array.Empty<object>(), truncated = false });
+                await writer.AddGroupAsync(new(path, label, data), default);
+                await writer.ClaimPathsAsync(path, [path], [path], default);
+                await writer.AddSubjectsAsync([new MergeSubject(path, path, path, label, label, [MergeDecisionKind.Ours, MergeDecisionKind.Theirs], false, data)
+                    { Presentation = new("text-diff/v1", 1, [new(MergeInputSide.Ours, path)], path, data) }], default);
+            }
+            return new(OperationOutcome.Success, []);
+        }
+        public async ValueTask<MergeProviderResult> BuildAsync(MergeBuildRequest request, IMergeOutputWorkspace output, PluginInvocationContext context)
+        {
+            var path = request.Group.GroupId;
+            var decision = (await request.Decisions.ReadPageAsync(null, 1, default)).Decisions.Single();
+            if (Interlocked.Exchange(ref _next, null) is { } delay)
+            {
+                delay.Started.TrySetResult();
+                await delay.Continue.Task;
+            }
+            var side = decision.Choice == MergeDecisionKind.Ours ? request.Analysis.Ours : request.Analysis.Theirs;
+            await using var input = await side.Files.OpenReadAsync(path, default);
+            await using var stream = await output.OpenWriteAsync(path, default);
+            await input.CopyToAsync(stream);
+            if (Corrupt && path == "a.txt") stream.WriteByte(42);
+            return new(OperationOutcome.Success, []);
+        }
+    }
+
     // Only Merge is registered. No Artifact, discovery, preview or Config Kind ownership exists.
     private sealed class TextPlugin(bool automatic = false) : IFolderRewindPlugin, IMergeProviderCapability
     {
@@ -312,14 +389,14 @@ public sealed class SemanticMergeIntegrationTests
         internal PluginRuntimeManager Runtime { get; } = new();
         internal SemanticMergeBinding Binding { get; private set; } = null!;
         internal bool Available = true;
-        internal static async Task<Resolver> Create(TextPlugin provider)
+        internal static async Task<Resolver> Create(IMergeProviderCapability provider)
         {
             var label = new LocalizedText("Text", new Dictionary<string, string>());
             var kind = new ConfigKindRef(new("folderrewind.core"), "default");
             var manifest = new PluginManifestContract(provider.ProviderId.PluginId, "1.0.0", new(3, 12), "text.dll", "Text", label, label, [], "settings.json",
                 [], [PluginCapabilityKind.MergeProvider], [], [], [], false)
             { MergeProviders = [new(provider.ProviderId, 1, label, [kind], [new("text", "1", label, label)])] };
-            return await Create(provider, manifest, new string('A', 64));
+            return await Create((IFolderRewindPlugin)provider, manifest, new string('A', 64));
         }
         internal static async Task<Resolver> Create(IFolderRewindPlugin plugin, PluginManifestContract manifest, string sha, string? policyId = null)
         {

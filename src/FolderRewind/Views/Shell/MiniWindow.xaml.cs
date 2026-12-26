@@ -47,6 +47,9 @@ namespace FolderRewind.Views
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, in MARGINS margins);
+
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT pt);
 
@@ -77,6 +80,15 @@ namespace FolderRewind.Views
         private struct POINT { public int X; public int Y; }
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct MARGINS
+        {
+            public int LeftWidth;
+            public int RightWidth;
+            public int TopHeight;
+            public int BottomHeight;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct RECT
         {
             public int Left;
@@ -99,14 +111,12 @@ namespace FolderRewind.Views
         private const uint WM_GETMINMAXINFO = 0x0024;
         private const uint WM_NCCALCSIZE = 0x0083;
         private const uint WM_DPICHANGED = 0x02E0;
+        private const uint WM_DWMCOMPOSITIONCHANGED = 0x031E;
         private const uint WM_DESTROY = 0x0002;
 
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_BORDER_COLOR = 34;
-        private const int DWMWA_NCRENDERING_POLICY = 2;
-        private const int DWMNCRP_DISABLED = 2;
-        // private const int DWMWCP_DONOTROUND = 1;
-        private const int DWMWCP_ROUND = 2;
+        private const int DWMWCP_DONOTROUND = 1;
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_APPWINDOW = 0x00040000;
@@ -165,13 +175,7 @@ namespace FolderRewind.Views
         {
             ExtendsContentIntoTitleBar = false;
 
-            // Mini 窗口不使用系统 Backdrop（如 Mica/Acrylic），避免顶部出现半透明材质层
-            try
-            {
-                SystemBackdrop = null;
-                SetTitleBar(null);
-            }
-            catch { }
+            SetTitleBar(null);
 
             var appWindow = this.AppWindow;
             if (appWindow == null) return;
@@ -197,14 +201,6 @@ namespace FolderRewind.Views
             appWindow.Title = I18n.Format(
                 "MiniWindow_TitleFormat",
                 ViewModel.FolderDisplayName);
-
-            // Win11 圆角
-            try
-            {
-                int preference = DWMWCP_ROUND;
-                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
-            }
-            catch { }
 
             // 从任务栏隐藏（WS_EX_TOOLWINDOW）
             try
@@ -242,25 +238,31 @@ namespace FolderRewind.Views
             catch { }
 
             ApplyNativeChrome(hwnd);
+            SystemBackdrop = new MiniWindowTransparentBackdrop();
         }
 
         private static void ApplyNativeChrome(IntPtr hwnd)
         {
-            // XAML draws the rounded ribbon. DWM rounding would clip that surface asymmetrically.
-            // int cornerPreference = DWMWCP_DONOTROUND;
-            //DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPreference, sizeof(int));
+            // XAML owns the individual card outlines, including the gap when expanded.
+            int cornerPreference = DWMWCP_DONOTROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPreference, sizeof(int));
 
             int colorNone = unchecked((int)0xFFFFFFFE);
             DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref colorNone, sizeof(int));
-
-            // Disable DWM non-client rendering, including its standard frame shadow.
-            int renderingPolicy = DWMNCRP_DISABLED;
-            DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, ref renderingPolicy, sizeof(int));
 
             // Recalculate the client area after presenter and extended-style changes.
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER |
                 SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+
+            ExtendTransparentFrame(hwnd);
+        }
+
+        private static void ExtendTransparentFrame(IntPtr hwnd)
+        {
+            // Negative margins extend the glass frame over the entire client area.
+            var margins = new MARGINS { LeftWidth = -1, RightWidth = -1, TopHeight = -1, BottomHeight = -1 };
+            DwmExtendFrameIntoClientArea(hwnd, in margins);
         }
 
         private IntPtr WindowSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, IntPtr uIdSubclass, IntPtr dwRefData)
@@ -283,6 +285,10 @@ namespace FolderRewind.Views
                 ApplyDpiChangedBounds(hWnd, wParam, lParam);
                 return IntPtr.Zero;
             }
+            else if (uMsg == WM_DWMCOMPOSITIONCHANGED)
+            {
+                ExtendTransparentFrame(hWnd);
+            }
             else if (uMsg == WM_DESTROY && _subclassDelegate != null)
             {
                 RemoveWindowSubclass(hWnd, _subclassDelegate, (uint)uIdSubclass);
@@ -292,6 +298,9 @@ namespace FolderRewind.Views
 
         private void SetupUI()
         {
+            // WinUI shares radio menu group names across windows on the same UI thread.
+            MenuItemTransparent.GroupName = MenuItemFrosted.GroupName = $"MiniBackground-{AppWindow.Id.Value}";
+            MenuItemTransparent.IsChecked = true;
             UpdateTooltip();
         }
 
@@ -387,7 +396,7 @@ namespace FolderRewind.Views
             var ribbonBrush = state switch
             {
                 MiniWindowVisualState.Normal => GetThemeBrush("AccentFillColorDefaultBrush", new SolidColorBrush(Microsoft.UI.Colors.CornflowerBlue)),
-                MiniWindowVisualState.Changed => GetThemeBrush("SystemFillColorCautionBrush", GetThemeBrush("AccentFillColorSecondaryBrush", GetThemeBrush("AccentFillColorDefaultBrush", new SolidColorBrush(Microsoft.UI.Colors.Orange)))),
+                MiniWindowVisualState.Changed or MiniWindowVisualState.BackupDoneWithWarnings or MiniWindowVisualState.BackupNeedsConfirmation => GetThemeBrush("SystemFillColorCautionBrush", GetThemeBrush("AccentFillColorSecondaryBrush", GetThemeBrush("AccentFillColorDefaultBrush", new SolidColorBrush(Microsoft.UI.Colors.Orange)))),
                 MiniWindowVisualState.BackingUp => GetThemeBrush("AccentFillColorSecondaryBrush", GetThemeBrush("AccentFillColorDefaultBrush", new SolidColorBrush(Microsoft.UI.Colors.DodgerBlue))),
                 MiniWindowVisualState.BackupDone => GetThemeBrush("SystemFillColorSuccessBrush", new SolidColorBrush(Microsoft.UI.Colors.LimeGreen)),
                 MiniWindowVisualState.BackupFailed => GetThemeBrush("SystemFillColorCriticalBrush", new SolidColorBrush(Microsoft.UI.Colors.Crimson)),

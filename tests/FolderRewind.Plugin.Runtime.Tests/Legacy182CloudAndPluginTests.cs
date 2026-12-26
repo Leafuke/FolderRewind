@@ -26,9 +26,9 @@ public sealed class Legacy182CloudAndPluginTests
         var migrator = new LegacyConfigMigrator();
         var result = migrator.Migrate(original);
         Assert.AreEqual(before, original.ToJsonString());
-        foreach (var container in new[] { "BackupConfigs", "Templates" })
+        Assert.IsFalse(result.Document.ContainsKey("Templates"));
         {
-            var cloud = result.Document[container]![0]!["Cloud"]!.AsObject();
+            var cloud = result.Document["BackupConfigs"]![0]!["Cloud"]!.AsObject();
             Assert.IsFalse(cloud["Enabled"]!.GetValue<bool>());
             Assert.IsFalse(cloud.ContainsKey("ArgumentsTemplate"));
             Assert.IsFalse(cloud.ContainsKey("RcloneConfigPath"));

@@ -3,13 +3,14 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:models="using:FolderRewind.Models"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
     <StackPanel Spacing="8">
         <!-- 外观与布局 (Expander) -->
-        <toolkit:SettingsExpander Expanded="OnAppearanceExpanded" x:Name="AppearanceExpander" IsExpanded="False" x:Uid="SettingsPage_PersonalizationExpander" AutomationProperties.AutomationId="SettingsPage_PersonalizationExpander">
+        <toolkit:SettingsExpander Expanded="OnAppearanceExpanded" Collapsed="OnAppearanceCollapsed" x:Name="AppearanceExpander" IsExpanded="False" x:Uid="SettingsPage_PersonalizationExpander" AutomationProperties.AutomationId="SettingsPage_PersonalizationExpander">
             <toolkit:SettingsExpander.Header>
                 <TextBlock x:Uid="SettingsPage_Personalization" AutomationProperties.AutomationId="SettingsPersonalizationHeader" Style="{StaticResource SettingsHeaderTextStyle}" />
             </toolkit:SettingsExpander.Header>
@@ -178,8 +179,7 @@
 
                         <!-- 赞助专属个性化 (次级 Expander) -->
                         <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-                            <toolkit:SettingsExpander Expanded="OnSponsorExpanded" x:Name="SponsorExpander" IsExpanded="False"
-                                                    IsEnabled="{x:Bind ViewModel.IsSponsorUnlocked, Mode=OneWay}">
+                            <toolkit:SettingsExpander Expanded="OnSponsorExpanded" Collapsed="OnAppearanceCollapsed" x:Name="SponsorExpander" IsExpanded="False">
                                 <toolkit:SettingsExpander.Header>
                                     <TextBlock x:Uid="SettingsPage_SponsorPersonalization" AutomationProperties.AutomationId="SettingsSponsorPersonalizationHeader" Style="{StaticResource SettingsHeaderTextStyle}" />
                                 </toolkit:SettingsExpander.Header>
@@ -192,6 +192,38 @@
                                 <toolkit:SettingsExpander.Items>
                                     <Grid Style="{StaticResource SettingsDeferredItemsHostStyle}">
                                         <StackPanel x:Name="SponsorBody" x:Load="{x:Bind SponsorSection.IsCreated, Mode=OneWay}">
+                                            <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+                                                <toolkit:SettingsCard.Header>
+                                                    <TextBlock x:Name="AppearanceThemeLabel" x:Uid="Appearance_Themes" Style="{StaticResource SettingsHeaderTextStyle}" />
+                                                </toolkit:SettingsCard.Header>
+                                                <toolkit:SettingsCard.Description>
+                                                    <TextBlock x:Uid="Appearance_ThemesDescription" Style="{StaticResource SettingsDescriptionStyle}" />
+                                                </toolkit:SettingsCard.Description>
+                                                <StackPanel Spacing="8">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                        <ComboBox x:Uid="Appearance_ThemeSelector" AutomationProperties.AutomationId="SettingsAppearanceTheme"
+                                                                  AutomationProperties.LabeledBy="{x:Bind AppearanceThemeLabel, Mode=OneTime}"
+                                                                  HorizontalAlignment="Stretch"
+                                                                  ItemsSource="{x:Bind ViewModel.BuiltinAppearanceThemeNames, Mode=OneWay}"
+                                                                  SelectedIndex="{x:Bind ViewModel.BuiltinAppearanceThemeIndex, Mode=OneWay}"
+                                                                  IsEnabled="{x:Bind ViewModel.CanPreviewAppearance, Mode=OneWay}"
+                                                                  SelectionChanged="OnAppearanceThemeChanged" />
+                                                        <Button Grid.Column="1" x:Uid="Appearance_Import" AutomationProperties.AutomationId="SettingsAppearanceImport"
+                                                                IsEnabled="{x:Bind ViewModel.CanPreviewAppearance, Mode=OneWay}" Click="OnImportTheme" />
+                                                    </Grid>
+                                                    <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsPreviewingAppearance, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                                                        <TextBlock AutomationProperties.AutomationId="SettingsAppearancePreviewStatus"
+                                                                   Text="{x:Bind ViewModel.AppearancePreviewText, Mode=OneWay}" TextWrapping="Wrap" />
+                                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                                            <Button Content="{x:Bind ViewModel.ApplyPreviewText, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}"
+                                                                    AutomationProperties.AutomationId="SettingsAppearanceApply"
+                                                                    IsEnabled="{x:Bind ViewModel.CanApplyAppearancePreview, Mode=OneWay}" Click="OnApplyTheme" />
+                                                            <Button x:Uid="Appearance_Cancel" AutomationProperties.AutomationId="SettingsAppearanceCancel"
+                                                                    IsEnabled="{x:Bind ViewModel.CanPreviewAppearance, Mode=OneWay}" Click="OnCancelTheme" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </toolkit:SettingsCard>
                                             <toolkit:SettingsCard>
                                                 <toolkit:SettingsCard.Header>
                                                     <TextBlock x:Name="SponsorAccentLabel" x:Uid="SettingsPage_SponsorAccent" Style="{StaticResource SettingsHeaderTextStyle}" />
@@ -199,14 +231,85 @@
                                                 <toolkit:SettingsCard.Description>
                                                     <TextBlock x:Uid="SettingsPage_SponsorAccentDesc" Style="{StaticResource SettingsDescriptionStyle}" />
                                                 </toolkit:SettingsCard.Description>
-                                                <ComboBox AutomationProperties.AutomationId="SettingsSponsorAccent"
-                                                        AutomationProperties.LabeledBy="{x:Bind SponsorAccentLabel, Mode=OneTime}"
-                                                        Style="{StaticResource SettingsSelectorStyle}"
-                                                        ItemsSource="{x:Bind ViewModel.SponsorAccentPresets, Mode=OneWay}"
-                                                        SelectedIndex="{x:Bind ViewModel.SponsorAccentColorIndex, Mode=TwoWay}"
-                                                        SelectionChanged="OnSponsorAccentChanged" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <ComboBox AutomationProperties.AutomationId="SettingsSponsorAccent"
+                                                              AutomationProperties.LabeledBy="{x:Bind SponsorAccentLabel, Mode=OneTime}"
+                                                              Style="{StaticResource SettingsSelectorStyle}"
+                                                              IsEnabled="{x:Bind ViewModel.CanEditAppearanceSchemes, Mode=OneWay}"
+                                                              ItemsSource="{x:Bind ViewModel.SponsorAccentPresets, Mode=OneWay}"
+                                                              SelectedIndex="{x:Bind ViewModel.SponsorAccentColorIndex, Mode=OneWay}"
+                                                              SelectionChanged="OnSponsorAccentChanged" />
+                                                    <Button x:Uid="Appearance_EditColor" AutomationProperties.AutomationId="SettingsSponsorColorPicker"
+                                                            IsEnabled="{x:Bind ViewModel.CanChooseAccent, Mode=OneWay}" Click="OnEditAccent" />
+                                                </StackPanel>
                                             </toolkit:SettingsCard>
-
+                                            <ContentControl IsEnabled="{x:Bind ViewModel.CanEditAppearanceSchemes, Mode=OneWay}"
+                                                            HorizontalContentAlignment="Stretch" IsTabStop="False">
+                                            <StackPanel x:Name="SponsorEditors">
+                                            <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+                                                <toolkit:SettingsCard.Header>
+                                                    <TextBlock x:Name="AppearanceSchemesLabel" x:Uid="Appearance_Schemes" Style="{StaticResource SettingsHeaderTextStyle}" />
+                                                </toolkit:SettingsCard.Header>
+                                                <toolkit:SettingsCard.Description>
+                                                    <TextBlock x:Uid="Appearance_SchemesDescription" Style="{StaticResource SettingsDescriptionStyle}" />
+                                                </toolkit:SettingsCard.Description>
+                                                <StackPanel Spacing="8">
+                                                    <TextBlock AutomationProperties.AutomationId="SettingsAppearanceStatus"
+                                                               Text="{x:Bind ViewModel.AppearanceSchemeStatusText, Mode=OneWay}"
+                                                               Style="{StaticResource SettingsDescriptionStyle}" />
+                                                    <ComboBox x:Uid="Appearance_SchemeSelector" AutomationProperties.AutomationId="SettingsAppearanceScheme"
+                                                              AutomationProperties.LabeledBy="{x:Bind AppearanceSchemesLabel, Mode=OneTime}"
+                                                              HorizontalAlignment="Stretch"
+                                                              ItemsSource="{x:Bind ViewModel.AppearanceSchemes, Mode=OneWay}"
+                                                              SelectedIndex="{x:Bind ViewModel.PersonalAppearanceSchemeIndex, Mode=OneWay}"
+                                                              IsEnabled="{x:Bind ViewModel.IsSponsorUnlocked, Mode=OneWay}"
+                                                              SelectionChanged="OnAppearanceSchemeChanged">
+                                                        <ComboBox.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:SponsorAppearanceScheme">
+                                                                <TextBlock Text="{x:Bind Name, Mode=OneTime}" TextTrimming="CharacterEllipsis" />
+                                                            </DataTemplate>
+                                                        </ComboBox.ItemTemplate>
+                                                    </ComboBox>
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <Button AutomationProperties.AutomationId="SettingsAppearanceSave"
+                                                                Content="{x:Bind ViewModel.SaveAppearanceSchemeButtonText, Mode=OneWay}"
+                                                                Command="{x:Bind ViewModel.SaveAppearanceSchemeCommand, Mode=OneTime}" />
+                                                        <Button x:Uid="Appearance_Update" AutomationProperties.AutomationId="SettingsAppearanceUpdate"
+                                                                Command="{x:Bind ViewModel.UpdateAppearanceSchemeCommand, Mode=OneTime}" />
+                                                        <Button x:Uid="Appearance_More" AutomationProperties.AutomationId="SettingsAppearanceMore"
+                                                                IsEnabled="{x:Bind ViewModel.CanEditAppearanceSchemes, Mode=OneWay}">
+                                                            <Button.Flyout>
+                                                                <MenuFlyout>
+                                                                    <MenuFlyoutItem x:Uid="Appearance_Export" AutomationProperties.AutomationId="SettingsAppearanceExport"
+                                                                                    Click="OnExportTheme" />
+                                                                    <MenuFlyoutItem x:Uid="Appearance_RenameItem" AutomationProperties.AutomationId="SettingsAppearanceRename"
+                                                                                    Command="{x:Bind ViewModel.RenameAppearanceSchemeCommand, Mode=OneTime}" />
+                                                                    <MenuFlyoutItem x:Uid="Appearance_DeleteItem" AutomationProperties.AutomationId="SettingsAppearanceDelete"
+                                                                                    Command="{x:Bind ViewModel.DeleteAppearanceSchemeCommand, Mode=OneTime}" />
+                                                                    <MenuFlyoutSeparator />
+                                                                    <MenuFlyoutItem x:Uid="Appearance_ResetItem" AutomationProperties.AutomationId="SettingsAppearanceReset"
+                                                                                    Click="OnResetAppearance" />
+                                                                </MenuFlyout>
+                                                            </Button.Flyout>
+                                                        </Button>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </toolkit:SettingsCard>
+                                            <toolkit:SettingsCard>
+                                                <toolkit:SettingsCard.Header>
+                                                    <TextBlock x:Name="SponsorNavigationAnimationLabel" x:Uid="Sponsor_NavigationAnimation" Style="{StaticResource SettingsHeaderTextStyle}" />
+                                                </toolkit:SettingsCard.Header>
+                                                <toolkit:SettingsCard.Description>
+                                                    <TextBlock x:Uid="Sponsor_NavigationAnimationDescription" Style="{StaticResource SettingsDescriptionStyle}" />
+                                                </toolkit:SettingsCard.Description>
+                                                <ComboBox AutomationProperties.AutomationId="SettingsSponsorNavigationAnimation"
+                                                          AutomationProperties.LabeledBy="{x:Bind SponsorNavigationAnimationLabel, Mode=OneTime}"
+                                                          Style="{StaticResource SettingsSelectorStyle}"
+                                                          ItemsSource="{x:Bind ViewModel.SponsorNavigationAnimationPresets, Mode=OneWay}"
+                                                          SelectedIndex="{x:Bind ViewModel.SponsorNavigationAnimationIndex, Mode=OneWay}"
+                                                          IsEnabled="{x:Bind ViewModel.CanEditAppearanceSchemes, Mode=OneWay}"
+                                                          SelectionChanged="OnSponsorNavigationAnimationChanged" />
+                                            </toolkit:SettingsCard>
                                             <toolkit:SettingsCard>
                                                 <toolkit:SettingsCard.Header>
                                                     <TextBlock x:Name="SponsorBackdropLabel" x:Uid="SettingsPage_SponsorBackdrop" Style="{StaticResource SettingsHeaderTextStyle}" />
@@ -362,6 +465,8 @@
                                                 </StackPanel>
                                             </toolkit:SettingsCard>
                                                 </StackPanel>
+                                            </ContentControl>
+                                        </StackPanel>
                                     </Grid>
                                 </toolkit:SettingsExpander.Items>
                             </toolkit:SettingsExpander>

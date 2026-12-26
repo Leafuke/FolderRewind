@@ -17,13 +17,12 @@ public class HistoryReplicaPayloadProtocol(Func<RepresentationId, CancellationTo
         return path is not null && File.Exists(path) ? new(path) : null;
     }
 
-    public virtual async Task<bool> CanReuseAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
+    public virtual async Task<HistoryReplicaCheck?> CheckReuseAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
         IHistoryReplicaTransport transport, CancellationToken token)
     {
-        if (representation.Kind == RepresentationKind.PluginArtifact) return false;
+        if (representation.Kind == RepresentationKind.PluginArtifact) return null;
         var path = await localPath(representation.RepresentationId, token).ConfigureAwait(false);
-        var verified = await transport.VerifyRemoteAsync(manifest, path, token).ConfigureAwait(false);
-        return verified.Success;
+        return await transport.VerifyRemoteAsync(manifest, path, token).ConfigureAwait(false);
     }
 }
 

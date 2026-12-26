@@ -36,7 +36,7 @@
                             <ToggleSwitch AutomationProperties.AutomationId="SettingsRunOnStartup"
                                           AutomationProperties.LabeledBy="{x:Bind RunOnStartupLabel, Mode=OneTime}"
                                           IsOn="{x:Bind ViewModel.RunOnStartup, Mode=OneWay}"
-                                          IsEnabled="{x:Bind ViewModel.StartupStateKnown, Mode=OneWay}"
+                                          IsEnabled="{x:Bind ViewModel.CanChangeStartup, Mode=OneWay}"
                                           Toggled="OnRunOnStartupToggled" />
                         </toolkit:SettingsCard>
 

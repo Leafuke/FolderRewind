@@ -39,12 +39,15 @@ internal sealed class MiniBackupController : IDisposable
             token.ThrowIfCancellationRequested();
             var state = outcome switch
             {
-                OperationOutcome.Success or OperationOutcome.SuccessWithWarnings => MiniWindowVisualState.BackupDone,
+                OperationOutcome.Success => MiniWindowVisualState.BackupDone,
+                OperationOutcome.SuccessWithWarnings or OperationOutcome.CommittedRecoveryRequired => MiniWindowVisualState.BackupDoneWithWarnings,
+                OperationOutcome.RecoveryRequired => MiniWindowVisualState.BackupNeedsConfirmation,
                 OperationOutcome.NoChanges or OperationOutcome.Canceled => _hasChanges() ? MiniWindowVisualState.Changed : MiniWindowVisualState.Normal,
                 _ => MiniWindowVisualState.BackupFailed
             };
             SetState(state);
-            if (state is MiniWindowVisualState.BackupDone or MiniWindowVisualState.BackupFailed)
+            if (state is MiniWindowVisualState.BackupDone or MiniWindowVisualState.BackupFailed
+                or MiniWindowVisualState.BackupDoneWithWarnings or MiniWindowVisualState.BackupNeedsConfirmation)
             {
                 await Task.Delay(TimeSpan.FromSeconds(state == MiniWindowVisualState.BackupDone ? 2 : 3), _time, token);
                 if (State == state) SetState(_hasChanges() ? MiniWindowVisualState.Changed : MiniWindowVisualState.Normal);

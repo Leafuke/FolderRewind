@@ -8,6 +8,17 @@ namespace FolderRewind.Plugin.Runtime.Tests;
 public sealed class ArtifactWorkspaceBudgetTests
 {
     [TestMethod]
+    public void EmptyFileReservationsCanOutliveTheLastNonemptyTransfer()
+    {
+        var budget = new ArtifactSpaceBudget(_ => new("volume", 10));
+        using var empty = budget.Reserve(new ArtifactSpaceRequest("zero", 0));
+        using (budget.Reserve(new ArtifactSpaceRequest("data", 10)))
+            Assert.ThrowsExactly<IOException>(() => budget.Reserve(new ArtifactSpaceRequest("other", 1)));
+        using var next = budget.Reserve(new ArtifactSpaceRequest("data", 10));
+        next.Dispose();
+        empty.Dispose();
+    }
+    [TestMethod]
     public async Task CandidateCodecCannotPackAndCannotDecodeWithoutAnExplicitSharedBudget()
     {
         var decoder = new DecoderProbe(); var codec = new ReadOnlyArtifactEnvelopeCodec(decoder);

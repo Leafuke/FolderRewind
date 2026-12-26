@@ -110,6 +110,8 @@ public sealed record HistoryRetentionPlan(
     long EstimatedBytesReleased,
     ImmutableArray<string> Blockers)
 {
+    internal ImmutableHashSet<RepresentationId> ActiveRepresentations { get; init; } = [];
+    internal ImmutableHashSet<RepresentationId> OfflineRepresentations { get; init; } = [];
     public bool CanExecute => Blockers.IsEmpty;
     public ImmutableArray<HistoryRetentionDiagnostic> Diagnostics { get; init; } = [];
     public int SharedReplicaRetirementCount => 0;

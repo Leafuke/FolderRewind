@@ -133,6 +133,7 @@ namespace FolderRewind
 
         private void OnWindowGeometryChanged(AppWindow sender, AppWindowChangedEventArgs args)
         {
+            if (args.DidVisibilityChange) MainWindowService.SetVisible(sender.IsVisible);
             if (args.DidPositionChange || args.DidPresenterChange) ApplyMinimumWindowSize();
         }
 
@@ -176,8 +177,10 @@ namespace FolderRewind
 
         internal void HideToTray()
         {
+            if (!App.IsTrayAvailable) return;
             try
             {
+                SponsorAppearancePreviewService.End();
                 AppWindow?.Hide();
             }
             catch

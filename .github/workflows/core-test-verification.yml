@@ -1,0 +1,132 @@
+name: Core test verification
+
+on:
+  workflow_call:
+    inputs:
+      sevenzip-release:
+        type: string
+      sevenzip-sha256:
+        type: string
+    outputs:
+      artifact-id:
+        value: ${{ jobs.evidence.outputs.artifact-id }}
+      producer-attempt:
+        value: ${{ jobs.evidence.outputs.producer-attempt }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  inputs:
+    name: Resolve test inputs
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Resolve test inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEVENZIP_RELEASE: ${{ inputs.sevenzip-release }}
+          SEVENZIP_SHA256: ${{ inputs.sevenzip-sha256 }}
+        run: ./scripts/test/New-CoreTestInputs.ps1 -OutputPath artifacts/core-inputs/inputs.json -SevenZipRelease $env:SEVENZIP_RELEASE -SevenZipSha256 $env:SEVENZIP_SHA256
+      - uses: actions/upload-artifact@v7.0.2
+        id: upload
+        with:
+          name: core-test-inputs
+          path: artifacts/core-inputs/inputs.json
+          if-no-files-found: error
+          overwrite: true
+
+  test:
+    name: Functional tests ${{ matrix.slice }}
+    needs: inputs
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [host-a, host-b, support]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.inputs.outputs.artifact-id }}
+          path: artifacts/core-inputs
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/cache/restore@v6.1.0
+        id: nuget
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-${{ runner.arch }}-nuget-core-tests-${{ hashFiles('global.json', 'Directory.*.props', 'Directory.*.targets', '**/*.csproj', 'NuGet.Config') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-nuget-core-tests-
+      - name: Prepare functional tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORE_TEST_SLICE: ${{ matrix.slice }}
+        run: ./scripts/test/Invoke-SetupCoreTests.ps1 -Slice $env:CORE_TEST_SLICE -Phase Prepare -InputsPath artifacts/core-inputs/inputs.json -ResultsDirectory artifacts/core-slice
+      - name: Run functional tests
+        env:
+          CORE_TEST_SLICE: ${{ matrix.slice }}
+        run: ./scripts/test/Invoke-SetupCoreTests.ps1 -Slice $env:CORE_TEST_SLICE -Phase Test -InputsPath artifacts/core-inputs/inputs.json -ResultsDirectory artifacts/core-slice
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: core-test-slice-${{ matrix.slice }}
+          path: artifacts/core-slice/
+          if-no-files-found: warn
+          overwrite: true
+      - uses: actions/cache/save@v6.1.0
+        if: matrix.slice == 'host-a' && steps.nuget.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.nuget.outputs.cache-primary-key }}
+
+  evidence:
+    name: Verify core evidence
+    needs: [inputs, test]
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      producer-attempt: ${{ steps.verify.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.inputs.outputs.artifact-id }}
+          path: artifacts/core-inputs
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: core-test-slice-*
+          path: artifacts/core-slices
+          digest-mismatch: error
+      - name: Verify core evidence
+        id: verify
+        run: |
+          ./scripts/test/New-CoreTestEvidence.ps1 -InputsPath artifacts/core-inputs/inputs.json -SlicesDirectory artifacts/core-slices -OutputDirectory artifacts/core-test-evidence
+          "attempt=$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7.0.2
+        id: upload
+        with:
+          name: core-test-evidence-${{ github.run_attempt }}
+          path: artifacts/core-test-evidence/
+          if-no-files-found: error

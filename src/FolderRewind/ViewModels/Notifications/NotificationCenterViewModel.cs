@@ -64,8 +64,25 @@ public sealed partial class NotificationCenterViewModel : ViewModelBase, IDispos
     public bool HasTechnicalDetails => TechnicalDetails.Length > 0;
     public string PersistenceMessage => ProductMessageService.PersistenceError;
     public bool HasPersistenceMessage => PersistenceMessage.Length > 0;
-    public string DetailText => _selected is null ? "" : NotificationContentFormatter.Summary(_selected.Content, _selected.Message, I18n.GetString, true)
-        + Environment.NewLine + Environment.NewLine + _selected.Details;
+    public string DetailText
+    {
+        get
+        {
+            if (_selected is not { } selected) return "";
+
+            var summary = NotificationContentFormatter.Summary(selected.Content, selected.Message, I18n.GetString, includeZero: true);
+            var details = selected.Details;
+            if (string.IsNullOrWhiteSpace(details)) return summary;
+            if (string.IsNullOrWhiteSpace(summary)
+                || summary.AsSpan().Trim().SequenceEqual(details.AsSpan().Trim())
+                || NotificationEvent.IsTruncatedSummaryOf(summary, details))
+            {
+                return details;
+            }
+
+            return summary + Environment.NewLine + Environment.NewLine + details;
+        }
+    }
     public string TargetText => I18n.GetString(NotificationContentFormatter.ActionResource(_selected?.Target));
     public string NavigationMessage => _navigationMessage.Length > 0 ? _navigationMessage
         : _selected?.Target is { Kind: not NotificationTargetKind.None } && !HasTarget ? NotificationNavigationService.Explain(NotificationNavigationService.Availability(_selected.Target)) : "";

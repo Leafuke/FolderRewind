@@ -153,6 +153,76 @@ public sealed class RepresentationRuntimeTests
     }
 
     [TestMethod]
+    [DataRow(RepresentationKind.LegacyArchive, AssessmentDepth.Fast)]
+    [DataRow(RepresentationKind.LegacyArchive, AssessmentDepth.Deep)]
+    [DataRow(RepresentationKind.PluginArtifact, AssessmentDepth.Fast)]
+    [DataRow(RepresentationKind.PluginArtifact, AssessmentDepth.Deep)]
+    public async Task UnavailableDependencyBlocksCloudPreparationInEitherOrder(RepresentationKind kind, AssessmentDepth depth)
+    {
+        var remote = Dependency();
+        var unavailable = Dependency(MaterializationFidelity.Partial);
+        var replica = Replica(remote);
+        var environment = new RepresentationEnvironment([], [replica], [replica.ReplicaId]);
+        foreach (var order in new[] { new[] { remote, unavailable }, [unavailable, remote] })
+        {
+            var root = Root(kind, order);
+            var assessment = await _runtime.AssessVersionAsync(_versionId, [root, remote, unavailable], environment,
+                depth, MaterializationFidelity.Partial);
+            Assert.AreEqual(HistoryReadiness.Blocked, assessment.Readiness);
+            Assert.AreEqual(MaterializationFidelity.Partial, assessment.Candidates.Single().Fidelity);
+            StringAssert.Contains(assessment.Candidates.Single().Diagnostics.First(), unavailable.RepresentationId.ToString());
+            var staging = Path.Combine(_root, "blocked");
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _runtime.MaterializeAsync(root.RepresentationId,
+                [root, remote, unavailable], environment, MaterializationFidelity.Partial, staging));
+            Assert.IsFalse(Directory.Exists(staging));
+        }
+        Assert.AreEqual(0, _plugin.ProbeCount);
+        Assert.AreEqual(0, _archive.VerificationCount);
+        Assert.IsEmpty(_archive.LastMaterialization);
+    }
+
+    [TestMethod]
+    [DataRow(RepresentationKind.LegacyArchive)]
+    [DataRow(RepresentationKind.PluginArtifact)]
+    public async Task PreparingDependenciesUseWeakestFidelityAndDoNotHideALocalAlternative(RepresentationKind kind)
+    {
+        var first = Dependency();
+        var second = Dependency(MaterializationFidelity.Partial);
+        var root = Root(kind, first, second);
+        var shared = new[] { Replica(first), Replica(second) };
+        var alternative = CreateRepresentation(RepresentationKind.CoreFull, MaterializationFidelity.Exact);
+        var environment = new RepresentationEnvironment([Local(alternative.RepresentationId, CreateFile("good.7z", "ready"))],
+            shared, shared.Select(r => r.ReplicaId));
+        var partial = await _runtime.AssessVersionAsync(_versionId, [root, first, second], environment,
+            AssessmentDepth.Fast, MaterializationFidelity.Partial);
+        Assert.AreEqual(HistoryReadiness.PreparationRequired, partial.Readiness);
+        Assert.AreEqual(MaterializationFidelity.Partial, partial.Selected!.Fidelity);
+        Assert.AreEqual(shared[0].ObjectKey, partial.Selected.Evidence.Single().Detail);
+        var exact = await _runtime.AssessVersionAsync(_versionId, [root, first, second], environment,
+            AssessmentDepth.Deep, MaterializationFidelity.Exact);
+        Assert.AreEqual(HistoryReadiness.Blocked, exact.Readiness);
+        var ready = await _runtime.AssessVersionAsync(_versionId, [root, first, second, alternative], environment,
+            AssessmentDepth.Deep, MaterializationFidelity.Partial);
+        Assert.AreEqual(alternative.RepresentationId, ready.Selected!.RepresentationId);
+        Assert.AreEqual(0, _plugin.ProbeCount);
+    }
+
+    private static VersionRepresentation Dependency(MaterializationFidelity fidelity = MaterializationFidelity.Exact)
+        => new(RepresentationId.New(), VersionId.New(), RepresentationKind.LegacyArchive, "test", [], fidelity, null, null, null);
+
+    private VersionRepresentation Root(RepresentationKind kind, params VersionRepresentation[] dependencies)
+        => new(RepresentationId.New(), _versionId, kind, "test", dependencies.Select(r => r.RepresentationId),
+            MaterializationFidelity.Exact, null, null, new Dictionary<string, string>
+            {
+                ["artifactRootId"] = Guid.NewGuid().ToString("D"),
+                ["pluginId"] = "plugin.test"
+            });
+
+    private static StorageReplica Replica(VersionRepresentation value)
+        => new(ReplicaId.New(), value.RepresentationId, ReplicaProviderKind.Cloud,
+            $"replicas/{Guid.NewGuid():N}/payload", 10, null, HistoryProvenance.Native("test"));
+
+    [TestMethod]
     public async Task SmartRepresentationWithMissingDependencyIsBlocked()
     {
         var delta = new VersionRepresentation(
@@ -298,6 +368,23 @@ public sealed class RepresentationRuntimeTests
         Assert.IsNull(exact.Selected);
         Assert.AreEqual(HistoryReadiness.Ready, ordinary.Readiness);
         Assert.AreEqual(MaterializationFidelity.Partial, ordinary.Selected!.Fidelity);
+    }
+
+    [TestMethod]
+    public async Task CycleIsRejectedBeforeAnyPayloadIsReadOrStaged()
+    {
+        var a = RepresentationId.New();
+        var b = RepresentationId.New();
+        var root = new VersionRepresentation(a, _versionId, RepresentationKind.CoreSmartDelta, "fixture",
+            [b], MaterializationFidelity.Exact, null, null, null);
+        var dependency = new VersionRepresentation(b, VersionId.New(), RepresentationKind.CoreSmartDelta, "fixture",
+            [a], MaterializationFidelity.Exact, null, null, null);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => _runtime.AssessVersionAsync(_versionId, [root, dependency],
+            Environment(), AssessmentDepth.Deep, MaterializationFidelity.Exact));
+        var graph = new[] { root, dependency }.ToDictionary(r => r.RepresentationId);
+        Assert.ThrowsExactly<InvalidDataException>(() => FolderRewind.History.Merge.ExactReplicaPreparation.Closure(root, graph));
+        Assert.AreEqual(0, _archive.VerificationCount);
+        Assert.IsEmpty(_archive.LastMaterialization);
     }
 
     [TestMethod]

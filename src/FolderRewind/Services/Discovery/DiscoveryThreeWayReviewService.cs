@@ -12,6 +12,46 @@ public static class DiscoveryThreeWayReviewService
 {
     private const string MissingFingerprint = "<missing>";
 
+    /// <summary>The upstream baseline records everything seen. Only checked plans may enter the applied scope.</summary>
+    internal static IReadOnlyList<DiscoverySourceChange> ReviewSelection(
+        ReviewedDiscoveryBaseline? previous, IReadOnlyList<ReviewedDiscoverySource> current,
+        ReviewedDiscoveryBaseline discovered, IReadOnlyList<DiscoveredSourcePlan> plans,
+        IEnumerable<BackupResourceCandidate> explicitlyRestored)
+    {
+        var selected = plans.ToDictionary(plan => Normalize(plan.FixedRoot), StringComparer.OrdinalIgnoreCase);
+        var restoring = explicitlyRestored.Where(r => r.WasExcluded)
+            .Select(r => Normalize(r.FixedRoot)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var changes = Review(previous, current, discovered, selected.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase))
+            .Where(change => change.Discovered == null || selected.ContainsKey(change.NormalizedRootPath)).ToList();
+        var present = Index(current);
+        var original = Index(previous?.Sources);
+        foreach (var (root, plan) in selected)
+        {
+            var choice = new ReviewedDiscoverySource
+            {
+                NormalizedRootPath = root, Mode = plan.ScopeMode,
+                IncludePatterns = new(plan.IncludePatterns), ResourceIds = new(plan.ResourceIds)
+            };
+            var priorChange = changes.FirstOrDefault(c => string.Equals(c.NormalizedRootPath, root, StringComparison.OrdinalIgnoreCase));
+            present.TryGetValue(root, out var active);
+            if (restoring.Contains(root) && Fingerprint(active) != Fingerprint(choice))
+            {
+                // The user explicitly checked a previously removed resource. A remembered override must
+                // suppress default selection, but must not prevent a deliberate restoration.
+                if (priorChange != null) changes.Remove(priorChange);
+                changes.Add(Change(root, active == null ? DiscoverySourceChangeKind.Added : DiscoverySourceChangeKind.Changed,
+                    original.GetValueOrDefault(root), active, choice, true, true));
+                continue;
+            }
+            if (priorChange?.Discovered is not { } selectedSource) continue;
+            selectedSource.Mode = choice.Mode;
+            selectedSource.IncludePatterns = choice.IncludePatterns;
+            selectedSource.ResourceIds = choice.ResourceIds;
+            if (Fingerprint(active) == Fingerprint(choice)) priorChange.IsSelected = false;
+        }
+        return changes;
+    }
+
     public static IReadOnlyList<DiscoverySourceChange> Review(
         ReviewedDiscoveryBaseline? previousBaseline,
         IEnumerable<ReviewedDiscoverySource>? currentSources,

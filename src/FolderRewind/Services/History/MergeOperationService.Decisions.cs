@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace FolderRewind.Services;
@@ -18,21 +19,26 @@ internal sealed partial class MergeOperationService
     private IReadOnlyList<MergeConflict> _automatic = [];
 
     private Dictionary<string, MergeResolution?> ReadPrevious(MergeSession session, IEnumerable<string> ids)
-        => ids.Distinct().ToDictionary(id => id, id => Runtime!.MergeSessions.GetConflict(session, id).Resolution);
+    {
+        var distinct = ids.Distinct(StringComparer.Ordinal).ToArray();
+        var rows = Runtime!.MergeSessions.GetConflicts(session, distinct);
+        return distinct.ToDictionary(id => id, id => rows[id].Resolution, StringComparer.Ordinal);
+    }
     private void Remember(MergeSession session, Dictionary<string, MergeResolution?> previous)
     {
         if (previous.Count > 0) _undo = (session.Id, session.Plan.Revision, session.Revision, previous);
     }
     public Task ClearAsync(IReadOnlyList<string> ids) => Run(MergeOperationStage.Saving, _ =>
     {
-        var session = RequireSession(); var before = ReadPrevious(session, ids);
+        var original = RequireSession(); var session = original; var before = ReadPrevious(session, ids);
         session = Runtime!.MergeSessions.SetResolutions(session, ids.Distinct().ToDictionary(id => id, _ => (MergeResolution?)null));
-        Remember(session, before); SetSession(session, true); Refresh(); return Task.CompletedTask;
+        Remember(session, before); SetSession(session, true, new(original, session, before.Keys.ToImmutableArray())); Refresh(); return Task.CompletedTask;
     });
     public Task UndoAsync() => Run(MergeOperationStage.Saving, _ =>
     {
         if (!CanUndo || _undo is not { } undo) throw new InvalidOperationException(I18n.GetString("MergeWorkspace_UndoExpired"));
-        SetSession(Runtime!.MergeSessions.SetResolutions(RequireSession(), undo.Values), true); _undo = null;
+        var original = RequireSession(); var session = Runtime!.MergeSessions.SetResolutions(original, undo.Values);
+        SetSession(session, true, new(original, session, undo.Values.Keys.ToImmutableArray())); _undo = null;
         Refresh(); return Task.CompletedTask;
     });
 
@@ -74,14 +80,41 @@ internal sealed partial class MergeOperationService
         return _automatic;
     }
 
-    internal sealed record ChangePage(IReadOnlyList<(MergeConflict Conflict, MergeResolution? Resolution, bool Automatic)> Rows,
-        int Matching, int Total, int Unresolved);
-    public ChangePage QueryChanges(MergeSession session, string search, string filter, int offset, int count, string? selectedId = null)
+    private sealed record ReviewPlan(Guid Plan, bool HasFileUnits);
+    private ReviewPlan? _reviewPlan;
+    internal bool HasFileReview(MergeSession session)
+    {
+        var cached = _reviewPlan;
+        if (cached?.Plan == session.Plan.Revision) return cached.HasFileUnits;
+        var found = session.Plan.SemanticProvider is not null && Runtime!.MergeSessions.HasFileReview(session);
+        if (session.State != MergeSessionState.Preparing) _reviewPlan = new(session.Plan.Revision, found);
+        return found;
+    }
+    public Task<IReadOnlyList<MergeReviewRow>> QueryAllChangesAsync(
+        MergeSession session, string search, string filter, CancellationToken token) => Task.Run<IReadOnlyList<MergeReviewRow>>(() =>
+    {
+        var rows = new List<MergeReviewRow>();
+        var offset = 0;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var page = QueryChanges(session, search, filter, offset, 1000);
+            rows.AddRange(page.Rows);
+            offset += page.Rows.Count;
+            if (offset >= page.Matching || page.Rows.Count == 0) break;
+        }
+        token.ThrowIfCancellationRequested();
+        return rows;
+    }, token);
+
+    public MergeReviewPage QueryChanges(MergeSession session, string search, string filter, int offset, int count, string? selectedId = null)
     {
         if (session.Plan.SemanticProvider is not null)
         {
+            if (HasFileReview(session)) return Runtime!.MergeSessions.QueryFileReview(session, search, filter, offset, count);
             var semanticPage = Runtime!.MergeSessions.QuerySemanticChanges(session, search, filter, offset, Math.Min(count, 1000));
-            return new(semanticPage.Rows, semanticPage.Matching, semanticPage.Total, semanticPage.Unresolved);
+            return new(semanticPage.Rows.Select(row => new MergeReviewRow(row.Conflict,row.Resolution,row.Automatic)).ToArray(),
+                semanticPage.Matching, semanticPage.Total, semanticPage.Unresolved);
         }
         var conflicts = Runtime!.MergeSessions.ConflictIndex(session);
         var matchingIds = search.Length == 0 ? null : Runtime.MergeSessions.ConflictIndex(session, search).Select(c => c.Id).ToHashSet();
@@ -98,7 +131,7 @@ internal sealed partial class MergeOperationService
         }
         var page = filtered.Skip(offset).Take(count).ToArray();
         var details = Runtime.MergeSessions.GetConflicts(session, page.Where(c => !c.Automatic).Select(c => c.Id));
-        return new(page.Select(c => c.Automatic ? (automatic[c.Id], (MergeResolution?)null, true)
-            : (details[c.Id].Conflict, details[c.Id].Resolution, false)).ToArray(), filtered.Length, index.Length, conflicts.Count(c => !c.Resolved));
+        return new(page.Select(c => c.Automatic ? new MergeReviewRow(automatic[c.Id], null, true)
+            : new MergeReviewRow(details[c.Id].Conflict, details[c.Id].Resolution, false)).ToArray(), filtered.Length, index.Length, conflicts.Count(c => !c.Resolved));
     }
 }

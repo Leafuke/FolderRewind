@@ -73,6 +73,8 @@ namespace FolderRewind.ViewModels
 
         public ObservableCollection<string> SponsorBackdropPresets { get; } = new();
 
+        public ObservableCollection<string> SponsorNavigationAnimationPresets { get; } = new();
+
         public ObservableCollection<string> SponsorTitleIconGlyphs { get; } = new();
 
         public ObservableCollection<string> SponsorBackgroundStretchModes { get; } = new();
@@ -286,6 +288,7 @@ namespace FolderRewind.ViewModels
 
         public SettingsPageViewModel()
         {
+            InitializeAppearanceSchemeCommands();
             InstallMinecraftPresetCommand = new AsyncRelayCommand(
                 async () => { await InstallMinecraftPresetAsync(); },
                 () => IsMinecraftPresetInstallIdle);
@@ -334,8 +337,7 @@ namespace FolderRewind.ViewModels
             MainWindowService.SizeLimitsChanged -= RefreshWindowSizeBounds;
             MainWindowService.SizeLimitsChanged += RefreshWindowSizeBounds;
 
-            SponsorService.StateChanged -= SponsorService_StateChanged;
-            SponsorService.StateChanged += SponsorService_StateChanged;
+            SponsorAppearancePreviewService.Ended += OnPreviewEnded;
             SponsorService.StatusChanged -= SponsorService_StateChanged;
             SponsorService.StatusChanged += SponsorService_StateChanged;
 
@@ -345,6 +347,10 @@ namespace FolderRewind.ViewModels
         {
             if (!_active) return;
             _active = false;
+            CancelAppearancePreview();
+            SponsorAppearancePreviewService.Ended -= OnPreviewEnded;
+            MainWindowService.VisibilityChanged -= OnCoordinationVisibilityChanged;
+            OnCoordinationVisibilityChanged(false);
             _presentationGeneration++;
             _initializedSections.Clear();
             _initializingSections.Clear();
@@ -353,7 +359,6 @@ namespace FolderRewind.ViewModels
             StopObservingBindableSettings();
             CoreFeatureValidationService.StateChanged -= CoreFeatureValidationService_StateChanged;
             MainWindowService.SizeLimitsChanged -= RefreshWindowSizeBounds;
-            SponsorService.StateChanged -= SponsorService_StateChanged;
             SponsorService.StatusChanged -= SponsorService_StateChanged;
             HotkeyManager.DefinitionsChanged -= HotkeyManager_DefinitionsChanged;
         }
@@ -447,6 +452,7 @@ namespace FolderRewind.ViewModels
                         break;
                     case SettingsSection.KnotLink:
                         UpdateKnotLinkStatus();
+                        StartCoordinationPolling();
                         var server = await Task.Run(() => (
                             Installed: KnotLinkServerManagerService.IsServerInstalled(),
                             Running: KnotLinkServerManagerService.IsServerProcessRunning(),

@@ -180,9 +180,6 @@ public sealed class HistoryInteractionControllerTests
         public Task<string?> PickFolderAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<string?>(null);
 
-        public Task OpenCloudSyncAsync(string configId, CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
-
         public void Notify(HistoryNotificationKind kind, string message)
             => Notifications.Add((kind, message));
 

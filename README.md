@@ -89,11 +89,12 @@ Store 更新由商店管理，版本可能与 GitHub 不同步。Setup 与 Store
 | 保护 Minecraft 世界 | [Minecraft 专题](https://folderrewind.top/docs/guides/minecraft/overview) |
 | 换电脑或切换安装渠道 | [数据迁移](https://folderrewind.top/docs/guides/data-migration) |
 
-## 插件与 Minecraft
+## 插件
 
-| 插件名称               | 描述                                     | 作者          | 下载链接                                      |
+| 官方插件               | 描述                                     | 作者          | 下载链接                                      |
 |----------------------|----------------------------------------|-------------|-------------------------------------------|
 | MineRewind | Minecraft Java / Bedrock 存档发现与备份；Java 提供地图、区域范围、无损增量表示及语义合并等扩展。Bedrock 使用普通文件备份，请先关闭游戏。 | Leafuke | [仓库与下载](https://github.com/Leafuke/FolderRewind-Plugin-Minecraft/releases) |
+| TextRewind | 独立比较文本或文件夹、三方合并、检查和转换文本格式。支持历史版本比较、按区段或 JSON 字段解决冲突及实验性文件级增量备份。 | Leafuke | [仓库与下载](https://github.com/Leafuke/FolderRewind-Plugin-Text/releases) |
 
 ## 开发
 
@@ -132,7 +133,7 @@ ARM64 构建需同时将工具准备、还原和构建的平台改为 `ARM64`。
 
 核心测试入口会准备固定哈希的测试工具，并依次验证插件契约、运行时、宿主及故障恢复；使用隔离目录和本地云后端。普通测试引用正式 Core；故障恢复验收通过 `FolderRewindFaultInjection=true` 使用隔离输出。
 
-网站、MineRewind、Catalog 和模板分别维护，普通 Host 构建不需要其源码。完整说明见[开发与验证](https://folderrewind.top/docs/architecture/development)、[贡献约定](CONTRIBUTING.md)、[Host 工程约束](docs/README.md)、[安装载荷入口](Installer/README.md)及 [Setup 发布工作流](.github/workflows/release-setup.yml)。
+网站、MineRewind、TextRewind、Catalog 和备份方案库分别维护，普通 Host 构建不需要其源码。完整说明见[开发与验证](https://folderrewind.top/docs/architecture/development)、[贡献约定](CONTRIBUTING.md)、[Host 工程约束](docs/README.md)、[安装载荷入口](Installer/README.md)及 [Setup 发布工作流](.github/workflows/release-setup.yml)。
 
 ### 插件开发
 

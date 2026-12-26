@@ -63,7 +63,7 @@ internal static partial class CaptureInputAcceptance
                 File.WriteAllText(Path.Combine(source, "unchanged"), "must survive sparse fallback");
                 var config = new BackupConfig { Name = "fault fixture", DestinationPath = Path.Combine(Root, "fault-" + copy, "backups") };
                 var folder = new ManagedFolder { Path = source, DisplayName = "fault fixture" }; config.SourceFolders.Add(folder);
-                config.Archive.Mode = BackupMode.Smart; config.Archive.CopySourceBeforeArchive = copy;
+                config.Archive.Mode = BackupMode.Smart; config.Archive.SourceReadMode = copy ? BackupSourceReadMode.AlwaysCopy : BackupSourceReadMode.DirectOnly;
                 config.ArtifactTransformPolicy = new() { ExperimentalEnabled = true, Transformer = new() { PluginId = id.Value, TransformerId = "capture" },
                     FailureBehavior = PersistedArtifactTransformFailureBehavior.KeepPrimaryWithWarnings };
                 config.ArtifactTransformPolicy.Parameters["representation"] = JsonSerializer.SerializeToElement("incremental-v1");
@@ -94,7 +94,7 @@ internal static partial class CaptureInputAcceptance
                 Results.Add(new { phase = "sparse-native-independent-full", copy, correct = true, diagnostic });
                 var storeFactory = typeof(BackupService).Assembly.GetType("FolderRewind.Services.Plugins.V3.NativeArtifactHostService", true)!
                     .GetMethod("Store", BindingFlags.NonPublic | BindingFlags.Static)!;
-                var store = (NativeArtifactStore)storeFactory.Invoke(null, [config, null])!;
+                var store = (NativeArtifactStore)storeFactory.Invoke(null, [config, null, false])!;
                 var oldNodes = (await store.Ledger.LoadAsync(default)).Artifacts.Select(a => a.ArtifactId).ToHashSet();
                 plugin.Error = null; plugin.Corrupt = true;
                 File.AppendAllText(Path.Combine(source, "changed"), "candidate");

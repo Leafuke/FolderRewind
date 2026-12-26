@@ -50,7 +50,7 @@ public sealed class DiscoveryResourcePlannerTests
     }
 
     [TestMethod]
-    public void WholeDirectoryResourceWinsOverNarrowRulesAtSameRoot()
+    public void WholeDirectoryAtSameRootRequiresAnExplicitSelectionToExpandNarrowRules()
     {
         var resources = new[]
         {
@@ -61,8 +61,12 @@ public sealed class DiscoveryResourcePlannerTests
         var plans = DiscoveryResourcePlanner.CreatePlans(resources);
 
         Assert.HasCount(1, plans);
-        Assert.AreEqual(BackupSourceScopeMode.All, plans[0].ScopeMode);
-        Assert.IsEmpty(plans[0].IncludePatterns);
+        Assert.AreEqual(BackupSourceScopeMode.Include, plans[0].ScopeMode);
+        Assert.AreEqual("Saves/*.sav", plans[0].IncludePatterns.Single());
+        Assert.AreEqual("save", plans[0].ResourceIds.Single());
+        var whole = DiscoveryResourcePlanner.CreatePlans(resources, new HashSet<string> { "all" }).Single();
+        Assert.AreEqual(BackupSourceScopeMode.All, whole.ScopeMode);
+        Assert.IsEmpty(whole.IncludePatterns);
     }
 
     [TestMethod]

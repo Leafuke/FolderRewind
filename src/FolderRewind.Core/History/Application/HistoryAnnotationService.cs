@@ -127,7 +127,7 @@ public sealed class HistoryAnnotationService
     {
         await using var lease = await _runtime.MutationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
         await _runtime.EnsureIndexCurrentAsync(cancellationToken).ConfigureAwait(false);
-        await RequireTargetAsync(target, cancellationToken).ConfigureAwait(false);
+        var source = await RequireTargetAsync(target, cancellationToken).ConfigureAwait(false);
         var current = await _runtime.Query.GetAnnotationUpdatesAsync(target, kind, cancellationToken).ConfigureAwait(false);
         var parents = HistoryAnnotationProjection.FindTips(current).Select(update => update.UpdateId);
         var update = new HistoryAnnotationUpdate(
@@ -138,25 +138,23 @@ public sealed class HistoryAnnotationService
             value,
             DateTimeOffset.UtcNow);
         await HistoryCommandCommitter.CommitInsideGateAsync(
-            _runtime, _codec, [update], null, null, cancellationToken).ConfigureAwait(false);
+            _runtime, _codec, [update], null, null, cancellationToken,
+            changedProtectionSources: kind == HistoryAnnotationKind.Pin && source is { } id ? [id] : null).ConfigureAwait(false);
         return update;
     }
 
-    private async Task RequireTargetAsync(
-        HistoryAnnotationTarget target,
-        CancellationToken cancellationToken)
+    private async Task<SourceId?> RequireTargetAsync(HistoryAnnotationTarget target, CancellationToken token)
     {
-        bool exists = target.Kind switch
-        {
-            HistoryAnnotationTargetKind.Version =>
-                await _runtime.Query.GetVersionAsync(new VersionId(target.TargetId), cancellationToken).ConfigureAwait(false) is not null,
-            HistoryAnnotationTargetKind.Checkpoint =>
-                await _runtime.Query.GetCheckpointAsync(new CheckpointId(target.TargetId), cancellationToken).ConfigureAwait(false) is not null,
-            HistoryAnnotationTargetKind.Run =>
-                await _runtime.Query.GetRunAsync(new RunId(target.TargetId), cancellationToken).ConfigureAwait(false) is not null,
-            _ => false
-        };
-        if (!exists) throw new HistoryAnnotationCommandException("Annotation target does not exist.");
+        if (target.Kind == HistoryAnnotationTargetKind.Version
+            && await _runtime.Query.GetVersionAsync(new(target.TargetId), token).ConfigureAwait(false) is { } version)
+            return version.SourceId;
+        if (target.Kind == HistoryAnnotationTargetKind.Checkpoint
+            && await _runtime.Query.GetCheckpointAsync(new(target.TargetId), token).ConfigureAwait(false) is { } point)
+            return point.SourceId;
+        if (target.Kind == HistoryAnnotationTargetKind.Run
+            && await _runtime.Query.GetRunAsync(new(target.TargetId), token).ConfigureAwait(false) is not null)
+            return null;
+        throw new HistoryAnnotationCommandException("Annotation target does not exist.");
     }
 
     private static string BooleanValue(bool value) => value ? "true" : "false";

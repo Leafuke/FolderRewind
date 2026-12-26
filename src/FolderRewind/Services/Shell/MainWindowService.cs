@@ -28,7 +28,19 @@ namespace FolderRewind.Services
         // 由 App.OnLaunched 注入主窗口，供非视图层按需访问窗口能力。
         private static Window? _window;
         private static Views.SponsorWindow? _sponsorWindow;
+        internal static bool HasOtherWindows => _sponsorWindow != null || MiniWindowService.Count != 0;
         internal static event Action? SizeLimitsChanged;
+        internal static bool IsVisible { get; private set; } = true;
+        internal static event Action<bool>? VisibilityChanged;
+
+        internal static void SetVisible(bool visible)
+        {
+            if (IsVisible == visible) return;
+            IsVisible = visible;
+            Controls.AsyncFileImage.SetWindowVisible(visible);
+            VisibilityChanged?.Invoke(visible);
+        }
+
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
 
@@ -157,7 +169,11 @@ namespace FolderRewind.Services
 
                     var sponsorWindow = new Views.SponsorWindow();
                     _sponsorWindow = sponsorWindow;
-                    sponsorWindow.Closed += (_, _) => _sponsorWindow = null;
+                    sponsorWindow.Closed += (_, _) =>
+                    {
+                        _sponsorWindow = null;
+                        HostActivity.Current.MarkCompleted();
+                    };
 
                     ConfigureSponsorWindow(sponsorWindow);
                     sponsorWindow.Activate();
@@ -217,29 +233,9 @@ namespace FolderRewind.Services
             }
         }
 
-        public static bool IsMainWindowVisible()
-        {
-            try
-            {
-                var window = GetMainWindow();
-                if (window?.AppWindow != null)
-                {
-                    return window.AppWindow.IsVisible;
-                }
-
-                return true;
-            }
-            catch
-            {
-                return true;
-            }
-        }
-
         public static Task<string?> PickFolderPathAsync(
-            string title,
             string settingsIdentifier,
-            SuggestedPickerLocation suggestedStartLocation = SuggestedPickerLocation.ComputerFolder,
-            string? suggestedStartFolder = null)
+            SuggestedPickerLocation suggestedStartLocation = SuggestedPickerLocation.ComputerFolder)
         {
             return RunClassicPickerAsync(async () =>
             {
@@ -251,9 +247,6 @@ namespace FolderRewind.Services
                 picker.FileTypeFilter.Add("*");
                 InitializePicker(picker);
 
-                // 经典 FolderPicker 不支持 Title / SuggestedStartFolder，这里保留参数仅为兼容统一接口。
-                _ = title;
-                _ = suggestedStartFolder;
 
                 var result = await picker.PickSingleFolderAsync();
                 return result?.Path;
@@ -291,11 +284,9 @@ namespace FolderRewind.Services
         }
 
         public static Task<string?> PickFilePathAsync(
-            string title,
             string settingsIdentifier,
             IReadOnlyList<string> fileTypeFilters,
             SuggestedPickerLocation suggestedStartLocation = SuggestedPickerLocation.DocumentsLibrary,
-            string? suggestedStartFolder = null,
             PickerViewMode viewMode = PickerViewMode.List)
         {
             return RunClassicPickerAsync(async () =>
@@ -317,9 +308,6 @@ namespace FolderRewind.Services
 
                 InitializePicker(picker);
 
-                // 经典 FileOpenPicker 不支持 Title / SuggestedStartFolder，这里保留参数仅为兼容统一接口。
-                _ = title;
-                _ = suggestedStartFolder;
 
                 var result = await picker.PickSingleFileAsync();
                 return result?.Path;
@@ -327,12 +315,10 @@ namespace FolderRewind.Services
         }
 
         public static Task<string?> PickSaveFilePathAsync(
-            string title,
             string settingsIdentifier,
             IReadOnlyDictionary<string, IReadOnlyList<string>> fileTypeChoices,
             string suggestedFileName,
-            SuggestedPickerLocation suggestedStartLocation = SuggestedPickerLocation.DocumentsLibrary,
-            string? suggestedStartFolder = null)
+            SuggestedPickerLocation suggestedStartLocation = SuggestedPickerLocation.DocumentsLibrary)
         {
             return RunClassicPickerAsync(async () =>
             {
@@ -350,9 +336,6 @@ namespace FolderRewind.Services
 
                 InitializePicker(picker);
 
-                // 经典 FileSavePicker 不支持 Title / SuggestedStartFolder，这里保留参数仅为兼容统一接口。
-                _ = title;
-                _ = suggestedStartFolder;
 
                 var result = await picker.PickSaveFileAsync();
                 return result?.Path;

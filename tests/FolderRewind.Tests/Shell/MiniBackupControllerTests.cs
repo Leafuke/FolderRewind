@@ -9,7 +9,9 @@ public sealed class MiniBackupControllerTests
 {
     [TestMethod]
     [DataRow(OperationOutcome.Success, MiniWindowVisualState.BackupDone)]
-    [DataRow(OperationOutcome.SuccessWithWarnings, MiniWindowVisualState.BackupDone)]
+    [DataRow(OperationOutcome.SuccessWithWarnings, MiniWindowVisualState.BackupDoneWithWarnings)]
+    [DataRow(OperationOutcome.CommittedRecoveryRequired, MiniWindowVisualState.BackupDoneWithWarnings)]
+    [DataRow(OperationOutcome.RecoveryRequired, MiniWindowVisualState.BackupNeedsConfirmation)]
     [DataRow(OperationOutcome.Failed, MiniWindowVisualState.BackupFailed)]
     [DataRow(OperationOutcome.Blocked, MiniWindowVisualState.BackupFailed)]
     [DataRow(OperationOutcome.NoChanges, MiniWindowVisualState.Normal)]

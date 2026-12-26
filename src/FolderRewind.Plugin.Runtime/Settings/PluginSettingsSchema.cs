@@ -120,13 +120,22 @@ public sealed class PluginSettingsSchema
             StringComparer.Ordinal);
         var issues = new List<PluginSettingsValidationIssue>();
 
-        foreach (var unknown in normalized.Keys.Where(key => !_byKey.ContainsKey(key)))
+        // Older hosts used untrimmed schema keys when applying defaults. Keep the original
+        // fields for round trips, but prefer an explicit canonical value over any aliases.
+        foreach (var unknown in candidate.Values.Keys.Where(key => !_byKey.ContainsKey(key)))
         {
             issues.Add(new PluginSettingsValidationIssue(
                 "settings.unknown_preserved",
                 DiagnosticSeverity.Warning,
                 unknown,
                 "Unknown setting was preserved for forward and legacy compatibility."));
+            var key = unknown.Trim();
+            if (_byKey.ContainsKey(key) && !candidate.Values.ContainsKey(key)
+                && !normalized.TryAdd(key, normalized[unknown]))
+            {
+                issues.Add(new PluginSettingsValidationIssue("settings.ambiguous_legacy_key",
+                    DiagnosticSeverity.Error, key, "Multiple legacy settings map to the same key."));
+            }
         }
 
         foreach (var definition in Settings)

@@ -33,6 +33,7 @@ public sealed class CloudSetupCoordinatorTests
         public readonly Dictionary<string, CloudConnectionProfile> Profiles = [];
         public int Saves, Bindings, Confirmations;
         public int FailBindings;
+        public ConfigProjectSaveFailure? LocalFailure;
         public bool Uncertain, FailConfirmation;
         public string? BoundId;
         public CloudConnectionProfile? FindProfile(string id) => Profiles.GetValueOrDefault(id);
@@ -44,10 +45,12 @@ public sealed class CloudSetupCoordinatorTests
             if (Uncertain) { Uncertain = false; throw new ConfigEditRollbackException("uncertain", new IOException(), new IOException()); }
             return Task.CompletedTask;
         }
-        public Task BindProjectAsync(CloudSetupSaveRequest request, CancellationToken token)
+        public Task<CloudSetupBindingResult> BindProjectAsync(CloudSetupSaveRequest request, CancellationToken token)
         {
             Bindings++; if (FailBindings-- > 0) throw new IOException("binding failure");
-            BoundId = request.Profile.Id; return Task.CompletedTask;
+            if (LocalFailure is { } failure)
+                return Task.FromResult(new CloudSetupBindingResult(failure.ProjectRevision, failure));
+            BoundId = request.Profile.Id; return Task.FromResult(new CloudSetupBindingResult(request.ExpectedProjectRevision));
         }
     }
     private static CloudConnectionProfile Profile() => new()
@@ -69,6 +72,28 @@ public sealed class CloudSetupCoordinatorTests
         Assert.IsTrue((await coordinator.SaveAsync(session, request, default)).Success);
         Assert.IsTrue((await coordinator.SaveAsync(session, request, default)).Success);
         Assert.HasCount(1, store.Profiles); Assert.AreEqual(1, store.Saves); Assert.AreEqual(id, store.BoundId);
+    }
+    [TestMethod]
+    public async Task LocalFailureRetainsCommittedProfileAndProjectRevisionForRetry()
+    {
+        var store = new Store { LocalFailure = new(ConfigProjectSaveFailureKind.ConflictingBackupRoot, "project",
+            "Website", "before-repair", Path.GetFullPath("backup"), "other", "Game") };
+        var session = new CloudSetupSaveSession();
+        var coordinator = new CloudSetupCoordinator(store);
+        var request = Request() with { ExpectedProjectRevision = "before-repair" };
+        var blocked = await coordinator.SaveAsync(session, request, default);
+        Assert.IsTrue(blocked.ConnectionSaved);
+        Assert.IsFalse(blocked.ProjectBound);
+        Assert.AreEqual(CloudSetupSaveStage.Binding, blocked.FailedStage);
+        Assert.AreEqual(session.ProfileId, blocked.ProfileId);
+        Assert.AreEqual(store.LocalFailure, blocked.LocalFailure);
+        Assert.AreEqual("before-repair", blocked.ProjectRevision);
+        store.LocalFailure = null;
+        var resumed = await coordinator.SaveAsync(session, request with { ExpectedProjectRevision = "after-repair" }, default);
+        Assert.IsTrue(resumed.ProjectBound);
+        Assert.AreEqual("after-repair", resumed.ProjectRevision);
+        Assert.AreEqual(blocked.ProfileId, resumed.ProfileId);
+        Assert.AreEqual(1, store.Saves);
     }
     [TestMethod]
     public async Task UncertainPersistenceMustBeConfirmedBeforeBinding()

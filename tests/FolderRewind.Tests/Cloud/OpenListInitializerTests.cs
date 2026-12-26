@@ -32,7 +32,7 @@ public sealed class OpenListInitializerTests
         ProcessStartInfo? captured = null;
         var result = await OpenListInitializer.InitializeAsync(_exe, root, "test-only-password", FreePort(), [], default, async (start, token) =>
         {
-            if (start.ArgumentList[0] == "version") return "OpenList v4.2.6";
+            if (start.ArgumentList[0] == "version") return $"OpenList v{OpenListInitializer.SupportedVersion}";
             captured = start;
             Assert.AreEqual("admin", start.ArgumentList[0]);
             Assert.AreEqual("test-only-password", start.Environment["OPENLIST_ADMIN_PASSWORD"]);
@@ -59,8 +59,12 @@ public sealed class OpenListInitializerTests
         var root = Path.Combine(_root, "instances");
         var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => OpenListInitializer.InitializeAsync(
             _exe, root, "sensitive-fixture", FreePort(), [], default, (start, token) =>
-                start.ArgumentList[0] == "version" ? Task.FromResult("OpenList v4.2.6") : throw new IOException("sensitive-fixture")));
+                start.ArgumentList[0] == "version" ? Task.FromResult($"OpenList v{OpenListInitializer.SupportedVersion}") : throw new IOException("sensitive-fixture")));
         Assert.DoesNotContain("sensitive-fixture", error.ToString());
+        Assert.IsNull(error.InnerException);
+        StringAssert.Contains((string)error.Data["SafeDiagnostic"]!, "System.IO.IOException");
+        StringAssert.Contains((string)error.Data["SafeDiagnostic"]!, "stage=initialize");
+        Assert.DoesNotContain("sensitive-fixture", (string)error.Data["SafeDiagnostic"]!);
         Assert.HasCount(1, Directory.GetDirectories(root));
     }
     [TestMethod]
@@ -71,11 +75,11 @@ public sealed class OpenListInitializerTests
         try
         {
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => OpenListInitializer.InitializeAsync(_exe, root, "password", ((IPEndPoint)listener.LocalEndpoint).Port, [], default,
-                (_, _) => Task.FromResult("OpenList v4.2.6")));
+                (_, _) => Task.FromResult($"OpenList v{OpenListInitializer.SupportedVersion}")));
         }
         finally { listener.Stop(); }
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => OpenListInitializer.InitializeAsync(_exe, root, "password", FreePort(), [], default,
-            (_, _) => Task.FromResult("OpenList v4.2.60")));
+            (_, _) => Task.FromResult($"OpenList v{OpenListInitializer.SupportedVersion}0")));
         Assert.IsFalse(Directory.Exists(root));
     }
     [TestMethod]
@@ -85,7 +89,7 @@ public sealed class OpenListInitializerTests
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => OpenListInitializer.InitializeAsync(_exe, root, "password", FreePort(), [Path.Combine(_root, "protected")], default));
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => OpenListInitializer.InitializeAsync(_exe, root, "password", FreePort(), [], canceled.Token,
-            (_, _) => Task.FromResult("OpenList v4.2.6")));
+            (_, _) => Task.FromResult($"OpenList v{OpenListInitializer.SupportedVersion}")));
         Assert.IsFalse(Directory.Exists(root));
     }
     [TestMethod]

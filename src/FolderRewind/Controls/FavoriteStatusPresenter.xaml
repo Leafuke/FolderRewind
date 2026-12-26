@@ -19,6 +19,6 @@
                 </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
-        <FontIcon x:Name="StarIcon" Glyph="&#xE734;" Foreground="{ThemeResource FavoriteUnselectedBrush}" />
+        <FontIcon x:Name="StarIcon" FontSize="16" Glyph="&#xE734;" Foreground="{ThemeResource FavoriteUnselectedBrush}" />
     </Grid>
 </UserControl>

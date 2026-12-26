@@ -47,18 +47,11 @@ namespace FolderRewind.Views
             _monthOptions.Add(I18n.GetString("Schedule_Every"));
             for (int i = 1; i <= 12; i++) _monthOptions.Add(i.ToString());
 
-            // Build day options: [Every, 1, 2, ... 31]
+            // Index 32 is a UI choice, not a literal calendar day.
             _dayOptions.Clear();
             _dayOptions.Add(I18n.GetString("Schedule_Every"));
             for (int i = 1; i <= 31; i++) _dayOptions.Add(i.ToString());
-
-            // Set header texts (guard against x:Load deferred elements)
-            if (ScheduleEntriesHeader != null)
-                ScheduleEntriesHeader.Text = I18n.GetString("Schedule_Header");
-            if (ScheduleEntriesDesc != null)
-                ScheduleEntriesDesc.Text = I18n.GetString("Schedule_Description");
-            if (AddScheduleText != null)
-                AddScheduleText.Text = I18n.GetString("Schedule_Add");
+            _dayOptions.Add(I18n.GetString("Schedule_MonthEnd"));
         }
 
 
@@ -70,6 +63,7 @@ namespace FolderRewind.Views
             if (sender is ComboBox cb && cb.ItemsSource == null)
             {
                 cb.ItemsSource = _monthOptions;
+                if (cb.DataContext is ScheduleEntry entry) cb.SelectedIndex = entry.MonthOptionIndex;
             }
         }
 
@@ -78,6 +72,7 @@ namespace FolderRewind.Views
             if (sender is ComboBox cb && cb.ItemsSource == null)
             {
                 cb.ItemsSource = _dayOptions;
+                if (cb.DataContext is ScheduleEntry entry) cb.SelectedIndex = entry.DayOptionIndex;
             }
         }
 
@@ -94,14 +89,11 @@ namespace FolderRewind.Views
             get => (int)Config.Archive.Mode;
             set
             {
+                if (value is not (0 or 1)) return;
                 Config.Archive.Mode = (BackupMode)value;
                 Bindings.Update();
             }
         }
-
-        public bool IsRollingModeSelected => Config?.Archive?.Mode == BackupMode.Rolling;
-
-        public string RollingModeDescriptionText => I18n.GetString("ConfigSettingsDialog_RollingDescription");
 
         private void OnBackupScopeSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -117,6 +109,9 @@ namespace FolderRewind.Views
 
             RebuildBackupScopeParameterPanel();
         }
+
+        private void OnOpenWorldCardsClick(object sender, RoutedEventArgs e) =>
+            NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(Config.Id));
 
         private void RebuildBackupScopeParameterPanel()
         {

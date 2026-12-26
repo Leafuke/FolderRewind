@@ -1,4 +1,5 @@
 using FolderRewind.Models;
+using FolderRewind.Plugin.Runtime.Configuration;
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using System;
@@ -6,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 
@@ -35,13 +37,21 @@ namespace FolderRewind.ViewModels
         internal ConfigSettingsDialogViewModel(BackupConfig config,
             Func<ConfigSettingsDialogViewModel, IConfigSettingsActions> actionsFactory)
         {
+            _cpuThreadMax = Math.Max(Environment.ProcessorCount, 1);
+            Bind(config);
+            InitializeActions(actionsFactory(this));
+            RaiseCopyModeProperties();
+        }
+
+        [MemberNotNull(nameof(_config), nameof(_archive), nameof(_automation), nameof(_filters), nameof(_cloud))]
+        private void Bind(BackupConfig config)
+        {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _archive = _config.Archive ??= new ArchiveSettings();
             _automation = _config.Automation ??= new AutomationSettings();
             _filters = _config.Filters ??= new FilterSettings();
             _cloud = _config.Cloud ??= new CloudSettings();
             _config.BackupScope ??= new BackupScopeSettings();
-            _cpuThreadMax = Math.Max(Environment.ProcessorCount, 1);
 
             _archive.PropertyChanged += OnArchivePropertyChanged;
             _automation.PropertyChanged += OnAutomationPropertyChanged;
@@ -56,11 +66,11 @@ namespace FolderRewind.ViewModels
             RefreshBackupScopeOptions();
             RefreshAutomationFolderOptions();
             RaiseCloudUiProperties();
-            InitializeActions(actionsFactory(this));
         }
 
         public void Unbind()
         {
+            StopObservingCopyReceipts();
             StopObservingDraft();
             if (_config == null)
             {
@@ -87,29 +97,10 @@ namespace FolderRewind.ViewModels
         {
             Unbind();
             ResetPerformanceDraftState();
-            _config = config ?? throw new ArgumentNullException(nameof(config));
-            _archive = _config.Archive ??= new ArchiveSettings();
-            _automation = _config.Automation ??= new AutomationSettings();
-            _filters = _config.Filters ??= new FilterSettings();
-            _cloud = _config.Cloud ??= new CloudSettings();
-            _config.BackupScope ??= new BackupScopeSettings();
-
-            _archive.PropertyChanged += OnArchivePropertyChanged;
-            _automation.PropertyChanged += OnAutomationPropertyChanged;
-            _filters.PropertyChanged += OnFilterPropertyChanged;
-            _config.PropertyChanged += OnConfigPropertyChanged;
-            _cloud.PropertyChanged += OnCloudPropertyChanged;
-            _config.SourceFolders.CollectionChanged += OnSourceFoldersCollectionChanged;
-
-            AttachSourceFolderHandlers(_config.SourceFolders);
-
             _selectedPageIndex = 0;
-
-            NormalizeArchiveSettings();
-            RefreshBackupScopeOptions();
-            RefreshAutomationFolderOptions();
-            RaiseCloudUiProperties();
+            Bind(config);
             ObserveDraft();
+            RaiseCopyModeProperties();
         }
 
         public BackupConfig Config => _config;
@@ -162,9 +153,14 @@ namespace FolderRewind.ViewModels
 
         public bool IsBackupWhitelistMode => _config.Filters?.BackupFilterMode == BackupFilterMode.Whitelist;
 
-        public string BackupWhitelistCleanWarningText => I18n.GetString("ConfigSettingsDialog_BackupWhitelistCleanWarning");
+        public string BackupWhitelistCleanWarningText => I18n.GetString(IsFolderCopy ? "FolderCopy_RetainsDeleted" : "ConfigSettingsDialog_BackupWhitelistCleanWarning");
 
         public IReadOnlyList<BackupScopeOption> BackupScopeOptions => _backupScopeOptions;
+
+        private string SelectedBackupScopeId => MinecraftRegionBackupPolicy.AppliesTo(_config)
+            ? (_config.MinecraftRegionBackupEnabled == true
+                ? ConfigSchema.MineRewindSelectedRegionsScopeId : string.Empty)
+            : _config.BackupScope?.ScopeId ?? string.Empty;
 
         public int BackupScopeSelectedIndex
         {
@@ -176,7 +172,7 @@ namespace FolderRewind.ViewModels
                     return -1;
                 }
 
-                var scopeId = _config.BackupScope?.ScopeId ?? string.Empty;
+                var scopeId = SelectedBackupScopeId;
                 var index = _backupScopeOptions
                     .Select((option, i) => (option, i))
                     .FirstOrDefault(pair => string.Equals(pair.option.Id, scopeId, StringComparison.OrdinalIgnoreCase)).i;
@@ -201,16 +197,21 @@ namespace FolderRewind.ViewModels
                 return false;
             }
 
-            _config.BackupScope ??= new BackupScopeSettings();
             var option = _backupScopeOptions[value];
-            if (string.Equals(_config.BackupScope.ScopeId, option.Id, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(SelectedBackupScopeId, option.Id, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
 
-            _config.BackupScope.OwnerId = option.Definition?.OwnerId ?? string.Empty;
-            _config.BackupScope.ScopeId = option.Id;
-            EnsureScopeParameterDefaults(option);
+            if (MinecraftRegionBackupPolicy.AppliesTo(_config))
+                _config.MinecraftRegionBackupEnabled = option.Id.Length > 0;
+            else
+            {
+                _config.BackupScope ??= new BackupScopeSettings();
+                _config.BackupScope.OwnerId = option.Definition?.OwnerId ?? string.Empty;
+                _config.BackupScope.ScopeId = option.Id;
+                EnsureScopeParameterDefaults(option);
+            }
             RaiseBackupScopeUiProperties();
             return true;
         }
@@ -218,6 +219,9 @@ namespace FolderRewind.ViewModels
         public bool HasPluginBackupScopeOptions => _backupScopeOptions.Count > 1;
 
         public bool IsPluginBackupScopeSelected => SelectedBackupScopeOption?.Definition != null;
+
+        public bool IsMinecraftRegionModeSelected => MinecraftRegionBackupPolicy.AppliesTo(_config)
+            && _config.MinecraftRegionBackupEnabled == true;
 
         public string BackupScopeDescription => SelectedBackupScopeOption?.Description ?? string.Empty;
 
@@ -268,16 +272,24 @@ namespace FolderRewind.ViewModels
                 null)
             };
 
-            foreach (var definition in PluginService.GetBackupScopeDefinitions(_config))
+            if (MinecraftRegionBackupPolicy.AppliesTo(_config))
             {
-                options.Add(new BackupScopeOption(
-                    definition.Id,
-                    string.IsNullOrWhiteSpace(definition.DisplayName) ? definition.Id : definition.DisplayName,
-                    definition.Description ?? string.Empty,
-                    definition));
+                options.Add(new BackupScopeOption(ConfigSchema.MineRewindSelectedRegionsScopeId,
+                    I18n.GetString("MinecraftRegionBackup_Mode"), I18n.GetString("MinecraftRegionBackup_ModeDescription"), null));
+            }
+            else
+            {
+                foreach (var definition in PluginService.GetBackupScopeDefinitions(_config))
+                {
+                    options.Add(new BackupScopeOption(
+                        definition.Id,
+                        string.IsNullOrWhiteSpace(definition.DisplayName) ? definition.Id : definition.DisplayName,
+                        definition.Description ?? string.Empty,
+                        definition));
+                }
             }
 
-            var selectedScopeId = _config.BackupScope?.ScopeId ?? string.Empty;
+            var selectedScopeId = SelectedBackupScopeId;
             if (!string.IsNullOrWhiteSpace(selectedScopeId)
                 && !options.Any(option => string.Equals(option.Id, selectedScopeId, StringComparison.OrdinalIgnoreCase)))
             {

@@ -29,8 +29,19 @@ public sealed class PluginBatchCreationSummaryItem : ObservableObject
         }
     }
     public string ConfigName => Draft.ProposedConfig.Name;
+    public override string ToString() => ConfigName;
     public string KindName { get; }
     public string DestinationPath => Draft.ProposedConfig.DestinationPath;
+    public string ContentsLabel
+    {
+        get
+        {
+            var names = Draft.SelectedResources.Select(resource => resource.DisplayName).Take(3);
+            var preview = string.Join(" · ", names);
+            if (Draft.SelectedResources.Count > 3) preview += " …";
+            return I18n.Format("Discovery_ProjectContents", KindName, Draft.SelectedResources.Count, preview);
+        }
+    }
     public string SourceSummary => string.Join(
         Environment.NewLine,
         Draft.SelectedResources
@@ -60,11 +71,11 @@ public static class PluginBatchCreationPlanner
         GameDiscoveryResult result,
         string pluginId,
         ConfigKindReference? configKind,
-        IEnumerable<BackupPreset>? presets,
         IEnumerable<BackupConfig>? existingConfigs)
     {
         ArgumentNullException.ThrowIfNull(result);
 
+        DiscoveryTrackingService.MarkExclusions(result);
         var existing = (existingConfigs ?? Array.Empty<BackupConfig>()).ToList();
         var skippedMessages = new List<string>();
         var drafts = new List<BackupConfigDraft>();
@@ -90,10 +101,12 @@ public static class PluginBatchCreationPlanner
             }
 
             matchingSetCount++;
-            if (existing.Any(config =>
-                    config.DiscoveryOrigin?.Identity?.HasSameStableIdentity(pair.Set.Identity) == true))
+            var blockReason = DiscoveryTrackingService.ManualBlockReason(pair.Set);
+            if (blockReason.Length != 0 || DiscoveryTrackingService.Owners(pair.Set, existing).Count > 0)
             {
                 existingCount++;
+                if (blockReason.Length != 0)
+                    skippedMessages.Add(I18n.Format("GameDiscovery_PluginBatch_SkippedBlocking", pair.Set.DisplayName, blockReason));
                 continue;
             }
 
@@ -113,11 +126,9 @@ public static class PluginBatchCreationPlanner
             var draft = DiscoveryDraftService.CreateDraft(
                 pair.Game,
                 pair.Set,
-                presets,
                 existing,
                 string.Empty,
-                selectedResourceIds,
-                SelectBatchPreset(pair.Game.Definition, presets, pluginId, context.Kind));
+                selectedResourceIds);
             if (draft.ExistingConfig != null)
             {
                 existingCount++;
@@ -221,23 +232,6 @@ public static class PluginBatchCreationPlanner
                 suffix++;
             }
         }
-    }
-
-    private static BackupPreset SelectBatchPreset(
-        GameDefinition definition,
-        IEnumerable<BackupPreset>? presets,
-        string pluginId,
-        ConfigKindReference configKind)
-    {
-        var recommended = BackupPresetDiscoveryMatcher.FindMatches(definition, presets)
-            .Where(preset => preset.IsRecommended && KindsEqual(preset.Kind, configKind))
-            .ToList();
-        if (recommended.Count == 1)
-        {
-            return recommended[0];
-        }
-
-        return BackupPresetService.CreateStandardPluginPreset(pluginId, configKind);
     }
 
     private static bool KindsEqual(ConfigKindReference left, ConfigKindReference right) =>

@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.History.Storage;
 
-public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
+public sealed class FileHistoryRepository : IDisposable
 {
     private readonly HistoryPackCodec _codec;
     private readonly HistoryRepositoryValidator _validator;
@@ -19,6 +19,7 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
     private readonly SemaphoreSlim _gate;
     private bool _disposed;
     internal bool CloudAdmissionExpected { get; set; }
+    internal HistoryArchiveStorageOwnership? StorageOwnership { get; set; }
 
     public FileHistoryRepository(
         HistoryConfigId configId,
@@ -39,12 +40,17 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
     internal IReadOnlyList<HistoryPackFile> GetPackFiles()
     {
         Imports.RequireRecovered();
-        return Directory.Exists(Paths.PacksRoot)
-        ? Directory.EnumerateFiles(Paths.PacksRoot, "*.frpack", SearchOption.AllDirectories)
+        return EnumeratePackPaths()
             .Select(path => new FileInfo(path)).Select(file => new HistoryPackFile(
-                PackId.Parse(Path.GetFileNameWithoutExtension(file.Name)), file.Length, file.LastWriteTimeUtc.Ticks)).ToArray()
-        : [];
+                PackId.Parse(Path.GetFileNameWithoutExtension(file.Name)), file.Length, file.LastWriteTimeUtc.Ticks)).ToArray();
     }
+
+    internal bool HasPacks() => EnumeratePackPaths().Any();
+
+    private IEnumerable<string> EnumeratePackPaths()
+        => Directory.Exists(Paths.PacksRoot)
+            ? Directory.EnumerateFiles(Paths.PacksRoot, "*.frpack", SearchOption.AllDirectories)
+            : [];
 
     internal async Task WithGateAsync(Func<Task> action, CancellationToken token)
     {
@@ -103,6 +109,7 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
 
         if (journal is not null)
         {
+            using var references = await HistoryArchiveStorageOwnership.EnterReferenceMutationAsync(cancellationToken).ConfigureAwait(false);
             _journals.Save(journal with { Phase = HistoryTransactionPhase.Prepared });
         }
 
@@ -130,14 +137,14 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureInitializedInsideGate();
-            var existing = await ReadAllPacksInsideGateAsync(cancellationToken).ConfigureAwait(false);
+            using var readSession = new HistoryPackReadSession();
+            var existing = await ReadAllPacksInsideGateAsync(cancellationToken, readSession).ConfigureAwait(false);
             var decoded = new List<HistoryPackReadResult>(incomingBytes.Length);
             for (var index = 0; index < incomingBytes.Length; index++)
             {
                 try
                 {
-                    decoded.Add(_codec.Decode(incomingBytes[index]));
+                    decoded.Add(_codec.DecodeOwned(incomingBytes[index], readSession));
                 }
                 catch (HistoryPackCompatibilityException)
                 {
@@ -195,7 +202,7 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
                 // 所有跨 Pack 引用都在 existing ∪ staged 的候选视图中一次验证，
                 // 绝不按文件枚举顺序把合法 forward reference 判为损坏。
                 using var timing = FolderRewind.Services.HistoryOperationDiagnostics.Current?.Measure("history-pack-validate");
-                _validator.Validate(ConfigId, existing.Concat(newPacks));
+                _validator.Validate(ConfigId, existing.Concat(newPacks), readSession);
             }
             catch (HistoryRepositoryException)
             {
@@ -206,6 +213,8 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
                 throw;
             }
 
+            // Index publication may deserialize again; release operation-local typed facts first.
+            readSession.Dispose();
             Imports.Install(newPacks, cancellationToken);
 
             if (newPacks.Count > 0 && PacksInstalled is { } installed)
@@ -225,7 +234,6 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureInitializedInsideGate();
             return await ReadAllPacksInsideGateAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -242,8 +250,9 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
     }
 
     internal async Task<IReadOnlyList<HistoryPackReadResult>> ReadAllPacksInsideGateAsync(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, HistoryPackReadSession? readSession = null)
     {
+        EnsureInitializedInsideGate();
         using var timing = FolderRewind.Services.HistoryOperationDiagnostics.Current?.Measure("history-pack-read-decode");
         var results = new List<HistoryPackReadResult>();
         if (!Directory.Exists(Paths.PacksRoot))
@@ -256,7 +265,7 @@ public sealed class FileHistoryRepository : IHistoryRepository, IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-            results.Add(_codec.Decode(bytes));
+            results.Add(readSession is null ? _codec.Decode(bytes) : _codec.DecodeOwned(bytes, readSession));
         }
 
         return results;

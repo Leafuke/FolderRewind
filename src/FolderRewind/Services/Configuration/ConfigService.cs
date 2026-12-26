@@ -95,7 +95,6 @@ namespace FolderRewind.Services
         /// </summary>
         private static ConfigImportTransactionStore ImportStore => new(ConfigPath);
         public static ConfigImportResult PendingImport => ImportStore.Result;
-        public static void CancelPendingImport() => ImportStore.Cancel();
 
         public static void Initialize()
         {
@@ -103,7 +102,7 @@ namespace FolderRewind.Services
             var activating = false;
             try
             {
-                activating = ImportStore.BeginActivation(ValidateHostPayload);
+                activating = ImportStore.BeginActivation(ValidateMigrationActivationPayload);
                 InitializeCore(deferMachineBindings: activating);
                 if (activating)
                 {
@@ -132,6 +131,10 @@ namespace FolderRewind.Services
                 try { RegisterRcloneCredentialMigrations(); }
                 catch (Exception error) { LogService.LogError("Imported cloud credentials require setup.", nameof(ConfigService), error); }
             }
+            if (_initialized && !IsRecoveryMode)
+                foreach (var adopted in CurrentConfig.BackupConfigs.Where(config => config.CloudAdoptionPermissionId is not null))
+                    try { CloudAdoptionService.ReconcileActive(adopted); }
+                    catch (Exception error) { LogService.LogError("Cloud adoption needs local recovery.", nameof(ConfigService), error); }
         }
 
         private static void InitializeCore(bool deferMachineBindings = false)
@@ -171,13 +174,33 @@ namespace FolderRewind.Services
                 }
             }
 
+            // A previous version could have staged a portable snapshot before this upgrade.
+            if (deferMachineBindings)
+            {
+                config.GlobalSettings.SponsorEntitlementCached = false;
+                config.GlobalSettings.SponsorEntitlementLastVerifiedUtc = default;
+            }
             var originalLanguage = config.GlobalSettings.Language;
             NormalizeConfig(config);
-            PrepareSchemaOnePersistence(config);
+            PrepareCurrentSchemaPersistence(config);
             var languageNormalized = !string.Equals(
                 originalLanguage,
                 config.GlobalSettings.Language,
                 StringComparison.Ordinal);
+
+            var regionsMigrated = ConfigPersistencePolicy.ResetLegacyMinecraftRegions(config, DateTimeOffset.UtcNow);
+            var trackingMigrated = DiscoveryTrackingService.Migrate(config, createdDefault);
+            if (regionsMigrated || trackingMigrated)
+            {
+                var saveResult = ConfigWriter.EnqueueAsync(() => SerializeConfig(config), publishSavedEvent: false)
+                    .GetAwaiter().GetResult();
+                if (!saveResult.Success)
+                {
+                    EnterRecoveryMode(new ConfigRecoveryDiagnostic(regionsMigrated ? "config_minecraft_region_migration_failed" : "config_tracking_migration_failed",
+                        saveResult.ErrorMessage, ConfigPath, preparation.RecoveryCopyPath));
+                    return;
+                }
+            }
 
             CurrentConfig = config;
             ApplyLogSettings(config.GlobalSettings);
@@ -185,7 +208,7 @@ namespace FolderRewind.Services
 
             if (!deferMachineBindings) RegisterRcloneCredentialMigrations();
 
-            if (createdDefault || languageNormalized)
+            if (!trackingMigrated && !regionsMigrated && (createdDefault || languageNormalized))
             {
                 var saveResult = SaveWithResult(publishSavedEvent: false);
                 if (!saveResult.Success)
@@ -212,7 +235,7 @@ namespace FolderRewind.Services
             {
                 var config = DeserializeConfig(utf8Json);
                 NormalizeConfig(config);
-                PrepareSchemaOnePersistence(config);
+                PrepareCurrentSchemaPersistence(config);
                 return null;
             }
             catch (Exception ex)
@@ -280,12 +303,10 @@ namespace FolderRewind.Services
 
         private static System.Collections.ObjectModel.ObservableCollection<string> NormalizeStrings(
             System.Collections.ObjectModel.ObservableCollection<string>? values, bool paths)
-        {
-            var normalized = (values ?? []).Where(value => !string.IsNullOrWhiteSpace(value))
-                .Select(value => paths ? value.Trim().Replace('\\', '/') : value.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            return values is not null && values.SequenceEqual(normalized) ? values : new(normalized);
-        }
+            => ConfigPersistencePolicy.NormalizeStrings(values, paths);
+
+        internal static void NormalizeSourceScopeForPersistence(BackupSourceScope scope)
+            => ConfigPersistencePolicy.NormalizeSourceScopeForPersistence(scope);
 
         /// <summary>
         /// 配置规范化：补全全局设置默认值、各备份配置的自动化/源范围/发现来源基线/
@@ -304,7 +325,7 @@ namespace FolderRewind.Services
                 foreach (var folder in backupConfig.SourceFolders.Where(folder => folder != null))
                 {
                     folder.SourceScope ??= new BackupSourceScope();
-                    folder.SourceScope.IncludePatterns = NormalizeStrings(folder.SourceScope.IncludePatterns, paths: true);
+                    NormalizeSourceScopeForPersistence(folder.SourceScope);
                 }
                 if (backupConfig.DiscoveryOrigin != null)
                 {
@@ -327,28 +348,8 @@ namespace FolderRewind.Services
                 NormalizeCloudSettings(backupConfig.Cloud, defaultRemoteBasePath);
             }
 
-            foreach (var template in config.BackupPresets)
-            {
-                if (template == null) continue;
-
-                if (string.IsNullOrWhiteSpace(template.Id))
-                    template.Id = Guid.NewGuid().ToString("N");
-                if (string.IsNullOrWhiteSpace(template.ShareId))
-                    template.ShareId = Guid.NewGuid().ToString("N");
-
-                template.ShareCode = template.ShareCode.Trim().ToUpperInvariant();
-                template.GameName = template.GameName.Trim();
-                template.Automation.Normalize();
-                NormalizeBackupScope(template.BackupScope);
-                NormalizeCloudSettings(template.Cloud, defaultRemoteBasePath);
-                template.NormalizeDiscoverySources();
-
-                foreach (var rule in template.PathRules)
-                {
-                    if (rule != null && string.IsNullOrWhiteSpace(rule.Id))
-                        rule.Id = Guid.NewGuid().ToString("N");
-                }
-            }
+            config.Recipes ??= new();
+            config.DiscoveryTracking ??= new();
             CloudConnectionCatalog.MigrateLegacy(config);
         }
 
@@ -357,11 +358,13 @@ namespace FolderRewind.Services
         /// SchemaExtensions 键、给缺失 ConfigKind 的配置/预设补核心默认 Kind、
         /// 重新生成重复或非法的文件夹 ID、补配置修订号与提供者状态字典。
         /// </summary>
-        private static void PrepareSchemaOnePersistence(AppConfig config)
+        private static void PrepareCurrentSchemaPersistence(AppConfig config, bool repairSourceIdentities = true)
         {
+            // Loading/import may migrate old identities. Ordinary saves must never rename a Source.
+            ConfigPersistencePolicy.PrepareSourceIdentities(config, repairSourceIdentities);
             config.SchemaVersion = ConfigSchema.CurrentVersion;
             config.SchemaExtensions ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
-            var usedFolderIds = new HashSet<Guid>();
+            RemoveLegacyExtensions(config.GlobalSettings, "FontFamily", "GitHubOAuthClientId", "HasShownFirstLaunchGuide");
 
             var pluginSettings = config.GlobalSettings.Plugins;
             RemoveLegacyExtensions(pluginSettings, "Enabled", "PluginEnabled", "PluginSettings", "StoreRepo");
@@ -369,6 +372,7 @@ namespace FolderRewind.Services
             foreach (var backupConfig in config.BackupConfigs.Where(static item => item != null))
             {
                 RemoveLegacyExtensions(backupConfig, "ConfigType", "ExtendedProperties");
+                RemoveLegacyExtensions(backupConfig.Cloud, "SyncHistoryAfterUpload");
                 if (string.IsNullOrWhiteSpace(backupConfig.Kind.OwnerId)
                     || string.IsNullOrWhiteSpace(backupConfig.Kind.KindId))
                 {
@@ -384,6 +388,8 @@ namespace FolderRewind.Services
                 {
                     backupConfig.ConfigRevision = Guid.NewGuid().ToString("N");
                 }
+                if (!repairSourceIdentities && MinecraftRegionBackupPolicy.AppliesTo(backupConfig))
+                    backupConfig.MinecraftRegionBackupEnabled ??= false;
                 if (backupConfig.ArtifactTransformPolicy is not null)
                 {
                     backupConfig.ArtifactTransformPolicy.Transformer ??= new ArtifactTransformerReference();
@@ -395,39 +401,11 @@ namespace FolderRewind.Services
 
                 foreach (var folder in backupConfig.SourceFolders.Where(static item => item != null))
                 {
-                    if (!Guid.TryParse(folder.Id, out var folderId)
-                        || folderId == Guid.Empty
-                        || !usedFolderIds.Add(folderId))
-                    {
-                        do
-                        {
-                            folderId = Guid.NewGuid();
-                        }
-                        while (!usedFolderIds.Add(folderId));
-
-                        folder.Id = folderId.ToString();
-                    }
-
                     folder.ProviderStates ??= new Dictionary<string, ProviderStatePayload>(StringComparer.OrdinalIgnoreCase);
                 }
             }
 
-            foreach (var preset in config.BackupPresets.Where(static item => item != null))
-            {
-                preset.SchemaVersion = ConfigSchema.CurrentVersion;
-                RemoveLegacyExtensions(preset, "BaseConfigType");
-                if (string.IsNullOrWhiteSpace(preset.Kind.OwnerId)
-                    || string.IsNullOrWhiteSpace(preset.Kind.KindId))
-                {
-                    preset.Kind = new ConfigKindReference
-                    {
-                        OwnerId = ConfigSchema.CoreOwnerId,
-                        KindId = ConfigSchema.CoreDefaultKindId
-                    };
-                }
-
-                preset.ProviderDefaults ??= new Dictionary<string, PresetProviderDefaults>(StringComparer.OrdinalIgnoreCase);
-            }
+            RemoveLegacyExtensions(config, "Templates", "BackupPresets");
         }
 
         private static void RemoveLegacyExtensions(ObservableObject value, params string[] names)
@@ -537,21 +515,17 @@ namespace FolderRewind.Services
 
             try
             {
-                return UiDispatcherService.RunOnUiAsync(() =>
+                var result = UiDispatcherService.RunOnUiAsync(() =>
                 {
                     SnapshotRequests.Drain();
                     var snapshot = CaptureDetachedSnapshot();
                     return ConfigWriter.EnqueueAsync(() => SerializeConfig(snapshot), publishSavedEvent);
                 }).ConfigureAwait(false).GetAwaiter().GetResult();
+                return ReportSaveResult(result);
             }
             catch (Exception ex)
             {
-                return new ConfigSaveResult
-                {
-                    Success = false,
-                    ErrorMessage = ex.Message,
-                    Exception = ex
-                };
+                return ReportSaveResult(SaveFailure(ex));
             }
         }
 
@@ -566,7 +540,7 @@ namespace FolderRewind.Services
 
             try
             {
-                return await SnapshotRequests.EnqueueAsync(null, publishSavedEvent, cancellationToken).ConfigureAwait(false);
+                return ReportSaveResult(await SnapshotRequests.EnqueueAsync(null, publishSavedEvent, cancellationToken).ConfigureAwait(false));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -574,43 +548,39 @@ namespace FolderRewind.Services
             }
             catch (Exception ex)
             {
-                return SaveFailure(ex);
+                return ReportSaveResult(SaveFailure(ex));
             }
         }
 
-        public static async Task<ConfigSaveResult> UpdateAndSaveAsync(
-            Action<AppConfig> mutation,
-            bool publishSavedEvent = true,
-            CancellationToken cancellationToken = default)
+        public static Task<ConfigSaveResult> UpdateAndSaveAsync(
+            Action<AppConfig> mutation, bool publishSavedEvent = true, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(mutation);
-            if (IsRecoveryMode)
-            {
-                return RecoveryModeSaveFailure();
-            }
+            return UpdateAndSaveAsync((config, _) => mutation(config), publishSavedEvent, cancellationToken);
+        }
 
+        internal static async Task<ConfigSaveResult> UpdateAndSaveAsync(
+            Action<AppConfig, ConfigFieldEdit> mutation, bool publishSavedEvent = true, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(mutation);
+            if (IsRecoveryMode) return RecoveryModeSaveFailure();
             try
             {
-                return await UiDispatcherService.RunOnUiAsync(() =>
+                var result = await SnapshotRequests.EnqueueEditAsync(edit =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    mutation(CurrentConfig);
-                    return SnapshotRequests.EnqueueAsync(null, publishSavedEvent, cancellationToken);
-                }).ConfigureAwait(false);
+                    if (IsRecoveryMode) throw new InvalidOperationException("Configuration writes are disabled during recovery.");
+                    mutation(CurrentConfig, edit);
+                }, publishSavedEvent, cancellationToken).ConfigureAwait(false);
+                return ReportSaveResult(result);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                return SaveFailure(ex);
-            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception error) { return ReportSaveResult(SaveFailure(error)); }
         }
 
         public static async Task FlushAsync(CancellationToken cancellationToken = default)
         {
             await UiDispatcherService.RunOnUiAsync(SnapshotRequests.Drain).ConfigureAwait(false);
+            await SnapshotRequests.WaitForPendingAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             await ConfigWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -624,20 +594,45 @@ namespace FolderRewind.Services
             // Completing the channel drains accepted snapshots and rejects late
             // background requests before the process releases its instance lock.
             await UiDispatcherService.RunOnUiAsync(SnapshotRequests.Seal).ConfigureAwait(false);
+            await SnapshotRequests.WaitForPendingAsync();
             await ConfigWriter.DisposeAsync();
         }
 
         private static AppConfig CaptureDetachedSnapshot()
         {
+#if PERFORMANCE_UI_PROFILING
+            using var captureProfile = Development.PerformanceUiProfiling.Measure("Config.Capture.Total");
+#endif
             if (IsRecoveryMode) throw new InvalidOperationException("Configuration writes are disabled during recovery.");
+            // Validate on the UI owner before normalization can mutate any live fields.
+            ConfigPersistencePolicy.PrepareSourceIdentities(CurrentConfig, repair: false);
+#if PERFORMANCE_UI_PROFILING
+            using (Development.PerformanceUiProfiling.Measure("Config.Normalize"))
+#endif
             NormalizeConfig(CurrentConfig);
-            PrepareSchemaOnePersistence(CurrentConfig);
+#if PERFORMANCE_UI_PROFILING
+            using (Development.PerformanceUiProfiling.Measure("Config.PrepareSchemaOne"))
+#endif
+            PrepareCurrentSchemaPersistence(CurrentConfig, repairSourceIdentities: false);
+#if PERFORMANCE_UI_PROFILING
+            using (Development.PerformanceUiProfiling.Measure("Config.Copy"))
+#endif
             return ConfigSnapshotMapper.Copy(CurrentConfig);
         }
 
         private static Task WriteSnapshotAsync(
             ReadOnlyMemory<byte> payload,
             CancellationToken cancellationToken)
+        {
+#if CONFIGURATION_REPAIR_ACCEPTANCE
+            return Development.ConfigurationRepairAcceptance.WriteSnapshotAsync(payload, cancellationToken,
+                () => WriteSnapshotCoreAsync(payload, cancellationToken));
+#else
+            return WriteSnapshotCoreAsync(payload, cancellationToken);
+#endif
+        }
+
+        private static Task WriteSnapshotCoreAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
             => AtomicFileService.WriteAsync(
                 ConfigPath,
                 (stream, token) => stream.WriteAsync(payload, token).AsTask(),
@@ -654,7 +649,9 @@ namespace FolderRewind.Services
             => new()
             {
                 Success = false,
-                ErrorMessage = exception.Message,
+                ErrorMessage = exception is ConfigSourceIdentityException identity
+                    ? I18n.GetString(identity.Duplicate ? "Config_SourceIdDuplicate" : "Config_SourceIdInvalid")
+                    : exception.Message,
                 Exception = exception
             };
 
@@ -736,7 +733,7 @@ namespace FolderRewind.Services
                 var portable = JsonCloneService.Clone(CurrentConfig, AppJsonContext.Default.AppConfig, I18n.GetString("Common_Failed"));
                 RemoveOnboardingMachineBindings(portable);
                 NormalizeConfig(portable);
-                PrepareSchemaOnePersistence(portable);
+                PrepareCurrentSchemaPersistence(portable);
                 AtomicFileService.Write(
                     destPath,
                     stream => JsonSerializer.Serialize(
@@ -810,7 +807,8 @@ namespace FolderRewind.Services
             }
             RemoveOnboardingMachineBindings(imported);
             NormalizeConfig(imported);
-            PrepareSchemaOnePersistence(imported);
+            PrepareCurrentSchemaPersistence(imported);
+            ConfigPersistencePolicy.ResetLegacyMinecraftRegions(imported, DateTimeOffset.UtcNow);
             if (mode == ConfigImportMode.LocalRestore)
             {
                 var target = targetSnapshot ?? throw new InvalidOperationException("Local restore requires a detached target configuration snapshot.");
@@ -820,9 +818,21 @@ namespace FolderRewind.Services
                 {
                     // A cleared invalid migration binding must not be resurrected from local defaults.
                     if (migrationProjects is not null && string.IsNullOrWhiteSpace(project.Cloud.ConnectionProfileId)) continue;
+                    var importedRemoteRoot = CloudConnectionCatalog.RemoteRoot(imported, project);
+                    if (project.Cloud.CommandMode == CloudCommandMode.Rclone && string.IsNullOrWhiteSpace(project.Cloud.ConnectionProfileId))
+                    {
+                        // Scrubbing machine credentials leaves old inline imports without a profile.
+                        // Interpret only their remote identity here; credentials must come from the target.
+                        try
+                        {
+                            var (remote, suffix) = CloudRemotePath.Split(project.Cloud.RemoteBasePath);
+                            importedRemoteRoot = remote + ":" + suffix;
+                        }
+                        catch (InvalidDataException) { continue; }
+                    }
                     var existing = target.BackupConfigs.FirstOrDefault(c => new History.Domain.HistoryConfigId(c.Id).Matches(project.Id));
-                    if (existing is null || existing.Cloud.CommandMode != project.Cloud.CommandMode
-                        || existing.Cloud.RemoteBasePath != project.Cloud.RemoteBasePath) continue;
+                    if (string.IsNullOrEmpty(importedRemoteRoot) || existing is null || existing.Cloud.CommandMode != project.Cloud.CommandMode
+                        || CloudConnectionCatalog.RemoteRoot(target, existing) != importedRemoteRoot) continue;
                     if (migrationProjects is not null)
                     {
                         var importedProfile = imported.CloudConnections.SingleOrDefault(p => p.Id == project.Cloud.ConnectionProfileId);
@@ -835,12 +845,8 @@ namespace FolderRewind.Services
                         if (!SameMigrationCloudProfile(portableImported, portableTarget)) continue;
                     }
                     // Machine bindings come exclusively from the target installation.
-                    project.Cloud.RcloneConfigPath = existing.Cloud.RcloneConfigPath;
-                    project.Cloud.LocalOpenListServiceUri = existing.Cloud.LocalOpenListServiceUri;
-                    project.Cloud.ExecutablePath = existing.Cloud.ExecutablePath;
-                    project.Cloud.WorkingDirectory = existing.Cloud.WorkingDirectory;
                     if (target.CloudConnections.SingleOrDefault(p => p.Id == existing.Cloud.ConnectionProfileId) is { } localProfile
-                        && localProfile.RemoteName + ":" + existing.Cloud.RemotePathSuffix == project.Cloud.RemoteBasePath)
+                        && localProfile.RemoteName + ":" + existing.Cloud.RemotePathSuffix == importedRemoteRoot)
                     {
                         var placeholder = imported.CloudConnections.SingleOrDefault(p => p.Id == localProfile.Id);
                         if (placeholder is not null) imported.CloudConnections.Remove(placeholder);
@@ -848,6 +854,7 @@ namespace FolderRewind.Services
                         project.Cloud.ConnectionProfileId = localProfile.Id;
                         project.Cloud.RemotePathSuffix = existing.Cloud.RemotePathSuffix;
                         project.Cloud.BindingRevision = existing.Cloud.BindingRevision;
+                        CloudConnectionCatalog.ClearInlineConnection(project.Cloud);
                     }
                 }
             }
@@ -916,7 +923,8 @@ namespace FolderRewind.Services
                 // 恢复应用配置也不能恢复另一台机器的程序执行资格或凭据路径。
                 RemoveOnboardingMachineBindings(restored);
                 NormalizeConfig(restored);
-                PrepareSchemaOnePersistence(restored);
+                PrepareCurrentSchemaPersistence(restored);
+                ConfigPersistencePolicy.ResetLegacyMinecraftRegions(restored, DateTimeOffset.UtcNow);
                 return ReplaceFromRecoveryAction(SerializeConfig(restored), "before-restore-copy");
             }
             catch (Exception ex)
@@ -933,7 +941,7 @@ namespace FolderRewind.Services
             {
                 var replacement = CreateDefaultConfig();
                 NormalizeConfig(replacement);
-                PrepareSchemaOnePersistence(replacement);
+                PrepareCurrentSchemaPersistence(replacement);
                 return ReplaceFromRecoveryAction(SerializeConfig(replacement), "before-reset");
             }
             catch (Exception ex)
@@ -1034,13 +1042,17 @@ namespace FolderRewind.Services
 
         private static void RemoveOnboardingMachineBindings(AppConfig config)
         {
+            // Entitlements belong to this installation, including when an older config is imported.
+            config.GlobalSettings.SponsorEntitlementCached = false;
+            config.GlobalSettings.SponsorEntitlementLastVerifiedUtc = DateTime.MinValue;
             config.GlobalSettings.OpenListRuntime = new();
             config.GlobalSettings.RcloneExecutablePath = "";
-            foreach (var preset in config.BackupPresets)
-                preset.Cloud = new() { RemoteBasePath = preset.Cloud.RemoteBasePath, TimeoutSeconds = preset.Cloud.TimeoutSeconds, RetryCount = preset.Cloud.RetryCount };
+            config.Recipes = new();
+            config.DiscoveryTracking = config.DiscoveryTracking.ForTransfer();
             foreach (var profile in config.CloudConnections) RemoveOnboardingMachineBindings(profile);
             foreach (var project in config.BackupConfigs)
             {
+                project.CloudAdoptionPermissionId = null;
                 if (project.Cloud is not { } cloud) continue;
                 if (!string.IsNullOrWhiteSpace(cloud.RcloneConfigPath) || !string.IsNullOrWhiteSpace(cloud.LocalOpenListServiceUri))
                 {
@@ -1134,6 +1146,7 @@ namespace FolderRewind.Services
             settings.SponsorBackgroundStretchIndex = Math.Clamp(settings.SponsorBackgroundStretchIndex, 0, 2);
             settings.SponsorBackgroundImageOpacity = ClampUnit(settings.SponsorBackgroundImageOpacity, 0.28);
             settings.SponsorBackgroundOverlayOpacity = ClampUnit(settings.SponsorBackgroundOverlayOpacity, 0.62);
+            SponsorAppearanceService.Normalize(settings);
             settings.CompletionSoundIndex = Math.Clamp(settings.CompletionSoundIndex, 0, CompletionSoundService.PresetCount - 1);
             settings.CompletionSoundCustomPath = settings.CompletionSoundCustomPath?.Trim() ?? string.Empty;
             if (!settings.SponsorEntitlementCached)

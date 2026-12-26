@@ -16,6 +16,62 @@ namespace FolderRewind.Tests;
 public sealed class BackupSourceTraversalTests
 {
     [TestMethod]
+    public void SharedScanRetainsSelectedLeavesAndParentsWithoutOpeningExcludedChildren()
+    {
+        WithSource((root, deny) =>
+        {
+            using var denied = deny("excluded");
+            var patterns = new[] { "allowed/nested/save.dat", "allowed/empty", "excluded" };
+            var selection = new BackupSourceScope { Mode = BackupSourceScopeMode.Include, IncludePatterns = new(patterns) };
+            var boundary = new EffectiveSourceBoundarySnapshot(EffectiveBoundaryScopeMode.Include, patterns,
+                EffectiveBoundaryFilterMode.Blacklist, [], false);
+            var scope = new HistoryRestoreTreeScope(new(SourceId.New(), root, boundary));
+            var inventory = new SourceDirectorySnapshot.Capture(scope, enforceLimits: true);
+            var files = BackupSourceFileEnumerator.EnumerateUnordered(root, selection, requireComplete: true,
+                observeDirectory: inventory.Observe).Select(f => f.RelativePath).ToArray();
+            CollectionAssert.AreEqual(new[] { "allowed/nested/save.dat" }, files);
+            CollectionAssert.AreEqual(new[] { "allowed", "allowed/empty", "allowed/nested", "excluded" },
+                inventory.Complete(root, files, default).ToArray());
+        });
+    }
+
+    [TestMethod]
+    public void DifferentDirectoryBoundaryRequiresIndependentTraversal()
+    {
+        WithSource((root, deny) =>
+        {
+            var inventory = new SourceDirectorySnapshot.Capture(new(new(SourceId.New(), root)), enforceLimits: true);
+            var files = BackupSourceFileEnumerator.EnumerateUnordered(root, null, requireComplete: true,
+                mayDescend: path => path != "allowed", observeDirectory: inventory.Observe).Select(f => f.RelativePath).ToArray();
+            CollectionAssert.AreEqual(new[] { "excluded/other.dat" }, files);
+            CollectionAssert.AreEqual(new[] { "allowed", "allowed/empty", "allowed/nested", "excluded" },
+                inventory.Complete(root, files, default).ToArray());
+            using var denied = deny("allowed");
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => inventory.Complete(root, files, default));
+        });
+    }
+
+    [TestMethod]
+    public void SharedScanExcludesPreviewAndLinkedSubtrees()
+    {
+        WithSource((root, _) =>
+        {
+            Directory.CreateDirectory(Path.Combine(root, ".folderrewind-preview", "hidden"));
+            var link = Path.Combine(root, "link");
+            try { Directory.CreateSymbolicLink(link, Path.Combine(root, "allowed")); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            { Assert.Inconclusive("Cannot create a directory link: " + ex.Message); }
+            var inventory = new SourceDirectorySnapshot.Capture(new(new(SourceId.New(), root)), enforceLimits: true);
+            var files = BackupSourceFileEnumerator.EnumerateUnordered(root, null, requireComplete: true,
+                observeDirectory: inventory.Observe).Select(f => f.RelativePath).ToArray();
+            CollectionAssert.AreEquivalent(new[] { "allowed/nested/save.dat", "excluded/other.dat" }, files);
+            CollectionAssert.AreEqual(new[] { "allowed", "allowed/empty", "allowed/nested", "excluded" },
+                inventory.Complete(root, files, default).ToArray());
+            Assert.ThrowsExactly<OperationCanceledException>(() => inventory.Complete(root, files, new CancellationToken(true)));
+        });
+    }
+
+    [TestMethod]
     public void StrictScanDoesNotEnterAnInaccessibleDirectoryOutsideSourceScope()
     {
         WithSource((root, deny) =>
@@ -39,13 +95,16 @@ public sealed class BackupSourceTraversalTests
                 whitelist ? EffectiveBoundaryFilterMode.Whitelist : EffectiveBoundaryFilterMode.Blacklist,
                 [new(whitelist ? "./allowed" : "./excluded", PathFilterTarget.Directory)], false);
             var scope = new HistoryRestoreTreeScope(new(SourceId.New(), root, boundary));
+            var inventory = new SourceDirectorySnapshot.Capture(scope, enforceLimits: true);
             var files = BackupSourceFileEnumerator.EnumerateUnordered(root, null,
                 file => scope.Includes(Path.GetRelativePath(root, file).Replace('\\', '/')),
-                requireComplete: true, mayDescend: scope.MayDescend).ToArray();
+                requireComplete: true, mayDescend: scope.MayDescend, observeDirectory: inventory.Observe).ToArray();
             CollectionAssert.AreEquivalent(new[] { "allowed/nested/save.dat" }, files.Select(f => f.RelativePath).ToArray());
             var directories = SourceDirectorySnapshot.Read(root, relative => scope.Includes(relative), files.Select(f => f.RelativePath), default,
                 includeDirectory: relative => scope.Includes(relative, isDirectory: true), mayDescend: scope.MayDescend);
             CollectionAssert.AreEquivalent(new[] { "allowed", "allowed/nested", "allowed/empty" }, directories.ToArray());
+            CollectionAssert.AreEqual(directories.ToArray(),
+                inventory.Complete(root, files.Select(f => f.RelativePath), default).ToArray());
             CollectionAssert.AreEquivalent(new[] { "allowed", "allowed/nested", "allowed/empty", "allowed/nested/save.dat" },
                 scope.Enumerate(root).Select(e => e.RelativePath).ToArray());
         });

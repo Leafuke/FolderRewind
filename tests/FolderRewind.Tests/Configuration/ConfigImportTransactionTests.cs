@@ -1,4 +1,5 @@
 using FolderRewind.Services;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -57,6 +58,27 @@ public sealed class ConfigImportTransactionTests
         Assert.AreEqual("{\"name\":\"latest-old\"}", File.ReadAllText(_path));
     }
 
+    [TestMethod] public void AdoptionCandidateCannotOverwriteAnInterveningConfigurationEdit()
+    {
+        var store = new ConfigImportTransactionStore(_path);
+        var expected = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(_path)));
+        var adoption = Guid.NewGuid().ToString("N");
+        store.Stage(Candidate, Validate, migrationWorkflowId: adoption, expectedActiveSha256: expected);
+        Assert.ThrowsExactly<InvalidOperationException>(() => store.Stage(Candidate, Validate));
+        File.WriteAllText(_path, "{\"name\":\"edited-after-adoption\"}");
+
+        Assert.IsFalse(new ConfigImportTransactionStore(_path).BeginActivation(Validate));
+
+        Assert.AreEqual(ConfigImportStatus.Failed, store.Result.Status);
+        Assert.AreEqual("{\"name\":\"edited-after-adoption\"}", File.ReadAllText(_path));
+        Assert.IsEmpty(store.SafetyCopies);
+        Assert.AreEqual(ConfigImportStatus.StagedRequiresRestart, store.Stage(Candidate, Validate, migrationWorkflowId: adoption,
+            expectedActiveSha256: Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(_path)))).Status);
+        Assert.IsTrue(store.BeginActivation(Validate));
+        store.CommitActivation();
+        CollectionAssert.AreEqual(Candidate, File.ReadAllBytes(_path));
+    }
+
     [TestMethod] public void ActivationFailureAndCanceledPreparationLeaveOldConfiguration()
     {
         var store = new ConfigImportTransactionStore(_path);
@@ -111,5 +133,33 @@ public sealed class ConfigImportTransactionTests
         Assert.IsFalse(MigrationSetupStateStore.IsPending(_root, second));
         CollectionAssert.AreEqual(Candidate, File.ReadAllBytes(_path));
         Assert.HasCount(2, store.SafetyCopies);
+    }
+
+    [TestMethod]
+    public void RoundSharesOnlyRegistryAndAdmissionStillSeesRevocationOrNewImport()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid().ToString("N");
+        var store = new ConfigImportTransactionStore(_path);
+        store.Stage(Candidate, Validate, [first.ToString("D")]);
+        Assert.IsTrue(store.BeginActivation(Validate));
+        store.CommitActivation();
+
+        var id = first.ToString("N");
+        var round = MigrationSetupStateStore.CreateBackupRoundProbe(_root);
+        Assert.IsTrue(round(id, null));
+        MigrationSetupStateStore.Confirm(_root, id);
+        Assert.IsFalse(round(id, null));
+        MigrationSetupStateStore.Revoke(_root, id, true, false);
+        Assert.IsTrue(round(id, null));
+        Assert.IsTrue(round(second, "missing-adoption"));
+        Assert.IsFalse(round(second, null));
+
+        store.Stage(Candidate, Validate, [second]);
+        Assert.IsTrue(store.BeginActivation(Validate));
+        store.CommitActivation();
+        Assert.IsFalse(round(second, null), "The round must reuse its own registry.");
+        Assert.IsTrue(MigrationSetupStateStore.IsBackupPending(_root, second));
+        Assert.IsTrue(MigrationSetupStateStore.CreateBackupRoundProbe(_root)(second, null));
     }
 }

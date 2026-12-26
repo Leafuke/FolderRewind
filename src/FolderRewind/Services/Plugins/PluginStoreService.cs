@@ -57,7 +57,7 @@ namespace FolderRewind.Services.Plugins
                     Summary = I18n.Format("PluginStore_SummaryOnline", items.Count)
                 };
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 onlineError = ex;
             }
@@ -169,9 +169,13 @@ namespace FolderRewind.Services.Plugins
                 result.Add(new PluginStoreAssetItem
                 {
                     PluginId = pluginId,
-                    Name = pluginId,
+                    Name = entry.TryGetProperty("displayName", out var name) && name.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(name.GetString()) ? name.GetString()!
+                        : pluginId == "com.folderrewind.minerewind" ? "MineRewind" : pluginId,
                     Version = version,
-                    ReleaseTag = version,
+                    Author = OptionalText(entry, "author"),
+                    Description = Description(entry),
+                    IconHash = PluginIconCache.ReadHash(entry, pluginId),
                     DownloadUrl = url,
                     Sha256 = sha,
                     PluginApiMajor = api.GetProperty("major").GetInt32(),
@@ -182,6 +186,21 @@ namespace FolderRewind.Services.Plugins
                 });
             }
             return result;
+        }
+
+        private static string OptionalText(JsonElement entry, string key)
+            => entry.TryGetProperty(key, out var text) && text.ValueKind == JsonValueKind.String
+                ? text.GetString()!.Trim() : string.Empty;
+
+        private static string Description(JsonElement entry)
+        {
+            var fallback = OptionalText(entry, "description");
+            if (!entry.TryGetProperty("localizedDescription", out var values) || values.ValueKind != JsonValueKind.Object)
+                return fallback;
+            var translations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in values.EnumerateObject())
+                if (pair.Value.ValueKind == JsonValueKind.String) translations[pair.Name] = pair.Value.GetString()!;
+            return I18n.PickBest(translations, fallback) ?? fallback;
         }
 
         private static void ValidateCatalogBinding(PluginStoreAssetItem item, ParsedPluginPackageManifest manifest)

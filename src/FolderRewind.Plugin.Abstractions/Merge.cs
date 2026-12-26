@@ -70,6 +70,8 @@ public sealed record MergeOutputGroup(string GroupId, LocalizedText DisplayName,
 public sealed record MergeSubject(string SubjectId, string GroupId, string InputIdentity, LocalizedText DisplayName,
     LocalizedText Description, IReadOnlyList<MergeDecisionKind> AllowedDecisions, bool IsAutomatic, JsonElement State)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MergePreviewDescriptor? Presentation { get; init; }
     /// <summary>A persisted, unresolvable analysis issue. Other groups can still be analyzed; Apply remains blocked.</summary>
     public bool IsBlocked { get; init; }
     /// <summary>Explicit opt-in. Automatic remains the default; permitted overrides are AllowedDecisions.</summary>

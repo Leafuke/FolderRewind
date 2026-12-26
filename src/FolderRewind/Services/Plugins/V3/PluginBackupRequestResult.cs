@@ -10,7 +10,8 @@ internal enum BackupSourceExecutionStatus
     NewArchive = 0,
     Reused = 1,
     Failed = 2,
-    Unavailable = 3
+    Unavailable = 3,
+    Copied = 4
 }
 
 internal sealed record PluginBackupRequestResult(
@@ -25,7 +26,7 @@ internal sealed record PluginBackupRequestResult(
         var outcome = explicitOutcome ?? status switch
         {
             BackupSourceExecutionStatus.NewArchive when hasWarnings => OperationOutcome.SuccessWithWarnings,
-            BackupSourceExecutionStatus.NewArchive => OperationOutcome.Success,
+            BackupSourceExecutionStatus.NewArchive or BackupSourceExecutionStatus.Copied => OperationOutcome.Success,
             BackupSourceExecutionStatus.Reused => OperationOutcome.NoChanges,
             BackupSourceExecutionStatus.Failed or BackupSourceExecutionStatus.Unavailable => OperationOutcome.Failed,
             _ => OperationOutcome.Failed

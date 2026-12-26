@@ -106,11 +106,11 @@ internal static class StageTwoAcceptance
 
     internal static async Task RunAsync()
     {
-        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart, BackupMode.Rolling })
+        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart })
         foreach (var grade in new[] { BackupArchiveVerificationLevel.Balanced, BackupArchiveVerificationLevel.Strict })
         foreach (var format in new[] { "7z", "zip" })
             await VerifyArchiveListingAttributesAsync(mode, grade, format);
-        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart, BackupMode.Rolling })
+        foreach (var mode in new[] { BackupMode.Full, BackupMode.Smart })
         foreach (var grade in new[] { BackupArchiveVerificationLevel.Balanced, BackupArchiveVerificationLevel.Strict })
         foreach (bool missingCache in new[] { false, true })
             await VerifyOrdinaryProtectionAsync(mode, grade, missingCache);
@@ -121,8 +121,52 @@ internal static class StageTwoAcceptance
         await VerifySmartChainTargetAsync();
         await VerifyBatchAsync();
         await VerifyMetadataOperationFenceAsync();
+        await VerifyComparisonSelectionAsync();
         await File.WriteAllTextAsync(Path.Combine(Root, "host-stage2.json"), JsonSerializer.Serialize(new
         { source = "real BackupService / Restore / Checkout", ui = "not executed", results = Results }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static async Task VerifyComparisonSelectionAsync()
+    {
+        var (config, folder) = await CreateAsync("compare-selection", BackupMode.Full, BackupArchiveVerificationLevel.Strict);
+        var runtime = NativeHistoryCoreGateway.GetRequiredRuntime(config.Id);
+        var source = new SourceId(Guid.Parse(folder.Id));
+        async Task<VersionId> Current() => (await runtime.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).BaseVersionId!.Value;
+        var left = await Current();
+        File.WriteAllText(Path.Combine(folder.Path, "keep.txt"), "changed");
+        Require((await BackupService.BackupFolderAsync(config, folder, BackupInvocationOptions.ForInternal())).CreatedNewArchive,
+            "Could not create the comparison target.");
+        var right = await Current();
+        Require(left != right, "Comparison requires distinct versions.");
+
+        // Exercise the actual picker state without opening a native save dialog. The host does not
+        // grant internal assembly access to this tool, so only the navigation and stream boundaries use reflection.
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var nav = Activator.CreateInstance(HostType("FolderRewind.ViewModels.HistoryComparisonNavigation"), flags, null,
+            [config.Id, source, right, new[] { left }, false, new Dictionary<BranchId, string>()], null);
+        await using var model = new FolderRewind.ViewModels.HistoryComparisonPageViewModel();
+        await (Task)model.GetType().GetMethod("InitializeAsync", flags)!.Invoke(model, [nav])!;
+        var reference = model.Versions.Single(v => v.Id == left);
+        model.Reference = reference;
+        var open = model.StartAsync();
+        Require(!open.IsCompleted && model.IsBusy, "Expected an in-flight open.");
+        model.Search = "filtered-" + Guid.NewGuid().ToString("N");
+        model.Reference = null; // A filtered WinUI picker can clear its selected item while opening.
+        await open;
+        Require(model.ShowFiles && model.Direction.StartsWith(reference.Label + "  →  ", StringComparison.Ordinal),
+            "Comparison title lost the opened version: " + model.Status);
+        var comparison = model.GetType().GetField("_comparison", flags)!.GetValue(model)!;
+        var file = model.Files.Single(item => item.Path == "keep.txt");
+        foreach (var isLeft in new[] { true, false })
+        {
+            var version = (VersionId)comparison.GetType().GetMethod("VersionForSide", flags)!.Invoke(comparison, [isLeft])!;
+            using var stream = new MemoryStream();
+            await (Task)comparison.GetType().GetMethod("ExportFileAsync", flags)!.Invoke(comparison,
+                [file.Path, isLeft, stream, CancellationToken.None])!;
+            Require(version == (isLeft ? left : right) && System.Text.Encoding.UTF8.GetString(stream.ToArray()) == (isLeft ? "original" : "changed"),
+                "Suggested export version and copied contents disagreed.");
+        }
+        Results.Add(new { scenario = "compare-selection", left = left.ToString(), right = right.ToString(), exports = 2, status = "PASS" });
     }
 
     private static async Task VerifyMetadataOperationFenceAsync()
@@ -197,17 +241,12 @@ internal static class StageTwoAcceptance
         var selected = (await history.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).BaseVersionId!.Value;
         var current = representations.Single(representation => representation.VersionId == selected);
         Require((await history.Query.GetAllCheckpointsAsync()).Count == 2, "Both captures must have committed checkpoints.");
-        var expectedKind = mode switch
-        {
-            BackupMode.Smart => RepresentationKind.CoreSmartDelta,
-            BackupMode.Rolling => RepresentationKind.CoreRolling,
-            _ => RepresentationKind.CoreFull
-        };
+        var expectedKind = mode == BackupMode.Smart ? RepresentationKind.CoreSmartDelta : RepresentationKind.CoreFull;
         Require(current.Kind == expectedKind,
             "The changed capture used an unexpected representation or fell back to Full.");
-        Require(statistics.Counters.GetValueOrDefault("7z-u") == (mode == BackupMode.Rolling ? 1 : 0)
-            && statistics.Counters.GetValueOrDefault("7z-a") == (mode == BackupMode.Rolling ? 0 : 1),
-            "Rolling must update the staging archive; a Full fallback does not validate Rolling.");
+        Require(statistics.Counters.GetValueOrDefault("7z-u") == 0
+            && statistics.Counters.GetValueOrDefault("7z-a") == 1,
+            "Capture must create a new archive with one add command.");
 
         var backendType = typeof(BackupService).Assembly.GetType("FolderRewind.Services.SevenZipHistoryArchiveBackend")!;
         var backend = (IArchiveRepresentationBackend)Activator.CreateInstance(backendType, BindingFlags.Instance | BindingFlags.NonPublic,
@@ -253,9 +292,8 @@ internal static class StageTwoAcceptance
         if (redirectedRoot) Require(new DirectoryInfo(folder.Path).LinkTarget is not null, "Source root redirection entry was lost.");
         var snapshot = (await history.Query.GetSafetySnapshotsAsync()).Single();
         await AssertSnapshotAsync(config, history, snapshot, changed);
-        var restoreStats = measured.Diagnostics.Single(d => d.Operation == "ordinary-restore");
-        Require(restoreStats.Counters.GetValueOrDefault("target-source-materializations") == 1, "Target materialization must occur exactly once.");
-        Require(restoreStats.Counters.GetValueOrDefault("logical-materializations") == 1, "A missing cache must not materialize the old baseline during a protective capture.");
+        Require(measured.Count("target-source-materializations") == 1, "Target materialization must occur exactly once.");
+        Require(measured.Count("logical-materializations") == 1, "A missing cache must not materialize the old baseline during a protective capture.");
         var backupStats = measured.Diagnostics.Single(d => d.Operation == "safety-snapshot");
         Require(backupStats.Counters.GetValueOrDefault("safety-full-captures") == 1, "Core protection must use full capture.");
         await RecordAsync(new { scenario = "ordinary-protection", mode, grade, missingCache, redirectedRoot, measured.FileReadyMs, measured.TotalMs,
@@ -292,12 +330,11 @@ internal static class StageTwoAcceptance
         var snapshots = await history.Query.GetSafetySnapshotsAsync();
         Require(snapshots.Count == (scenario.StartsWith("equal", StringComparison.Ordinal) ? 0 : 1), "Checkout protection was not conditional on reliable equality.");
         if (snapshots.Count > 0) await AssertSnapshotAsync(config, history, snapshots.Single(), active);
-        var stats = measured.Diagnostics.Single(d => d.Operation == "host-stage2-checkout");
-        Require(stats.Counters.GetValueOrDefault("baseline-comparisons") <= 1, "Checkout compared the previous baseline more than once.");
-        Require(stats.Counters.GetValueOrDefault("target-source-materializations") == 1, "Checkout target was prepared more than once.");
-        Require(stats.Counters.GetValueOrDefault("restore-patch-calls") == 0, "Checkout must not apply ordinary restore patches.");
-        if (scenario == "equal-same-version") Require(stats.Counters.GetValueOrDefault("logical-materializations") == 1
-            && stats.Counters.GetValueOrDefault("file-moves") == 0, "Same-version Checkout must reuse preparation and avoid replacing equal files.");
+        Require(measured.Count("baseline-comparisons") <= 1, "Checkout compared the previous baseline more than once.");
+        Require(measured.Count("target-source-materializations") == 1, "Checkout target was prepared more than once.");
+        Require(measured.Count("restore-patch-calls") == 0, "Checkout must not apply ordinary restore patches.");
+        if (scenario == "equal-same-version") Require(measured.Count("logical-materializations") == 1
+            && measured.Count("file-moves") == 0, "Same-version Checkout must reuse preparation and avoid replacing equal files.");
         await RecordAsync(new { scenario = "checkout-" + scenario, measured.FileReadyMs, measured.TotalMs, measured.Result.Status, measured.Diagnostics,
             snapshotCount = snapshots.Count, branchCorrect = (await history.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).ActiveBranchId == branch.BranchUpdate.BranchId });
         await NativeHistoryCoreGateway.DetachActiveConfigAsync(config.Id);
@@ -323,8 +360,7 @@ internal static class StageTwoAcceptance
         Require(File.ReadAllText(Path.Combine(folder.Path, "keep.txt")) == "original", "Whitelist must not mask an existing archive file.");
         Require(File.ReadAllText(Path.Combine(outside, "foreign")) == "outside contents" && new DirectoryInfo(Path.Combine(folder.Path, "cache")).LinkTarget is not null,
             "Excluded link entry or outside content was modified.");
-        var stats = measured.Diagnostics.Single(d => d.Operation == "ordinary-restore");
-        Require(stats.Counters.GetValueOrDefault("restore-patch-calls") == 1, "Host preparation must run once.");
+        Require(measured.Count("restore-patch-calls") == 1, "Host preparation must run once.");
         Require((await history.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).Relation == FolderRewind.History.LocalState.WorkspaceBaselineRelation.Derived,
             "Preserve patch must retain Derived semantics.");
         await RecordAsync(new { scenario = "plugin-locked-view-excluded-link-whitelist", measured.FileReadyMs, measured.TotalMs, measured.Diagnostics, outsideIntact = true });
@@ -361,7 +397,7 @@ internal static class StageTwoAcceptance
         var snapshot = (await history.Query.GetSafetySnapshotsAsync()).Single();
         Require(snapshot.CheckpointIds.Length == 2, "A multi-Source safety capture must protect both Sources.");
         await AssertSnapshotAsync(config, history, snapshot, changed);
-        Require(measured.Diagnostics.Single(d => d.Operation == "host-stage2-batch").Counters.GetValueOrDefault("target-source-materializations") == 2, "Batch target materializations are duplicated.");
+        Require(measured.Count("target-source-materializations") == 2, "Batch target materializations are duplicated.");
         await RecordAsync(new { scenario = "multi-source-real-snapshot", measured.FileReadyMs, measured.TotalMs, measured.Diagnostics, bothSourcesProtected = true });
         await NativeHistoryCoreGateway.DetachActiveConfigAsync(config.Id);
     }
@@ -412,10 +448,9 @@ internal static class StageTwoAcceptance
         var measured = await MeasureAsync(history, "smart-chain", () => InvokeAsync<HistoryRestoreResult>("RestoreVersionAsync", config, folder,
             selected, BackupService.RestoreMode.Clean, CancellationToken.None));
         Require(measured.Result.Succeeded && File.ReadAllBytes(path)[0] == 5, measured.Result.Diagnostic);
-        var stats = measured.Diagnostics.Single(d => d.Operation == "ordinary-restore");
-        Require(stats.Counters.GetValueOrDefault("logical-materializations") == 1
-            && stats.Counters.GetValueOrDefault("target-source-materializations") == 1, "Smart target must materialize logically once.");
-        Require(stats.Counters.GetValueOrDefault("7z-x") >= 2, "Smart owner extracts must remain distinct from logical materialization count.");
+        Require(measured.Count("logical-materializations") == 1
+            && measured.Count("target-source-materializations") == 1, "Smart target must materialize logically once.");
+        Require(measured.Count("7z-x") >= 2, "Smart owner extracts must remain distinct from logical materialization count.");
         foreach (var archive in archives)
             Require(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(archive.Key)).AsSpan().SequenceEqual(archive.Value),
                 "Actual Smart capture or protection changed an older payload.");
@@ -459,7 +494,13 @@ internal static class StageTwoAcceptance
         return (config, folder);
     }
 
-    private sealed record Measurement(HistoryRestoreResult Result, double FileReadyMs, double TotalMs, IReadOnlyList<HistoryOperationDiagnostic> Diagnostics);
+    private sealed record Measurement(HistoryRestoreResult Result, double FileReadyMs, double TotalMs, IReadOnlyList<HistoryOperationDiagnostic> Diagnostics)
+    {
+        // Event counters belong to the innermost active scope (e.g. Restore inside ordinary-restore).
+        // The isolated host runs one operation at a time. Inclusive durations must not be summed.
+        internal long Count(string key) => Diagnostics.Sum(d => d.Counters.GetValueOrDefault(key));
+    }
+
     private static async Task<Measurement> MeasureAsync(HistoryRuntime history, string scenario, Func<Task<HistoryRestoreResult>> operation)
     {
         var start = DateTimeOffset.UtcNow; var clock = Stopwatch.StartNew();

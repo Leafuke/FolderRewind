@@ -102,7 +102,6 @@ public static class ConfigDocumentValidator
             }
         }
 
-        ValidatePresets(Get(root, "Templates"), issues);
         return new ConfigValidationResult { Issues = issues };
     }
 
@@ -184,42 +183,6 @@ public static class ConfigDocumentValidator
                 {
                     issues.Add(new("plugin_typed_setting_entry_invalid", path + ".TypedSettings." + pluginId, "Each plugin setting value must be an object."));
                 }
-            }
-        }
-    }
-
-    private static void ValidatePresets(JsonNode? node, List<ConfigValidationIssue> issues)
-    {
-        if (node is null)
-        {
-            return;
-        }
-
-        if (node is not JsonArray presets)
-        {
-            issues.Add(new("presets_invalid", "$.Templates", "Templates must be an array."));
-            return;
-        }
-
-        for (var index = 0; index < presets.Count; index++)
-        {
-            var path = $"$.Templates[{index}]";
-            if (presets[index] is not JsonObject preset)
-            {
-                issues.Add(new("preset_invalid", path, "Preset entries must be objects."));
-                continue;
-            }
-
-            if (!TryGetInt(preset, "SchemaVersion", out var schemaVersion) || schemaVersion != ConfigSchema.CurrentVersion)
-            {
-                issues.Add(new("preset_schema_invalid", path + ".SchemaVersion", "Preset SchemaVersion must match the current configuration schema."));
-            }
-
-            ValidateKind(preset, path, issues);
-            ValidateFilters(Get(preset, "Filters"), path + ".Filters", issues);
-            if (Get(preset, "ProviderDefaults") is not JsonObject)
-            {
-                issues.Add(new("preset_provider_defaults_invalid", path + ".ProviderDefaults", "ProviderDefaults must be an object."));
             }
         }
     }

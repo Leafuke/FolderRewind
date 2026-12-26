@@ -139,11 +139,6 @@
                             <Button x:Uid="MigrationWizard_ReconnectCloud" Click="OnReconnectCloud" HorizontalAlignment="Left" AutomationProperties.AutomationId="MigrationWizardReconnectCloud"/>
                             <Button x:Uid="MigrationWizard_RecheckCloud" Click="OnRecheckCloud" HorizontalAlignment="Left" AutomationProperties.AutomationId="MigrationWizardRecheckCloud"/>
                         </StackPanel>
-                        <StackPanel Spacing="8" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.ShowSelectedPermissions)}">
-                            <CheckBox x:Uid="MigrationWizard_AllowBackup" IsChecked="{x:Bind ViewModel.SelectedBackup, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SelectedCanBackup}" AutomationProperties.AutomationId="MigrationWizardSelectedBackup"/>
-                            <CheckBox x:Uid="MigrationWizard_AllowCloud" IsChecked="{x:Bind ViewModel.SelectedCloud, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SelectedCanCloud}" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.SelectedCloudConfigured)}" AutomationProperties.AutomationId="MigrationWizardSelectedCloud"/>
-                            <TextBlock x:Uid="MigrationWizard_CloudPermissionHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
                         <Button x:Uid="MigrationWizard_AttachHistory" Click="OnAttachPackage" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.ShowHistoryFile)}" AutomationProperties.AutomationId="MigrationWizardAttachHistory"/>
                         <StackPanel Spacing="8" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.ShowIssuePaths)}">
                             <TextBox x:Uid="MigrationWizard_BackupRoot" Text="{x:Bind ViewModel.SelectedBackupRoot, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="MigrationWizardIssueBackupRoot"/>
@@ -200,12 +195,19 @@
         </Grid>
         </ContentControl>
         <Grid x:Name="WizardFooter" Grid.Row="3" ColumnSpacing="8" RowSpacing="8" SizeChanged="OnFooterSizeChanged">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Uid="MigrationWizard_Back" Click="OnBack" IsEnabled="{x:Bind ViewModel.CanGoBack}" AutomationProperties.AutomationId="MigrationWizardBack"/>
-            <Button Grid.Column="1" x:Uid="MigrationWizard_Leave" Click="OnLeave" Visibility="{x:Bind local:MigrationWizardPage.NotVisible(ViewModel.Busy)}" AutomationProperties.AutomationId="MigrationWizardLeave"/>
-            <Button Grid.Column="1" x:Uid="Migration_CancelOperation" Click="OnCancel" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.Busy)}" AutomationProperties.AutomationId="MigrationWizardCancel"/>
-            <Button x:Name="WizardPrimary" Grid.Column="3" Content="{x:Bind ViewModel.PrimaryText}" Click="OnPrimary" IsEnabled="{x:Bind ViewModel.CanContinue}" Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="MigrationWizardPrimary"/>
+            <Button Grid.Row="1" x:Uid="MigrationWizard_Back" Click="OnBack" IsEnabled="{x:Bind ViewModel.CanGoBack}" AutomationProperties.AutomationId="MigrationWizardBack"/>
+            <Button Grid.Row="1" Grid.Column="1" x:Uid="MigrationWizard_Leave" Click="OnLeave" Visibility="{x:Bind local:MigrationWizardPage.NotVisible(ViewModel.Busy)}" AutomationProperties.AutomationId="MigrationWizardLeave"/>
+            <Button Grid.Row="1" Grid.Column="1" x:Uid="Migration_CancelOperation" Click="OnCancel" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.Busy)}" AutomationProperties.AutomationId="MigrationWizardCancel"/>
+            <TextBlock Grid.ColumnSpan="4" x:Uid="MigrationWizard_KeepSourceFiles" TextWrapping="Wrap" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.ShowImportSelection)}"/>
+            <StackPanel Grid.Row="0" Grid.ColumnSpan="4" Spacing="4" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.ShowSelectedPermissions)}">
+                <ScrollViewer MaxHeight="80" VerticalScrollBarVisibility="Auto">
+                    <TextBlock Text="{x:Bind ViewModel.AuthorizationSummary}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </ScrollViewer>
+                <CheckBox x:Uid="MigrationWizard_AllowCloud" IsChecked="{x:Bind ViewModel.SelectedCloud, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.SelectedCanCloud}" Visibility="{x:Bind local:MigrationWizardPage.Visible(ViewModel.SelectedCloudConfigured)}" AutomationProperties.AutomationId="MigrationWizardSelectedCloud"/>
+            </StackPanel>
+            <Button Grid.Row="1" x:Name="WizardPrimary" Grid.Column="3" Content="{x:Bind ViewModel.PrimaryText}" Click="OnPrimary" IsEnabled="{x:Bind ViewModel.CanContinue}" Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="MigrationWizardPrimary"/>
         </Grid>
     </Grid>
 </Page>

@@ -19,9 +19,9 @@ public sealed partial class MigrationWizardPage : Page
     {
         InitializeComponent();
         ViewModel.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(ViewModel.ShowPendingRestart)) UpdateRecoveryLayout(); };
-        ViewModel.PickPackage += extensions => MainWindowService.PickFilePathAsync("", "FolderRewind.Migration.Wizard.Import", extensions,
+        ViewModel.PickPackage += extensions => MainWindowService.PickFilePathAsync("FolderRewind.Migration.Wizard.Import", extensions,
             MainWindowService.SuggestedPickerLocation.DocumentsLibrary);
-        ViewModel.PickExport += extension => MainWindowService.PickSaveFilePathAsync("", "FolderRewind.Migration.Wizard.Export",
+        ViewModel.PickExport += extension => MainWindowService.PickSaveFilePathAsync("FolderRewind.Migration.Wizard.Export",
             new Dictionary<string, IReadOnlyList<string>> { ["FolderRewind"] = [extension] }, extension == ".json" ? "FolderRewind_config" : "FolderRewind_migration",
             MainWindowService.SuggestedPickerLocation.DocumentsLibrary);
         ViewModel.Restart += async () => { Program.RestartOnExit = true; try { await App.ExitApplicationAsync(); } catch { Program.RestartOnExit = false; throw; } };
@@ -32,8 +32,17 @@ public sealed partial class MigrationWizardPage : Page
         try { await ViewModel.InitializeAsync(e.Parameter as MigrationWizardRequest ?? new(MigrationWizardMode.Import)); }
         catch (Exception error) { NotificationService.ShowError(I18n.GetString("MigrationWizard_ActionFailed")); LogService.LogError("Could not open migration wizard.", nameof(MigrationWizardPage), error); }
     }
+    private bool _leaving;
+    private bool _navigatedAway;
+
     protected override void OnNavigatedFrom(NavigationEventArgs e)
-    { TaskObserver.Observe(ViewModel.SaveDraftAsync(), nameof(MigrationWizardPage)); OriginalPassword.Password = ""; ViewModel.Dispose(); base.OnNavigatedFrom(e); }
+    {
+        _navigatedAway = true;
+        TaskObserver.Observe(ViewModel.SaveDraftAsync(), nameof(MigrationWizardPage));
+        OriginalPassword.Password = "";
+        ViewModel.Dispose();
+        base.OnNavigatedFrom(e);
+    }
     private async void OnPrimary(object sender, RoutedEventArgs e) => await ViewModel.PrimaryAsync();
     private async void OnContinueRemaining(object sender, RoutedEventArgs e) => await ViewModel.ContinueRemainingAsync();
     private async void OnChoosePackage(object sender, RoutedEventArgs e) => await ViewModel.ChoosePackageAsync();
@@ -65,7 +74,7 @@ public sealed partial class MigrationWizardPage : Page
     private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e)
     {
         var narrow = e.NewSize.Width < 640;
-        Grid.SetRow(WizardPrimary, narrow ? 1 : 0);
+        Grid.SetRow(WizardPrimary, narrow ? 2 : 1);
         Grid.SetColumn(WizardPrimary, narrow ? 0 : 3);
         Grid.SetColumnSpan(WizardPrimary, narrow ? 4 : 1);
     }
@@ -94,13 +103,23 @@ public sealed partial class MigrationWizardPage : Page
     { var path = await PickDirectoryAsync(); if (path is not null) ViewModel.SelectedBackupRoot = path; }
     private static async Task<string?> PickDirectoryAsync()
     {
-        try { return await MainWindowService.PickFolderPathAsync("", "FolderRewind.Migration.Wizard.Path"); }
+        try { return await MainWindowService.PickFolderPathAsync("FolderRewind.Migration.Wizard.Path"); }
         catch (Exception error) { NotificationService.ShowError(I18n.GetString("MigrationWizard_ActionFailed")); LogService.LogError("Could not select migration directory.", nameof(MigrationWizardPage), error); return null; }
     }
     private void OnApplyMapping(object sender, RoutedEventArgs e) => ViewModel.ApplyRootMapping();
     private void OnBack(object sender, RoutedEventArgs e) => ViewModel.GoBack();
     private void OnCancel(object sender, RoutedEventArgs e) => ViewModel.Cancel();
-    private async void OnLeave(object sender, RoutedEventArgs e) { await ViewModel.SaveDraftAsync(); NavigationService.NavigateTo("Settings"); }
+    private async void OnLeave(object sender, RoutedEventArgs e)
+    {
+        if (_leaving || _navigatedAway || ViewModel.Busy) return;
+        _leaving = true;
+        try
+        {
+            if (await ViewModel.SaveDraftAsync() && !_navigatedAway)
+                NavigationService.NavigateTo("Settings");
+        }
+        finally { _leaving = false; }
+    }
     private void OnManageConnections(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("CloudConnections");
     private void OnReconnectCloud(object sender, RoutedEventArgs e)
     {
@@ -109,7 +128,10 @@ public sealed partial class MigrationWizardPage : Page
         if (config is null) { NotificationService.ShowError(I18n.GetString("SettingsProject_Stale")); return; }
         var resume = ViewModel.ResumeRequest;
         var frame = Frame;
-        if (!NavigationService.NavigateTo("CloudRecovery", new CloudSetupNavigationParameter(config.Id, Intent: CloudSetupIntent.Recover)) || resume is null || frame is null) return;
+        var adopted = config.CloudAdoptionPermissionId is not null;
+        if (!NavigationService.NavigateTo(adopted ? "CloudSetup" : "CloudRecovery",
+                new CloudSetupNavigationParameter(config.Id, Intent: adopted ? CloudSetupIntent.Connect : CloudSetupIntent.Recover))
+            || resume is null || frame is null) return;
         // Returning from connection setup must resume the persisted workflow, including a newly imported one.
         var last = frame.BackStack.Count - 1;
         if (last >= 0 && frame.BackStack[last].SourcePageType == typeof(MigrationWizardPage))

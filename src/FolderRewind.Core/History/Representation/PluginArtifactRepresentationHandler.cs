@@ -27,26 +27,8 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
         RepresentationAssessmentContext context,
         CancellationToken cancellationToken)
     {
-        var dependencyFidelity = MaterializationFidelity.Exact;
-        foreach (var dependencyId in context.Representation.DependencyRepresentationIds)
-        {
-            if (!context.DependencyAssessments.TryGetValue(dependencyId, out var dependency)
-                || dependency.Readiness is HistoryReadiness.Blocked or HistoryReadiness.Unavailable)
-            {
-                return Blocked(context.Representation, $"Dependency '{dependencyId}' is not materializable.");
-            }
-            if (dependency.Readiness == HistoryReadiness.PreparationRequired)
-            {
-                return new RepresentationAssessment(
-                    context.Representation.RepresentationId,
-                    HistoryReadiness.PreparationRequired,
-                    dependency.Fidelity,
-                    dependency.Evidence,
-                    [$"Dependency '{dependencyId}' requires preparation."]);
-            }
-
-            dependencyFidelity = Weakest(dependencyFidelity, dependency.Fidelity);
-        }
+        var dependencies = RepresentationDependencies.Evaluate(context, cancellationToken);
+        if (dependencies.Failure is { } failure) return failure;
 
         if (!TryGetBinding(context.Representation, out var artifactRootId, out var pluginId, out var diagnostic))
         {
@@ -70,7 +52,7 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
             {
                 return new RepresentationAssessment(context.Representation.RepresentationId,
                     HistoryReadiness.PreparationRequired,
-                    Weakest(context.Representation.Fidelity, dependencyFidelity),
+                    dependencies.Fidelity,
                     replicas.Select(r => new RepresentationEvidence(RepresentationEvidenceKind.SharedReplica, r.ObjectKey,
                         DateTimeOffset.UtcNow, context.Environment.GetSharedReplicaObservation(r.ReplicaId)?.Availability ?? ReplicaAvailabilityObservation.Unknown,
                         context.Environment.GetSharedReplicaObservation(r.ReplicaId)?.Integrity ?? ReplicaIntegrityObservation.Unknown)),
@@ -79,7 +61,7 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
             return new RepresentationAssessment(
                 context.Representation.RepresentationId,
                 HistoryReadiness.Unavailable,
-                Weakest(context.Representation.Fidelity, Weakest(probe.Fidelity, dependencyFidelity)),
+                RepresentationDependencies.Weakest(dependencies.Fidelity, probe.Fidelity),
                 [new RepresentationEvidence(
                     RepresentationEvidenceKind.Plugin,
                     probe.Diagnostic,
@@ -99,7 +81,7 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
                 return new RepresentationAssessment(
                     context.Representation.RepresentationId,
                     HistoryReadiness.Unavailable,
-                    Weakest(context.Representation.Fidelity, Weakest(probe.Fidelity, dependencyFidelity)),
+                    RepresentationDependencies.Weakest(dependencies.Fidelity, probe.Fidelity),
                     [new RepresentationEvidence(
                         RepresentationEvidenceKind.DeepVerification,
                         verification.Diagnostic,
@@ -113,7 +95,7 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
         return new RepresentationAssessment(
             context.Representation.RepresentationId,
             HistoryReadiness.Ready,
-            Weakest(context.Representation.Fidelity, Weakest(probe.Fidelity, dependencyFidelity)),
+            RepresentationDependencies.Weakest(dependencies.Fidelity, probe.Fidelity),
             [new RepresentationEvidence(
                 RepresentationEvidenceKind.Plugin,
                 probe.Diagnostic,
@@ -122,7 +104,10 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
                 context.Depth == AssessmentDepth.Deep
                     ? ReplicaIntegrityObservation.Verified
                     : ReplicaIntegrityObservation.Unknown)],
-            []);
+            [])
+        {
+            VerifiedNativeRootPath = context.Depth == AssessmentDepth.Deep ? probe.NativeRootPath : null
+        };
     }
 
     public async ValueTask MaterializeAsync(
@@ -168,9 +153,4 @@ public sealed class PluginArtifactRepresentationHandler : IRepresentationHandler
             MaterializationFidelity.Unknown,
             [],
             [diagnostic]);
-
-    private static MaterializationFidelity Weakest(
-        MaterializationFidelity left,
-        MaterializationFidelity right)
-        => (MaterializationFidelity)Math.Max((int)left, (int)right);
 }

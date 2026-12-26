@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 using FolderRewind.Models;
 using FolderRewind.Services;
 using FolderRewind.Services.Hotkeys;
+using FolderRewind.Services.KnotLink;
 using FolderRewind.Services.Plugins;
 using System;
 using System.Collections.Generic;
@@ -26,6 +27,7 @@ namespace FolderRewind.ViewModels
 
         public void RefreshSponsorState()
         {
+            RefreshAppearanceSchemeState();
             OnPropertyChanged(nameof(IsSponsorUnlocked));
             OnPropertyChanged(nameof(IsSponsorLocked));
             OnPropertyChanged(nameof(SponsorStatusText));
@@ -110,6 +112,8 @@ namespace FolderRewind.ViewModels
                     KnotLinkService.IsResponserRunning ? "✓" : "✗", KnotLinkService.IsSenderRunning ? "✓" : "✗"),
                 _ => I18n.GetString("SettingsPage_KnotLinkStatus_NotInitialized")
             };
+            if (state != KnotLinkConnectionStatus.Disabled)
+                KnotLinkStatusMessage += Environment.NewLine + I18n.GetString(MinecraftInteropService.EndpointStatusKey);
         }
 
 

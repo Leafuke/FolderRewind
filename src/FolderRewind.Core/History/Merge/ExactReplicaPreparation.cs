@@ -2,7 +2,6 @@ using FolderRewind.History.Domain;
 using FolderRewind.History.Representation;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,7 +27,7 @@ internal static class ExactReplicaPreparation
             if (state.Readiness == HistoryReadiness.Ready) continue;
             if (state.Readiness != HistoryReadiness.PreparationRequired || state.Selected is null)
                 throw new HistoryMergeBlockedException(new(MergeDiagnosticCode.ExactUnavailable, input.Source, input.Version));
-            foreach (var representation in Closure(representations[state.Selected.RepresentationId], representations))
+            foreach (var representation in Closure(representations[state.Selected.RepresentationId], representations, token))
             {
                 token.ThrowIfCancellationRequested();
                 if (!downloaded.Add(representation.RepresentationId) || isLocal(representation.RepresentationId)) continue;
@@ -47,22 +46,6 @@ internal static class ExactReplicaPreparation
     }
 
     internal static IReadOnlyList<VersionRepresentation> Closure(VersionRepresentation root,
-        IReadOnlyDictionary<RepresentationId, VersionRepresentation> representations)
-    {
-        var result = new List<VersionRepresentation>();
-        var complete = new HashSet<RepresentationId>();
-        var visiting = new HashSet<RepresentationId>();
-        void Visit(VersionRepresentation value)
-        {
-            if (complete.Contains(value.RepresentationId)) return;
-            if (!visiting.Add(value.RepresentationId)) throw new InvalidDataException("Representation dependency cycle.");
-            foreach (var id in value.DependencyRepresentationIds)
-            {
-                if (!representations.TryGetValue(id, out var dependency)) throw new InvalidDataException("Representation dependency is missing.");
-                Visit(dependency);
-            }
-            visiting.Remove(value.RepresentationId); complete.Add(value.RepresentationId); result.Add(value);
-        }
-        Visit(root); return result;
-    }
+        IReadOnlyDictionary<RepresentationId, VersionRepresentation> representations, CancellationToken token = default)
+        => RepresentationRuntime.BuildDependencyFirstClosure(root, representations, token);
 }

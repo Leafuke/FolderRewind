@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text;
+using FolderRewind.History.Capture;
 using FolderRewind.History.Domain;
 using FolderRewind.History.Merge;
 using FolderRewind.History.Representation;
@@ -12,6 +13,84 @@ namespace FolderRewind.Tests;
 [TestCategory("ExternalTool")]
 public sealed class SevenZipArchiveProcessBackendTests
 {
+    [TestMethod]
+    public async Task SolidRiskSelectionExtractsEmptyMemberWithoutChargingACompressedBlock()
+    {
+        var executable = SevenZipExecutableLocator.Resolve(Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_7Z"));
+        if (executable is null) Assert.Inconclusive("Set FOLDERREWIND_TEST_7Z for real-process tests.");
+        var root = Directory.CreateTempSubdirectory("SolidCapture-").FullName;
+        try
+        {
+            const string empty = "r.0.0.mca", populated = "r.0.1.mca", neighbor = "r.0.2.mca";
+            var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+            File.WriteAllBytes(Path.Combine(source, empty), []);
+            File.WriteAllBytes(Path.Combine(source, populated), new byte[8192]);
+            File.WriteAllBytes(Path.Combine(source, neighbor), new byte[12288]);
+            var archive = Path.Combine(root, "capture.7z");
+            var backend = new SevenZipArchiveProcessBackend(() => executable, () => null, false, ".marker");
+            await backend.PackAsync(source, archive, false, default);
+            var listing = await backend.ReadCaptureListingAsync(archive, default);
+            Assert.IsTrue(listing.IsSolid);
+            Assert.IsNull(listing.Files[empty].SolidBlock);
+            Assert.AreEqual(listing.Files[populated].SolidBlock, listing.Files[neighbor].SolidBlock);
+            Assert.IsTrue(listing.TryGetSolidDecodedBytes([empty], out var emptyCost));
+            Assert.AreEqual(0L, emptyCost);
+            Assert.IsTrue(listing.TryGetSolidDecodedBytes([empty, populated], out var mixedCost));
+            Assert.AreEqual(8192L + 12288, mixedCost);
+
+            var planned = listing.Files.ToDictionary(entry => entry.Key, entry => new SourceCaptureFileState(entry.Value.Size, DateTime.UnixEpoch));
+            planned[empty] = new(8192, DateTime.UnixEpoch);
+            Assert.IsTrue(ArchiveCaptureEvidence.TryMatch(listing, planned, [], null, out var evidence, out _));
+            CollectionAssert.AreEqual(new[] { empty }, evidence!.SizeDrift.ToArray());
+
+            var extracted = Directory.CreateDirectory(Path.Combine(root, "extracted")).FullName;
+            var include = Path.Combine(root, "include.utf8");
+            await File.WriteAllLinesAsync(include, [empty, populated]);
+            await backend.ExtractCaptureSelectionAsync(archive, extracted, include, default);
+            Assert.AreEqual(0L, new FileInfo(Path.Combine(extracted, empty)).Length);
+            Assert.AreEqual(8192L, new FileInfo(Path.Combine(extracted, populated)).Length);
+            Assert.IsFalse(File.Exists(Path.Combine(extracted, neighbor)));
+
+            var incomplete = listing.Files.ToDictionary();
+            incomplete[populated] = incomplete[populated] with { SolidBlock = null };
+            Assert.IsFalse((listing with { Files = incomplete }).TryGetSolidDecodedBytes([empty, populated], out _));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
+    [DataRow("LZMA2", 1)]
+    [DataRow("Deflate", 7)]
+    public async Task NativeEnvelopeCreationUsesProjectCodecAndReadingDoesNotUseCurrentCompression(string method, int level)
+    {
+        var executable = SevenZipExecutableLocator.Resolve(Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_7Z"));
+        if (executable is null) Assert.Inconclusive("Set FOLDERREWIND_TEST_7Z for real-process tests.");
+        var root = Directory.CreateTempSubdirectory("NativeCodec-").FullName;
+        try
+        {
+            var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+            var bytes = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 20000).Select(i => $"line-{i % 107}/{i % 19}\n")));
+            await File.WriteAllBytesAsync(Path.Combine(source, "data.txt"), bytes);
+            var expected = Path.Combine(root, "expected.7z");
+            var archive = Path.Combine(root, "candidate.7z");
+            var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "a", expected, Path.Combine(source, "*"), $"-mx={level}", "-m0=" + method, "-y" })
+                start.ArgumentList.Add(arg);
+            using var process = Process.Start(start)!;
+            await process.WaitForExitAsync();
+            Assert.AreEqual(0, process.ExitCode);
+            var writer = new SevenZipArchiveProcessBackend(() => executable, () => null, false, ".marker", (method, level));
+            await writer.PackAsync(source, archive, false, default);
+            CollectionAssert.AreEqual(await File.ReadAllBytesAsync(expected), await File.ReadAllBytesAsync(archive));
+
+            var reader = new SevenZipArchiveProcessBackend(() => executable, () => null, false, ".marker", ("unknown", -1));
+            var restored = Path.Combine(root, "restored");
+            await reader.UnpackAsync(archive, restored, false, default);
+            CollectionAssert.AreEqual(bytes, await File.ReadAllBytesAsync(Path.Combine(restored, "data.txt")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [TestMethod]
     public async Task UnsafeArchiveDiagnosticsReachVerificationAndExtractionWithoutRevealingPaths()
     {

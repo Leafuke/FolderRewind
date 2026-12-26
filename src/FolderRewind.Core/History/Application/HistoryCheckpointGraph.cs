@@ -38,6 +38,21 @@ public sealed class HistoryCheckpointGraph
         if (visited != _nodes.Count) throw new InvalidOperationException("Checkpoint graph contains a cycle.");
     }
 
+    public static IReadOnlySet<CheckpointId> ReachableCheckpoints(IEnumerable<SourceCheckpoint> checkpoints,
+        SourceId source, IEnumerable<CheckpointId> tips)
+    {
+        var nodes = checkpoints.Where(c => c.SourceId == source).ToDictionary(c => c.CheckpointId);
+        var visited = new HashSet<CheckpointId>();
+        var pending = new Stack<CheckpointId>(tips);
+        while (pending.TryPop(out var id))
+        {
+            if (!visited.Add(id)) continue;
+            if (!nodes.TryGetValue(id, out var node)) throw new InvalidOperationException("Missing source checkpoint.");
+            foreach (var parent in node.ParentCheckpointIds) pending.Push(parent);
+        }
+        return visited;
+    }
+
     internal long LastTraversalCount { get; private set; }
 
     public HistoryMergeBase FindBase(CheckpointId ours, CheckpointId theirs)
@@ -46,16 +61,25 @@ public sealed class HistoryCheckpointGraph
         var o = Ancestors(ours); var t = Ancestors(theirs);
         if (o.Contains(theirs)) return new(HistoryMergeMode.NoOp, null);
         if (t.Contains(ours)) return new(HistoryMergeMode.FastForwardLike, null);
-        o.IntersectWith(t);
-        if (o.Count == 0) return new(HistoryMergeMode.NoCommonBase, null);
-        var best = new HashSet<CheckpointId>(o);
-        foreach (var candidate in o)
+        var best = CommonBases(o, t);
+        if (best.Count == 0) return new(HistoryMergeMode.NoCommonBase, null);
+        return best.Count == 1 ? new(HistoryMergeMode.ThreeWay, best.Single())
+            : new(HistoryMergeMode.MultipleMergeBases, null);
+    }
+
+    internal IReadOnlyCollection<CheckpointId> FindPreservationBases(CheckpointId left, CheckpointId right)
+        => CommonBases(Ancestors(left), Ancestors(right));
+
+    private HashSet<CheckpointId> CommonBases(HashSet<CheckpointId> left, HashSet<CheckpointId> right)
+    {
+        left.IntersectWith(right);
+        var best = new HashSet<CheckpointId>(left);
+        foreach (var candidate in left)
         {
             LastTraversalCount++;
             foreach (var parent in _nodes[candidate].ParentCheckpointIds) { LastTraversalCount++; best.Remove(parent); }
         }
-        return best.Count == 1 ? new(HistoryMergeMode.ThreeWay, best.Single())
-            : new(HistoryMergeMode.MultipleMergeBases, null);
+        return best;
     }
 
     private HashSet<CheckpointId> Ancestors(CheckpointId id)

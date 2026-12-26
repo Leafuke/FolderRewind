@@ -31,6 +31,9 @@ public static class DiscoveryResourcePlanner
             .Select(group =>
             {
                 var grouped = group.ToList();
+                if (selectedResourceIds == null && grouped.Any(resource => resource.IncludePatterns.Count > 0))
+                    grouped.RemoveAll(resource => resource.Kind == BackupResourceKind.Directory
+                        && resource.IncludePatterns.Count == 0);
                 var selectAll = grouped.Any(resource =>
                     resource.Kind == BackupResourceKind.Directory
                     && resource.IncludePatterns.Count == 0);

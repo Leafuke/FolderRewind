@@ -25,6 +25,14 @@ public static class DiscoveryPresentationService
         return CanSelect(resource) && resource.IsSelectedByDefault;
     }
 
+    public static bool CanSelectTogether(BackupResourceCandidate resource) =>
+        CanSelect(resource) && !resource.RequiresExplicitConfirmation && !resource.IsAuxiliary
+        && resource.FixedRootExists;
+
+    internal static bool MatchesReviewedScope(BackupResourceCandidate resource, BackupSourceScope scope) =>
+        !scope.IsPartial || (resource.IncludePatterns.Count > 0
+            && resource.IncludePatterns.All(pattern => scope.IncludePatterns.Contains(pattern, StringComparer.OrdinalIgnoreCase)));
+
     public static DiscoveryCandidateStatus GetStatus(
         DiscoveredGameCandidate game,
         IEnumerable<DiscoveryOrigin?>? existingOrigins)
@@ -54,7 +62,8 @@ public static class DiscoveryPresentationService
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (set.Resources
                 .Where(CanSelect)
-                .Any(resource => !knownResourceIds.Contains(resource.ResourceId)))
+                .Any(resource => !resource.WasExcluded && !knownResourceIds.Contains(resource.ResourceId)
+                    && (resource.LegacyResourceId.Length == 0 || !knownResourceIds.Contains(resource.LegacyResourceId))))
             {
                 hasNewResources = true;
             }

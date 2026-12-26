@@ -25,17 +25,23 @@ public sealed partial class CloudConnectionEditor : UserControl
     public string OpenListDataLabel => I18n.GetString("OpenList_Data.Header");
     public string OpenListConfigLabel => I18n.GetString("OpenList_Config.Header");
     public event EventHandler? Confirmed;
+    private CancellationTokenSource? _directoryListing;
     private string _shownFailure = "";
     private Models.OpenListEnvironmentChoice _shownEnvironment;
     public CloudConnectionEditor()
     {
         InitializeComponent();
         Loaded += (_, _) => { if (ViewModel is not null) { ViewModel.PropertyChanged -= OnChanged; ViewModel.PropertyChanged += OnChanged; Refresh(); } };
-        Unloaded += (_, _) => { Password.Password = ""; InitialPassword.Password = ""; if (ViewModel is not null) ViewModel.PropertyChanged -= OnChanged; };
+        Unloaded += (_, _) => { _directoryListing?.Cancel(); Password.Password = ""; InitialPassword.Password = ""; if (ViewModel is not null) ViewModel.PropertyChanged -= OnChanged; };
     }
     public void Attach(CloudSetupViewModel viewModel)
     { if (ViewModel is not null) ViewModel.PropertyChanged -= OnChanged; ViewModel = viewModel; ViewModel.PropertyChanged += OnChanged; Refresh(); }
-    private void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
+    private void OnChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(CloudSetupViewModel.RemoteRoot) or nameof(CloudSetupViewModel.WizardStep) || ViewModel.IsBusy)
+            _directoryListing?.Cancel();
+        Refresh();
+    }
     private void OnCredentialDraftChanged(object sender, RoutedEventArgs e)
     { if (ViewModel?.CanEditConnection == true) ViewModel.CredentialDraftChanged(); }
     private static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
@@ -58,19 +64,28 @@ public sealed partial class CloudConnectionEditor : UserControl
         CredentialImportHelp.Text = I18n.GetString(ViewModel.IsReauthenticating ? "CloudReauth_ImportHelp.Text" : "CloudWizard_ImportHelp.Text");
         CredentialImportButton.Content = I18n.GetString(ViewModel.IsReauthenticating ? "CloudReauth_Import.Content" : "CloudWizard_ImportNew.Content");
         OpenListAccountHelp.Visibility = ManagementButton.Visibility = Show(method == 0);
+        OpenListAccountHelp.Text = I18n.GetString(ViewModel.RecoveryMode
+            ? "CloudWizard_OpenListReadOnlyAccountHelp" : "CloudWizard_OpenListAccountHelp.Text");
         LocationPanel.Visibility = Show(step == 3); SuggestFolder.Visibility = Show(!ViewModel.RecoveryMode && !ViewModel.IsReauthenticating && method == 0);
-        ConfirmPanel.Visibility = Show(step == 4); ProfileFields.Visibility = Show(!ViewModel.RecoveryMode && ViewModel.CanEditProfile);
-        UploadChoices.Visibility = Show(!ViewModel.RecoveryMode && ViewModel.IsProject);
-        NoVersions.Visibility = Show(ViewModel.Versions.Count == 0);
+        AdvancedPath.Visibility = AdvancedPathHelp.Visibility = Show(method == 2);
+        RelativePath.Visibility = Show(method != 2);
+        RelativePath.IsEnabled = ViewModel.CanEditConnection;
+        ConfirmPanel.Visibility = Show(step == 4); ProfileFields.Visibility = Show((!ViewModel.RecoveryMode || ViewModel.IsPersistentConnection) && ViewModel.CanEditProfile);
+        UploadChoices.Visibility = Show(!ViewModel.IsDraftLocationPicker && !ViewModel.RecoveryMode && ViewModel.IsProject);
+        UploadVersion.Visibility = Show(ViewModel.RequestFirstUpload);
+        NoVersions.Visibility = Show(ViewModel.RequestFirstUpload && !ViewModel.IsBusy && ViewModel.Versions.Count == 0);
         Advanced.Visibility = Show(step is 2 or 3 && method == 2);
         BackButton.Visibility = Show(step > 0 && step < 5); BackButton.IsEnabled = ViewModel.CanEditConnection;
         NextButton.Visibility = Show(step > 0 && step < 5); NextButton.IsEnabled = ViewModel.CanEdit;
-        NextButton.Content = I18n.GetString(step == 3 ? "CloudWizard_VerifyNext" : step == 4 ? "CloudWizard_Confirm" : "CloudWizard_Next");
+        NextButton.Content = I18n.GetString(step == 3 ? "CloudWizard_VerifyNext" : step == 4
+            ? ViewModel.RecoveryMode ? "CloudWizard_Confirm" : ViewModel.RequestFirstUpload ? "CloudLocation_SaveReview" : "CloudLocation_Save"
+            : "CloudWizard_Next");
         VerificationHelp.Text = I18n.GetString(ViewModel.RecoveryMode ? "CloudWizard_ReadOnlyCheck" : "CloudWizard_WriteCheck");
         Status.Message = ViewModel.Message; Status.IsOpen = ViewModel.HasMessage;
         Status.Severity = (InfoBarSeverity)ViewModel.MessageSeverity;
-        RepairButton.Visibility = Show(ViewModel.HasRepair && ViewModel.FailureKind != "Input");
-        RepairButton.Content = I18n.GetString(ViewModel.FailureKind == "Tool" ? "CloudSetup_PickExecutable.Content" : "CloudRepair_Action.Content");
+        RepairButton.Visibility = Show(ViewModel.HasRepair && CloudFailurePresentation.OffersInlineRepair(ViewModel.FailureKind));
+        RepairButton.Content = I18n.GetString(ViewModel.FailureKind == "Tool" ? "CloudSetup_PickExecutable.Content"
+            : ViewModel.FailureKind == "Connection" ? ViewModel.HasEditableProfile ? "CloudReauth_Action.Content" : "CloudConnection_Rebuild.Content" : "CloudRepair_Action.Content");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RepairButton, (string)RepairButton.Content);
         Bindings.Update();
         if (ViewModel.IsBusy) _shownFailure = "";
@@ -80,12 +95,16 @@ public sealed partial class CloudConnectionEditor : UserControl
             DispatcherQueue.TryEnqueue(() => Status.StartBringIntoView());
         }
     }
-    private async Task Run(Func<CancellationToken, Task> action) { await ViewModel.RunCheckAsync(action); Refresh(); }
+    private async Task Run(Func<CancellationToken, Task> action, CloudCheckIntent intent = CloudCheckIntent.UseCurrentCredential)
+    { await ViewModel.RunCheckAsync(action, intent); Refresh(); }
     private void OnChoose(object sender, RoutedEventArgs e) { ViewModel.StartMethod(int.Parse((string)((Button)sender).Tag)); Refresh(); }
     private void OnBack(object sender, RoutedEventArgs e) { ViewModel.GoBackWizard(); Refresh(); }
     private async void OnNext(object sender, RoutedEventArgs e)
     {
         if (ViewModel.WizardStep == 4) { Confirmed?.Invoke(this, EventArgs.Empty); return; }
+        var previousStep = ViewModel.WizardStep;
+        var intent = ViewModel.WizardStep is 1 or 2 && ViewModel.ConnectionMethod < 3
+            ? CloudCheckIntent.PrepareReplacement : CloudCheckIntent.UseCurrentCredential;
         await Run(async token =>
         {
             switch (ViewModel.WizardStep)
@@ -111,28 +130,53 @@ public sealed partial class CloudConnectionEditor : UserControl
                     break;
                 case 3:
                     await ViewModel.ValidateReauthenticationTargetAsync(token);
-                    if (ViewModel.RecoveryMode) await ViewModel.BrowseAsync(token);
+                    if (ViewModel.RecoveryMode)
+                    {
+                        if (await ViewModel.TryUseCachedRecoveryLocationAsync(token)) break;
+                        await ViewModel.BrowseAsync(token);
+                    }
                     else { await ViewModel.VerifyWriteAsync(token); if (!ViewModel.HasCurrentWriteEvidence) return; }
-                    if (ViewModel.IsProject && !ViewModel.RecoveryMode) await ViewModel.LoadVersionsAsync(token);
                     ViewModel.AcceptLocation();
+                    if (ViewModel.IsProject && !ViewModel.RecoveryMode && ViewModel.RequestFirstUpload)
+                        await ViewModel.LoadVersionsAsync(token);
                     break;
             }
-        });
+        }, intent);
+        if (ViewModel.WizardStep == 3 && ViewModel.ConnectionMethod != 2 && ViewModel.CanEdit && previousStep is 1 or 2)
+            await ListDirectoryOnEntryAsync();
     }
-    private async void OnPrepareRclone(object s, RoutedEventArgs e) => await Run(t => ViewModel.PrepareToolsAsync(false, t));
-    private async void OnPrepareOpenList(object s, RoutedEventArgs e) => await Run(t => ViewModel.PrepareToolsAsync(true, t));
+    private async Task ListDirectoryOnEntryAsync()
+    {
+        _directoryListing?.Cancel();
+        using var request = new CancellationTokenSource();
+        _directoryListing = request;
+        try { await ViewModel.BrowseAsync(request.Token); }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception error) { if (!request.IsCancellationRequested) ViewModel.ReportConnectionFailure(error); }
+        finally { if (ReferenceEquals(_directoryListing, request)) _directoryListing = null; }
+    }
+    private async void OnFirstUploadChecked(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.IsProject == true && ViewModel.WizardStep == 4 && ViewModel.CanEdit)
+        {
+            ViewModel.RequestFirstUpload = true;
+            await Run(ViewModel.LoadVersionsAsync);
+        }
+    }
+    private async void OnPrepareRclone(object s, RoutedEventArgs e) => await Run(t => ViewModel.PrepareToolsAsync(false, t), CloudCheckIntent.PrepareReplacement);
+    private async void OnPrepareOpenList(object s, RoutedEventArgs e) => await Run(t => ViewModel.PrepareToolsAsync(true, t), CloudCheckIntent.PrepareReplacement);
     private void OnCreateSeparate(object s, RoutedEventArgs e) { ViewModel.CreateSeparateConnection(); Refresh(); }
     private async void OnRecognizeLocalConfig(object s, RoutedEventArgs e) => await Run(async token =>
     {
-        var path = await MainWindowService.PickFilePathAsync("", "FolderRewind.CloudSetup.OpenListConfig", [".json"], MainWindowService.SuggestedPickerLocation.ComputerFolder);
+        var path = await MainWindowService.PickFilePathAsync("FolderRewind.CloudSetup.OpenListConfig", [".json"], MainWindowService.SuggestedPickerLocation.ComputerFolder);
         if (path is not null) await ViewModel.LocalEnvironment.InspectConfigurationAsync(path, token);
-    });
+    }, CloudCheckIntent.PrepareReplacement);
     private Task<bool> ConfirmLocalAuthorization(Models.OpenListRuntimeSettings draft)
         => AppDialogService.Default.ConfirmAsync(I18n.GetString("OpenList_AuthorizationTitle"),
             I18n.Format("OpenList_AuthorizationDescription", draft.ExecutablePath, draft.WorkingDirectory, draft.DataDirectory, draft.ConfigFilePath, draft.ServiceBaseUri),
             I18n.GetString("Common_Confirm"), XamlRoot);
-    private async void OnSaveLocalEnvironment(object s, RoutedEventArgs e) => await Run(t => ViewModel.LocalEnvironment.SaveAsync(ConfirmLocalAuthorization, t));
-    private async void OnCheckLocalEnvironment(object s, RoutedEventArgs e) => await Run(ViewModel.LocalEnvironment.CheckAsync);
+    private async void OnSaveLocalEnvironment(object s, RoutedEventArgs e) => await Run(t => ViewModel.LocalEnvironment.SaveAsync(ConfirmLocalAuthorization, t), CloudCheckIntent.PrepareReplacement);
+    private async void OnCheckLocalEnvironment(object s, RoutedEventArgs e) => await Run(ViewModel.LocalEnvironment.CheckAsync, CloudCheckIntent.PrepareReplacement);
     private async void OnReloadLocalEnvironment(object s, RoutedEventArgs e)
     {
         if (!ViewModel.LocalEnvironment.HasEdits || await AppDialogService.Default.ConfirmAsync(I18n.GetString("OpenList_Reload.Content"),
@@ -141,7 +185,7 @@ public sealed partial class CloudConnectionEditor : UserControl
     private async void OnInitialize(object s, RoutedEventArgs e)
     {
         var password = InitialPassword.Password;
-        try { await Run(t => ViewModel.InitializeOpenListAsync(password, double.IsNaN(Port.Value) ? 0 : (int)Port.Value, t)); }
+        try { await Run(t => ViewModel.InitializeOpenListAsync(password, double.IsNaN(Port.Value) ? 0 : (int)Port.Value, t), CloudCheckIntent.PrepareReplacement); }
         finally { InitialPassword.Password = ""; }
     }
     private async void OnAuthorizeStart(object s, RoutedEventArgs e)
@@ -151,21 +195,21 @@ public sealed partial class CloudConnectionEditor : UserControl
             var draft = ViewModel.LocalOpenListDraft;
             var expected = ConfigSnapshotMapper.Copy(ConfigService.CurrentConfig.GlobalSettings.OpenListRuntime);
             if (await ConfirmLocalAuthorization(draft)) await ViewModel.AuthorizeAndStartOpenListAsync(draft, expected, token);
-        });
+        }, CloudCheckIntent.PrepareReplacement);
     }
     private void OnEnvironmentSettings(object s, RoutedEventArgs e) => NavigationService.NavigateTo("Settings", NavigationService.SettingsOpenListTarget);
     private async void OnPickExecutable(object s, RoutedEventArgs e) => await Run(async t =>
-    { var path = await MainWindowService.PickFilePathAsync("", "FolderRewind.CloudSetup.Executable", [".exe"], MainWindowService.SuggestedPickerLocation.ComputerFolder); if (path is not null) ViewModel.Executable = path; });
+    { var path = await MainWindowService.PickFilePathAsync("FolderRewind.CloudSetup.Executable", [".exe"], MainWindowService.SuggestedPickerLocation.ComputerFolder); if (path is not null) ViewModel.Executable = path; }, CloudCheckIntent.PrepareReplacement);
     private async void OnPickConfig(object s, RoutedEventArgs e) => await Run(async t =>
-    { var path = await MainWindowService.PickFilePathAsync("", "FolderRewind.CloudSetup.Config", [".conf", "*"], MainWindowService.SuggestedPickerLocation.ComputerFolder); if (path is not null) { ViewModel.ConfigPath = path; ViewModel.LoadRemotes(); } });
-    private async void OnDetectConfig(object s, RoutedEventArgs e) => await Run(ViewModel.DetectConfigurationAsync);
-    private async void OnListRemotes(object s, RoutedEventArgs e) => await Run(t => { ViewModel.LoadRemotes(); return Task.CompletedTask; });
-    private async void OnReuseCredentials(object s, RoutedEventArgs e) => await Run(t => { ViewModel.ReuseManagedCredentials(); return Task.CompletedTask; });
+    { var path = await MainWindowService.PickFilePathAsync("FolderRewind.CloudSetup.Config", [".conf", "*"], MainWindowService.SuggestedPickerLocation.ComputerFolder); if (path is not null) { ViewModel.ConfigPath = path; ViewModel.LoadRemotes(); } }, CloudCheckIntent.PrepareReplacement);
+    private async void OnDetectConfig(object s, RoutedEventArgs e) => await Run(ViewModel.DetectConfigurationAsync, CloudCheckIntent.PrepareReplacement);
+    private async void OnListRemotes(object s, RoutedEventArgs e) => await Run(t => { ViewModel.LoadRemotes(); return Task.CompletedTask; }, CloudCheckIntent.PrepareReplacement);
+    private async void OnReuseCredentials(object s, RoutedEventArgs e) => await Run(t => { ViewModel.ReuseManagedCredentials(); return Task.CompletedTask; }, CloudCheckIntent.PrepareReplacement);
     private async void OnImportNew(object s, RoutedEventArgs e)
     {
         if (await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloudSetup_DialogTitle"),
             I18n.GetString(ViewModel.IsReauthenticating ? "CloudReauth_ImportHelp.Text" : "CloudWizard_ImportHelp.Text"),
-            I18n.GetString("Common_Confirm"), XamlRoot)) await Run(ViewModel.ImportManagedAsync);
+            I18n.GetString("Common_Confirm"), XamlRoot)) await Run(ViewModel.ImportManagedAsync, CloudCheckIntent.PrepareReplacement);
     }
     private async void OnBrowse(object s, RoutedEventArgs e) => await Run(ViewModel.BrowseAsync);
     private async void OnBrowseMore(object s, RoutedEventArgs e) => await Run(ViewModel.BrowseMoreAsync);
@@ -184,7 +228,9 @@ public sealed partial class CloudConnectionEditor : UserControl
     }
     private void OnRepair(object s, RoutedEventArgs e)
     {
-        if (!ViewModel.CanEdit) return;
+        if (!ViewModel.CanEdit || !CloudFailurePresentation.OffersInlineRepair(ViewModel.FailureKind)) return;
+        if (ViewModel.FailureKind == "Connection" && ViewModel.HasEditableProfile)
+        { ViewModel.BeginReauthentication(); Refresh(); return; }
         if (ViewModel.FailureKind == "Tool") { ViewModel.WizardStep = 1; Refresh(); OnPickExecutable(s, e); }
         else if (ViewModel.FailureKind == "Offline" && ViewModel.DependsOnOpenList) OnEnvironmentSettings(s, e);
         else { ViewModel.WizardStep = ViewModel.ConnectionMethod == 3 ? 1 : 2; Refresh(); }

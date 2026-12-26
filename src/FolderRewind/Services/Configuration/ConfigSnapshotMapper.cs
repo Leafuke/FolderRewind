@@ -18,7 +18,8 @@ internal static class ConfigSnapshotMapper
         CloudConnections = new ObservableCollection<CloudConnectionProfile>(value.CloudConnections.Select(Copy)),
         GlobalSettings = Copy(value.GlobalSettings),
         BackupConfigs = value.BackupConfigs is null ? null! : new ObservableCollection<BackupConfig>(value.BackupConfigs.Select(item0 => Copy(item0))),
-        BackupPresets = value.BackupPresets is null ? null! : new ObservableCollection<BackupPreset>(value.BackupPresets.Select(item0 => Copy(item0))),
+        Recipes = value.Recipes.Copy(),
+        DiscoveryTracking = value.DiscoveryTracking.Copy(),
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 
@@ -41,7 +42,6 @@ internal static class ConfigSnapshotMapper
         StartupWidth = value.StartupWidth,
         StartupHeight = value.StartupHeight,
         NavPaneWidth = value.NavPaneWidth,
-        FontFamily = value.FontFamily,
         BaseFontSize = value.BaseFontSize,
         HomeSortMode = value.HomeSortMode,
         LastManagerConfigId = value.LastManagerConfigId,
@@ -51,6 +51,13 @@ internal static class ConfigSnapshotMapper
         LastHistoryPresentationMode = value.LastHistoryPresentationMode,
         LastHistoryViewMode = value.LastHistoryViewMode,
         SponsorAccentColorIndex = value.SponsorAccentColorIndex,
+        SponsorAccentPalette = value.SponsorAccentPalette,
+        SponsorNavigationAnimation = value.SponsorNavigationAnimation,
+        SponsorThemeId = value.SponsorThemeId,
+        SponsorBackgroundKind = value.SponsorBackgroundKind,
+        SponsorActiveSchemeId = value.SponsorActiveSchemeId,
+        SponsorAppearanceSchemes = new ObservableCollection<SponsorAppearanceScheme>(value.SponsorAppearanceSchemes
+            .Select(scheme => scheme with { Appearance = scheme.Appearance with { } })),
         SponsorBackdropIndex = value.SponsorBackdropIndex,
         SponsorTitleText = value.SponsorTitleText,
         SponsorTitleIconGlyph = value.SponsorTitleIconGlyph,
@@ -86,8 +93,6 @@ internal static class ConfigSnapshotMapper
         AppUpdatePreferredSource = value.AppUpdatePreferredSource,
         AppUpdateAutoFallback = value.AppUpdateAutoFallback,
         AppUpdateCustomMirrorUrl = value.AppUpdateCustomMirrorUrl,
-        GitHubOAuthClientId = value.GitHubOAuthClientId,
-        HasShownFirstLaunchGuide = value.HasShownFirstLaunchGuide,
         MsiShellIdentityNoticeShown = value.MsiShellIdentityNoticeShown,
         HasTriggeredInitialCoreValidation = value.HasTriggeredInitialCoreValidation,
         LastCoreValidationPassed = value.LastCoreValidationPassed,
@@ -96,12 +101,15 @@ internal static class ConfigSnapshotMapper
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 
-    public static BackupConfig Copy(BackupConfig? value) => value is null ? null! : new BackupConfig
+    public static BackupConfig Copy(BackupConfig? value)
+        => value is null ? null! : new BackupConfig
     {
         Id = value.Id,
         Name = value.Name,
         DestinationPath = value.DestinationPath,
+        StorageMode = value.StorageMode,
         ConfigRevision = value.ConfigRevision,
+        CloudAdoptionPermissionId = value.CloudAdoptionPermissionId,
         Kind = Copy(value.Kind),
         ProviderStates = value.ProviderStates is null ? null! : value.ProviderStates.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), StringComparer.OrdinalIgnoreCase),
         HostOrigin = Copy(value.HostOrigin),
@@ -113,43 +121,14 @@ internal static class ConfigSnapshotMapper
         IsEncrypted = value.IsEncrypted,
         DiscoveryOrigin = Copy(value.DiscoveryOrigin),
         IconGlyph = value.IconGlyph,
-        SourceFolders = value.SourceFolders is null ? null! : new ObservableCollection<ManagedFolder>(value.SourceFolders.Select(item0 => Copy(item0))),
+        SourceFolders = value.SourceFolders is null ? null! : new ObservableCollection<ManagedFolder>(value.SourceFolders.Select(Copy)),
         Archive = Copy(value.Archive),
         Automation = Copy(value.Automation),
         Filters = Copy(value.Filters),
         BackupScope = Copy(value.BackupScope),
+        MinecraftRegionBackupEnabled = value.MinecraftRegionBackupEnabled,
+        MinecraftRegionSelectionResetUtc = value.MinecraftRegionSelectionResetUtc,
         Cloud = Copy(value.Cloud),
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static BackupPreset Copy(BackupPreset? value) => value is null ? null! : new BackupPreset
-    {
-        Id = value.Id,
-        ShareId = value.ShareId,
-        ShareCode = value.ShareCode,
-        Name = value.Name,
-        Author = value.Author,
-        Description = value.Description,
-        GameName = value.GameName,
-        SteamAppId = value.SteamAppId,
-        Version = value.Version,
-        SchemaVersion = value.SchemaVersion,
-        Kind = Copy(value.Kind),
-        IsEncrypted = value.IsEncrypted,
-        IconGlyph = value.IconGlyph,
-        DefaultConfigName = value.DefaultConfigName,
-        CreatedUtc = value.CreatedUtc,
-        UpdatedUtc = value.UpdatedUtc,
-        Archive = Copy(value.Archive),
-        Automation = Copy(value.Automation),
-        Filters = Copy(value.Filters),
-        BackupScope = Copy(value.BackupScope),
-        Cloud = Copy(value.Cloud),
-        RequiredPluginIds = value.RequiredPluginIds is null ? null! : new ObservableCollection<string>(value.RequiredPluginIds.Select(item0 => item0)),
-        ProviderDefaults = value.ProviderDefaults is null ? null! : value.ProviderDefaults.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), value.ProviderDefaults.Comparer),
-        PathRules = value.PathRules is null ? null! : new ObservableCollection<TemplatePathRule>(value.PathRules.Select(item0 => Copy(item0))),
-        DiscoverySources = value.DiscoverySources is null ? null! : new ObservableCollection<BackupPresetDiscoverySource>(value.DiscoverySources.Select(item0 => Copy(item0))),
-        IsRecommended = value.IsRecommended,
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 
@@ -240,17 +219,20 @@ internal static class ConfigSnapshotMapper
         ManifestRevision = value.ManifestRevision,
     };
 
-    public static ManagedFolder Copy(ManagedFolder? value) => value is null ? null! : new ManagedFolder
+    public static ManagedFolder Copy(ManagedFolder? value)
+        => value is null ? null! : new ManagedFolder(value.LastBackupTime)
     {
         Id = value.Id,
         Path = value.Path,
         DisplayName = value.DisplayName,
+        CopyFolderName = value.CopyFolderName,
         Description = value.Description,
+        HasInitializedDescription = value.HasInitializedDescription,
         IsFavorite = value.IsFavorite,
-        LastBackupTime = value.LastBackupTime,
         CoverImagePath = value.CoverImagePath,
         SourceScope = Copy(value.SourceScope),
         BackupScopeOverride = value.BackupScopeOverride is null ? null : Copy(value.BackupScopeOverride),
+        MinecraftRegionSelection = value.MinecraftRegionSelection is null ? null : Copy(value.MinecraftRegionSelection),
         ProviderStates = value.ProviderStates is null ? null! : value.ProviderStates.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), StringComparer.OrdinalIgnoreCase),
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
@@ -266,8 +248,6 @@ internal static class ConfigSnapshotMapper
         SourceReadMode = value.SourceReadMode,
         CpuThreads = value.CpuThreads,
         BackupBeforeRestore = value.BackupBeforeRestore,
-        SafeRestoreEnabled = value.SafeRestoreEnabled,
-        VerifyArchiveBeforeRestore = value.VerifyArchiveBeforeRestore,
         BackupVerificationLevel = value.BackupVerificationLevel,
         RestorePreflightMode = value.RestorePreflightMode,
         QuickRestoreSafetySnapshotEnabled = value.QuickRestoreSafetySnapshotEnabled,
@@ -325,6 +305,8 @@ internal static class ConfigSnapshotMapper
         BindingRevision = value.BindingRevision,
         LegacyConversionRequired = value.LegacyConversionRequired,
         WritableEvidence = value.WritableEvidence,
+        PublishMetadataOnly = value.PublishMetadataOnly,
+        FolderTransferDirectory = value.FolderTransferDirectory,
         ReadableEvidence = value.ReadableEvidence,
         Enabled = value.Enabled,
         VerifyAfterUpload = value.VerifyAfterUpload,
@@ -338,7 +320,6 @@ internal static class ConfigSnapshotMapper
         RemoteBasePath = value.RemoteBasePath,
         RcloneConfigPath = value.RcloneConfigPath,
         LocalOpenListServiceUri = value.LocalOpenListServiceUri,
-        SyncHistoryAfterUpload = value.SyncHistoryAfterUpload,
         LastRunUtc = value.LastRunUtc,
         LastExitCode = value.LastExitCode,
         LastErrorMessage = value.LastErrorMessage,
@@ -353,34 +334,6 @@ internal static class ConfigSnapshotMapper
         RemoteName = value.RemoteName, ProfileRevision = value.ProfileRevision,
         DependsOnLocalOpenList = value.DependsOnLocalOpenList, Access = value.Access,
         VerificationEvidence = value.VerificationEvidence, ExecutablePath = value.ExecutablePath, WorkingDirectory = value.WorkingDirectory
-    };
-
-    public static PresetProviderDefaults Copy(PresetProviderDefaults? value) => value is null ? null! : new PresetProviderDefaults
-    {
-        SchemaVersion = value.SchemaVersion,
-        Values = value.Values is null ? null! : value.Values.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.Values.Comparer),
-    };
-
-    public static TemplatePathRule Copy(TemplatePathRule? value) => value is null ? null! : new TemplatePathRule
-    {
-        Id = value.Id,
-        Name = value.Name,
-        Segments = value.Segments is null ? null! : new ObservableCollection<TemplatePathSegment>(value.Segments.Select(item0 => Copy(item0))),
-        Markers = value.Markers is null ? null! : new ObservableCollection<TemplatePathMarker>(value.Markers.Select(item0 => Copy(item0))),
-        Confidence = value.Confidence,
-        AutoAdd = value.AutoAdd,
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static BackupPresetDiscoverySource Copy(BackupPresetDiscoverySource? value) => value is null ? null! : new BackupPresetDiscoverySource
-    {
-        Kind = value.Kind,
-        ProviderId = value.ProviderId,
-        DefinitionId = value.DefinitionId,
-        PathRules = value.PathRules is null ? null! : new ObservableCollection<TemplatePathRule>(value.PathRules.Select(item0 => Copy(item0))),
-        ExternalIds = value.ExternalIds is null ? null! : value.ExternalIds.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value, value.ExternalIds.Comparer),
-        Properties = value.Properties is null ? null! : value.Properties.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value, value.Properties.Comparer),
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 
     public static GameLibraryRootSetting Copy(GameLibraryRootSetting? value) => value is null ? null! : new GameLibraryRootSetting
@@ -429,23 +382,10 @@ internal static class ConfigSnapshotMapper
     {
         MonthSelection = value.MonthSelection,
         DaySelection = value.DaySelection,
+        MonthEndMonthSelection = value.LastDayOfMonth ? value.MonthEndMonthSelection : null,
         Hour = value.Hour,
         Minute = value.Minute,
         LastTriggeredUtc = value.LastTriggeredUtc,
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static TemplatePathSegment Copy(TemplatePathSegment? value) => value is null ? null! : new TemplatePathSegment
-    {
-        Type = value.Type,
-        Value = value.Value,
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static TemplatePathMarker Copy(TemplatePathMarker? value) => value is null ? null! : new TemplatePathMarker
-    {
-        Type = value.Type,
-        Value = value.Value,
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 

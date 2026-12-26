@@ -23,19 +23,6 @@ namespace FolderRewind.ViewModels
             Invalid
         }
 
-        public sealed class BatchAddFoldersResult
-        {
-            public bool Success { get; set; } = true;
-
-            public string ErrorMessage { get; set; } = string.Empty;
-
-            public List<ManagedFolder> AddedFolders { get; } = new();
-
-            public List<string> DuplicateDisplayNames { get; } = new();
-
-            public List<string> UnsafePaths { get; } = new();
-        }
-
         public sealed class PluginDiscoverCandidatesResult
         {
             public List<ManagedFolder> ToAdd { get; } = new();
@@ -57,21 +44,23 @@ namespace FolderRewind.ViewModels
         private bool _refreshingFolders;
         private string _backupComment = string.Empty;
         private bool _mineRewindHintShown;
-        // Prevents N redundant RefreshCurrentFoldersView enqueues when
-        // SourceFolders.Add is called in a tight loop (e.g. by AddDiscoveredFolders,
-        // AddSubFolders). Only the first event enqueues; subsequent events in the
-        // same batch skip until the pending refresh runs.
-        private bool _currentFoldersRefreshPending;
+        // A posted refresh reads the current project. Explicit refreshes and leaving invalidate it.
+        private object? _pendingFolderRefresh;
+        private bool _rememberProjectOnRefresh;
+        private readonly SourceReceiptLoader _receipts = new();
 
         public event Action? PendingFolderSelectionRequested;
+        internal event Action? CurrentFoldersViewRefreshing;
+        internal event Action? CurrentFoldersViewRefreshed;
+        private string? _foldersViewConfigId;
 
         public ObservableCollection<BackupConfig> Configs =>
             ConfigService.CurrentConfig?.BackupConfigs ?? new ObservableCollection<BackupConfig>();
 
         // WinUI + MSIX Trim 下，使用 object 投影视图可规避部分泛型集合绑定异常。
-        public ObservableCollection<object> ConfigsView { get; } = new();
+        public BatchObservableCollection<object> ConfigsView { get; } = new();
 
-        public ObservableCollection<object> CurrentFoldersView { get; } = new();
+        public BatchObservableCollection<object> CurrentFoldersView { get; } = new();
 
         public GlobalSettings? Settings => ConfigService.CurrentConfig?.GlobalSettings;
 
@@ -91,18 +80,27 @@ namespace FolderRewind.ViewModels
 
                 _currentConfig = value;
                 _context.SwitchProject(value);
+                _receipts.Select(_isActive ? value : null);
                 BackupComment = string.Empty;
 
                 OnPropertyChanged(nameof(CurrentConfig));
                 OnPropertyChanged(nameof(HasCurrentConfig));
                 OnPropertyChanged(nameof(CurrentConfigDisplayName));
-                NotifyActionState();
 
                 HookCurrentFoldersChanged(_currentConfig);
-                RefreshCurrentFoldersView();
-
-                // 这里只持久化配置选择；文件夹选择由显式用户操作触发。
-                PersistManagerSelection(_currentConfig?.Id, null);
+                _rememberProjectOnRefresh = true;
+                if (_isActive)
+                {
+                    // Invalidate the previous selection immediately. Project the last list once
+                    // after synchronous changes, before navigation applies a pending selection.
+                    CancelBedrockFolderMetadata();
+                    NotifySelectionChanged();
+                    ScheduleFolderRefresh();
+                }
+                else
+                {
+                    RefreshCurrentFoldersView();
+                }
             }
         }
 
@@ -130,7 +128,7 @@ namespace FolderRewind.ViewModels
             }
         }
 
-        public bool HasFolders => CurrentFoldersView.Count > 0;
+        public bool HasFolders => CurrentConfig?.SourceFolders.Count > 0;
         public bool IsEmpty => !HasFolders;
 
         public string? PendingFolderPath => _context.Pending?.Path;
@@ -153,6 +151,12 @@ namespace FolderRewind.ViewModels
             RefreshConfigsView();
             if (_currentConfig is not null && !Configs.Contains(_currentConfig))
                 CurrentConfig = FindConfigById(_currentConfig.Id) ?? Configs.FirstOrDefault();
+            else
+            {
+                _receipts.Select(_currentConfig);
+                RefreshCurrentFoldersView();
+                RefreshBedrockFolderMetadata();
+            }
         }
 
         public void Deactivate()
@@ -164,7 +168,9 @@ namespace FolderRewind.ViewModels
 
             // 与 Activate 成对解绑，防止重复回调与内存滞留。
             _isActive = false;
-            _currentFoldersRefreshPending = false;
+            _receipts.Select(null);
+            CancelBedrockFolderMetadata();
+            CompleteFolderRefreshRequest();
             _context.InvalidatePending();
 
             ConfigService.Saved -= OnConfigurationSaved;
@@ -203,11 +209,6 @@ namespace FolderRewind.ViewModels
             _context.RequestSelection(path);
         }
 
-        public void ClearPendingFolderPath()
-        {
-            _context.InvalidatePending();
-        }
-
         public BackupConfig? FindConfigById(string? configId)
         {
             if (string.IsNullOrWhiteSpace(configId))
@@ -230,21 +231,9 @@ namespace FolderRewind.ViewModels
                 string.Equals(f.Path, folderPath, StringComparison.OrdinalIgnoreCase)));
         }
 
-        public ManagedFolder? FindFolderInCurrentConfig(string? folderPath)
-        {
-            if (string.IsNullOrWhiteSpace(folderPath) || CurrentConfig?.SourceFolders == null)
-            {
-                return null;
-            }
-
-            return CurrentConfig.SourceFolders.FirstOrDefault(f =>
-                !string.IsNullOrWhiteSpace(f.Path) &&
-                string.Equals(f.Path, folderPath, StringComparison.OrdinalIgnoreCase));
-        }
-
         public void SetSelectedFolder(ManagedFolder? folder, bool persistSelection)
         {
-            _context.Select(folder);
+            if (!_context.TrySelect(folder)) return;
             NotifySelectionChanged();
 
             if (persistSelection && _selectedFolder != null)
@@ -293,20 +282,17 @@ namespace FolderRewind.ViewModels
             TaskObserver.Observe(TaskObserver.SaveConfigAsync(), nameof(FolderManagerPageViewModel));
         }
 
-        public AddFolderResult AddFolder(string path, string? name, out ManagedFolder? addedFolder)
-        {
-            return AddFolderInternal(path, name, null, null, out addedFolder);
-        }
 
 
-
-        public PluginDiscoverCandidatesResult BuildPluginDiscoverCandidates(IEnumerable<ManagedFolder> discovered)
+        public PluginDiscoverCandidatesResult BuildPluginDiscoverCandidates(IEnumerable<ManagedFolder> discovered, bool distinguishNames = false)
         {
             var result = new PluginDiscoverCandidatesResult();
             if (CurrentConfig == null)
             {
                 return result;
             }
+
+            distinguishNames |= IsFolderCopy;
 
             var knownPaths = new HashSet<string>(
                 CurrentConfig.SourceFolders.Select(f => f.Path ?? string.Empty),
@@ -327,8 +313,14 @@ namespace FolderRewind.ViewModels
 
                 if (knownDisplayNames.Contains(candidateName))
                 {
-                    result.DuplicateDisplayNames.Add(candidateName);
-                    continue;
+                    if (!distinguishNames)
+                    {
+                        result.DuplicateDisplayNames.Add(candidateName);
+                        continue;
+                    }
+                    var originalName = candidateName;
+                    var suffix = 2;
+                    do { candidateName = $"{originalName} ({suffix++})"; } while (knownDisplayNames.Contains(candidateName));
                 }
 
                 if (!IsSourceStorageSafe(candidatePath, candidateName))
@@ -475,82 +467,11 @@ namespace FolderRewind.ViewModels
             // Persisted by the owning asynchronous command.
         }
 
-
-
-        public async Task BackupCurrentConfigAsync(BackupInvocationOptions? invocationOptions = null)
-        {
-            if (CurrentConfig == null)
-            {
-                return;
-            }
-
-            await BackupService.BackupConfigAsync(
-                CurrentConfig,
-                invocationOptions ?? BackupInvocationOptions.ForManual(BackupComment.Trim()));
-        }
-
-        public async Task BackupSelectedFolderAsync(BackupInvocationOptions? invocationOptions = null)
-        {
-            if (CurrentConfig == null || _selectedFolder == null)
-            {
-                return;
-            }
-
-            await BackupService.BackupFolderAsync(
-                CurrentConfig,
-                _selectedFolder,
-                invocationOptions ?? BackupInvocationOptions.ForManual(BackupComment.Trim()));
-        }
-
-        private AddFolderResult AddFolderInternal(
-            string path,
-            string? name,
-            ISet<string>? knownPaths,
-            ISet<string>? knownDisplayNames,
-            out ManagedFolder? addedFolder)
-        {
-            addedFolder = null;
-            if (CurrentConfig == null || string.IsNullOrWhiteSpace(path))
-            {
-                return AddFolderResult.Invalid;
-            }
-
-            knownPaths ??= new HashSet<string>(
-                CurrentConfig.SourceFolders.Select(f => f.Path ?? string.Empty),
-                StringComparer.OrdinalIgnoreCase);
-            knownDisplayNames ??= new HashSet<string>(
-                CurrentConfig.SourceFolders.Select(FolderNameConflictService.ResolveDisplayName),
-                StringComparer.OrdinalIgnoreCase);
-
-            var displayName = FolderNameConflictService.ResolveDisplayName(name, path);
-
-            if (knownPaths.Contains(path))
-            {
-                return AddFolderResult.DuplicatePath;
-            }
-
-            if (knownDisplayNames.Contains(displayName))
-            {
-                return AddFolderResult.DuplicateDisplayName;
-            }
-
-            if (!IsSourceStorageSafe(path, displayName))
-            {
-                return AddFolderResult.UnsafePathOverlap;
-            }
-
-            addedFolder = BuildManagedFolderCandidate(path, displayName);
-            CurrentConfig.SourceFolders.Add(addedFolder);
-
-            knownPaths.Add(path);
-            knownDisplayNames.Add(displayName);
-
-
-            return AddFolderResult.Added;
-        }
-
         private bool IsSourceStorageSafe(string path, string displayName)
         {
+            if (CurrentConfig is { StorageMode: BackupStorageMode.FolderCopy } project)
+                return Path.IsPathFullyQualified(path) && Path.IsPathFullyQualified(project.DestinationPath)
+                    && BackupPathOverlapPolicy.Validate(path, Path.Combine(project.DestinationPath, FolderCopySession.ControlDirectoryName)).IsSafe;
             if (CurrentConfig == null
                 || !BackupStoragePathService.TryResolveBackupStoragePaths(
                     CurrentConfig.DestinationPath,
@@ -647,7 +568,7 @@ namespace FolderRewind.ViewModels
             if (args.PropertyName == nameof(BackupConfig.Name)) OnPropertyChanged(nameof(CurrentConfigDisplayName));
             if (args.PropertyName != nameof(BackupConfig.SourceFolders)) return;
             HookCurrentFoldersChanged(_currentConfig);
-            OnCurrentFoldersChanged(sender, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+            ScheduleFolderRefresh();
         }
 
         private void OnConfigurationSaved()
@@ -658,30 +579,36 @@ namespace FolderRewind.ViewModels
         }
 
         private void OnCurrentFoldersChanged(object? sender, NotifyCollectionChangedEventArgs e)
+            => ScheduleFolderRefresh();
+
+        private void ScheduleFolderRefresh()
         {
-            // When folder additions happen in a tight loop (AddDiscoveredFolders,
-            // AddSubFolders), each SourceFolders.Add fires CollectionChanged and
-            // would enqueue a separate full RefreshCurrentFoldersView. Skip
-            // redundant enqueues — only the first one is honoured, and the single
-            // pending rebuild will capture all accumulated changes.
-            if (_currentFoldersRefreshPending)
+            if (!_isActive || _pendingFolderRefresh is not null) return;
+            var request = _pendingFolderRefresh = new object();
+            try
             {
-                return;
-            }
-
-            _currentFoldersRefreshPending = true;
-            EnqueueOnUiThread(() =>
-            {
-                _currentFoldersRefreshPending = false;
-                if (!_isActive) return;
-                RefreshCurrentFoldersView();
-
-                // 当前选中文件夹被删/移出后，立刻清空选择避免悬挂引用。
-                if (_selectedFolder != null && (CurrentConfig == null || !CurrentConfig.SourceFolders.Contains(_selectedFolder)))
+                // Enqueue executes inline on the UI thread. Post once after a synchronous batch.
+                UiDispatcherService.Post(() =>
                 {
-                    SetSelectedFolder(null, persistSelection: false);
-                }
-            });
+                    if (!ReferenceEquals(_pendingFolderRefresh, request)) return;
+                    RefreshCurrentFoldersView();
+                });
+            }
+            catch (InvalidOperationException error)
+            {
+                CompleteFolderRefreshRequest();
+                LogService.LogWarning(error.Message, nameof(FolderManagerPageViewModel));
+            }
+        }
+
+        private void CompleteFolderRefreshRequest()
+        {
+            _pendingFolderRefresh = null;
+            if (!_rememberProjectOnRefresh) return;
+            _rememberProjectOnRefresh = false;
+            // Remember only the final project, including when leaving before the queued refresh.
+            // A synchronous round trip back to the same project needs no configuration snapshot.
+            PersistManagerSelection(_currentConfig?.Id, null);
         }
 
         public void RefreshConfigsView()
@@ -689,7 +616,7 @@ namespace FolderRewind.ViewModels
             _refreshingConfigs = true;
             try
             {
-                SynchronizeView(ConfigsView, Configs.Cast<object>().ToArray());
+                ConfigsView.Synchronize(Configs.Cast<object>());
             }
             finally { _refreshingConfigs = false; }
             OnPropertyChanged(nameof(CurrentConfig));
@@ -697,29 +624,27 @@ namespace FolderRewind.ViewModels
 
         public void RefreshCurrentFoldersView()
         {
+            // An explicit navigation refresh can consume the posted request first.
+            bool refreshMetadata = _pendingFolderRefresh is not null;
+            CompleteFolderRefreshRequest();
+            var configId = CurrentConfig?.Id;
+            var desired = CurrentConfig?.SourceFolders.Cast<object>() ?? Enumerable.Empty<object>();
+            var preserveViewport = configId is not null && configId == _foldersViewConfigId
+                && !CurrentFoldersView.SequenceEqual(desired);
+            if (preserveViewport) CurrentFoldersViewRefreshing?.Invoke();
             _refreshingFolders = true;
             try
             {
-                var desired = CurrentConfig?.SourceFolders.Cast<object>().ToArray() ?? Array.Empty<object>();
-                SynchronizeView(CurrentFoldersView, desired);
+                CurrentFoldersView.Synchronize(desired);
                 _context.RefreshSelection();
+                _foldersViewConfigId = configId;
             }
             finally { _refreshingFolders = false; }
             NotifySelectionChanged();
             OnPropertyChanged(nameof(HasFolders));
             OnPropertyChanged(nameof(IsEmpty));
-        }
-
-        private static void SynchronizeView(ObservableCollection<object> view, object[] desired)
-        {
-            for (var i = 0; i < desired.Length; i++)
-            {
-                if (i < view.Count && ReferenceEquals(view[i], desired[i])) continue;
-                var previous = view.IndexOf(desired[i]);
-                if (previous >= 0) view.Move(previous, i);
-                else view.Insert(i, desired[i]);
-            }
-            while (view.Count > desired.Length) view.RemoveAt(view.Count - 1);
+            if (preserveViewport) CurrentFoldersViewRefreshed?.Invoke();
+            if (refreshMetadata) RefreshBedrockFolderMetadata();
         }
 
         private void PersistManagerSelection(string? configId, string? folderPath)

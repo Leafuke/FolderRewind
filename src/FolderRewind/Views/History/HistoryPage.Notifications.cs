@@ -12,7 +12,8 @@ public sealed partial class HistoryPage
     private async Task OpenNotificationTargetAsync(NotificationTarget target)
     {
         var config = ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == target.ConfigId);
-        var folder = target.FolderId is null ? null : config?.SourceFolders.FirstOrDefault(f => f.Id == target.FolderId);
+        var folder = config is not null && target.FolderId is { } folderId
+            ? NotificationNavigationService.FindSource(config, folderId) : null;
         if (config is null || target.FolderId is not null && folder is null) { NotificationNavigationService.Unavailable(target); return; }
         ViewModel.CommentFilterText = string.Empty;
         ViewModel.SelectedBranch = null;

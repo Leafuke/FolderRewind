@@ -20,7 +20,7 @@ public static partial class CloudSyncService
             var success = job.Phase == CloudJobPhase.Succeeded;
             var active = job.Phase is CloudJobPhase.Resolving or CloudJobPhase.Uploading or CloudJobPhase.Verifying or CloudJobPhase.Checking or CloudJobPhase.SyncingMetadata;
             var failed = job.Phase is CloudJobPhase.NeedsAttention or CloudJobPhase.RetryableFailure;
-            var phase = I18n.GetString("CloudJob_Phase_" + job.Phase);
+            var phase = I18n.GetString(job.MetadataOnly && success ? "CloudPublication_CatalogPublished" : "CloudJob_Phase_" + job.Phase);
             var request = new InAppNotificationRequest
             {
                 Correlation = new("cloud:" + job.ProjectId + ":" + job.JobId, job.JobId, job.CreatedUtc, job.UpdatedUtc ?? DateTimeOffset.UtcNow),
@@ -64,13 +64,35 @@ public static partial class CloudSyncService
         catch (Exception error) { LogService.LogWarning(CloudCommandSecurity.Redact(error.Message), nameof(CloudSyncService)); }
     }
 
+    private static async Task RunProjectSettingsStepAsync(string projectId, string? jobId, Func<Task> step, CancellationToken token)
+    {
+        try { await step().ConfigureAwait(false); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            var details = CloudCommandSecurity.Redact(error.Message);
+            LogService.LogWarning("Project settings: " + details, nameof(CloudSyncService));
+            var now = DateTimeOffset.UtcNow;
+            var recordId = "cloud-settings:" + projectId + ":" + (jobId ?? "resume");
+            NotificationService.ShowInfoBar(new InAppNotificationRequest
+            {
+                Correlation = new(recordId, jobId ?? projectId, now, now),
+                RecordId = recordId, KeepInCenter = true, ResultKey = "settings-failed:" + details, Details = details,
+                Target = new(NotificationTargetKind.CloudProject, jobId ?? projectId, projectId, JobId: jobId),
+                Title = I18n.GetString("Notification_Warning_Title"),
+                Message = I18n.GetString("CloudProjectSettings_Failed"), Severity = NotificationSeverity.Warning
+            });
+        }
+    }
+
     private static async Task PublishDisplayAfterSuccessAsync(HistoryRuntime runtime, RcloneExecutionContext context,
-        BackupConfig config, HistoryCloudJob job)
+        BackupConfig config, HistoryCloudJob job, HistoryCloudPublicationService publication)
     {
         try
         {
             using var budget = new CancellationTokenSource(OnboardingOperationBudgets.RemoteBrowse);
-            await CloudRepositoryDisplayService.PublishAsync(runtime, context, config.Name, job.Representations, budget.Token).ConfigureAwait(false);
+            await publication.RequireExistingAsync(job.Target, budget.Token).ConfigureAwait(false);
+            await CloudRepositoryDisplayService.PublishAsync(runtime, context, config.Name, job.Representations, budget.Token, job.MetadataOnly).ConfigureAwait(false);
         }
         catch (Exception error)
         {

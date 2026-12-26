@@ -50,6 +50,7 @@ internal sealed class PluginV3BackupSourceResolution
     public OperationResolution Resolution { get; }
     public IReadOnlyList<PluginDiagnostic> Diagnostics { get; }
     public EffectiveSourceBoundarySnapshot EffectiveBoundary { get; }
+    public EffectiveSourceBoundarySnapshot? CopyExclusions { get; init; }
     public bool IsBoundaryBlocked { get; }
     public bool IsCaptureBlocked => IsBoundaryBlocked || Resolution.Readiness == OperationReadiness.Blocked;
     public bool IsBlocked => IsCaptureBlocked;
@@ -75,11 +76,16 @@ internal static class PluginV3BackupSourceResolver
         ArgumentNullException.ThrowIfNull(originalConfig);
         ArgumentNullException.ThrowIfNull(originalFolder);
 
-        var boundaryResolution = await HistorySourceBoundaryResolver.ResolveAsync(
-            originalConfig,
-            originalFolder,
-            cancellationToken).ConfigureAwait(false);
-        var config = boundaryResolution.EffectiveConfig;
+        cancellationToken.ThrowIfCancellationRequested();
+        var snapshot = new PluginV3BackupPolicySnapshot(originalConfig);
+        var boundary = await snapshot.ResolveBoundaryAsync(originalFolder, cancellationToken).ConfigureAwait(false);
+        return ResolveCapture(snapshot, boundary, cancellationToken);
+    }
+
+    internal static PluginV3BackupSourceResolution ResolveCapture(
+        PluginV3BackupPolicySnapshot snapshot, HistorySourceBoundaryResolution boundaryResolution, CancellationToken cancellationToken)
+    {
+        var config = snapshot.CreateCaptureConfig(boundaryResolution);
         var folder = boundaryResolution.EffectiveFolder;
         var configSnapshot = boundaryResolution.ConfigSnapshot;
         var folderSnapshot = boundaryResolution.FolderSnapshot;
@@ -88,6 +94,14 @@ internal static class PluginV3BackupSourceResolver
         var pluginId = new PluginId(owner.Value);
         var runtime = PluginV3RuntimeService.Runtime;
         var runtimeState = isCore ? PluginRuntimeState.Active : runtime.GetSnapshot(pluginId).State;
+        if (config.StorageMode == BackupStorageMode.FolderCopy)
+        {
+            var blocked = boundaryResolution.IsBlocked || !isCore && runtimeState != PluginRuntimeState.Active
+                || boundaryResolution.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
+            return new(config, folder, new(blocked ? OperationReadiness.Blocked : OperationReadiness.Ready, boundaryResolution.Diagnostics),
+                boundaryResolution.Diagnostics, boundaryResolution.Boundary, blocked, boundaryResolution.ActivePluginId,
+                configSnapshot, folderSnapshot, ConsistencyIntent.Require) { CopyExclusions = boundaryResolution.CopyExclusions };
+        }
         var declaration = isCore
             ? new ConfigKindDeclaration(
                 configSnapshot.Kind,
@@ -172,7 +186,7 @@ internal static class PluginV3BackupSourceResolver
         }
 
         if (NativeHistoryArtifactTransformPolicy.IsExperimentalEnabled(config.ArtifactTransformPolicy)
-            && ExperimentalArtifactPolicyService.UnavailableReason(config) is { } reason)
+            && snapshot.ExperimentalUnavailableReason(config) is { } reason)
             return Block(config, folder, ExperimentalArtifactPolicyService.UnavailableDiagnostic, owner.Value,
                 diagnostics, activePluginId, configSnapshot, folderSnapshot, intent, "ArtifactTransform",
                 new Dictionary<string, string> { ["resourceKey"] = reason });

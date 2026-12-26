@@ -1,16 +1,13 @@
 using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
-using H.NotifyIcon;
-using Microsoft.Windows.AppLifecycle;
+using FolderRewind.Services.Hotkeys;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Graphics;
 
 namespace FolderRewind
 {
@@ -24,11 +21,17 @@ namespace FolderRewind
 
         private static Window _window { get; set; } = null!;
 
-        private TaskbarIcon? _trayIcon;
-        private bool _trayRestorePending;
-        private readonly CancellationTokenSource _appLifetimeCancellation = new();
-        private Task _historyWarmupTask = Task.CompletedTask;
-        private Task _startupStateProbeTask = Task.CompletedTask;
+        private static App? _app;
+        private static ResidentTray? _tray;
+        private static bool _startedSilently;
+        internal static bool IsTrayAvailable => _tray?.IsAvailable == true;
+        private static Task _knotLinkStartup = Task.CompletedTask;
+        private static bool _notificationRegistered;
+        private static bool _trayRestorePending;
+        private TrayWorkingSet? _workingSet;
+        private static readonly CancellationTokenSource _appLifetimeCancellation = new();
+        private static Task _historyWarmupTask = Task.CompletedTask;
+        private static Task _startupStateProbeTask = Task.CompletedTask;
         internal static bool ForceExitRequested { get; private set; }
 
         #endregion
@@ -40,8 +43,13 @@ namespace FolderRewind
         /// </summary>
         public App()
         {
+            _app = this;
             InitializeComponent();
+            if (!_startedSilently) RegisterExceptionHandlers();
+        }
 
+        private static void RegisterExceptionHandlers()
+        {
             // 尽量早地捕获“秒退无窗口”的异常（不依赖 XAML/Window 是否已初始化）
             try
             {
@@ -50,10 +58,9 @@ namespace FolderRewind
                     try
                     {
                         var ex = e.ExceptionObject as Exception;
-                        LogService.Log(I18n.Format(
-                            "App_Log_AppDomainUnhandledException",
-                            ex?.Message ?? string.Empty,
-                            ex?.StackTrace ?? string.Empty));
+                        LogService.LogError("event=app.domain-unhandled; terminating=" + e.IsTerminating
+                            + (ex is null ? "" : "; " + DiagnosticPrivacy.ExceptionMetadata(ex)), "AppDomain");
+                        if (e.IsTerminating) LogService.TryFlushFatal();
                     }
                     catch { }
                 };
@@ -62,10 +69,7 @@ namespace FolderRewind
                 {
                     try
                     {
-                        LogService.Log(I18n.Format(
-                            "App_Log_TaskUnobservedException",
-                            e.Exception.Message,
-                            e.Exception.StackTrace ?? string.Empty));
+                        LogService.LogError("event=app.task-unobserved; " + DiagnosticPrivacy.ExceptionMetadata(e.Exception), "TaskScheduler");
                     }
                     catch { }
                 };
@@ -93,10 +97,25 @@ namespace FolderRewind
 
             try
             {
-                Services.PluginRuntimeModeService.Initialize(Environment.GetCommandLineArgs());
-
-                // 配置必须先于窗口创建：后面的语言/主题/尺寸都依赖它。
-                Services.ConfigService.Initialize();
+                if (!_startedSilently)
+                {
+                    Services.PluginRuntimeModeService.Initialize(Environment.GetCommandLineArgs());
+                    Services.ConfigService.Initialize();
+                }
+#if CONFIGURATION_REPAIR_ACCEPTANCE
+                Services.Development.ConfigurationRepairAcceptance.Prepare();
+#endif
+#if NATIVE_ARTIFACT_ACCEPTANCE
+                Services.Development.PerformanceUiAcceptance.Prepare();
+#endif
+#if FOLDER_MANAGER_UI_ACCEPTANCE
+                Services.Development.FolderManagerUiAcceptance.Prepare();
+#endif
+#if SPATIAL_WORKSPACE_UI_ACCEPTANCE
+                if (Environment.GetEnvironmentVariable("FOLDERREWIND_MERGE_UI") == "1")
+                    Services.Development.MergeWorkspaceUiAcceptance.Prepare();
+                else Services.Development.SpatialWorkspaceUiAcceptance.Prepare();
+#endif
 
                 if (Services.ConfigService.IsRecoveryMode)
                 {
@@ -104,179 +123,241 @@ namespace FolderRewind
                     return;
                 }
 
-                // 清理 Badge~
-                try
+                if (!_startedSilently)
                 {
-                    Services.NotificationService.ClearBadge();
-                    Services.NotificationService.InitializeTaskBadgeTracking();
+                    UiDispatcherService.Initialize(DispatcherQueue.GetForCurrentThread());
+                    InitializeSession();
+                    _tray = CreateTray();
+                    if (_tray != null) HotkeyManager.InitializeGlobal(_tray.Handle);
                 }
-                catch (Exception badgeEx)
-                {
-                    LogService.Log($"[App] Failed to clear startup badge: {badgeEx.Message}");
-                }
-
-                // 注册系统级 AppNotification 激活事件处理（仅在打包且支持时注册 COM 激活）
-                NotificationNavigationService.Initialize(RestoreWindowFromTray);
-                try
-                {
-                    if (Services.AppRuntimeInfo.IsPackaged && Microsoft.Windows.AppNotifications.AppNotificationManager.IsSupported())
-                    {
-                        Microsoft.Windows.AppNotifications.AppNotificationManager.Default.NotificationInvoked += OnAppNotificationInvoked;
-                        Microsoft.Windows.AppNotifications.AppNotificationManager.Default.Register();
-                    }
-                }
-                catch (Exception notificationEx)
-                {
-                    LogService.Log($"[App] AppNotificationManager registration skipped or failed: {notificationEx.Message}");
-                }
-
-                LogService.Log(I18n.GetString("App_Log_OnLaunchedBegin"));
-                LogService.MarkSessionStart();
-
-                I18n.SetLanguageOverride(Services.ConfigService.CurrentConfig.GlobalSettings.Language);
-                Services.SponsorService.InitializeFromCache();
 
                 Services.TypographyService.ApplyTypography(Services.ConfigService.CurrentConfig.GlobalSettings);
+                Services.ThemeService.ApplyAccentPreferences();
                 _window = new MainWindow();
-                // 两个服务在启动时只注入一次，后续页面统一从这里取窗口与 UI 调度入口。
+                // 仍在同一个 STA 上，托盘 HWND 继续处理已投递的回调和全局热键。
                 MainWindowService.Initialize(_window);
-                UiDispatcherService.Initialize(_window.DispatcherQueue);
+                if (_startedSilently) UiDispatcherService.Initialize(_window.DispatcherQueue);
                 AccessibilityThemeService.Initialize();
                 _window.Closed += OnMainWindowClosed;
                 ApplyWindowPreferences(_window);
                 Services.ThemeService.ApplyThemeToWindow(_window);
                 Services.ThemeService.ApplyPersonalizationToWindow(_window);
                 UpdateWindowTitle();
+                _workingSet = new TrayWorkingSet(_window.DispatcherQueue, () =>
+                    !_trayRestorePending && _tray is { IsAvailable: true, IsMenuOpen: false }
+                    && !_window.AppWindow.IsVisible && _historyWarmupTask.IsCompleted && _knotLinkStartup.IsCompleted);
                 // 基础外观先准备好，再激活窗口可以减少首帧闪动感。
                 _window.Activate();
+#if CONFIGURATION_REPAIR_ACCEPTANCE
+                Services.Development.ConfigurationRepairAcceptance.Start(_window);
+#endif
+#if CLOUD_CREDENTIAL_UI_ACCEPTANCE
+                Services.Development.CloudCredentialUiAcceptance.Start(_window);
+#endif
+#if MINECRAFT_COORDINATION_UI_ACCEPTANCE
+                Services.Development.MinecraftCoordinationUiAcceptance.Start(_window);
+                Services.Development.MinecraftReadUiAcceptance.Start(_window);
+#endif
+#if MINECRAFT_REAL_UI_ACCEPTANCE
+                Services.Development.MinecraftRealUiAcceptance.Start(_window);
+#endif
                 StartupTimingService.Mark("Window activated");
-                ConfigService.StartRcloneCredentialMigrations();
-                Program.Instance?.SetReady(() => _window.DispatcherQueue.TryEnqueue(RestoreWindowFromTray));
-
-                StartHistoryWarmup();
-
-                _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+#if NATIVE_ARTIFACT_ACCEPTANCE
+                Services.Development.PerformanceUiAcceptance.Start(_window);
+#endif
+#if FOLDER_MANAGER_UI_ACCEPTANCE
+                Services.Development.FolderManagerUiAcceptance.Start(_window);
+#endif
+#if PERFORMANCE_POST_RUN_ACCEPTANCE
+                Services.Development.PerformanceUiPostRunAcceptance.Start(_window);
+#endif
+#if SPATIAL_WORKSPACE_UI_ACCEPTANCE
+                if (Environment.GetEnvironmentVariable("FOLDERREWIND_MERGE_UI") == "1")
+                    Services.Development.MergeWorkspaceUiAcceptance.Start(_window);
+                else Services.Development.SpatialWorkspaceUiAcceptance.Start(_window);
+#endif
+                if (!_startedSilently)
                 {
-                    await Services.SponsorService.RefreshLicenseAsync(false, allowDowngrade: false);
-                });
-
-                // 静默启动只在“系统启动任务”场景生效，普通手动启动不隐藏窗口。
-                var startupSettings = Services.ConfigService.CurrentConfig?.GlobalSettings;
-                var shouldSilentStart = startupSettings?.RunOnStartup == true
-                    && startupSettings.SilentStartup
-                    && IsStartupTaskLaunch();
-
-                if (shouldSilentStart && _window is MainWindow mainWindow)
-                {
-                    // 提高优先级，尽量在用户看到窗口前完成隐藏。
-                    _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () =>
+                    var queue = _window.DispatcherQueue;
+                    Program.Instance?.SetReady(() => queue.TryEnqueue(RestoreWindowFromTray));
+                    queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
                     {
-                        mainWindow.HideToTray();
+                        if (IsShuttingDown || ForceExitRequested) return;
+                        StartHostServices();
                     });
                 }
-
-                // 插件包恢复和离线迁移在后台执行；UI 线程只负责启动入口。
-                _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                else
                 {
-                    try
-                    {
-                        PluginService.Initialize();
-                    }
-                    catch (Exception pluginEx)
-                    {
-                        LogService.Log(I18n.Format("App_Log_PluginInitException", pluginEx.Message));
-                    }
-
-                    // 注册 Mini 窗口全局热键处理器
-                    try
-                    {
-                        Services.MiniWindowService.RegisterHotkey();
-                    }
-                    catch (Exception miniEx)
-                    {
-                        LogService.Log(I18n.Format("MiniWindow_Log_HotkeyRegisterFailed", miniEx.Message));
-                    }
-                });
-
-                if (startupSettings != null)
-                {
-                    // 启动项状态探测走后台，不阻塞首屏渲染；仅在探测到偏差时回写配置。
-                    _startupStateProbeTask = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            var probe = await Services.StartupService.TryGetStartupEnabledAsync();
-                            if (probe.success && startupSettings.RunOnStartup != probe.enabled)
-                            {
-                                var saveResult = await Services.ConfigService.UpdateAndSaveAsync(config =>
-                                {
-                                    config.GlobalSettings.RunOnStartup = probe.enabled;
-                                });
-                                if (!saveResult.Success)
-                                {
-                                    LogService.LogWarning(
-                                        $"[Startup] Failed to persist startup-task state: {saveResult.ErrorMessage}",
-                                        nameof(App));
-                                }
-                            }
-                        }
-                        catch { }
-                    });
+                    PluginService.EnableUiProjection();
+                    NativeWindowActivationService.TryActivate(_window);
                 }
 
-                // 托盘与自动化都放到窗口激活后再排队，避免拉长首屏时间。
-                _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, InitializeTrayIcon);
-
-                _window.DispatcherQueue.TryEnqueue(
-                    Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-                    StartAutomation);
-
-                // 初始化 KnotLink 互联服务（根据用户设置决定是否启用）
-                Task.Run(async () =>
+                _window.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, async () =>
                 {
-                    try
-                    {
-                        var settings = Services.ConfigService.CurrentConfig?.GlobalSettings;
-                        if (settings is { EnableKnotLink: true, AutoStartKnotLinkServer: true }
-                            && !KnotLinkServerManagerService.IsServerProcessRunning())
-                        {
-                            if (KnotLinkServerManagerService.TryStartServer())
-                            {
-                                var host = string.IsNullOrWhiteSpace(settings.KnotLinkHost)
-                                    ? "127.0.0.1"
-                                    : settings.KnotLinkHost;
-                                await KnotLinkServerManagerService.WaitForServerReadyAsync(host).ConfigureAwait(false);
-                            }
-                        }
-
-                        await KnotLinkService.InitializeAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception knotEx)
-                    {
-                        LogService.Log(I18n.Format("App_Log_KnotLinkInitException", knotEx.Message));
-                    }
+                    await Services.SponsorService.RefreshLicenseAsync();
                 });
-
                 LogService.Log(I18n.GetString("App_Log_OnLaunchedEnd"));
             }
             catch (Exception ex)
             {
-                LogService.Log(I18n.Format(
-                    "App_Log_Fatal",
-                    ex.Message,
-                    ex.StackTrace ?? string.Empty));
+                LogService.LogError("event=app.launch-failed; " + DiagnosticPrivacy.ExceptionMetadata(ex), "App");
             }
+        }
+
+        // 只有系统启动且用户选择静默时才进入这里。恢复模式或托盘不可用时仍显示窗口。
+        internal static bool TryRunSilentStartup(string[] args)
+        {
+#if FOLDERREWIND_MSI
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+#endif
+            PluginRuntimeModeService.Initialize(args);
+            ConfigService.Initialize();
+            if (ConfigService.IsRecoveryMode ||
+                ConfigService.CurrentConfig.GlobalSettings is not { RunOnStartup: true, SilentStartup: true })
+                return false;
+
+            I18n.SetLanguageOverride(ConfigService.CurrentConfig.GlobalSettings.Language);
+            if (CreateTray() is not { } tray) return false;
+            _tray = tray;
+            _startedSilently = true;
+            var previous = SynchronizationContext.Current;
+            try
+            {
+                RegisterExceptionHandlers();
+                SynchronizationContext.SetSynchronizationContext(tray);
+                UiDispatcherService.InitializeResident(tray);
+                InitializeSession();
+                HotkeyManager.InitializeGlobal(tray.Handle);
+                StartHostServices();
+                Program.Instance?.SetReady(() => tray.TryEnqueue(RestoreWindowFromTray));
+                StartupTimingService.Mark("Resident ready");
+
+                // 没有 Shell 时也要接收产品通知并保留自动校验。建窗后不会重复启动。
+                TaskObserver.Observe(ProductMessageService.StartAsync(_appLifetimeCancellation.Token), nameof(App));
+                CoreFeatureValidationService.TryScheduleInitialValidation();
+                if (tray.RunUntilActivation())
+                    XamlGeneratedProgram.XamlGeneratedMain();
+                return true;
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+                ShutdownTray();
+            }
+        }
+
+        internal static void RegisterAppNotifications()
+        {
+            try
+            {
+                if (Services.AppRuntimeInfo.IsPackaged && Microsoft.Windows.AppNotifications.AppNotificationManager.IsSupported())
+                {
+                    Microsoft.Windows.AppNotifications.AppNotificationManager.Default.NotificationInvoked += OnAppNotificationInvoked;
+                    Microsoft.Windows.AppNotifications.AppNotificationManager.Default.Register();
+                    _notificationRegistered = true;
+                }
+            }
+            catch (Exception notificationEx)
+            {
+                LogService.Log($"[App] AppNotificationManager registration skipped or failed: {notificationEx.Message}");
+            }
+        }
+
+        private static void InitializeSession()
+        {
+            // 徽章与激活队列在首次建窗前就需要处理后台任务。
+            try
+            {
+                Services.NotificationService.ClearBadge();
+                Services.NotificationService.InitializeTaskBadgeTracking();
+            }
+            catch (Exception badgeEx)
+            {
+                LogService.Log($"[App] Failed to clear startup badge: {badgeEx.Message}");
+            }
+
+            NotificationNavigationService.Initialize(RestoreWindowFromTray);
+            LogService.Log(I18n.GetString("App_Log_OnLaunchedBegin"));
+            LogService.MarkSessionStart();
+
+            if (!_startedSilently) I18n.SetLanguageOverride(ConfigService.CurrentConfig.GlobalSettings.Language);
+            SponsorService.InitializeFromCache();
+        }
+
+        private static void StartHostServices()
+        {
+            ConfigService.StartRcloneCredentialMigrations();
+            StartHistoryWarmup();
+            TaskObserver.Observe(RecoverTerrainPublicationsAsync(), nameof(App));
+
+            try { PluginService.Initialize(deferUiProjection: _startedSilently); }
+            catch (Exception error) { LogService.Log(I18n.Format("App_Log_PluginInitException", error.Message)); }
+
+            try { MiniWindowService.RegisterHotkey(); }
+            catch (Exception error) { LogService.Log(I18n.Format("MiniWindow_Log_HotkeyRegisterFailed", error.Message)); }
+
+            var startupSettings = ConfigService.CurrentConfig.GlobalSettings;
+            if (startupSettings != null)
+            {
+                // 启动项状态探测走后台，不阻塞首屏渲染；仅在探测到偏差时回写配置。
+                _startupStateProbeTask = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var probe = await Services.StartupService.TryGetStartupEnabledAsync();
+                        if (probe.success && startupSettings.RunOnStartup != probe.enabled)
+                        {
+                            var saveResult = await Services.ConfigService.UpdateAndSaveAsync((config, edit) =>
+                            {
+                                var settings = config.GlobalSettings;
+                                edit.Set(() => settings.RunOnStartup, value => settings.RunOnStartup = value, probe.enabled);
+                            });
+                            if (!saveResult.Success)
+                            {
+                                LogService.LogWarning(
+                                    $"[Startup] Failed to persist startup-task state: {saveResult.ErrorMessage}",
+                                    nameof(App));
+                            }
+                        }
+                    }
+                    catch { }
+                });
+            }
+
+            TaskObserver.Observe(StartAutomationObservedAsync(), nameof(App));
+            // 初始化 KnotLink 互联服务（根据用户设置决定是否启用）
+            _knotLinkStartup = Task.Run(async () =>
+            {
+                try
+                {
+                    var settings = Services.ConfigService.CurrentConfig?.GlobalSettings;
+                    if (settings is { EnableKnotLink: true, AutoStartKnotLinkServer: true }
+                        && !KnotLinkServerManagerService.IsServerProcessRunning())
+                    {
+                        if (KnotLinkServerManagerService.TryStartServer())
+                        {
+                            var host = string.IsNullOrWhiteSpace(settings.KnotLinkHost)
+                                ? "127.0.0.1"
+                                : settings.KnotLinkHost;
+                            await KnotLinkServerManagerService.WaitForServerReadyAsync(host).ConfigureAwait(false);
+                        }
+                    }
+
+                    await KnotLinkService.InitializeAsync().ConfigureAwait(false);
+                }
+                catch (Exception knotEx)
+                {
+                    LogService.Log(I18n.Format("App_Log_KnotLinkInitException", knotEx.Message));
+                }
+            });
         }
 
         private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
         {
             e.Handled = true; // 防止直接崩溃
-            System.Diagnostics.Debug.WriteLine($"[App UnhandledException] {e.Exception.Message}\n{e.Exception.StackTrace}");
+            System.Diagnostics.Debug.WriteLine(DiagnosticPrivacy.ExceptionMetadata(e.Exception));
             // 写入自定义日志文件
-            LogService.Log(I18n.Format(
-                "App_Log_UnhandledException",
-                e.Exception.Message,
-                e.Exception.StackTrace ?? string.Empty));
+            LogService.LogError("event=app.ui-unhandled; " + DiagnosticPrivacy.ExceptionMetadata(e.Exception), "WinUI");
         }
 
         #endregion
@@ -294,32 +375,13 @@ namespace FolderRewind
 
         private static string GetLocalizedWindowTitle()
         {
-            var settings = Services.ConfigService.CurrentConfig?.GlobalSettings;
-            if (Services.SponsorService.IsUnlocked && !string.IsNullOrWhiteSpace(settings?.SponsorTitleText))
+            var settings = Services.SponsorAppearancePreviewService.Visible;
+            if (!string.IsNullOrWhiteSpace(settings.TitleText))
             {
-                return settings.SponsorTitleText.Trim();
+                return settings.TitleText.Trim();
             }
 
             return Services.I18n.Format("App_WindowTitle");
-        }
-
-        private static bool IsStartupTaskLaunch()
-        {
-            if (Services.AppRuntimeInfo.IsMsiDistribution)
-            {
-                return Environment.GetCommandLineArgs()
-                    .Any(argument => string.Equals(argument, Services.StartupService.ClassicStartupArgument, StringComparison.OrdinalIgnoreCase));
-            }
-
-            try
-            {
-                var activatedArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
-                return activatedArgs?.Kind == ExtendedActivationKind.StartupTask;
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         #endregion
@@ -354,47 +416,20 @@ namespace FolderRewind
 
         #region 托盘图标与命令
 
-        private void InitializeTrayIcon()
+        private static ResidentTray? CreateTray()
         {
-            if (_trayIcon != null) return;
-
-            AttachTrayCommandHandlers();
-
-            try
+            try { return new ResidentTray(ToggleResidentWindow, RestoreWindowFromTray, QuitFromTray); }
+            catch (Exception error)
             {
-                _trayIcon = Resources["TrayIcon"] as TaskbarIcon;
-                // 后台仍需执行备份、还原等任务，避免托盘初始化降低整个进程的调度优先级。
-                _trayIcon?.ForceCreate(enablesEfficiencyMode: false);
-
-                if (_trayIcon != null)
-                {
-                    _trayIcon.ToolTipText = I18n.GetString("Tray_ToolTip");
-
-                    if (_trayIcon.ContextFlyout is MenuFlyout flyout)
-                    {
-                        var items = flyout.Items;
-                        if (items.Count >= 1 && items[0] is MenuFlyoutItem showHideItem)
-                        {
-                            showHideItem.Text = I18n.GetString("Tray_ShowHide");
-                        }
-
-                        if (items.Count >= 3 && items[2] is MenuFlyoutItem exitItem)
-                        {
-                            exitItem.Text = I18n.GetString("Tray_Exit");
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                LogService.Log(I18n.Format("Tray_InitFailed", ex.Message));
+                LogService.Log(I18n.Format("Tray_InitFailed", error.Message));
+                return null;
             }
         }
 
         internal static Task<NotificationSendStatus> TryShowTrayNotificationAsync(string title, string message,
             NotificationSeverity severity, bool muteAudio, Func<bool> canSend)
         {
-            if (Current is not App app || _window?.DispatcherQueue == null)
+            if (_tray == null || ForceExitRequested)
             {
                 return Task.FromResult(NotificationSendStatus.Unavailable);
             }
@@ -403,18 +438,9 @@ namespace FolderRewind
                 if (!canSend()) return NotificationSendStatus.Canceled;
                 try
                 {
-                    app.InitializeTrayIcon();
-                    if (app._trayIcon is null) return NotificationSendStatus.Unavailable;
-                    var icon = severity switch
-                    {
-                        NotificationSeverity.Error => H.NotifyIcon.Core.NotificationIcon.Error,
-                        NotificationSeverity.Warning => H.NotifyIcon.Core.NotificationIcon.Warning,
-                        _ => H.NotifyIcon.Core.NotificationIcon.Info
-                    };
-
-                    if (!canSend()) return NotificationSendStatus.Canceled;
-                    app._trayIcon.ShowNotification(title, message, icon, sound: !muteAudio, respectQuietTime: true);
-                    return NotificationSendStatus.Submitted;
+                    if (_tray is not { } tray || ForceExitRequested) return NotificationSendStatus.Unavailable;
+                    return tray.ShowNotification(title, message, severity, muteAudio)
+                        ? NotificationSendStatus.Submitted : NotificationSendStatus.Failed;
                 }
                 catch (Exception ex)
                 {
@@ -424,24 +450,11 @@ namespace FolderRewind
             });
         }
 
-        private void AttachTrayCommandHandlers()
+        private static void ToggleResidentWindow()
         {
-            if (Resources["ShowHideWindowCommand"] is XamlUICommand showHide)
-            {
-                showHide.ExecuteRequested -= OnShowHideWindowCommandExecuteRequested;
-                showHide.ExecuteRequested += OnShowHideWindowCommandExecuteRequested;
-            }
-
-            if (Resources["QuitCommand"] is XamlUICommand quit)
-            {
-                quit.ExecuteRequested -= OnQuitCommandExecuteRequested;
-                quit.ExecuteRequested += OnQuitCommandExecuteRequested;
-            }
-        }
-
-        private void OnShowHideWindowCommandExecuteRequested(XamlUICommand sender, ExecuteRequestedEventArgs args)
-        {
-            ToggleWindowVisibility();
+            if (IsShuttingDown || ForceExitRequested) return;
+            if (_window == null) _tray?.RequestShow();
+            else _app?.ToggleWindowVisibility();
         }
 
         private void ToggleWindowVisibility()
@@ -456,7 +469,8 @@ namespace FolderRewind
                 if (appWindow.IsVisible)
                 {
                     _trayRestorePending = false;
-                    appWindow.Hide();
+                    if (window is MainWindow main) main.HideToTray();
+                    else appWindow.Hide();
                     return;
                 }
 
@@ -490,7 +504,8 @@ namespace FolderRewind
             I18n.SetLanguageOverride(Services.ConfigService.CurrentConfig.GlobalSettings.Language);
             LogService.MarkSessionStart();
 
-            _window = new Views.RecoveryCenterWindow();
+            var recoveryWindow = new Views.RecoveryCenterWindow();
+            _window = recoveryWindow;
             MainWindowService.Initialize(_window);
             UiDispatcherService.Initialize(_window.DispatcherQueue);
             AccessibilityThemeService.Initialize();
@@ -498,14 +513,21 @@ namespace FolderRewind
             Services.ThemeService.ApplyThemeToWindow(_window);
             _window.Title = I18n.GetString("RecoveryCenter_WindowTitle");
             _window.AppWindow.Title = _window.Title;
-            _window.AppWindow.Resize(new SizeInt32(900, 680));
+            recoveryWindow.ApplyInitialBounds();
             WindowIconHelper.ApplyBeforeShow(_window);
             _window.Activate();
             Program.Instance?.SetReady(() => _window.DispatcherQueue.TryEnqueue(RestoreWindowFromTray));
         }
 
-        private void RestoreWindowFromTray()
+        private static void RestoreWindowFromTray()
         {
+            if (IsShuttingDown || ForceExitRequested) return;
+            if (_window == null)
+            {
+                _tray?.RequestShow();
+                return;
+            }
+
             try
             {
                 var window = _window;
@@ -529,14 +551,14 @@ namespace FolderRewind
             }
         }
 
-        private void OnAppNotificationInvoked(
+        private static void OnAppNotificationInvoked(
             Microsoft.Windows.AppNotifications.AppNotificationManager sender,
             Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs args)
         {
             NotificationNavigationService.QueueActivation(args.Arguments);
         }
 
-        private async void OnQuitCommandExecuteRequested(XamlUICommand sender, ExecuteRequestedEventArgs args)
+        private static async void QuitFromTray()
         {
             try { await ExitApplicationAsync(); }
             catch (Exception error) { LogService.LogError("Could not finish shutting down.", nameof(App), error); NotificationService.ShowError(error.Message); }
@@ -548,42 +570,57 @@ namespace FolderRewind
 
         private static async Task ExitCoreAsync(bool restartSafeMode)
         {
-            if (Current is not App app) return;
+            // 先发布 _exitTask，防止同步失败或嵌套的托盘回调重复退出。
+            await Task.Yield();
             var root = _window?.Content as Control;
+            var shell = root as Views.ShellPage;
+            var waitingForBackup = BackupService.HasActiveBackupOperations;
+            if (waitingForBackup) shell?.ShowExitStatus(failed: false);
             if (root != null) root.IsEnabled = false;
             Program.Instance?.SetClosing(true);
             var automationWasRunning = Services.AutomationService.IsRunning;
             try
             {
                 await Services.AutomationService.StopAsync();
+                await PluginService.Initialization.WaitAsync(TimeSpan.FromSeconds(30));
+                await Services.HistoryMaintenanceService.StopAsync();
                 Services.MergeOperationService.BeginShutdown();
                 var deadline = DateTime.UtcNow.AddSeconds(30);
-                while (BackupService.ActiveTasks.Any(task => !task.IsCompleted) || Services.MergeOperationService.ActiveTasks.Length != 0)
+                while (BackupService.HasActiveBackupOperations || BackupService.ActiveTasks.Any(task => task.IsExecuting) || Services.MergeOperationService.ActiveTasks.Length != 0
+                    || Services.NativeHistoryConfigurationOperationGate.ForegroundOperations != 0
+                    || Services.Plugins.V3.PluginV3BackupRunOwner.HasActiveRuns
+                    || Services.KnotLink.KnotLinkCoordinationChannel.HasActiveInteractions
+                    || Services.KnotLink.KnotLinkCoordinationChannel.Gate.IsBusy)
                 {
                     if (DateTime.UtcNow >= deadline)
-                        throw new InvalidOperationException("请等待当前任务完成后退出或重启。 / Wait for active tasks before exiting or restarting.");
+                        throw new InvalidOperationException(I18n.GetString("CloseDialog_ExitStillRunning"));
                     await Task.Delay(100);
                 }
                 await Services.CloudSyncService.DrainForExitAsync();
+                await _knotLinkStartup;
                 await Services.KnotLinkService.ShutdownAsync();
-                await app.StopHistoryWarmupAsync();
-                await app._startupStateProbeTask;
+                await StopHistoryWarmupAsync();
+                await _startupStateProbeTask;
                 await ConfigService.StopRcloneCredentialMigrationsAsync();
                 await ConfigService.SealForExitAsync();
             }
             catch (Exception error)
             {
                 if (root != null) root.IsEnabled = true;
+                HostActivity.Current.MarkCompleted();
+                if (waitingForBackup) shell?.ShowExitStatus(failed: true);
                 Program.Instance?.SetClosing(false);
                 Services.MergeOperationService.CancelShutdown();
                 Services.CloudSyncService.ResumeAfterExitFailure();
+                _exitTask = null;
+                Services.HistoryMaintenanceService.Start();
                 if (automationWasRunning)
                 {
                     try { await Services.AutomationService.StartAsync(TimeProvider.System, runStartupBackups: false); }
                     catch (Exception resumeError) { LogService.LogError("Automation could not resume after exit failure.", nameof(App), resumeError); }
                 }
-                _exitTask = null;
-                NotificationService.ShowError(error.Message);
+                if (!waitingForBackup || shell is null) NotificationService.ShowError(error.Message);
+                LogService.LogError("Graceful exit failed.", nameof(App), error);
                 throw;
             }
             Program.RestartSafeModeOnExit = restartSafeMode;
@@ -593,29 +630,32 @@ namespace FolderRewind
             // 关闭所有 Mini 窗口并释放 FileSystemWatcher
             try { Services.MiniWindowService.CloseAll(); } catch { }
 
-            app.CleanupTrayIcon();
-            app.CleanupAppNotifications();
+            CleanupAppNotifications();
 
-            await LogService.StopAsync();
+            var logResult = await LogService.StopForExitAsync();
+            if (!logResult.Succeeded) System.Diagnostics.Debug.WriteLine("Log shutdown: " + logResult.Status);
             _window?.Close();
-            app.Exit();
+            if (_app != null) _app.Exit();
+            else
+            {
+                SponsorService.Shutdown();
+                _tray?.CompleteExit();
+            }
         }
 
         private async void OnMainWindowClosed(object sender, WindowEventArgs args)
         {
+            _workingSet?.Dispose();
+            _workingSet = null;
             AccessibilityThemeService.Shutdown();
+            if (!_startedSilently) ShutdownTray();
             await StopAutomationAsync();
             await StopHistoryWarmupAsync();
+            Services.SponsorService.Shutdown();
             try { Services.MainWindowService.CloseSponsorWindow(); } catch { }
             // 主窗口关闭时清理 Mini 窗口
             try { Services.MiniWindowService.CloseAll(); } catch { }
-            CleanupTrayIcon();
             CleanupAppNotifications();
-        }
-
-        private void StartAutomation()
-        {
-            _ = StartAutomationObservedAsync();
         }
 
         private static async Task StartAutomationObservedAsync()
@@ -648,17 +688,19 @@ namespace FolderRewind
             }
         }
 
-        private void StartHistoryWarmup()
+        private static async Task RecoverTerrainPublicationsAsync()
         {
-            var configs = Services.ConfigService.CurrentConfig.BackupConfigs
-                .Where(config => config is not null)
-                .ToArray();
-            _historyWarmupTask = WarmHistoryRuntimesAsync(configs, _appLifetimeCancellation.Token);
+            var issues = await Task.Run(() => SpatialTransferPublication.Recover(ConfigService.ConfigDirectory));
+            foreach (var issue in issues)
+                NotificationService.ShowWarning(I18n.Format("Terrain_RecoveryIssue", issue));
         }
 
-        private static async Task WarmHistoryRuntimesAsync(
-            IReadOnlyList<Models.BackupConfig> configs,
-            CancellationToken cancellationToken)
+        private static void StartHistoryWarmup()
+        {
+            _historyWarmupTask = WarmHistoryRuntimesAsync(_appLifetimeCancellation.Token);
+        }
+
+        private static async Task WarmHistoryRuntimesAsync(CancellationToken cancellationToken)
         {
             try
             {
@@ -682,7 +724,7 @@ namespace FolderRewind
             }
         }
 
-        private async Task StopHistoryWarmupAsync()
+        private static async Task StopHistoryWarmupAsync()
         {
             if (!_appLifetimeCancellation.IsCancellationRequested)
             {
@@ -698,18 +740,22 @@ namespace FolderRewind
             }
         }
 
-        private void CleanupTrayIcon()
+        private static void ShutdownTray()
         {
-            _trayIcon?.Dispose();
-            _trayIcon = null;
+            HotkeyManager.Shutdown();
+            _tray?.Dispose();
+            _tray = null;
         }
 
-        private void CleanupAppNotifications()
+        private static void CleanupAppNotifications()
         {
+            if (!_notificationRegistered) return;
+            _notificationRegistered = false;
             try
             {
                 if (Microsoft.Windows.AppNotifications.AppNotificationManager.IsSupported())
                 {
+                    Microsoft.Windows.AppNotifications.AppNotificationManager.Default.NotificationInvoked -= OnAppNotificationInvoked;
                     Microsoft.Windows.AppNotifications.AppNotificationManager.Default.Unregister();
                 }
             }

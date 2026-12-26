@@ -22,10 +22,11 @@ internal static class NativeArtifactHostService
     internal static bool IsIncrementalPolicy(BackupConfig config)
         => NativeHistoryArtifactTransformPolicy.IsIncremental(config.ArtifactTransformPolicy);
 
-    internal static async Task<SourceCaptureBaseline?> RebuildIncrementalBaselineAsync(BackupConfig config,
-        Guid sourceId, CancellationToken token)
+    // The per-source policy view is not a registered project. Re-entering the gateway with that
+    // view would replace the runtime's restore-replay callback with an incomplete source list.
+    internal static async Task<SourceCaptureBaseline?> RebuildIncrementalBaselineAsync(
+        HistoryRuntime history, BackupConfig config, Guid sourceId, CancellationToken token)
     {
-        var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token);
         var workspace = (await history.WorkspaceStore.LoadAsync(token)).Value;
         var state = workspace?.SourceBaselines.SingleOrDefault(s => s.SourceId.Value == sourceId);
         if (state?.Relation != History.LocalState.WorkspaceBaselineRelation.Exact || state.RequiresFullCapture || state.BaseVersionId is not { } version) return null;
@@ -39,6 +40,7 @@ internal static class NativeArtifactHostService
             {
                 var root = new ArtifactId(Guid.Parse(representation.RepresentationSpecificMetadata["artifactRootId"]));
                 await using var read = await store.OpenLazyAsync(root, token);
+                if (!CanReuseBaseline(config, sourceId, root, read, token)) continue;
                 var evidence = await IncrementalCaptureEvidence.ReadAsync(read, root, token);
                 if (evidence.SourceId != sourceId || evidence.VersionId != version.ToString()
                     || evidence.RepresentationId != representation.RepresentationId.ToString()
@@ -55,19 +57,42 @@ internal static class NativeArtifactHostService
         return null;
     }
 
-    internal static async Task<bool> IsIncrementalBaselineAvailableAsync(BackupConfig config, SourceCaptureBaseline baseline, CancellationToken token)
+    internal static async Task<bool> IsIncrementalBaselineAvailableAsync(
+        HistoryRuntime history, BackupConfig config, SourceCaptureBaseline baseline, CancellationToken token)
     {
         if (baseline.ArtifactRootId is not { } root) return false;
         try
         {
-            var history = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token);
             var workspace = (await history.WorkspaceStore.LoadAsync(token)).Value;
-            if (workspace?.GetSourceState(baseline.SourceId).Relation != History.LocalState.WorkspaceBaselineRelation.Exact) return false;
+            var state = workspace?.GetSourceState(baseline.SourceId);
+            if (state?.Relation != History.LocalState.WorkspaceBaselineRelation.Exact || state.RequiresFullCapture
+                || state.BaseVersionId != baseline.BaseVersionId) return false;
             await using var lease = await Store(config).OpenLazyAsync(new(root), token);
-            return lease.Nodes.All(n => n.ConfigId == config.Id);
+            return CanReuseBaseline(config, baseline.SourceId.Value, new(root), lease, token);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException) { return false; }
     }
+
+    private static bool CanReuseBaseline(BackupConfig config, Guid sourceId, ArtifactId root, NativeArtifactReadLease read, CancellationToken token)
+    {
+        var owner = config.ArtifactTransformPolicy?.Transformer?.PluginId;
+        if (string.IsNullOrWhiteSpace(owner)) return false;
+        var plugin = new PluginId(owner);
+        var runtime = PluginV3RuntimeService.Runtime;
+        var manifest = runtime.GetActiveManifest(plugin);
+        if (manifest is null || read.Nodes.Any(n => n.ConfigId != config.Id || n.FolderId != sourceId
+            || n.Format.OwnerId.Value != owner || !SupportsStoredNode(manifest, n))) return false;
+        var rootStrategy = read.Nodes.Single(n => n.ArtifactId == root).RestoreStrategyId;
+        using var materializer = runtime.TryAcquire<IRestoreMaterializerCapability>(plugin,
+            m => m.RestoreStrategyId == rootStrategy && m is IArtifactFileViewProvider, token);
+        return materializer is not null;
+    }
+
+    private static bool SupportsStoredNode(PluginManifestContract manifest, ArtifactLedgerEntry node) =>
+        manifest.ArtifactFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion)
+        && manifest.RestoreStrategies.Any(s => s.RestoreStrategyId == node.RestoreStrategyId
+            && s.SupportedCompleteness.Contains(node.Completeness)
+            && s.SupportedFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion));
 
     internal static async Task<SourceCaptureBaseline> RevalidateStatisticsAsync(BackupConfig config, SourceCaptureReadLease source,
         SourceCaptureBaseline baseline, System.Collections.Generic.IReadOnlyDictionary<string, SourceCaptureFileState> current, CancellationToken token)
@@ -102,10 +127,7 @@ internal static class NativeArtifactHostService
                 _ = store.Pending(); // fail closed for corrupt intents during update
                 foreach (var node in (await store.Ledger.LoadAsync(token)).Artifacts.Where(a => a.Format.OwnerId.Value == manifest.PluginId.Value))
                 {
-                    if (!manifest.ArtifactFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion)
-                        || !manifest.RestoreStrategies.Any(s => s.RestoreStrategyId == node.RestoreStrategyId
-                            && s.SupportedCompleteness.Contains(node.Completeness)
-                            && s.SupportedFormats.Any(f => f.Format == node.Format && f.MinimumVersion <= node.FormatVersion && f.MaximumVersion >= node.FormatVersion)))
+                    if (!SupportsStoredNode(manifest, node))
                         throw new InvalidDataException("Candidate cannot read protected native Artifact format.");
                 }
             }
@@ -123,17 +145,39 @@ internal static class NativeArtifactHostService
         operation.Require(history.ConfigId);
         if (string.IsNullOrWhiteSpace(config.DestinationPath)
             || !Directory.Exists(NativeArtifactStore.ForConfig(config.DestinationPath, config.Id))) return;
-        var store = Store(config);
+        var store = Store(config, deferGarbage: true);
         await NativeArtifactHistoryRecovery.RecoverAsync(history, store, token).ConfigureAwait(false);
         await History.Cloud.NativeArtifactReplicaService.CompleteJobsAsync(store,
             history.CloudJobs.Read().Jobs.Where(j => j.Protection != History.Cloud.CloudProtectionDisposition.Held).Select(j => j.JobId), token).ConfigureAwait(false);
     }
-    internal static NativeArtifactStore Store(BackupConfig config, IArtifactEnvelopeCodec? codec = null)
+    internal static NativeArtifactStore Store(BackupConfig config, IArtifactEnvelopeCodec? codec = null, bool deferGarbage = false)
         => new(HistoryRestoreWorkspacePlanner.ResolvePath(NativeArtifactStore.ForConfig(config.DestinationPath, config.Id)), codec ?? new SevenZipHistoryArchiveBackend(config)
 #if NATIVE_ARTIFACT_ACCEPTANCE
             , Development.NativeArtifactAcceptance.Observe
 #endif
-            );
+            ) { DeferGarbageRecovery = deferGarbage,
+                ProtectReclamationAsync = (path, token) => ProjectArchiveStorage.Ownership.TryPinCollectionAsync(new(config.Id), path, token),
+                MaximumHashBytesPerSecond = History.Retention.HistoryMaintenanceExecution.Current?.HashBytesPerSecond ?? 0,
+                MaximumCollectionDeletes = History.Retention.HistoryMaintenanceExecution.Current?.BatchSize ?? int.MaxValue };
+
+    internal static Task<BackupSizeStatistics> ReadBackupSizeAsync(BackupConfig config, SourceVersion version,
+        VersionRepresentation representation, IArtifactEnvelopeCodec codec, CancellationToken token)
+    {
+        // Remote-only metadata must not create an empty local Artifact repository.
+        if (string.IsNullOrWhiteSpace(config.DestinationPath)
+            || !Directory.Exists(NativeArtifactStore.ForConfig(config.DestinationPath, config.Id)))
+            return Task.FromResult(BackupSizeStatistics.Unknown);
+        return NativeArtifactBackupSizeReader.ReadAsync(Store(config, codec), version, representation, token);
+    }
+
+    internal static Task<HistoryBackupType> ReadBackupTypeAsync(BackupConfig config, SourceVersion version,
+        VersionRepresentation representation, IArtifactEnvelopeCodec codec, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(config.DestinationPath)
+            || !Directory.Exists(NativeArtifactStore.ForConfig(config.DestinationPath, config.Id)))
+            return Task.FromResult(HistoryBackupType.Semantic);
+        return NativeArtifactBackupSizeReader.ReadTypeAsync(Store(config, codec), version, representation, token);
+    }
 
     internal static Task<SourceCaptureResult> CaptureDirectAsync(BackupConfig config, PluginV3BackupSourceResolution resolution,
         FileChangeCapturePlan plan, SourceCaptureBaselineCandidate statistics, EffectiveSourceBoundarySnapshot boundary,

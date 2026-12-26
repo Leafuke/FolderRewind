@@ -20,6 +20,7 @@ public sealed record HistoryChainRewriteRequest(
     HistoryRetentionBenefitPolicy BenefitPolicy = HistoryRetentionBenefitPolicy.SpaceFirst)
 {
     public ImmutableHashSet<SourceId>? SourceScope { get; init; }
+    internal HistoryCleanupExecutionMode ExecutionMode { get; init; }
 }
 
 public sealed record HistoryChainRewriteStep(

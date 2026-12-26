@@ -54,6 +54,14 @@ namespace FolderRewind.Services
 
             try
             {
+                if (command is "HANDSHAKE_RESPONSE" or "WORLD_SAVED" or "WORLD_SAVE_AND_EXIT_COMPLETE" or "REJOIN_RESULT"
+                    && MinecraftInteropService.Current is not null)
+                    return KnotLinkProtocolFormatter.FormatError(context, I18n.GetString("MinecraftInterop_UpgradeRequired"));
+                if (command is "BACKUP" or "BACKUP_ALL" or "RESTORE" or "MARK_IMPORTANT" or "AUTO_BACKUP"
+                    && (request.GetBool("current_save") == true || context.Metadata.From == "minebackup.mod"
+                        || TryResolveConfig(request, out var v2Config, out _) && v2Config is not null
+                        && PluginV3ModelMapper.ToKind(v2Config).OwnerId.Value == PluginV3OfflineUpgradeService.MineRewindId))
+                    return KnotLinkProtocolFormatter.FormatError(context, I18n.GetString("MinecraftInterop_UpgradeRequired"));
                 var validation = KnotLinkCommandValidator.Validate(context);
                 if (!validation.IsValid)
                 {
@@ -684,9 +692,17 @@ namespace FolderRewind.Services
                 ? reference : throw new InvalidOperationException("history_version_not_found");
         }
 
-        private static async Task<string> HandleGetImportance(KnotLinkCommandContext context)
+        private static Task<string> HandleGetImportance(KnotLinkCommandContext context)
+            => HandleImportanceAsync(context, update: false);
+
+        private static Task<string> HandleMarkImportant(KnotLinkCommandContext context)
+            => HandleImportanceAsync(context, update: true);
+
+        private static async Task<string> HandleImportanceAsync(KnotLinkCommandContext context, bool update)
         {
             var request = context.Request;
+            var important = true;
+            if (update && !TryGetBoolOption(request, "important", true, out important, out var optionError)) return optionError;
             if (!TryResolveConfig(request, out var config, out var error)) return error;
             if (!TryResolveFolder(request, config!, out var folder, out error)) return error;
             if (!request.HasOption("version_id") && string.IsNullOrWhiteSpace(request.GetString("file"))) return "ERROR:missing_version_selector";
@@ -694,21 +710,12 @@ namespace FolderRewind.Services
             var entry = await ResolveVersionSelectorAsync(config!, new(source), request).ConfigureAwait(false);
             if (entry is null) return VersionNotFoundResponse();
             var file = await GetVersionResponseFileAsync(config!, new(source), request, entry).ConfigureAwait(false);
-            return KnotLinkProtocolFormatter.FormatOk(context, new Dictionary<string, string?>
-            { ["version_id"] = entry.VersionId.ToString(), ["file"] = file, ["important"] = entry.IsPinned ? "true" : "false" });
-        }
+            if (!update)
+            {
+                return KnotLinkProtocolFormatter.FormatOk(context, new Dictionary<string, string?>
+                { ["version_id"] = entry.VersionId.ToString(), ["file"] = file, ["important"] = entry.IsPinned ? "true" : "false" });
+            }
 
-        private static async Task<string> HandleMarkImportant(KnotLinkCommandContext context)
-        {
-            var request = context.Request;
-            if (!TryGetBoolOption(request, "important", true, out var important, out var error)) return error;
-            if (!TryResolveConfig(request, out var config, out error)) return error;
-            if (!TryResolveFolder(request, config!, out var folder, out error)) return error;
-            if (!request.HasOption("version_id") && string.IsNullOrWhiteSpace(request.GetString("file"))) return "ERROR:missing_version_selector";
-            if (!Guid.TryParse(folder!.Id, out var source) || source == Guid.Empty) return "ERROR:invalid_source_identity";
-            var entry = await ResolveVersionSelectorAsync(config!, new(source), request).ConfigureAwait(false);
-            if (entry is null) return VersionNotFoundResponse();
-            var file = await GetVersionResponseFileAsync(config!, new(source), request, entry).ConfigureAwait(false);
             if (!await NativeHistoryCoreGateway.SetVersionPinAsync(config!.Id, new(source), entry.VersionId, important).ConfigureAwait(false))
                 return VersionNotFoundResponse();
             var fields = new Dictionary<string, string?> { ["config"] = config!.Id, ["folder"] = folder.DisplayName,

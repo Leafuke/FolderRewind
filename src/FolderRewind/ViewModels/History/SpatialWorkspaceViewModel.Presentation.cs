@@ -22,12 +22,12 @@ public sealed partial class SpatialWorkspaceViewModel
     public bool HasSelectionFeedback => !string.IsNullOrEmpty(SelectionFeedback);
     public bool IsCompare => !IsScope && !IsMerge;
     public bool HasSpatialIndex => !IsScope;
-    public bool HasDetails => !string.IsNullOrEmpty(Details);
+    public bool HasDetails => IsCompare || !string.IsNullOrEmpty(Details);
     public bool CanLocate => SelectedItem?.Row.Locations.Count > 0;
     public string FocusLabel => SelectedItem?.Title ?? "";
     public string LeftLabel => I18n.GetString(IsScope ? "SpatialWorkspace_CurrentSource" : IsMerge ? "SpatialWorkspace_LeftInput" : "SpatialWorkspace_From");
     public string RightLabel => I18n.GetString(IsMerge ? "SpatialWorkspace_RightInput" : "SpatialWorkspace_To");
-    public string ModeLegend => I18n.GetString(IsScope ? "SpatialWorkspace_ScopeLegend" : IsMerge ? "SpatialWorkspace_MergeLegend" : "SpatialWorkspace_CompareLegend");
+    public string ModeLegend => I18n.GetString(IsScope ? (_filesReady ? "SpatialScope_FilesReady" : "SpatialWorkspace_ScopeLegend") : IsMerge ? "SpatialWorkspace_MergeLegend" : "SpatialWorkspace_CompareLegend");
     private string CategoryName(string id) => _categories.FirstOrDefault(c => c.Id == id) is { } c ? PluginV3SpatialPreview.Localize(c.Name) : id;
     private SpatialWorkspaceItem Item(SpatialWorkspaceRow row) => new(row) { Categories = string.Join(" · ", row.Components.Select(CategoryName)) };
     private void SetCategories(SpatialComparisonDescription description)
@@ -53,15 +53,16 @@ public sealed partial class SpatialWorkspaceViewModel
             return;
         }
         if (_index is null || ids.Length == 0) return;
-        var rows = await Task.Run(() => _index.ByIds(ids));
-        if (rows is not null) await SelectItemAsync(Item(rows), false);
+        var result = await AccessIndexAsync((index, _, _) => index.ByIds(ids));
+        if (IsCurrent(result) && result!.Value is { } rows) await SelectItemAsync(Item(rows), false);
     }
     public void ShowDetails(string text) { Details = text; Notify(); }
     public void ClearFocus() { SelectedItem = null; Details = ""; Notify(); OverlayChanged?.Invoke(); }
     public async Task ChangeBatchModeAsync(bool onlyUnresolved)
     {
         BatchOnlyUnresolved = onlyUnresolved;
-        if (_index is not null) await Task.Run(() => _index.ClearSelection());
+        var result = await AccessIndexAsync((index, _, _) => { index.ClearSelection(); return true; });
+        if (!IsCurrent(result, requireRowsRevision: false)) return;
         SelectionFeedback = I18n.GetString("SpatialWorkspace_BatchModeChanged");
         Notify(); await ReloadRowsAsync();
     }

@@ -6,12 +6,14 @@ namespace FolderRewind.Plugin.Runtime.Activation;
 
 public sealed class PluginRuntimeManager
 {
+    internal Operations.SpatialPreviewDemands PreviewDemands { get; } = new();
     private readonly SemaphoreSlim _transitionGate = new(1, 1);
     private readonly CapabilityRegistry _registry = new();
     private readonly ConcurrentDictionary<PluginId, PluginRuntimeSession> _sessions = new();
     private readonly ConcurrentDictionary<PluginId, (PluginRuntimeState State, string Error, bool RequiresRestart)> _status = new();
     private readonly ConcurrentQueue<RestartRetainedPlugin> _restartRetained = new();
     private readonly TimeSpan _deactivationGracePeriod;
+    private long _lastTransition;
 
     public PluginRuntimeManager(
         bool safeMode = false,
@@ -26,6 +28,24 @@ public sealed class PluginRuntimeManager
 
     public bool IsSafeMode { get; }
     public int RestartRetainedCount => _restartRetained.Count;
+
+    /// <summary>Time since all operations, capability leases and lifecycle transitions were last idle.</summary>
+    public TimeSpan IdleDuration
+    {
+        get
+        {
+            if (_transitionGate.CurrentCount == 0) return TimeSpan.Zero;
+            var last = Volatile.Read(ref _lastTransition);
+            var idle = last == 0 ? TimeSpan.MaxValue : System.Diagnostics.Stopwatch.GetElapsedTime(last);
+            foreach (var session in _sessions)
+            {
+                var duration = session.Value.IdleDuration;
+                if (duration < idle) idle = duration;
+            }
+            return idle;
+        }
+    }
+
     /// <summary>Pins one session and all its capabilities for the complete Host operation.</summary>
     public PluginOperationLease? TryAcquireOperation(PluginId pluginId, CancellationToken operationCancellation = default)
         => _sessions.TryGetValue(pluginId, out var session) ? session.TryAcquireOperation(operationCancellation) : null;
@@ -179,6 +199,7 @@ public sealed class PluginRuntimeManager
         }
         finally
         {
+            Volatile.Write(ref _lastTransition, System.Diagnostics.Stopwatch.GetTimestamp());
             _transitionGate.Release();
         }
     }
@@ -292,7 +313,7 @@ public sealed class PluginRuntimeManager
                     OperationOutcome.SuccessWithWarnings,
                     PluginRuntimeState.Active,
                     CreateCleanupDiagnostics(candidate.PluginId, failedCleanup, "runtime.previous_deactivation"),
-                    RequiresRestart: true);
+                    RequiresRestart: true) { CleanupOutcome = failedCleanup.Outcome.ToString() };
             }
 
             var previousCleanup = await CleanupAsync(oldSession.Plugin, oldSession.Lifetime).ConfigureAwait(false);
@@ -309,12 +330,13 @@ public sealed class PluginRuntimeManager
                     OperationOutcome.SuccessWithWarnings,
                     PluginRuntimeState.Active,
                     CreateCleanupDiagnostics(candidate.PluginId, previousCleanup, "runtime.previous_deactivation"),
-                    RequiresRestart: true);
+                    RequiresRestart: true) { CleanupOutcome = previousCleanup.Outcome.ToString() };
             }
-            return PluginRuntimeTransitionResult.Completed(PluginRuntimeState.Active);
+            return PluginRuntimeTransitionResult.Completed(PluginRuntimeState.Active) with { CleanupOutcome = previousCleanup.Outcome.ToString() };
         }
         finally
         {
+            Volatile.Write(ref _lastTransition, System.Diagnostics.Stopwatch.GetTimestamp());
             _transitionGate.Release();
         }
     }
@@ -359,6 +381,7 @@ public sealed class PluginRuntimeManager
             }
 
             session.BeginDeactivation();
+            PreviewDemands.Clear(pluginId);
             _registry.Remove(pluginId);
             _sessions.TryRemove(pluginId, out _);
             var alreadyRequiresRestart = _status.TryGetValue(pluginId, out var priorStatus)
@@ -390,13 +413,14 @@ public sealed class PluginRuntimeManager
                     OperationOutcome.SuccessWithWarnings,
                     PluginRuntimeState.Failed,
                     diagnostics,
-                    RequiresRestart: true);
+                    RequiresRestart: true) { CleanupOutcome = cleanup.Outcome.ToString() };
             }
             _status[pluginId] = (PluginRuntimeState.Inactive, string.Empty, false);
-            return PluginRuntimeTransitionResult.Completed(PluginRuntimeState.Inactive);
+            return PluginRuntimeTransitionResult.Completed(PluginRuntimeState.Inactive) with { CleanupOutcome = cleanup.Outcome.ToString() };
         }
         finally
         {
+            Volatile.Write(ref _lastTransition, System.Diagnostics.Stopwatch.GetTimestamp());
             _transitionGate.Release();
         }
     }
@@ -462,6 +486,10 @@ public sealed class PluginRuntimeManager
         CancellationToken cancellationToken)
     {
         var snapshots = FlattenStates(configs).ToDictionary(StateKey);
+        if (candidate.RequireStateMigration && snapshots.Values.Any(s => s.StateOwnerId.Value == candidate.PluginId.Value)
+            && !registrations.Capabilities.OfType<IProviderStateMigrationCapability>().Any(m =>
+                m.StateOwnerId.Value == candidate.PluginId.Value))
+            throw new InvalidOperationException("Cannot verify compatibility with stored plugin state.");
         var patches = new Dictionary<(ProviderStateLocation, StateOwnerId), ProviderStatePatch>();
         foreach (var patch in activationPatch.ProviderStatePatches ?? throw new InvalidOperationException("Activation state patches cannot be null."))
         {
@@ -635,7 +663,7 @@ public sealed class PluginRuntimeManager
             outcome,
             state,
             diagnostics,
-            RequiresRestart: cleanup.RequiresRestart);
+            RequiresRestart: cleanup.RequiresRestart) { CleanupOutcome = cleanup.Outcome.ToString() };
     }
 
     private static IReadOnlyList<PluginDiagnostic> CreateCleanupDiagnostics(
@@ -676,17 +704,10 @@ public sealed class PluginRuntimeManager
     {
         BeginCancellation(lifetime);
         var cleanupCancellation = new CancellationTokenSource();
-        Task cleanupTask;
-        try
-        {
-            cleanupTask = plugin.DeactivateAsync(cleanupCancellation.Token).AsTask();
-        }
-        catch (Exception ex)
-        {
-            cleanupCancellation.Dispose();
-            _restartRetained.Enqueue(new RestartRetainedPlugin(plugin, lifetime, null, null, ex));
-            return new PluginCleanupResult(PluginCleanupOutcome.Failed, ex);
-        }
+        // Deactivation has no caller-thread affinity. Include any synchronous work before
+        // the first await in the grace period, without blocking the Host's transition gate.
+        var cleanupTask = Task.Run(async () =>
+            await plugin.DeactivateAsync(cleanupCancellation.Token).ConfigureAwait(false));
 
         if (await Task.WhenAny(cleanupTask, Task.Delay(_deactivationGracePeriod)).ConfigureAwait(false) != cleanupTask)
         {

@@ -50,6 +50,8 @@ namespace FolderRewind.Views.Settings
 
         public SettingsPageViewModel ViewModel { get; private set; } = null!;
 
+        private Uri SponsorListUri => OfficialLinksService.GetSponsorListUri();
+
         public AboutControl()
         {
             this.InitializeComponent();

@@ -1,0 +1,42 @@
+<UserControl x:Class="FolderRewind.Controls.SpatialWorkspaceMaps"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FolderRewind.Controls">
+    <UserControl.Resources>
+        <Style x:Key="WorkspaceMapButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,4"/><Setter Property="MinWidth" Value="32"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn"/><ColumnDefinition x:Name="RightColumn"/></Grid.ColumnDefinitions>
+            <Grid Grid.Column="0" x:Name="LeftPane" RowDefinitions="Auto,*" RowSpacing="4">
+                <ContentPresenter Content="{x:Bind LeftHeader, Mode=OneWay}" HorizontalContentAlignment="Stretch"/>
+                <Border Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <Grid>
+                        <controls:SpatialPreviewCanvas x:Name="LeftCanvas" Background="{ThemeResource LayerFillColorAltBrush}" FlowDirection="LeftToRight"/>
+                        <TextBlock x:Name="LeftMessage" x:Uid="SpatialWorkspace_NoLayer" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </Grid>
+            <Grid Grid.Column="1" x:Name="RightPane" RowDefinitions="Auto,*" RowSpacing="4">
+                <ContentPresenter Content="{x:Bind RightHeader, Mode=OneWay}" HorizontalContentAlignment="Stretch"/>
+                <Border Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <Grid>
+                        <controls:SpatialPreviewCanvas x:Name="RightCanvas" Background="{ThemeResource LayerFillColorAltBrush}" FlowDirection="LeftToRight"/>
+                        <TextBlock x:Name="RightMessage" x:Uid="SpatialWorkspace_NoLayer" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Padding="4" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+                <ContentPresenter Content="{x:Bind NavigationTools, Mode=OneWay}"/>
+                <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Uid="SpatialWorkspace2_ZoomOut" Click="OnZoomOut" AutomationProperties.AutomationId="SpatialWorkspace2_ZoomOut"/>
+                <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Uid="SpatialWorkspace2_ZoomIn" Click="OnZoomIn" AutomationProperties.AutomationId="SpatialWorkspace2_ZoomIn"/>
+                <Button Style="{StaticResource WorkspaceMapButtonStyle}" x:Uid="SpatialWorkspace2_Fit" Click="OnFit" AutomationProperties.AutomationId="SpatialWorkspace_Fit"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

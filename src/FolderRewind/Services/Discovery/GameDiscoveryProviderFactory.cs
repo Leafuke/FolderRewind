@@ -30,6 +30,7 @@ public static class GameDiscoveryProviderFactory
         ArgumentNullException.ThrowIfNull(cacheService);
         var providers = new List<IGameDiscoveryProvider>
         {
+            new RecipeDiscoveryProvider(),
             new LudusaviDiscoveryProvider(cacheService, generation: generation)
         };
         var diagnostics = new List<DiscoveryDiagnostic>();
@@ -40,7 +41,8 @@ public static class GameDiscoveryProviderFactory
             {
                 continue;
             }
-            if (lease.Capability is not IDiscoveryDefinitionCatalog)
+            if (lease.Capability is not IDiscoveryDefinitionCatalog
+                || IsReserved(lease.Capability.ProviderId.Value))
             {
                 diagnostics.Add(new DiscoveryDiagnostic
                 {
@@ -100,7 +102,8 @@ public static class GameDiscoveryProviderFactory
                     I18n.Format("HomePage_PluginBatchCreateUnavailableDiscovery", displayName),
                     displayName);
             }
-            if (lease.Capability is not IDiscoveryDefinitionCatalog)
+            if (lease.Capability is not IDiscoveryDefinitionCatalog
+                || IsReserved(lease.Capability.ProviderId.Value))
             {
                 return Unavailable(
                     "definition-catalog-unavailable",
@@ -151,7 +154,8 @@ public static class GameDiscoveryProviderFactory
                     I18n.Format("HomePage_PluginBatchCreateUnavailableDiscovery", displayName),
                     displayName));
             }
-            if (lease.Capability is not IDiscoveryDefinitionCatalog)
+            if (lease.Capability is not IDiscoveryDefinitionCatalog
+                || IsReserved(lease.Capability.ProviderId.Value))
             {
                 return FailureComposition(Unavailable(
                     "definition-catalog-unavailable",
@@ -180,6 +184,10 @@ public static class GameDiscoveryProviderFactory
                 pluginId.Trim()));
         }
     }
+
+    private static bool IsReserved(string providerId) =>
+        string.Equals(providerId, RecipeDiscoveryService.ProviderId, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(providerId, LudusaviDiscoveryProvider.ProviderId, StringComparison.OrdinalIgnoreCase);
 
     private static GameDiscoveryProviderComposition FailureComposition(
         PluginBatchProviderAvailability availability) => new()

@@ -103,6 +103,7 @@ public sealed partial class SpatialPreviewViewModel : CommunityToolkit.Mvvm.Comp
             }
             token.ThrowIfCancellationRequested();
             var session = _opening = _history is { } history ? PluginV3SpatialPreview.Open(history)
+                : navigation.Standalone is { } local ? PluginV3SpatialPreview.OpenStandalone(local.Kind, local.Id, local.Pin(), local.Name)
                 : PluginV3SpatialPreview.Open(navigation.ConfigId, navigation.FolderId);
             Title = session.Source.Folder.DisplayName;
             IsPartialSource = session.Source.IsPartial;
@@ -110,7 +111,9 @@ public sealed partial class SpatialPreviewViewModel : CommunityToolkit.Mvvm.Comp
                 ? I18n.Format("Preview_HistorySource", UserDisplayFormatter.Date(historical.Version.CreatedAtUtc.ToLocalTime()),
                     UserDisplayFormatter.LongTime(historical.Version.CreatedAtUtc.ToLocalTime()), historical.Version.VersionId.ToString()[..8])
                     + (historical.IsPartial ? " · " + I18n.GetString("Preview_HistoryPartial") : "")
-                : I18n.Format("Preview_CurrentPath", session.OriginalPath);
+                : I18n.Format("Preview_CurrentPath", navigation.Standalone?.Path ?? session.OriginalPath);
+            if (navigation.Standalone is { } world)
+                SourceLabel += Environment.NewLine + await Task.Run(() => StandaloneWorldTools.ReadInformationAsync(world, token), token);
             var description = await session.DescribeAsync(token);
             if (!_epoch.IsCurrent(revision) || !session.IsCurrent()) return;
             Session = session; _opening = null;
@@ -166,20 +169,23 @@ public sealed partial class SpatialPreviewViewModel : CommunityToolkit.Mvvm.Comp
             Navigation = navigation;
             foreach (var target in navigation.Targets) Targets.Add(new(target, Layers.FirstOrDefault(l => l.Layer.Id == target.LayerId)?.Name ?? target.LayerId));
             NavigationStatus = Targets.Count == 0 ? I18n.GetString("Preview_NoTargets") : I18n.GetString("Preview_SavedPosition");
+            if (navigation.Diagnostics.Count > 0)
+                NavigationStatus += " · " + string.Join(" · ", navigation.Diagnostics.Select(d =>
+                    I18n.PickBest(d.Arguments, I18n.GetString("FolderDetailsDialog_ReadIncomplete"))));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (_epoch.IsCurrent(revision)) NavigationStatus = I18n.GetString("Preview_Failed"); LogService.LogWarning(ex.ToString(), "SpatialPreview"); }
     }
     public void SaveCamera(string layer, double x, double y, double scale, int? height)
     {
-        if (Session is not { } session) return;
-        Cameras.Save(new(session.Source.Config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity),
+        if (Session is not { Source.Config: { } config } session) return;
+        Cameras.Save(new(config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity),
             new(layer, x, y, scale, height) { ViewModeId = CurrentMode?.Mode.Id, ShowStatusOverlay = ShowStatusOverlay });
     }
     public PreviewCameraState? SavedCamera(string? layer = null, string? mode = null)
     {
-        if (Session is not { } session) return null;
-        return Cameras.Get(new(session.Source.Config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity), layer, mode);
+        if (Session is not { Source.Config: { } config } session) return null;
+        return Cameras.Get(new(config.ConfigId, session.Source.Folder.FolderId, session.CameraIdentity), layer, mode);
     }
     public void UpdateCursor(double x, double y, SpatialPreviewLayer layer)
         => CursorText = $"{HorizontalAxis}: {Math.Floor(x):N0}  {VerticalAxis}: {Math.Floor(y):N0} · {CellLabel}: {Math.Floor(x / layer.MinorGridSize):N0}, {Math.Floor(y / layer.MinorGridSize):N0}";

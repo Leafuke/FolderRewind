@@ -23,7 +23,7 @@ public sealed class BackupSourceFile
 public static class BackupSourceFileEnumerator
 {
         /// <summary>
-        /// 枚举源目录内全部受保护文件（权威枚举路径）：跳过 System 属性与重解析点，
+        /// 枚举源目录内全部受保护文件（权威枚举路径）：跳过重解析点，
         /// Include 源范围先于任何配置过滤器判定（下游规则只能收窄边界），再应用附加过滤器。
         /// 结果按相对路径排序；元数据直接来自同次目录枚举。
         /// </summary>
@@ -40,14 +40,14 @@ public static class BackupSourceFileEnumerator
     internal static IEnumerable<BackupSourceFile> EnumerateUnordered(
         string sourceRoot, BackupSourceScope? sourceScope,
         Func<string, bool>? additionalFilter = null, CancellationToken cancellationToken = default, bool requireComplete = false,
-        Func<string, bool>? mayDescend = null)
+        Func<string, bool>? mayDescend = null, Action<string, bool>? observeDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceRoot);
         cancellationToken.ThrowIfCancellationRequested();
         var root = Path.GetFullPath(sourceRoot);
         if (requireComplete && (File.GetAttributes(root) & FileAttributes.Directory) == 0)
             throw new IOException("Capture source is not a directory: " + root);
-        if (!Directory.Exists(root) || PreviewStoragePaths.IsReserved(root))
+        if ((!requireComplete && !Directory.Exists(root)) || PreviewStoragePaths.IsReserved(root))
         {
             yield break;
         }
@@ -60,7 +60,7 @@ public static class BackupSourceFileEnumerator
         {
             RecurseSubdirectories = true,
             IgnoreInaccessible = !requireComplete,
-            AttributesToSkip = FileAttributes.System | FileAttributes.ReparsePoint,
+            AttributesToSkip = FileAttributes.ReparsePoint,
             ReturnSpecialDirectories = false
         };
         var files = new FileSystemEnumerable<BackupSourceFile?>(root, (ref FileSystemEntry entry) =>
@@ -87,8 +87,11 @@ public static class BackupSourceFileEnumerator
                 if (entry.FileName.Equals(PreviewStoragePaths.DirectoryName.AsSpan(), StringComparison.OrdinalIgnoreCase)) return false;
                 var relative = Path.GetRelativePath(root, entry.ToFullPath()).Replace('\\', '/');
                 // Prove exclusion before opening the child directory; in-scope failures remain strict.
-                return (includePatterns is null || includePatterns.MayContainDescendant(relative))
+                var descend = (includePatterns is null || includePatterns.MayContainDescendant(relative))
                     && (mayDescend?.Invoke(relative) ?? true);
+                // A selected empty directory need not have any selected descendants.
+                observeDirectory?.Invoke(relative, descend);
+                return descend;
             }
         };
         foreach (var file in files)

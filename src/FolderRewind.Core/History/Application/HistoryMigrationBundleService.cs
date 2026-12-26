@@ -81,8 +81,11 @@ public sealed partial class HistoryMigrationBundleService
                             var candidate = registered.Length == 1 ? registered[0] : group.Count() == 1 && group.Single().IdentityVerified ? group.Single() : null;
                             if (candidate is null) continue;
                             var relative = Path.GetRelativePath(root, candidate.Path).Replace('\\', '/');
+                            if (IsLegacyRewriteHint(relative, id))
+                                relative = $"migrated-archives/{candidate.RepresentationId}/{Path.GetFileName(candidate.Path)}";
+                            if (!IsPortablePath(relative)) continue;
                             hints.Add(new(candidate.RepresentationId, relative, candidate.Size, candidate.StorageSha256));
-                            if (includePayloads) files[relative] = candidate.Path;
+                            if (includePayloads) AddPayloadFile(relative, candidate.Path);
                         }
                     }
                     var native = await ExportNativeAsync(project, representations, versions, zip, temporary, includePayloads, token).ConfigureAwait(false);
@@ -109,27 +112,28 @@ public sealed partial class HistoryMigrationBundleService
                                     foreach (var directory in Directory.EnumerateDirectories(path, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }).Prepend(path))
                                     { HistoryReplicaRecoveryService.RequireRegularPath(root, directory); directories.Add(Path.GetRelativePath(root, directory).Replace('\\', '/')); }
                                 foreach (var file in PayloadFiles(path))
-                                { HistoryReplicaRecoveryService.RequireRegularPath(root, file); files[Path.GetRelativePath(root, file).Replace('\\', '/')] = file; }
+                                { HistoryReplicaRecoveryService.RequireRegularPath(root, file); AddPayloadFile(Path.GetRelativePath(root, file).Replace('\\', '/'), file); }
                             }
                     }
                     if (includePayloads)
                     {
                         var graph = representations.ToDictionary(r => r.RepresentationId);
-                        foreach (var version in versions)
-                            if (!representations.Where(r => r.VersionId == version.VersionId && r.Fidelity == MaterializationFidelity.Exact).Any(r =>
+                        var missingVersions = versions.Where(version =>
+                            !representations.Where(r => r.VersionId == version.VersionId && r.Fidelity == MaterializationFidelity.Exact).Any(r =>
                                 HistoryChainRewritePlanner.Closure(r.RepresentationId, graph).All(dependency =>
                                     hints.Any(h => h.RepresentationId == dependency) || native.Payloads.Any(p => p.RepresentationId == dependency)
                                     || graph[dependency].Kind == RepresentationKind.PluginArtifact && closure is not null
-                                        && !graph[dependency].RepresentationSpecificMetadata.ContainsKey("nativeArtifactEnvelope"))))
-                                throw new IOException((representations.Any(r => r.VersionId == version.VersionId && r.Kind == RepresentationKind.PluginArtifact
-                                    && !NativePluginArtifactBackend.IsSupported(r) && r.RepresentationSpecificMetadata.ContainsKey("nativeArtifactEnvelope"))
-                                    ? "[history.unsupported-experimental-format] " : "")
-                                    + $"Complete migration requires the Exact payload closure of Version {version.VersionId}.");
+                                        && !graph[dependency].RepresentationSpecificMetadata.ContainsKey("nativeArtifactEnvelope")))).ToArray();
+                        if (missingVersions.Length != 0)
+                            throw new IOException((representations.Any(r => missingVersions.Any(v => v.VersionId == r.VersionId) && r.Kind == RepresentationKind.PluginArtifact
+                                && !NativePluginArtifactBackend.IsSupported(r) && r.RepresentationSpecificMetadata.ContainsKey("nativeArtifactEnvelope"))
+                                ? "[history.unsupported-experimental-format] " : "")
+                                + $"Complete migration requires the Exact payload closure of versions {string.Join(", ", missingVersions.Select(v => v.VersionId))}.");
                         if (hints.Count > 0 && project.Archive is null) throw new InvalidOperationException("Archive verification is required for an embedded migration.");
                         foreach (var hint in hints)
                         {
                             var representation = graph[hint.RepresentationId];
-                            var verified = await project.Archive!.VerifyAsync(representation, HistoryReplicaRecoveryService.ResolveUnderRoot(root, hint.RelativePath), token).ConfigureAwait(false);
+                            var verified = await project.Archive!.VerifyAsync(representation, files[hint.RelativePath], token).ConfigureAwait(false);
                             if (!verified.Success) throw new InvalidDataException(verified.Diagnostic);
                         }
                     }
@@ -159,6 +163,12 @@ public sealed partial class HistoryMigrationBundleService
                         packs.ToImmutableSortedDictionary(p => p.Pack.PackId.ToString(), p => HistoryPackCodec.ComputeSha256(p.OriginalBytes), StringComparer.Ordinal))
                     { Migration = new(root, hints.ToImmutable(), [.. (workspace?.SourceBaselines ?? []).Where(s => project.History.Sources.Any(h => h.SourceId == s.SourceId))],
                         payloads.ToImmutable(), closure, [.. directories.Order(StringComparer.Ordinal)], native.Payloads, native.Objects) });
+
+                    void AddPayloadFile(string relative, string source)
+                    {
+                        if (!files.TryAdd(relative, source) && !StringComparer.OrdinalIgnoreCase.Equals(files[relative], source))
+                            throw new InvalidDataException("Distinct migration payloads would use the same portable path.");
+                    }
                 }
                 manifest = new HistoryTransferV3Manifest(HistoryTransferManifest.CurrentMagic, descriptions.Any(p => !p.Migration!.NativePayloads.IsDefaultOrEmpty) ? 4 : 3, applicationVersion, includePayloads,
                     descriptions.ToImmutable(), portableConfiguration is null ? null : Hash(portableConfiguration), Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow);
@@ -219,7 +229,12 @@ public sealed partial class HistoryMigrationBundleService
                 || migration.Continuation.Select(s => s.SourceId).Distinct().Count() != migration.Continuation.Length
                 || migration.PayloadFiles.Select(f => f.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() != migration.PayloadFiles.Length)
                 throw new InvalidDataException("Migration recovery information contains invalid or duplicate identities.");
-            foreach (var hint in migration.Replicas) { ValidateRelativePath(hint.RelativePath); RequireHashAndSize(hint.StorageSha256, hint.Size); }
+            foreach (var hint in migration.Replicas)
+            {
+                if (manifest.IncludesPayloads || !IsLegacyRewriteHint(hint.RelativePath, project.ConfigId))
+                    ValidateRelativePath(hint.RelativePath);
+                RequireHashAndSize(hint.StorageSha256, hint.Size);
+            }
             foreach (var directory in migration.PayloadDirectories.IsDefault ? [] : migration.PayloadDirectories)
             {
                 ValidateRelativePath(directory);
@@ -313,11 +328,33 @@ public sealed partial class HistoryMigrationBundleService
     }
     internal static void ValidateRelativePath(string path)
     {
-        if (!HistoryRepositoryPaths.IsSafeRepositoryRelativePath(path) || path != path.Trim('/') || path.Contains("//", StringComparison.Ordinal)
-            || path.Split('/').Any(s => s != s.TrimEnd(' ', '.') || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || IsDeviceName(s))
-            || path.StartsWith(".folderrewind/", StringComparison.OrdinalIgnoreCase))
+        if (!IsPortablePath(path))
             throw new InvalidDataException("Unsafe migration payload path.");
     }
+    internal static bool IsPortablePath(string path)
+        => IsSafeRelativeName(path) && !UsesManagedDirectory(path);
+
+    internal static bool UsesManagedDirectory(string path)
+        => path.Equals(".folderrewind", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(".folderrewind/", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsLegacyRewriteHint(string? path, HistoryConfigId project)
+    {
+        if (path is null || !UsesManagedDirectory(path) || !IsSafeRelativeName(path)) return false;
+        var parts = path.Split('/');
+        if (parts.Length is not (7 or 8) || parts[1] != "rewrites"
+            || parts[2] != HistoryRepositoryPaths.EncodeConfigPathSegment(project)
+            || !parts[3].StartsWith("rewrite-", StringComparison.Ordinal)
+            || !IsNonEmptyId(parts[3]["rewrite-".Length..]) || parts[4] != "payloads")
+            return false;
+        // Published writers put new representations and relocated old replicas at these two depths.
+        return parts.Length == 7 ? IsNonEmptyId(parts[5]) : parts[5] == "relocated" && IsNonEmptyId(parts[6]);
+    }
+
+    private static bool IsNonEmptyId(string value) => Guid.TryParseExact(value, "N", out var id) && id != Guid.Empty;
+    private static bool IsSafeRelativeName(string path)
+        => HistoryRepositoryPaths.IsSafeRepositoryRelativePath(path) && path == path.Trim('/') && !path.Contains("//", StringComparison.Ordinal)
+            && !path.Split('/').Any(s => s != s.TrimEnd(' ', '.') || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || IsDeviceName(s));
     private static bool IsDeviceName(string segment)
     {
         var name = segment.Split('.')[0].ToUpperInvariant();

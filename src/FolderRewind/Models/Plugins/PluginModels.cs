@@ -62,6 +62,30 @@ namespace FolderRewind.Models
         public string Description { get; set; } = string.Empty;
 
         [JsonIgnore]
+        public FolderRewind.Plugin.Runtime.Packaging.PluginInstallProvenance Provenance { get; init; }
+
+        [JsonIgnore]
+        public string? RequiredApi { get; init; }
+
+        [JsonIgnore]
+        public string Architectures { get; init; } = string.Empty;
+
+        [JsonIgnore]
+        public string? PackageSha256 { get; init; }
+
+        [JsonIgnore]
+        public string InstallTransactionId { get; init; } = string.Empty;
+
+        [JsonIgnore]
+        public bool VersionLocked { get; init; }
+
+        [JsonIgnore]
+        public string? RollbackVersion { get; init; }
+
+        [JsonIgnore]
+        public bool NeedsRepair { get; init; }
+
+        [JsonIgnore]
         public string InstallPath { get; set; } = string.Empty;
 
         [JsonIgnore]

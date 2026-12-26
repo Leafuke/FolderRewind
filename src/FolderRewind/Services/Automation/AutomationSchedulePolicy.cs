@@ -17,12 +17,47 @@ public readonly record struct AutomationScheduleCandidate(
     int Minute,
     DateTime LastTriggeredUtc)
 {
+    public bool IsMonthEnd { get; init; }
+
+    public bool IsValid => Hour is >= 0 and < 24 && Minute is >= 0 and < 60
+        && (DaySelection == 0 || MonthSelection is >= 0 and <= 12
+            && (IsMonthEnd || DaySelection >= 1
+                && DaySelection <= (MonthSelection == 0 ? 31 : DateTime.DaysInMonth(2000, MonthSelection))));
+
     public bool ShouldTriggerNow(DateTime nowLocal)
+        => nowLocal.Hour == Hour && nowLocal.Minute == Minute
+            && (DaySelection == 0 || DayInMonth(nowLocal.Year, nowLocal.Month) == nowLocal.Day);
+
+    private int DayInMonth(int year, int month)
     {
-        if (nowLocal.Hour != Hour || nowLocal.Minute != Minute) return false;
-        if (DaySelection == 0) return true;
-        if (nowLocal.Day != DaySelection) return false;
-        return MonthSelection == 0 || nowLocal.Month == MonthSelection;
+        if (MonthSelection != 0 && MonthSelection != month) return 0;
+        var last = DateTime.DaysInMonth(year, month);
+        return IsMonthEnd ? last : DaySelection <= last ? DaySelection : 0;
+    }
+
+    public DateTime? CalculateNextRun(DateTime now)
+    {
+        if (!IsValid) return null;
+        if (DaySelection == 0)
+        {
+            var today = now.Date.AddHours(Hour).AddMinutes(Minute);
+            if (today > now) return today;
+            return today.Date == DateTime.MaxValue.Date ? null : today.AddDays(1);
+        }
+
+        // A February 29 can be eight years away across a non-leap century.
+        var lastYear = Math.Min(DateTime.MaxValue.Year, now.Year + 8);
+        for (int year = now.Year; year <= lastYear; year++)
+        {
+            for (int month = year == now.Year ? now.Month : 1; month <= 12; month++)
+            {
+                var day = DayInMonth(year, month);
+                if (day <= 0) continue;
+                var candidate = new DateTime(year, month, day, Hour, Minute, 0, now.Kind);
+                if (candidate > now) return candidate;
+            }
+        }
+        return null;
     }
 }
 

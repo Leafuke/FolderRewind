@@ -2,7 +2,8 @@
 param([Parameter(Mandatory)][ValidateSet('x64','ARM64')][string]$Platform,
       [Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$SevenZipRelease,
       [ValidatePattern('^\d+$')][string]$RunId = '0',
-      [string]$ArtifactsDirectory = "$PSScriptRoot/../../artifacts")
+      [string]$ArtifactsDirectory = "$PSScriptRoot/../../artifacts",
+      [string]$SevenZipInstallerSha256)
 . (Join-Path $PSScriptRoot '../common/Repository.ps1')
 $folderRewindScriptRoot = Get-FolderRewindRoot -Start $PSScriptRoot
 if ($ArtifactsDirectory) { $ArtifactsDirectory = Resolve-FolderRewindPath -Path $ArtifactsDirectory -Root $folderRewindScriptRoot }
@@ -30,7 +31,8 @@ function Invoke-BuildStage([string]$Name, [scriptblock]$Action) {
     & $Action | Out-Host
     $script:timings += @{stage=$Name;seconds=[math]::Round($timer.Elapsed.TotalSeconds,2)}
 }
-$sevenzip = & "$PSScriptRoot/Stage-SevenZip.ps1" -Platform $Platform -ReleaseTag $SevenZipRelease | Select-Object -Last 1
+$sevenzip = & "$PSScriptRoot/Stage-SevenZip.ps1" -Platform $Platform -ReleaseTag $SevenZipRelease -ExpectedInstallerSha256 $SevenZipInstallerSha256 | Select-Object -Last 1
+$sevenZipProvenance = Get-Content -LiteralPath (Join-Path (Split-Path $sevenzip -Parent) '../provenance.json') -Raw | ConvertFrom-Json
 Invoke-BuildStage 'publish' {
     dotnet publish (Join-Path $root 'src/FolderRewind/FolderRewind.csproj') -c Release "-p:Platform=$Platform" `
         -p:FolderRewindDistributionChannel=Msi -p:CETCompat=false "-p:SevenZipExecutable=$sevenzip" `
@@ -63,6 +65,7 @@ $ids = @('build','resources','resource-negative','ice','production-identity','mi
 if ($arch -eq 'x64') { $ids += @('native','release-policy') }
 if ($manifest.sourceRevision -cne $revision) { throw 'Source revision changed while building the candidate.' }
 @{version=$Version;sourceRevision=$revision;architecture=$arch;runId=$RunId;packageSha256=$manifest.assets[0].sha256;sevenZipRelease=$SevenZipRelease;
+    sevenZipInstallerSha256=$sevenZipProvenance.installerSha256;
     evidence="https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$RunId";
     results=@($ids | ForEach-Object { @{id=$_;status='passed'} });timings=$timings} |
     ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $candidate 'checks.json') -Encoding utf8

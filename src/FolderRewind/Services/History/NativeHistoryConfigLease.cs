@@ -10,12 +10,21 @@ namespace FolderRewind.Services;
 
 internal static class NativeHistoryConfigLease
 {
-    internal static string Signature(BackupConfig config) => JsonSerializer.Serialize(new
+    internal static string Signature(BackupConfig config)
     {
-        config.Id, config.ConfigRevision, config.DestinationPath, config.IsEncrypted, config.Kind,
-        config.Filters, config.BackupScope, config.Archive, config.ArtifactTransformPolicy,
-        Sources = config.SourceFolders.Select(f => new { f.Id, f.Path, f.SourceScope, f.ProviderStates }).OrderBy(f => f.Id)
-    });
+        // Existing history handoff records contain the original serialized signature.
+        var basis = new
+        {
+            config.Id, config.ConfigRevision, config.DestinationPath, config.IsEncrypted, config.Kind,
+            config.Filters, config.BackupScope, config.Archive, config.ArtifactTransformPolicy,
+            Sources = config.SourceFolders.Select(f => new { f.Id, f.Path, f.SourceScope, f.ProviderStates }).OrderBy(f => f.Id)
+        };
+        return config.StorageMode == BackupStorageMode.VersionHistory ? JsonSerializer.Serialize(basis) : JsonSerializer.Serialize(new
+        {
+            basis, config.StorageMode,
+            Slots = config.SourceFolders.Select(f => new { f.Id, f.CopyFolderName, f.BackupScopeOverride }).OrderBy(f => f.Id)
+        });
+    }
     internal static async ValueTask<IAsyncDisposable> EnterAsync(BackupConfig expected, string signature, CancellationToken token)
     {
         var operation = await NativeHistoryConfigurationOperationGate.EnterAsync(expected.Id, token).ConfigureAwait(false);
@@ -53,6 +62,7 @@ internal static class NativeHistoryConfigLease
                 {
                     objects.AddRange([folder, folder.SourceScope, folder.SourceScope.IncludePatterns, folder.ProviderStates]);
                     if (folder.BackupScopeOverride is { } sourceScope) objects.AddRange([sourceScope, sourceScope.Parameters]);
+                    if (folder.MinecraftRegionSelection is { } selection) objects.AddRange([selection, selection.Parameters]);
                     objects.AddRange(folder.ProviderStates.Values);
                 }
                 frozen = ConfigMutationProtection.Freeze(objects);

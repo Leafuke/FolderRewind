@@ -34,9 +34,11 @@ public static partial class BackupService
                 if (outcome.Task is not { } task) return;
                 task.WarningDiagnostics = diagnostics;
                 if (task.IsCompleted && task.IsSuccess)
+                {
                     folder.ExecutionStatus = SemanticStatus.Warning;
                     folder.StatusText = task.Status = diagnostics.FirstOrDefault(item => item.Code == "backup.history_recovery_required")?
                         .Arguments.GetValueOrDefault("message") ?? I18n.GetString("BackupService_Task_CompletedWithWarnings");
+                }
             });
         }
         catch (Exception ex) { LogService.LogWarning("Could not present backup warning: " + ex.Message, "Backup"); }
@@ -65,6 +67,8 @@ public static partial class BackupService
             if (outcome.Status is not (BackupSourceExecutionStatus.NewArchive or BackupSourceExecutionStatus.Reused)) continue;
             AddSourceWarning(outcome, code, message);
             await PublishSourceWarningsAsync(config, folders[i], outcome).ConfigureAwait(false);
+            if (outcome.Task is { IsSourceBackup: true, IsCompleted: true, IsSuccess: true } task)
+                await SourceBackupReceipt.RecordAsync(config.Id, folders[i], task, "Warning").ConfigureAwait(false);
         }
     }
 }

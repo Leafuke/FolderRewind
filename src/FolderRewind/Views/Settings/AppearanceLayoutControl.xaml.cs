@@ -39,6 +39,7 @@ namespace FolderRewind.Views.Settings
         private void ApplyDeferredCardStyles()
         {
             SettingsDeferredContent.ApplyCardStyles(SponsorBody, SponsorExpander);
+            SettingsDeferredContent.ApplyCardStyles(SponsorEditors, SponsorExpander);
             SettingsDeferredContent.ApplyCardStyles(AppearanceBody, AppearanceExpander);
         }
 
@@ -110,8 +111,36 @@ namespace FolderRewind.Views.Settings
             if (!_presentation.CanEdit) return;
             if (sender is ComboBox cb)
             {
-                ViewModel.HandleSponsorAccentChanged(cb.SelectedIndex);
+                if (cb.SelectedIndex == SponsorAppearancePolicy.CustomAccentIndex
+                    && cb.SelectedIndex != ViewModel.SponsorAccentColorIndex)
+                    OnEditAccent(sender, e);
+                else ViewModel.HandleSponsorAccentChanged(cb.SelectedIndex);
             }
+        }
+
+        private void OnAppearanceThemeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_presentation.CanEdit || sender is not ComboBox combo) return;
+            ViewModel.PreviewBuiltinTheme(combo.SelectedIndex);
+        }
+
+        private void OnAppearanceCollapsed(object? sender, object e) => ViewModel?.CancelAppearancePreview();
+        private void OnCancelTheme(object sender, RoutedEventArgs e) => ViewModel.CancelAppearancePreview();
+        private void OnApplyTheme(object sender, RoutedEventArgs e) =>
+            TaskObserver.Observe(ViewModel.ApplyAppearancePreviewAsync(), nameof(AppearanceLayoutControl));
+        private void OnImportTheme(object sender, RoutedEventArgs e) =>
+            TaskObserver.Observe(ViewModel.PreviewPackageAsync(), nameof(AppearanceLayoutControl));
+        private void OnExportTheme(object sender, RoutedEventArgs e) =>
+            TaskObserver.Observe(ViewModel.ExportAppearanceAsync(AppearanceDialogs.RequestExportAsync), nameof(AppearanceLayoutControl));
+        private void OnEditAccent(object sender, RoutedEventArgs e) =>
+            TaskObserver.Observe(ViewModel.EditPaletteAsync(AppearanceDialogs.EditPaletteAsync), nameof(AppearanceLayoutControl));
+        private void OnResetAppearance(object sender, RoutedEventArgs e) =>
+            TaskObserver.Observe(ViewModel.ResetAppearanceAsync(), nameof(AppearanceLayoutControl));
+
+        private void OnAppearanceSchemeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_presentation.CanEdit || sender is not ComboBox combo) return;
+            TaskObserver.Observe(ViewModel.SelectPersonalAppearanceSchemeAsync(combo.SelectedIndex), nameof(AppearanceLayoutControl));
         }
 
         private void OnSponsorBackdropChanged(object sender, SelectionChangedEventArgs e)
@@ -121,6 +150,12 @@ namespace FolderRewind.Views.Settings
             {
                 ViewModel.HandleSponsorBackdropChanged(cb.SelectedIndex);
             }
+        }
+
+        private void OnSponsorNavigationAnimationChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_presentation.CanEdit || sender is not ComboBox combo) return;
+            ViewModel.HandleSponsorNavigationAnimationChanged(combo.SelectedIndex);
         }
 
         private void OnSponsorTitleTextChanged(object sender, TextChangedEventArgs e)
@@ -147,7 +182,6 @@ namespace FolderRewind.Views.Settings
             try
             {
                 var filePath = await MainWindowService.PickFilePathAsync(
-                    string.Empty,
                     "FolderRewind.Settings.Appearance.SponsorBackground",
                     new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp" },
                     MainWindowService.SuggestedPickerLocation.PicturesLibrary);
@@ -212,7 +246,6 @@ namespace FolderRewind.Views.Settings
             try
             {
                 var filePath = await MainWindowService.PickFilePathAsync(
-                    string.Empty,
                     "FolderRewind.Settings.Appearance.CompletionSound",
                     new[] { ".wav", ".mp3", ".m4a", ".aac", ".wma", ".flac" },
                     MainWindowService.SuggestedPickerLocation.MusicLibrary);

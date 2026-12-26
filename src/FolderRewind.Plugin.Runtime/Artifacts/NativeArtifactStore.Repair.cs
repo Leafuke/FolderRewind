@@ -38,7 +38,7 @@ public sealed partial class NativeArtifactStore
         var envelope = Path.Combine(directory, "envelope.json");
         if (!File.Exists(envelope) || ArtifactMetadataFile.ReadJson<NativeEnvelope>(envelope, 4096) != intent.Envelope) return false;
         await using var input = File.OpenRead(payload);
-        return StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(await SHA256.HashDataAsync(input, token)), node.StorageSha256);
+        return StringComparer.OrdinalIgnoreCase.Equals(await HashStorageAsync(input, token), node.StorageSha256);
     }
 
     // Caller owns the store gate. Verified replacement bytes live outside disposable import staging.

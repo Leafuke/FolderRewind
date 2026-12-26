@@ -36,7 +36,8 @@ namespace FolderRewind.Models
         private int _schemaVersion = 1;
         private GlobalSettings _globalSettings = new();
         private ObservableCollection<BackupConfig> _backupConfigs = new GuardedObservableCollection<BackupConfig>();
-        private ObservableCollection<BackupPreset> _backupPresets = new();
+        public Recipes.RecipeState Recipes { get; set; } = new();
+        public DiscoveryTrackingSettings DiscoveryTracking { get; set; } = new();
 
         [JsonPropertyName("schemaVersion")]
         public int SchemaVersion
@@ -55,13 +56,6 @@ namespace FolderRewind.Models
         {
             get => _backupConfigs;
             set => SetProperty(ref _backupConfigs, GuardedObservableCollection<BackupConfig>.Wrap(value));
-        }
-
-        [JsonPropertyName("Templates")]
-        public ObservableCollection<BackupPreset> BackupPresets
-        {
-            get => _backupPresets;
-            set => SetProperty(ref _backupPresets, value ?? new ObservableCollection<BackupPreset>());
         }
     }
 
@@ -86,7 +80,6 @@ namespace FolderRewind.Models
         private double _startupWidth = 1300;
         private double _startupHeight = 900;
         private double _navPaneWidth = 180;
-        private string _fontFamily = "";
         private double _baseFontSize = 14;
         private string _homeSortMode = "NameAsc";
         private string _lastManagerConfigId = "";
@@ -96,6 +89,12 @@ namespace FolderRewind.Models
         private HistoryViewMode _lastHistoryViewMode = HistoryViewMode.PerSource;
         private HistoryPresentationMode _lastHistoryPresentationMode = HistoryPresentationMode.Normal;
         private int _sponsorAccentColorIndex = 0;
+        private SponsorAccentPalette? _sponsorAccentPalette;
+        private SponsorNavigationAnimationKind _sponsorNavigationAnimation;
+        private string _sponsorThemeId = "";
+        private SponsorBackgroundKind _sponsorBackgroundKind;
+        private string _sponsorActiveSchemeId = "";
+        private ObservableCollection<SponsorAppearanceScheme> _sponsorAppearanceSchemes = new();
         private int _sponsorBackdropIndex = 0;
         private string _sponsorTitleText = "";
         private string _sponsorTitleIconGlyph = IconCatalog.DefaultConfigIconGlyph;
@@ -144,10 +143,6 @@ namespace FolderRewind.Models
         private int _appUpdatePreferredSource = 1; // 0=Official, 1=Mirror1, 2=Mirror2, 3=Custom
         private bool _appUpdateAutoFallback = true;
         private string _appUpdateCustomMirrorUrl = "";
-        private string _gitHubOAuthClientId = "";
-
-        // 首次启动引导
-        private bool _hasShownFirstLaunchGuide = false;
 
         // 核心功能自动校验
         private bool _hasTriggeredInitialCoreValidation = false;
@@ -173,8 +168,6 @@ namespace FolderRewind.Models
         public double StartupWidth { get => _startupWidth; set => SetProperty(ref _startupWidth, value); }
         public double StartupHeight { get => _startupHeight; set => SetProperty(ref _startupHeight, value); }
         public double NavPaneWidth { get => _navPaneWidth; set => SetProperty(ref _navPaneWidth, value); }
-        // Legacy serialized preference: retained for configuration round-trips, no longer rendered.
-        public string FontFamily { get => _fontFamily; set => SetProperty(ref _fontFamily, value); }
         public double BaseFontSize { get => _baseFontSize; set => SetProperty(ref _baseFontSize, value); }
         public string HomeSortMode { get => _homeSortMode; set => SetProperty(ref _homeSortMode, value); }
 
@@ -190,6 +183,20 @@ namespace FolderRewind.Models
         /// 赞助版主题色预设。0 表示继续跟随系统 Accent，避免免费版被新字段影响。
         /// </summary>
         public int SponsorAccentColorIndex { get => _sponsorAccentColorIndex; set => SetProperty(ref _sponsorAccentColorIndex, value); }
+
+        public SponsorAccentPalette? SponsorAccentPalette { get => _sponsorAccentPalette; set => SetProperty(ref _sponsorAccentPalette, value); }
+
+        /// <summary>主内容页转场偏好；None 保留现有无动画行为。</summary>
+        public SponsorNavigationAnimationKind SponsorNavigationAnimation { get => _sponsorNavigationAnimation; set => SetProperty(ref _sponsorNavigationAnimation, value); }
+
+        public string SponsorThemeId { get => _sponsorThemeId; set => SetProperty(ref _sponsorThemeId, value ?? string.Empty); }
+        public SponsorBackgroundKind SponsorBackgroundKind { get => _sponsorBackgroundKind; set => SetProperty(ref _sponsorBackgroundKind, value); }
+        public string SponsorActiveSchemeId { get => _sponsorActiveSchemeId; set => SetProperty(ref _sponsorActiveSchemeId, value ?? string.Empty); }
+        public ObservableCollection<SponsorAppearanceScheme> SponsorAppearanceSchemes
+        {
+            get => _sponsorAppearanceSchemes;
+            set => SetProperty(ref _sponsorAppearanceSchemes, value ?? new());
+        }
 
         /// <summary>
         /// 赞助版窗口材质：0=Mica，1=Acrylic。
@@ -207,7 +214,7 @@ namespace FolderRewind.Models
         public string SponsorTitleIconGlyph { get => _sponsorTitleIconGlyph; set => SetProperty(ref _sponsorTitleIconGlyph, value ?? IconCatalog.DefaultConfigIconGlyph); }
 
         /// <summary>
-        /// 赞助版背景图片总开关。未解锁赞助版时运行时会忽略它，避免旧配置影响免费版体验。
+        /// 赞助版背景总开关，作用于当前图片或主题渐变。未解锁时只忽略呈现，不删除偏好。
         /// </summary>
         public bool SponsorBackgroundEnabled { get => _sponsorBackgroundEnabled; set => SetProperty(ref _sponsorBackgroundEnabled, value); }
 
@@ -242,13 +249,15 @@ namespace FolderRewind.Models
         public string CompletionSoundCustomPath { get => _completionSoundCustomPath; set => SetProperty(ref _completionSoundCustomPath, value ?? string.Empty); }
 
         /// <summary>
-        /// 本机最后一次确认过的赞助授权。它只用于启动首帧恢复外观，后台 Store 刷新会继续校正。
+        /// 仅用于一次性迁移旧版本赞助状态。
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool SponsorEntitlementCached { get => _sponsorEntitlementCached; set => SetProperty(ref _sponsorEntitlementCached, value); }
 
         /// <summary>
-        /// 最近一次从 Microsoft Store 确认授权的 UTC 时间，用于诊断“为什么本机记得我是赞助者”。
+        /// 仅用于迁移旧版本的最后验证时间。
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public DateTime SponsorEntitlementLastVerifiedUtc { get => _sponsorEntitlementLastVerifiedUtc; set => SetProperty(ref _sponsorEntitlementLastVerifiedUtc, value); }
 
         /// <summary>
@@ -358,16 +367,6 @@ namespace FolderRewind.Models
         /// 自定义镜像地址。可填写前缀或包含 {url} 占位符的模板。
         /// </summary>
         public string AppUpdateCustomMirrorUrl { get => _appUpdateCustomMirrorUrl; set => SetProperty(ref _appUpdateCustomMirrorUrl, value ?? string.Empty); }
-
-        /// <summary>
-        /// GitHub OAuth App 的 Client ID。
-        /// </summary>
-        public string GitHubOAuthClientId { get => _gitHubOAuthClientId; set => SetProperty(ref _gitHubOAuthClientId, value ?? string.Empty); }
-
-        /// <summary>
-        /// 是否已经展示过首次启动引导。
-        /// </summary>
-        public bool HasShownFirstLaunchGuide { get => _hasShownFirstLaunchGuide; set => SetProperty(ref _hasShownFirstLaunchGuide, value); }
         public bool MsiShellIdentityNoticeShown { get; set; }
 
         /// <summary>

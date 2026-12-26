@@ -27,13 +27,13 @@ public class CoreArchiveRepresentationHandler : IRepresentationHandler
         RepresentationAssessmentContext context,
         CancellationToken cancellationToken)
     {
-        var dependencyFailure = EvaluateDependencies(context);
-        if (dependencyFailure is not null)
+        var dependencies = RepresentationDependencies.Evaluate(context, cancellationToken);
+        if (dependencies.Failure is { } dependencyFailure)
         {
             return dependencyFailure;
         }
 
-        return await AssessArchivePayloadAsync(context, cancellationToken).ConfigureAwait(false);
+        return await AssessArchivePayloadAsync(context, dependencies.Fidelity, cancellationToken).ConfigureAwait(false);
     }
 
     public virtual async ValueTask MaterializeAsync(
@@ -54,16 +54,25 @@ public class CoreArchiveRepresentationHandler : IRepresentationHandler
                 return new ArchiveMaterializationInput(representation, assessment.SelectedLocalPath);
             })
             .ToImmutableArray();
-        if (context.RestoreVerification is { } operation && _backend is IArchiveRestorePreflightBackend backend)
+        if (context.RestoreVerification is { UseRestoreMaterialization: true } operation && _backend is IArchiveRestorePreflightBackend backend)
             await backend.MaterializeRestoreAsync(inputs, context.StagingDirectory, operation, cancellationToken).ConfigureAwait(false);
-        else await _backend.MaterializeAsync(inputs, context.StagingDirectory, cancellationToken).ConfigureAwait(false);
+        else
+        {
+            using var space = context.RestoreVerification is { UseRestoreMaterialization: false } verification
+                ? verification.ReserveLegacyMaterializationSpace(inputs, context.StagingDirectory) : null;
+            await _backend.MaterializeAsync(inputs, context.StagingDirectory, cancellationToken).ConfigureAwait(false);
+        }
     }
 
-    protected async ValueTask<RepresentationAssessment> AssessArchivePayloadAsync(
+    protected ValueTask<RepresentationAssessment> AssessArchivePayloadAsync(
+        RepresentationAssessmentContext context, CancellationToken cancellationToken)
+        => AssessArchivePayloadAsync(context, GetEffectiveFidelity(context), cancellationToken);
+
+    private async ValueTask<RepresentationAssessment> AssessArchivePayloadAsync(
         RepresentationAssessmentContext context,
+        MaterializationFidelity fidelity,
         CancellationToken cancellationToken)
     {
-        var fidelity = GetEffectiveFidelity(context);
         var localCandidates = context.Environment.GetLocalCandidates(context.Representation.RepresentationId);
         var failures = new List<string>();
         foreach (var local in localCandidates.Where(item => item.Availability == ReplicaAvailabilityObservation.Available))
@@ -87,8 +96,11 @@ public class CoreArchiveRepresentationHandler : IRepresentationHandler
                 }
                 if (context.Representation.RepresentationSpecificMetadata.TryGetValue("storageSha256", out var expected))
                 {
+                    using var timing = Services.HistoryOperationDiagnostics.Current?.Measure("archive-storage-hash");
+                    Services.HistoryOperationDiagnostics.Current?.Count("archive-storage-hash-calls");
                     await using var input = new FileStream(local.ResolvedPath!, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
-                    var digest = Convert.ToHexString(await SHA256.HashDataAsync(input, cancellationToken).ConfigureAwait(false));
+                    var digest = await Retention.HistoryMaintenanceExecution.HashAsync(input, cancellationToken).ConfigureAwait(false);
+                    Services.HistoryOperationDiagnostics.Current?.Count("archive-storage-hash-bytes", input.Position);
                     if (!StringComparer.OrdinalIgnoreCase.Equals(expected, digest))
                     {
                         failures.Add($"Storage hash mismatch: {local.ResolvedPath}");
@@ -151,64 +163,10 @@ public class CoreArchiveRepresentationHandler : IRepresentationHandler
     }
 
     protected static RepresentationAssessment? EvaluateDependencies(RepresentationAssessmentContext context)
-    {
-        foreach (var dependencyId in context.Representation.DependencyRepresentationIds)
-        {
-            if (!context.DependencyAssessments.TryGetValue(dependencyId, out var dependency))
-            {
-                return new RepresentationAssessment(
-                    context.Representation.RepresentationId,
-                    HistoryReadiness.Blocked,
-                    GetEffectiveFidelity(context),
-                    [],
-                    [$"Dependency '{dependencyId}' is missing from the assessment graph."]);
-            }
-
-            if (dependency.Readiness == HistoryReadiness.PreparationRequired)
-            {
-                return new RepresentationAssessment(
-                    context.Representation.RepresentationId,
-                    HistoryReadiness.PreparationRequired,
-                    GetEffectiveFidelity(context),
-                    dependency.Evidence,
-                    new[] { $"Dependency '{dependencyId}' requires preparation." }.Concat(dependency.Diagnostics));
-            }
-
-            if (dependency.Readiness != HistoryReadiness.Ready)
-            {
-                return new RepresentationAssessment(
-                    context.Representation.RepresentationId,
-                    HistoryReadiness.Blocked,
-                    GetEffectiveFidelity(context),
-                    dependency.Evidence,
-                    new[] { $"Dependency '{dependencyId}' is not materializable." }.Concat(dependency.Diagnostics));
-            }
-        }
-
-        return null;
-    }
+        => RepresentationDependencies.Evaluate(context).Failure;
 
     protected static MaterializationFidelity GetEffectiveFidelity(RepresentationAssessmentContext context)
-    {
-        var fidelity = context.Representation.Fidelity;
-        foreach (var dependencyId in context.Representation.DependencyRepresentationIds)
-        {
-            if (!context.DependencyAssessments.TryGetValue(dependencyId, out var dependency))
-            {
-                return MaterializationFidelity.Unknown;
-            }
-
-            // 根表示不能掩盖依赖闭包中更弱的保真度，否则会把不可精确恢复的链误报为 Exact。
-            fidelity = Weakest(fidelity, dependency.Fidelity);
-        }
-
-        return fidelity;
-    }
-
-    private static MaterializationFidelity Weakest(
-        MaterializationFidelity left,
-        MaterializationFidelity right)
-        => (MaterializationFidelity)Math.Max((int)left, (int)right);
+        => RepresentationDependencies.Evaluate(context).Fidelity;
 
     private static RepresentationAssessment Ready(
         VersionRepresentation representation,

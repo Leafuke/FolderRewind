@@ -19,16 +19,15 @@ public sealed class BackupConfigDraftIssue
 }
 
 /// <summary>
-/// Non-persistent result of selecting discovery resources and applying a preset snapshot.
+/// Non-persistent result of selecting discovery resources.
 /// </summary>
 public sealed class BackupConfigDraft
 {
-    public string DraftId { get; init; } = Guid.NewGuid().ToString("N");
     public required DiscoveredGameCandidate Game { get; init; }
     public required BackupSetCandidate BackupSet { get; init; }
-    public required BackupPreset AppliedPreset { get; init; }
     public required BackupConfig ProposedConfig { get; init; }
     public BackupConfig? ExistingConfig { get; init; }
+    internal string ExistingSignature { get; init; } = "";
     public BackupConfigDraftReconciliation Reconciliation { get; init; }
     public IReadOnlyList<BackupResourceCandidate> SelectedResources { get; init; }
         = Array.Empty<BackupResourceCandidate>();

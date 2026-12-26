@@ -48,6 +48,12 @@ public sealed class HistoryPresentationQueryTests
         var second = await service.QueryPageAsync(request with { Cursor = first.Next });
         var third = await service.QueryPageAsync(request with { Cursor = second.Next });
         Assert.AreEqual(205, first.TotalCount);
+        var noMatch = await service.QueryPageAsync(request with { Keyword = "no matching version" });
+        Assert.AreEqual(0, noMatch.TotalCount);
+        Assert.IsTrue(noMatch.HasHistoryInScope);
+        var noHistory = await service.QueryPageAsync(request with { SourceId = SourceId.New(), Keyword = "no matching version" });
+        Assert.AreEqual(0, noHistory.TotalCount);
+        Assert.IsFalse(noHistory.HasHistoryInScope);
         Assert.AreEqual(205, first.Snapshot.Timeline.Concat(second.Snapshot.Timeline).Concat(third.Snapshot.Timeline)
             .Select(v => v.CheckpointId).Distinct().Count());
         Assert.IsNull(third.Next);

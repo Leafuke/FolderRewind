@@ -60,7 +60,8 @@ public sealed class ConfigDocumentGateTests
         Assert.AreEqual(42, minecraft["SourceFolders"]![0]!["FutureFolderValue"]!.GetValue<int>());
         Assert.AreEqual(
             "1.21.8",
-            minecraft["ProviderStates"]!["com.folderrewind.minerewind"]!["Data"]!["MinecraftVersion"]!.GetValue<string>());
+            minecraft["LegacyPreservation"]!["OriginalExtendedProperties"]!["MinecraftVersion"]!.GetValue<string>());
+        Assert.IsFalse(minecraft["ProviderStates"]!.AsObject().ContainsKey("com.folderrewind.minerewind"));
         Assert.AreEqual("preset-1", minecraft["HostOrigin"]!["TemplateId"]!.GetValue<string>());
         Assert.AreEqual(
             "preserve-me",
@@ -78,11 +79,7 @@ public sealed class ConfigDocumentGateTests
         Assert.AreEqual("folderrewind.core", core["Kind"]!["OwnerId"]!.GetValue<string>());
         Assert.AreEqual("default", core["Kind"]!["KindId"]!.GetValue<string>());
 
-        var preset = root["Templates"]![0]!.AsObject();
-        Assert.AreEqual(ConfigSchema.CurrentVersion, preset["SchemaVersion"]!.GetValue<int>());
-        Assert.AreEqual("com.folderrewind.minerewind", preset["Kind"]!["OwnerId"]!.GetValue<string>());
-        Assert.IsNotNull(preset["ProviderDefaults"]);
-        Assert.AreEqual("com.folderrewind.minerewind", preset["RequiredPluginIds"]![0]!.GetValue<string>());
+        Assert.IsFalse(root.ContainsKey("Templates"));
     }
 
     [TestMethod]

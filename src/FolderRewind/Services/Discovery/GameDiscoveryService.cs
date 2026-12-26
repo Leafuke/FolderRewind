@@ -96,7 +96,8 @@ public sealed class GameDiscoveryService
             }
         }
 
-        var candidates = DiscoveryCandidateMerger.Merge(results);
+        var candidates = await Task.Run(() => DiscoveryCandidateMerger.Merge(results, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
         if (maxCandidates is { } maximum && candidates.Count > maximum)
         {
             diagnostics.Add(new DiscoveryDiagnostic

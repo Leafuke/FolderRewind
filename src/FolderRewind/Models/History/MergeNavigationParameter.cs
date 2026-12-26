@@ -7,4 +7,4 @@ public sealed record HistoryReturnContext(string ConfigId, string FolderId, Bran
     string Search, HistoryPresentationMode Presentation, double ScrollOffset = 0, CheckpointId? FocusCheckpoint = null,
     bool OpenSafetySnapshots = false);
 public sealed record MergeNavigationParameter(string ConfigId, string FolderId, BranchId? SourceBranch = null,
-    Guid? SessionId = null, HistoryReturnContext? ReturnContext = null);
+    Guid? SessionId = null, HistoryReturnContext? ReturnContext = null, bool FocusRemaining = false);

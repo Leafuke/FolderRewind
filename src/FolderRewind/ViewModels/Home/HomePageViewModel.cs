@@ -2,7 +2,9 @@ using FolderRewind.Models;
 using FolderRewind.History.Application;
 using FolderRewind.Services;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
@@ -15,8 +17,9 @@ namespace FolderRewind.ViewModels
     {
         private bool _isActive;
         private bool _refreshScheduled;
-        private int _sortGeneration;
+        private CancellationTokenSource? _sortCancellation;
         private bool _isFavoritesEmpty = true;
+        private int _favoritePreviewLimit = int.MaxValue;
         private ObservableCollection<BackupConfig>? _subscribedConfigs;
 
         // 业务层仍保留强类型集合，方便后续查找所属配置等逻辑。
@@ -39,7 +42,7 @@ namespace FolderRewind.ViewModels
 
         public string CurrentSortMode => Settings?.HomeSortMode ?? "NameAsc";
         public bool HasProjects => ConfigsView.Count != 0;
-        public bool HasFavorites => FavoriteFoldersView.Count != 0;
+        public bool HasFavorites => FavoriteFolders.Count != 0;
 
         public HomePageViewModel()
             : this(new HomeInteractionService(MainWindowService.GetXamlRoot))
@@ -84,7 +87,7 @@ namespace FolderRewind.ViewModels
 
             // 对称解绑，避免下次激活后收到重复 CollectionChanged。
             _isActive = false;
-            ++_sortGeneration;
+            _sortCancellation?.Cancel();
             _pageLifetime.Cancel();
             UnhookConfigsChanged();
             ConfigService.Saved -= OnConfigurationSaved;
@@ -95,11 +98,21 @@ namespace FolderRewind.ViewModels
             Deactivate();
         }
 
+        internal void SetFavoritePreviewLimit(int limit)
+        {
+            if (_favoritePreviewLimit == limit) return;
+            _favoritePreviewLimit = limit;
+            RefreshFavoritePreview();
+        }
+
+        private void RefreshFavoritePreview()
+            => FavoriteFoldersView.Synchronize(FavoriteFolders.Take(_favoritePreviewLimit).Cast<object>());
+
         public void RefreshFavorites()
         {
             var folders = Configs?.SelectMany(config => config.SourceFolders).Where(folder => folder.IsFavorite).ToArray() ?? [];
             FavoriteFolders.Synchronize(folders);
-            FavoriteFoldersView.Synchronize(folders.Cast<object>());
+            RefreshFavoritePreview();
             IsFavoritesEmpty = folders.Length == 0;
             OnPropertyChanged(nameof(HasFavorites));
         }
@@ -108,22 +121,48 @@ namespace FolderRewind.ViewModels
 
         private async Task RefreshConfigsAsync()
         {
-            var generation = ++_sortGeneration;
-            var mode = CurrentSortMode;
-            var configs = Configs?.ToArray() ?? [];
-            BackupConfig[] sorted;
-            if (mode == "LastModifiedDesc")
+            if (!_isActive) return;
+            _sortCancellation?.Cancel();
+            using var pending = new CancellationTokenSource();
+            _sortCancellation = pending;
+            try
             {
-                var snapshots = configs.Select(config => (Config: config, Name: config.Name,
-                    Paths: config.SourceFolders.Select(folder => folder.Path).ToArray())).ToArray();
-                sorted = await Task.Run(() => snapshots.Select(item => (item.Config, item.Name,
-                    Modified: item.Paths.Select(ReadModified).DefaultIfEmpty(DateTime.MinValue).Max()))
-                    .OrderByDescending(item => item.Modified).ThenBy(item => item.Name).Select(item => item.Config).ToArray());
+                var mode = CurrentSortMode;
+                var configs = Configs?.ToArray() ?? [];
+                BackupConfig[] sorted;
+                if (mode == "LastModifiedDesc")
+                {
+                    var snapshots = configs.Select(config => (Config: config, Name: config.Name,
+                        Paths: config.SourceFolders.Select(folder => folder.Path).ToArray())).ToArray();
+                    sorted = await Task.Run(() =>
+                    {
+                        var times = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                        DateTime Modified(string path)
+                        {
+                            pending.Token.ThrowIfCancellationRequested();
+                            if (string.IsNullOrWhiteSpace(path)) return DateTime.MinValue;
+                            if (!times.TryGetValue(path, out var time)) times[path] = time = ReadModified(path);
+                            return time;
+                        }
+                        return snapshots.OrderByDescending(s => s.Paths.Select(Modified).DefaultIfEmpty(DateTime.MinValue).Max())
+                            .ThenBy(s => s.Name).Select(s => s.Config).ToArray();
+                    }, pending.Token);
+                }
+                else sorted = mode switch
+                {
+                    "NameDesc" => configs.OrderByDescending(c => c.Name).ToArray(),
+                    "LastBackupDesc" => configs.OrderByDescending(GetConfigLastBackupLocalTimeOrMin).ThenBy(c => c.Name).ToArray(),
+                    _ => configs.OrderBy(c => c.Name).ToArray()
+                };
+                if (!_isActive || pending.IsCancellationRequested) return;
+                ConfigsView.Synchronize(sorted.Cast<object>());
+                OnPropertyChanged(nameof(HasProjects));
             }
-            else sorted = GetSortedConfigs().ToArray();
-            if (!_isActive || generation != _sortGeneration) return;
-            ConfigsView.Synchronize(sorted.Cast<object>());
-            OnPropertyChanged(nameof(HasProjects));
+            catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+            finally
+            {
+                if (ReferenceEquals(_sortCancellation, pending)) _sortCancellation = null;
+            }
         }
 
         private static DateTime ReadModified(string path)
@@ -231,34 +270,6 @@ namespace FolderRewind.ViewModels
             await RefreshConfigsAsync();
         }
 
-        private System.Collections.Generic.IEnumerable<BackupConfig> GetSortedConfigs()
-        {
-            if (Configs == null)
-            {
-                yield break;
-            }
-
-            var mode = CurrentSortMode;
-            var list = Configs.ToList();
-
-            var query = mode switch
-            {
-                "NameDesc" => list.OrderByDescending(c => c.Name),
-                "LastBackupDesc" => list
-                    .OrderByDescending(GetConfigLastBackupLocalTimeOrMin)
-                    .ThenBy(c => c.Name),
-                "LastModifiedDesc" => list
-                    .OrderByDescending(GetConfigLastSourceModifiedUtcOrMin)
-                    .ThenBy(c => c.Name),
-                _ => list.OrderBy(c => c.Name)
-            };
-
-            foreach (var cfg in query)
-            {
-                yield return cfg;
-            }
-        }
-
         private static DateTime GetConfigLastBackupLocalTimeOrMin(BackupConfig config)
         {
             if (config?.SourceFolders == null)
@@ -277,43 +288,6 @@ namespace FolderRewind.ViewModels
             }
 
             return max ?? DateTime.MinValue;
-        }
-
-        private static DateTime GetConfigLastSourceModifiedUtcOrMin(BackupConfig config)
-        {
-            if (config?.SourceFolders == null)
-            {
-                return DateTime.MinValue;
-            }
-
-            DateTime? maxUtc = null;
-            foreach (var folder in config.SourceFolders)
-            {
-                var path = folder?.Path;
-                if (string.IsNullOrWhiteSpace(path))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var t = Directory.GetLastWriteTimeUtc(path);
-                    if (t == DateTime.MinValue || t == DateTime.MaxValue)
-                    {
-                        continue;
-                    }
-
-                    if (!maxUtc.HasValue || t > maxUtc.Value)
-                    {
-                        maxUtc = t;
-                    }
-                }
-                catch
-                {
-                }
-            }
-
-            return maxUtc ?? DateTime.MinValue;
         }
 
         private static DateTime? TryParseBackupLocalTime(string? value)

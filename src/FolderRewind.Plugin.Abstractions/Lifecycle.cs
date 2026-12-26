@@ -22,7 +22,11 @@ public sealed record PluginInvocationContext(
     PluginId PluginId,
     IPluginHostServices HostServices,
     CancellationToken OperationCancellation,
-    CancellationToken PluginLifetime);
+    CancellationToken PluginLifetime)
+{
+    /// <summary>Present only for Host-controlled correlated coordination. Providers must not fall back to broadcast on step failure.</summary>
+    public ICorrelatedOperationSteps? CorrelatedSteps { get; init; }
+}
 
 public interface IPluginCapability;
 

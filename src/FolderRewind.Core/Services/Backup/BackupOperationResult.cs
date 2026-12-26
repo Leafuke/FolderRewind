@@ -9,6 +9,9 @@ public sealed record BackupOperationResult(
     bool CreatedNewArchive,
     bool HistoryRecoveryRequired = false)
 {
+    public int UpdatedCopyFiles { get; init; }
+    public bool CopyChanged { get; init; }
+
     public bool HasWarnings => HistoryRecoveryRequired || Outcome == OperationOutcome.SuccessWithWarnings;
 
     public bool IsSuccessful => !HistoryRecoveryRequired
@@ -17,14 +20,14 @@ public sealed record BackupOperationResult(
     // Warnings can include uncertain source state: never count them as confirmed no-change.
     public int NextNoChangeCount(int current) => !HistoryRecoveryRequired
         && Outcome is OperationOutcome.Success or OperationOutcome.NoChanges
-            ? CreatedNewArchive ? 0 : current + 1
-            : IsSuccessful && CreatedNewArchive ? 0 : current;
+            ? CreatedNewArchive || CopyChanged ? 0 : current + 1
+            : IsSuccessful && (CreatedNewArchive || CopyChanged) ? 0 : current;
 
-    public bool CanStopForNoChanges => !HistoryRecoveryRequired && !CreatedNewArchive
+    public bool CanStopForNoChanges => !HistoryRecoveryRequired && !CreatedNewArchive && !CopyChanged
         && Outcome is OperationOutcome.Success or OperationOutcome.NoChanges;
 
     public string ProtocolResult => IsSuccessful
-        ? CreatedNewArchive ? "created" : "no_changes"
+        ? CreatedNewArchive ? "created" : CopyChanged ? "copied" : "no_changes"
         : HistoryRecoveryRequired ? "recovery_required" : Outcome.ToString().ToLowerInvariant();
 
     // Preserve the legacy result field while exposing the committed warning outcome.

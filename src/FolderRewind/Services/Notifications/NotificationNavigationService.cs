@@ -16,7 +16,12 @@ internal static class NotificationNavigationService
         target.FolderId, target.RunId, target.VersionId, target.JobId, target.Kind, target.TaskId, target.ProductId);
     public static event Action<string>? DetailsRequested;
 
-    public static void Initialize(Action restoreWindow) => _restoreWindow = restoreWindow;
+    public static void Initialize(Action restoreWindow)
+    {
+        _restoreWindow = restoreWindow;
+        // 打包应用注册通知后到托盘就绪前也可能收到激活请求。
+        Pending.Dispatch(restoreWindow, Drain);
+    }
     public static void SetReady(bool ready)
     {
         Pending.SetReady(ready);
@@ -24,12 +29,17 @@ internal static class NotificationNavigationService
     }
     public static void RequestDetails(string id) => DetailsRequested?.Invoke(id);
 
+    internal static ManagedFolder? FindSource(BackupConfig config, string folderId) =>
+        Guid.TryParse(folderId, out var sourceId) && sourceId != Guid.Empty
+            ? config.SourceFolders.FirstOrDefault(f => Guid.TryParse(f.Id, out var id) && id == sourceId)
+            : null;
+
     public static bool IsTargetAvailable(NotificationTarget? target)
     {
         if (target is null || target.Kind == NotificationTargetKind.None) return false;
         lock (UnavailableLock) if (UnavailableTargets.Contains(TargetKey(target))) return false;
         if (target.Kind is NotificationTargetKind.AnnouncementDetails or NotificationTargetKind.ApplicationUpdate) return true;
-        if (target.Kind == NotificationTargetKind.FolderManager) return true;
+        if (target.Kind == NotificationTargetKind.FolderManager && target.ConfigId is null) return true;
         if (target.Kind == NotificationTargetKind.Logs) return target.OperationId is not null;
         var config = ConfigService.CurrentConfig?.BackupConfigs.FirstOrDefault(c => c.Id == target.ConfigId);
         if (target.ConfigId is not null && config is null) return false;
@@ -38,8 +48,8 @@ internal static class NotificationNavigationService
             NotificationTargetKind.Tasks => target.TaskId is null && target.OperationId is null
                 || BackupService.ActiveTasks.Any(t => target.TaskId is { } id ? t.TaskId == id : t.OperationId == target.OperationId)
                 || config is not null && target.RunId is not null,
-            NotificationTargetKind.History => config is not null && (target.FolderId is null || config.SourceFolders.Any(f => f.Id == target.FolderId)),
-            NotificationTargetKind.Configuration or NotificationTargetKind.CloudProject => config is not null,
+            NotificationTargetKind.History => config is not null && (target.FolderId is null || FindSource(config, target.FolderId) is not null),
+            NotificationTargetKind.Configuration or NotificationTargetKind.CloudProject or NotificationTargetKind.FolderManager => config is not null,
             _ => false
         };
     }
@@ -51,7 +61,7 @@ internal static class NotificationNavigationService
         if (target.Kind is NotificationTargetKind.AnnouncementDetails or NotificationTargetKind.ApplicationUpdate) return NavigationStatus.Available;
         var config = ConfigService.CurrentConfig?.BackupConfigs.FirstOrDefault(c => c.Id == target.ConfigId);
         if (target.ConfigId is not null && config is null) return NavigationStatus.ProjectMissing;
-        if (target.FolderId is not null && config is not null && !config.SourceFolders.Any(f => f.Id == target.FolderId)) return NavigationStatus.SourceMissing;
+        if (target.FolderId is not null && config is not null && FindSource(config, target.FolderId) is null) return NavigationStatus.SourceMissing;
         if (IsTargetAvailable(target)) return NavigationStatus.Available;
         if (target.HistoryCreated == false) return NavigationStatus.NoHistoryCreated;
         return target.RunId is not null || target.VersionId is not null ? NavigationStatus.HistoryUnavailable
@@ -72,13 +82,15 @@ internal static class NotificationNavigationService
         if (target.Kind is NotificationTargetKind.AnnouncementDetails or NotificationTargetKind.ApplicationUpdate)
             return NavigationService.NavigateTo("Settings", new ProductSettingsNavigationParameter(
                 target.Kind == NotificationTargetKind.AnnouncementDetails ? target.ProductId : null, target.Kind == NotificationTargetKind.ApplicationUpdate));
-        if (target.Kind == NotificationTargetKind.FolderManager) return NavigationService.NavigateTo("Manager");
+        if (target.Kind == NotificationTargetKind.FolderManager && target.ConfigId is null) return NavigationService.NavigateTo("Manager");
         if (target.Kind == NotificationTargetKind.Logs)
             return target.OperationId is { } operation && NavigationService.NavigateTo("Logs", new LogNavigationParameter(operation));
 
         var config = target.ConfigId is null ? null
             : ConfigService.CurrentConfig.BackupConfigs.FirstOrDefault(c => c.Id == target.ConfigId);
         if (target.ConfigId is not null && config is null) return Unavailable();
+        if (target.Kind == NotificationTargetKind.FolderManager && config is not null)
+            return NavigationService.NavigateTo("Manager", ManagerNavigationParameter.ForConfig(config.Id));
         if (target.Kind == NotificationTargetKind.Configuration)
             return config is null ? Unavailable() : NavigationService.NavigateTo("ConfigSettings", new ConfigSettingsNavigationParameter(config.Id));
         if (target.Kind == NotificationTargetKind.Tasks)
@@ -93,7 +105,7 @@ internal static class NotificationNavigationService
         if (target.Kind == NotificationTargetKind.History)
         {
             if (config is null) return Unavailable();
-            if (target.FolderId is not null && !config.SourceFolders.Any(f => f.Id == target.FolderId)) return Unavailable();
+            if (target.FolderId is not null && FindSource(config, target.FolderId) is null) return Unavailable();
             return NavigationService.NavigateTo("History", new NotificationNavigationParameter(target));
         }
         if (target.Kind == NotificationTargetKind.CloudProject)
@@ -141,7 +153,7 @@ internal static class NotificationNavigationService
     public static void QueueActivation(IEnumerable<KeyValuePair<string, string>> args)
     {
         Pending.Enqueue(args);
-        if (Pending.Ready) UiDispatcherService.Enqueue(Drain);
+        UiDispatcherService.Enqueue(() => Pending.Dispatch(() => _restoreWindow?.Invoke(), Drain));
     }
 
     private static void Drain()

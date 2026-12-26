@@ -90,7 +90,9 @@ internal sealed class PluginGameDiscoveryProvider : IGameDiscoveryProvider
             return Result(diagnostics: diagnostics, duration: stopwatch.Elapsed);
         }
 
-        var roots = request.Mode == DiscoveryRequestMode.UserRoots
+        var explicitRoots = request.Mode == DiscoveryRequestMode.UserRoots
+            || (request.Mode == DiscoveryRequestMode.PresetTargeted && request.UserRoots.Count > 0);
+        var roots = explicitRoots
             ? PluginV3DiscoveryRootService.NormalizeUserRoots(request.UserRoots)
             : await PluginV3DiscoveryRootService.BuildDefaultRootsAsync(_pluginId).ConfigureAwait(false);
         progress?.Report(new DiscoveryProgress
@@ -103,7 +105,7 @@ internal sealed class PluginGameDiscoveryProvider : IGameDiscoveryProvider
         var discovered = await lease.Capability.DiscoverAsync(
             new PluginDiscoveryRequest(roots)
             {
-                IncludeKnownLocations = request.Mode != DiscoveryRequestMode.UserRoots
+                IncludeKnownLocations = !explicitRoots
             },
             lease.Context).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();

@@ -10,6 +10,19 @@ namespace FolderRewind.Plugin.Abstractions.Tests;
 public sealed class ContractTests
 {
     [TestMethod]
+    public void LegacyMergeSubjectsKeepTheirSerializedIdentityWithoutPresentation()
+    {
+        var label = new LocalizedText("Text", new Dictionary<string, string>());
+        var subject = new MergeSubject("subject", "group", "input", label, label, [MergeDecisionKind.Ours],
+            false, JsonSerializer.SerializeToElement(0));
+        var legacy = JsonSerializer.SerializeToElement(subject);
+        Assert.IsFalse(legacy.TryGetProperty("Presentation", out _));
+        var presented = subject with { Presentation = new("text-diff/v1", 1, [new(MergeInputSide.Ours, "a.txt")],
+            "a.txt", JsonSerializer.SerializeToElement(0)) };
+        Assert.AreEqual("a.txt", JsonSerializer.SerializeToElement(presented).GetProperty("Presentation").GetProperty("OutputPath").GetString());
+    }
+
+    [TestMethod]
     public void TypedFiltersRoundTripWithoutPromotingLegacyStrings()
     {
         var legacy = JsonSerializer.Deserialize<PathFilterRule>("\"session.lock\"")!;
@@ -54,7 +67,26 @@ public sealed class ContractTests
         Assert.IsTrue(new PluginApiVersion(3, 0).IsSatisfiedBy(new PluginApiVersion(3, 2)));
         Assert.IsFalse(new PluginApiVersion(3, 2).IsSatisfiedBy(new PluginApiVersion(3, 1)));
         Assert.IsFalse(new PluginApiVersion(2, 9).IsSatisfiedBy(new PluginApiVersion(3, 9)));
-        Assert.AreEqual(new PluginApiVersion(3, 17), PluginApiVersion.HostVersion);
+        Assert.AreEqual(new PluginApiVersion(3, 28), PluginApiVersion.HostVersion);
+        Assert.IsTrue(new PluginApiVersion(3, 27).IsSatisfiedBy(PluginApiVersion.HostVersion));
+        Assert.IsFalse(PluginApiVersion.HostVersion.IsSatisfiedBy(new(3, 27)));
+    }
+
+    [TestMethod]
+    public void StandaloneTextToolsAreOptionalAndDoNotRequireWriteCapabilities()
+    {
+        Assert.IsFalse(typeof(IPluginCapability).IsAssignableFrom(typeof(IStandaloneTextTools)));
+        Assert.IsFalse(typeof(IStandaloneTextTools).IsAssignableFrom(typeof(IFileComparisonCapability)));
+        Assert.AreEqual(typeof(ReadOnlyMemory<byte>), typeof(TextToolFile).GetProperty(nameof(TextToolFile.Content))!.PropertyType);
+        Assert.IsNull(new TextConversion(TextOutputEncoding.Preserve, TextOutputEnding.Preserve).FinalNewline);
+    }
+
+    [TestMethod]
+    public void ExistingInvocationsDefaultToUncorrelatedAndNewTargetMatchingIsAnOptionalExtension()
+    {
+        var invocation = new PluginInvocationContext(new PluginId("test.plugin"), null!, default, default);
+        Assert.IsNull(invocation.CorrelatedSteps);
+        Assert.IsFalse(typeof(IPluginCapability).IsAssignableFrom(typeof(ICorrelatedTargetMatcher)));
     }
 
     [TestMethod]
@@ -187,6 +219,8 @@ public sealed class ContractTests
         IBackupConsistencyCapability provider = new LegacyConsistencyProvider();
         Assert.IsFalse(provider.SupportsCoordinationOnly);
         Assert.IsFalse(new BackupConsistencyRequest(null!, null!, ConsistencyIntent.Prefer).CoordinationOnly);
+        Assert.IsFalse(((IConsistencyLease)new LegacyConsistencyLease()).CaptureCancellation.CanBeCanceled);
+        Assert.IsFalse(((IConsistencyLease)new LegacyConsistencyLease()).LiveReadDeadline.CanBeCanceled);
     }
     private sealed class LegacyConsistencyProvider : IBackupConsistencyCapability
     {

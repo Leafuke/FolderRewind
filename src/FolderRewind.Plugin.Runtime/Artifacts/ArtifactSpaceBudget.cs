@@ -22,7 +22,8 @@ public sealed class ArtifactSpaceBudget(Func<string, ArtifactVolumeCapacity>? de
             if (request.Bytes < 0) throw new ArgumentOutOfRangeException(nameof(requests));
             return (Capacity: _describe(request.Path), request.Bytes);
         }).GroupBy(r => r.Capacity.VolumeId, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (Id: g.Key, Bytes: g.Sum(r => r.Bytes), Available: g.Min(r => r.Capacity.AvailableBytes))).ToArray();
+            .Select(g => (Id: g.Key, Bytes: g.Sum(r => r.Bytes), Available: g.Min(r => r.Capacity.AvailableBytes)))
+            .Where(volume => volume.Bytes != 0).ToArray();
         lock (_sync)
         {
             foreach (var volume in volumes)

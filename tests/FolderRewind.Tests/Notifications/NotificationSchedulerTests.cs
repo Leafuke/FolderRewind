@@ -183,6 +183,29 @@ public sealed class NotificationSchedulerTests
     }
 
     [TestMethod]
+    public void ColdNotificationRequestsWindowBeforeNavigationAndIgnoresStaleWakeup()
+    {
+        var pending = new NotificationActivationQueue();
+        var opened = 0;
+        var targets = new List<string>();
+        void Drain()
+        {
+            while (pending.TryTake(out var request)) targets.Add(request["target"]);
+        }
+        pending.Enqueue(new Dictionary<string, string> { ["target"] = "Tasks" });
+        pending.Dispatch(() => opened++, Drain);
+        Assert.AreEqual(1, opened);
+        Assert.IsEmpty(targets);
+        pending.Enqueue(new Dictionary<string, string> { ["target"] = "History" });
+        pending.SetReady(true);
+        Drain();
+        pending.SetReady(false);
+        pending.Dispatch(() => opened++, Drain);
+        Assert.AreEqual(1, opened);
+        CollectionAssert.AreEqual(new[] { "Tasks", "History" }, targets);
+    }
+
+    [TestMethod]
     public void ActivationWaitsForHostAndFreezesArguments()
     {
         var pending = new NotificationActivationQueue();

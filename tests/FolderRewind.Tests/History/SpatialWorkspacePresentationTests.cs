@@ -27,6 +27,21 @@ public sealed class SpatialWorkspacePresentationTests
         });
     }
     [TestMethod]
+    public void RemainingMapAndOtherConflictsAreIndependentOfTheVisibleFilter()
+    {
+        WithIndex(index =>
+        {
+            index.Put([Row("chunk", 0, []) with { Status = "Unresolved" },
+                new("file-a", "a", "", "Blocked", false, []), new("file-b", "b", "", "Blocked", false, [])]);
+            var query = new SpatialWorkspaceQuery("world", "layer", Search: "no match");
+            var before = index.ReadPresentation(query, 0, true);
+            Assert.AreEqual((1, 2), (before.MapPending, before.OtherPending));
+            index.Put([Row("chunk", 0, []) with { Status = "Resolved" }], allowReplace: true);
+            var after = index.ReadPresentation(query, 0, true);
+            Assert.AreEqual((0, 2), (after.MapPending, after.OtherPending));
+        });
+    }
+    [TestMethod]
     public void ZoomKeepsTheWorldPointUnderThePointerAndRoundTripsAcrossNegativeCoordinates()
     {
         var camera = new SpatialPreviewViewport { CenterX = -513, CenterY = 17 };

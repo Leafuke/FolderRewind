@@ -32,7 +32,10 @@ public sealed record PluginArtifactProbeResult(
     bool PluginAvailable,
     bool ArtifactAvailable,
     MaterializationFidelity Fidelity,
-    string Diagnostic);
+    string Diagnostic)
+{
+    internal string? NativeRootPath { get; init; }
+}
 
 public interface IPluginArtifactBackend
 {

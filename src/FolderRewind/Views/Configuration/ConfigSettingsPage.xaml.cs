@@ -97,7 +97,7 @@ namespace FolderRewind.Views
         private void OnSettingsSelectorBarSelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
         {
             if (ViewModel is null) return;
-            if (sender.SelectedItem?.Tag is not string tag) return;
+            if (sender.SelectedItem?.Tag is not string tag || !IsSettingsGroupVisible(tag)) return;
 
             var tabName = GetTabNameFromTag(tag);
             if (tabName == null) return;
@@ -177,7 +177,6 @@ namespace FolderRewind.Views
             // Unbind old config event handlers
             if (_isDialogReady)
             {
-                ViewModel.Unbind();
                 Config.PropertyChanged -= OnDialogConfigPropertyChanged;
                 Config.Cloud.PropertyChanged -= OnDialogCloudPropertyChanged;
             }
@@ -187,8 +186,8 @@ namespace FolderRewind.Views
             Config.Cloud ??= new CloudSettings();
             Config.BackupScope ??= new BackupScopeSettings();
 
-            // Update ViewModel
-            ViewModel.Rebind(config);
+            // BeginDraft already attached this model. Only bind a genuinely different project here.
+            if (!ReferenceEquals(ViewModel.Config, config)) ViewModel.Rebind(config);
 
             // Reset tab state
             _tabLoaded.Clear();
@@ -218,6 +217,7 @@ namespace FolderRewind.Views
             {
                 var selectedTag = ConfigSelectorBar.SelectedItem?.Tag as string
                     ?? (ConfigSelectorBar.Items.FirstOrDefault() as SelectorBarItem)?.Tag as string;
+                if (!IsSettingsGroupVisible(selectedTag)) selectedTag = "General";
                 if (!string.IsNullOrWhiteSpace(selectedTag))
                 {
                     LoadTabContent(selectedTag);
@@ -277,11 +277,6 @@ namespace FolderRewind.Views
         private void OnDialogCloudPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             UpdateCloudBindings();
-        }
-
-        private void OnOpenCloudGuideClick(object sender, RoutedEventArgs e)
-        {
-            ViewModel.OpenCloudGuideWebsite();
         }
 
         private void UpdateCloudBindings()

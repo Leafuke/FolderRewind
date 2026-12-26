@@ -24,7 +24,7 @@ internal sealed record HistoryChoiceOption(string Value, string DisplayName);
 
 internal sealed record HistorySelectionOption(string Value, string DisplayName, bool IsEnabled);
 
-internal sealed record HistoryReviewField(string Label, string Value);
+internal sealed record HistoryReviewField(string Label, string Value, bool InDetails = false);
 
 internal sealed record HistoryChoiceRequest(
     string Title,
@@ -34,7 +34,8 @@ internal sealed record HistoryChoiceRequest(
     string? SecondaryButtonText = null,
     string? InitialValue = null,
     bool IsDestructive = false,
-    IReadOnlyList<HistoryReviewField>? Fields = null);
+    IReadOnlyList<HistoryReviewField>? Fields = null,
+    bool ScrollContent = false);
 
 internal sealed record HistoryInteractionResult(
     HistoryInteractionOutcome Outcome,
@@ -66,7 +67,6 @@ internal interface IHistoryInteractionService
 
     Task<string?> PickFolderAsync(CancellationToken cancellationToken = default);
 
-    Task OpenCloudSyncAsync(string configId, CancellationToken cancellationToken = default);
 
     void Notify(HistoryNotificationKind kind, string message);
 

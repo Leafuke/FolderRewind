@@ -1,8 +1,6 @@
 using FolderRewind.Models;
-using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -19,23 +17,14 @@ namespace FolderRewind.Services
         /// 自定义文件类型处理：主压缩完成后，对匹配各规则的文件执行追加压缩（不同压缩等级）。
         /// 按压缩等级分组，每组生成一次 7z 追加命令，减少进程调用次数。
         /// </summary>
-        /// <param name="sourceDir">源文件目录</param>
-        /// <param name="archivePath">已创建的压缩包路径</param>
-        /// <param name="settings">归档设置</param>
-        /// <param name="changedFileList">增量备份时的变更文件列表（相对路径），为 null 表示全量</param>
-        /// <param name="filters">黑名单过滤设置</param>
-        /// <param name="password">加密密码（可选）</param>
-        /// <returns>所有追加操作是否全部成功</returns>
         private static async Task<bool> RunFileTypeRulePassesAsync(
             string sourceDir,
             string archivePath,
             ArchiveSettings settings,
-            IReadOnlyList<string>? changedFileList = null,
-            FilterSettings? filters = null,
+            IReadOnlyList<string> capturedPaths,
             string? password = null,
             BackupTask? taskToUpdate = null,
-            BackupSourceScope? selection = null,
-            string? originalSourcePath = null, CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!settings.FileTypeHandlingEnabled || settings.FileTypeRules == null || settings.FileTypeRules.Count == 0)
@@ -68,118 +57,33 @@ namespace FolderRewind.Services
 
                     Log(I18n.Format("BackupService_Log_FileTypeRulePass", level, string.Join(", ", patterns)), LogLevel.Info);
 
-                    if (changedFileList != null)
+                    // 全量和增量都从同一份已校验过边界的清单筛选，保留不同压缩等级的重叠规则。
+                    var matchedFiles = capturedPaths.Where(path => MatchesAnyFileTypePattern(path, patternMatchers)).ToArray();
+                    if (matchedFiles.Length == 0) continue;
+
+                    string tmpList = Path.GetTempFileName();
+                    tempFiles.Add(tmpList);
+                    File.WriteAllLines(tmpList, matchedFiles);
+
+                    var sb = new StringBuilder();
+                    sb.Append($"a -t{settings.Format} \"{archivePath}\" @\"{tmpList}\" -scsUTF-8 -spd");
+                    sb.Append($" -mx={level} -m0={settings.Method} -ms=off -ssw");
+                    int cpuThreads = NormalizeCpuThreadCount(settings.CpuThreads);
+                    if (cpuThreads > 0) sb.Append($" -mmt{cpuThreads}"); else sb.Append(" -mmt");
+                    if (!string.IsNullOrWhiteSpace(password)) sb.Append($" -p\"{password}\" -mhe=on");
+                    sb.Append(" -bsp1");
+
+                    if (!AppendAdditionalBackupArguments(sb, settings, taskToUpdate))
                     {
-                        // 增量模式：从变更文件列表中筛选匹配的文件
-                        var matchedFiles = new List<string>();
-                        foreach (var relPath in changedFileList)
-                        {
-                            foreach (var matcher in patternMatchers)
-                            {
-                                if (MatchesFileTypePattern(relPath, matcher))
-                                {
-                                    matchedFiles.Add(relPath);
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (matchedFiles.Count == 0) continue;
-
-                        string tmpList = Path.GetTempFileName();
-                        tempFiles.Add(tmpList);
-                        File.WriteAllLines(tmpList, matchedFiles);
-
-                        var sb = new StringBuilder();
-                        sb.Append($"a -t{settings.Format} \"{archivePath}\" @\"{tmpList}\" -scsUTF-8 -spd");
-                        sb.Append($" -mx={level} -m0={settings.Method} -ms=off -ssw");
-                        int cpuThreads = NormalizeCpuThreadCount(settings.CpuThreads);
-                        if (cpuThreads > 0) sb.Append($" -mmt{cpuThreads}"); else sb.Append(" -mmt");
-                        if (!string.IsNullOrWhiteSpace(password)) sb.Append($" -p\"{password}\" -mhe=on");
-                        sb.Append(" -bsp1");
-
-                        if (!AppendAdditionalBackupArguments(sb, settings, taskToUpdate))
-                        {
-                            allSuccess = false;
-                            continue;
-                        }
-
-                        string args = sb.ToString();
-                        string safeArgs = string.IsNullOrWhiteSpace(password) ? args : args.Replace(password, "***");
-
-                        bool ok = await RunSevenZipProcessAsync(sevenZipExe, args, sourceDir, safeArgs, taskToUpdate, runAtLowPriority: settings.RunCompressionAtLowPriority, cancellationToken: cancellationToken);
-                        if (!ok) allSuccess = false;
+                        allSuccess = false;
+                        continue;
                     }
-                    else
-                    {
-                        // 全量/覆写模式：白名单下仍使用 listfile，避免 -ir! 把白名单外同类型文件追加进归档。
-                        List<string>? matchedWhitelistFiles = null;
-                        if (HasBackupWhitelist(filters) || filters?.Blacklist.Count > 0
-                            || selection?.Mode == BackupSourceScopeMode.Include)
-                        {
-                            matchedWhitelistFiles = EnumerateBackupRelativeFiles(
-                                    sourceDir,
-                                    filters,
-                                    originalSourcePath,
-                                    selection: selection)
-                                .Where(relPath => MatchesAnyFileTypePattern(relPath, patternMatchers))
-                                .ToList();
 
-                            if (matchedWhitelistFiles.Count == 0)
-                            {
-                                continue;
-                            }
-                        }
+                    string args = sb.ToString();
+                    string safeArgs = string.IsNullOrWhiteSpace(password) ? args : args.Replace(password, "***");
 
-                        var sb = new StringBuilder();
-                        sb.Append($"a -t{settings.Format} \"{archivePath}\"");
-
-                        if (matchedWhitelistFiles != null)
-                        {
-                            string tmpList = Path.GetTempFileName();
-                            tempFiles.Add(tmpList);
-                            File.WriteAllLines(tmpList, matchedWhitelistFiles);
-                            sb.Append($" @\"{tmpList}\" -scsUTF-8");
-                        }
-                        else
-                        {
-                            // 全量/覆写模式：使用 -ir! 包含匹配模式
-                            foreach (var pattern in patterns)
-                            {
-                                sb.Append($" -ir!\"{pattern}\"");
-                            }
-                        }
-
-                        sb.Append($" -mx={level} -m0={settings.Method} -ms=off -ssw");
-                        int cpuThreads = NormalizeCpuThreadCount(settings.CpuThreads);
-                        if (cpuThreads > 0) sb.Append($" -mmt{cpuThreads}"); else sb.Append(" -mmt");
-                        if (!string.IsNullOrWhiteSpace(password)) sb.Append($" -p\"{password}\" -mhe=on");
-                        sb.Append(" -bsp1");
-
-                        // 添加黑名单排除（同主压缩一致）。白名单模式已用 listfile 精确限制。
-                        if (matchedWhitelistFiles is null && filters?.BackupFilterMode != BackupFilterMode.Whitelist && filters?.Blacklist != null)
-                        {
-                            foreach (var rule in filters.Blacklist.Where(r => r.SemanticsVersion == 1 && !string.IsNullOrWhiteSpace(r.Pattern)))
-                            {
-                                var trimmedRule = rule.Pattern.Trim();
-                                if (trimmedRule.StartsWith("regex:", StringComparison.OrdinalIgnoreCase)) continue;
-                                if (Path.IsPathRooted(trimmedRule)) trimmedRule = Path.GetRelativePath(originalSourcePath ?? sourceDir, trimmedRule);
-                                sb.Append($" -xr!\"{trimmedRule}\"");
-                            }
-                        }
-
-                        if (!AppendAdditionalBackupArguments(sb, settings, taskToUpdate))
-                        {
-                            allSuccess = false;
-                            continue;
-                        }
-
-                        string args = sb.ToString();
-                        string safeArgs = string.IsNullOrWhiteSpace(password) ? args : args.Replace(password, "***");
-
-                        bool ok = await RunSevenZipProcessAsync(sevenZipExe, args, sourceDir, safeArgs, taskToUpdate, runAtLowPriority: settings.RunCompressionAtLowPriority, cancellationToken: cancellationToken);
-                        if (!ok) allSuccess = false;
-                    }
+                    bool ok = await RunSevenZipProcessAsync(sevenZipExe, args, sourceDir, safeArgs, taskToUpdate, runAtLowPriority: settings.RunCompressionAtLowPriority, cancellationToken: cancellationToken);
+                    if (!ok) allSuccess = false;
                 }
             }
             finally
@@ -215,10 +119,6 @@ namespace FolderRewind.Services
             return (!string.IsNullOrEmpty(fileName) && matcher.IsMatch(fileName))
                 || matcher.IsMatch(filePath);
         }
-
-        /// <summary>
-        /// 简单通配符匹配（支持 * 和 ?），不区分大小写。
-        /// 用于在增量文件列表中筛选匹配 FileTypeRule 模式的文件。
 
         private static int NormalizeCpuThreadCount(int cpuThreads)
         {

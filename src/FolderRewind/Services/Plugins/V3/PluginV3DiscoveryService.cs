@@ -1,13 +1,10 @@
 using FolderRewind.Models;
-using FolderRewind.History.Application;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Operations;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -19,13 +16,15 @@ namespace FolderRewind.Services.Plugins.V3;
 /// </summary>
 public static class PluginV3DiscoveryService
 {
-    public static async Task<IReadOnlyList<ManagedFolder>> DiscoverFoldersAsync(
+    internal sealed record DiscoveredFolder(ManagedFolder Folder, string CandidateId, bool IsAuxiliary);
+
+    internal static async Task<IReadOnlyList<DiscoveredFolder>> DiscoverFoldersAsync(
         BackupConfig config,
         string userRoot,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(config);
-        if (string.IsNullOrWhiteSpace(userRoot)) return Array.Empty<ManagedFolder>();
+        if (string.IsNullOrWhiteSpace(userRoot)) return [];
 
         var pluginId = new PluginId(config.Kind.OwnerId);
         var coordinator = new PluginDiscoveryCoordinator(
@@ -40,70 +39,63 @@ public static class PluginV3DiscoveryService
             || value.Code == "minerewind.discovery_budget"))
             await PluginV3DiscoveryRootService.RememberUserRootsAsync(pluginId, [userRoot]).ConfigureAwait(false);
         var kind = PluginV3ModelMapper.ToKind(config);
-        return run.Discovery.Candidates
-            .SelectMany(candidate => candidate.ConfigDrafts)
-            .Where(draft => draft.Kind == kind)
-            .SelectMany(draft => draft.Folders)
-            .Select(ToManagedFolder)
-            .ToArray();
+        return (from candidate in run.Discovery.Candidates
+                from draft in candidate.ConfigDrafts where draft.Kind == kind
+                from folder in draft.Folders
+                select new DiscoveredFolder(ToManagedFolder(folder), candidate.CandidateId, folder.IsAuxiliary)).ToArray();
     }
 
-    public static async Task RunStartupAutoCreateAsync(CancellationToken cancellationToken = default)
+    internal static async Task<DiscoveryResult> ScanAsync(PluginId owner, string? root, CancellationToken token)
     {
-        foreach (var pluginId in PluginV3RuntimeService.GetActivePlugins())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await RunAutoCreateAsync(pluginId, cancellationToken).ConfigureAwait(false);
-        }
+        var roots = root is null ? await PluginV3DiscoveryRootService.BuildDefaultRootsAsync(owner)
+            : PluginV3DiscoveryRootService.NormalizeUserRoots([root]);
+        var coordinator = new PluginDiscoveryCoordinator(PluginV3RuntimeService.Runtime, NoCommitDiscoveryDraftStore.Instance);
+        var run = await coordinator.DiscoverAsync(owner, new(roots) { IncludeKnownLocations = root is null }, false, token);
+        return run.Discovery;
     }
 
-    public static async Task RunAutoCreateAsync(
-        PluginId pluginId,
-        CancellationToken cancellationToken = default)
+    public static Task RunStartupDiscoveryAsync(CancellationToken token = default) =>
+        DiscoveryTrackingService.RunStartupAsync(token);
+
+    internal static string DescribeDiscoveryDiagnostic(PluginDiagnostic diagnostic)
     {
-        if (!IsAutoCreateEnabled(pluginId)) return;
-        using var capability = PluginV3RuntimeService.Runtime.TryAcquire<IDiscoveryCapability>(
-            pluginId,
-            cancellationToken);
-        if (capability is null) return;
-
-        var coordinator = new PluginDiscoveryCoordinator(
-            PluginV3RuntimeService.Runtime,
-            new HostDiscoveryDraftStore());
-        try
-        {
-            var run = await coordinator.DiscoverAsync(
-                pluginId,
-                new FolderRewind.Plugin.Abstractions.DiscoveryRequest(
-                    await PluginV3DiscoveryRootService.BuildDefaultRootsAsync(pluginId).ConfigureAwait(false))
-                {
-                    IncludeKnownLocations = true
-                },
-                autoCreateConfigs: true,
-                cancellationToken).ConfigureAwait(false);
-            foreach (var diagnostic in run.Discovery.Diagnostics.Where(value => value.Severity != DiagnosticSeverity.Information))
-                LogService.LogWarning($"{diagnostic.Code}: {string.Join(", ", diagnostic.Arguments?.Values ?? Array.Empty<string>())}",
-                    "PluginV3Discovery");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            LogService.LogError(
-                $"v3 discovery failed for '{pluginId.Value}': {ex.Message}",
-                "PluginV3Discovery",
-                ex);
-        }
+        var text = OperationDiagnosticFormatter.Describe(diagnostic);
+        return diagnostic.Arguments.TryGetValue("path", out var path) && !string.IsNullOrEmpty(path)
+            ? $"{text} · {path} ({diagnostic.Code})" : $"{text} ({diagnostic.Code})";
     }
 
-    private static bool IsAutoCreateEnabled(PluginId pluginId)
-        => ConfigService.CurrentConfig.GlobalSettings.Plugins.TypedSettings
-               .TryGetValue(pluginId.Value, out var settings)
-           && settings.TryGetValue("AutoCreateConfigs", out var value)
-           && value.ValueKind is JsonValueKind.True or JsonValueKind.False
-           && value.GetBoolean();
+    internal static bool Covers(string root, string path)
+    {
+        if (!Path.IsPathFullyQualified(root) || !Path.IsPathFullyQualified(path)) return false;
+        var relative = Path.GetRelativePath(root, path);
+        return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    internal static bool IsRepresented(PluginId owner, DiscoveryCandidate candidate, ConfigDraft draft)
+        => ConfigService.CurrentConfig.BackupConfigs.Where(c => PluginV3ModelMapper.ToKind(c) == draft.Kind)
+            .Any(c => c.HostOrigin.DiscoveryProviderId == owner.Value && c.HostOrigin.DiscoveryCandidateId == candidate.CandidateId
+                || c.DiscoveryOrigin?.Identity is { } identity && identity.ProviderId == owner.Value && identity.SetId == candidate.CandidateId
+                || c.SourceFolders.Any(f => draft.Folders.Any(d => Covers(f.Path, d.Path))
+                    || candidate.CollectionRoot is { } collection && string.Equals(Path.GetDirectoryName(f.Path), collection, StringComparison.OrdinalIgnoreCase)));
+
+    internal static BackupConfig BuildProject(PluginId owner, DiscoveryCandidate candidate, ConfigDraft draft, IEnumerable<BackupConfig> pending)
+    {
+        var names = ConfigService.CurrentConfig.BackupConfigs.Concat(pending).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = draft.SuggestedName;
+        for (int i = 2; names.Contains(name); i++) name = $"{draft.SuggestedName} ({i})";
+        var config = new BackupConfig
+        {
+            Name = name, DestinationPath = ConfigService.BuildDefaultDestinationPath(name),
+            Kind = new() { OwnerId = draft.Kind.OwnerId.Value, KindId = draft.Kind.KindId },
+            RequiredPluginId = owner.Value,
+            HostOrigin = new() { DiscoveryProviderId = owner.Value, DiscoveryCandidateId = candidate.CandidateId },
+            ProviderStates = !draft.Folders.Any(folder => !folder.IsAuxiliary) ? new Dictionary<string, ProviderStatePayload>()
+                : draft.ProviderStates.ToDictionary(p => p.Key.Value,
+                p => new ProviderStatePayload { SchemaVersion = p.Value.SchemaVersion, Data = p.Value.Data.Clone() }, StringComparer.OrdinalIgnoreCase)
+        };
+        foreach (var folder in draft.Folders) config.SourceFolders.Add(ToManagedFolder(folder));
+        return config;
+    }
 
     private static ManagedFolder ToManagedFolder(FolderDraft draft)
         => new()
@@ -142,111 +134,5 @@ public static class PluginV3DiscoveryService
 
         public ValueTask CommitAsync(DiscoveryDraftCommit commit, CancellationToken cancellationToken)
             => throw new InvalidOperationException("The preview discovery store cannot commit drafts.");
-    }
-
-    private sealed class HostDiscoveryDraftStore : IDiscoveryDraftStore
-    {
-        public async ValueTask CommitAsync(
-            DiscoveryDraftCommit commit,
-            CancellationToken cancellationToken)
-        {
-            var manifest = PluginV3RuntimeService.FindManifest(commit.PluginId)
-                ?? throw new InvalidOperationException("Discovery owner Manifest is unavailable.");
-            var knownKinds = manifest.ConfigKinds.Select(value => value.Kind).ToHashSet();
-            var candidates = commit.Candidates.SelectMany(value => value.ConfigDrafts).ToArray();
-            if (candidates.Any(draft => !knownKinds.Contains(draft.Kind)))
-                throw new InvalidOperationException("A discovery draft declared an unknown Config Kind.");
-
-            string? error = null;
-            List<BackupConfig> additions = [];
-            await UiDispatcherService.RunOnUiAsync(() =>
-            {
-                // 重复检测、稳定身份分配、集合写入和保存必须位于同一个 UI 临界区，
-                // 避免发现期间用户编辑配置造成 TOCTOU 或跨线程 ObservableCollection 访问。
-                additions = BuildAdditions(commit);
-                if (additions.Count == 0) return;
-                foreach (var config in additions) ConfigService.CurrentConfig.BackupConfigs.Add(config);
-                var save = ConfigService.SaveWithResult(publishSavedEvent: false);
-                if (!save.Success)
-                {
-                    foreach (var config in additions) ConfigService.CurrentConfig.BackupConfigs.Remove(config);
-                    error = save.ErrorMessage;
-                    return;
-                }
-                ConfigService.PublishSaved();
-            }).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(error))
-                throw new IOException(error);
-            foreach (var config in additions)
-                _ = await NativeHistoryCoreGateway.EnsureReadyAsync(config, cancellationToken).ConfigureAwait(false);
-        }
-
-        private static List<BackupConfig> BuildAdditions(DiscoveryDraftCommit commit)
-        {
-            var additions = new List<BackupConfig>();
-            foreach (var candidate in commit.Candidates)
-            foreach (var draft in candidate.ConfigDrafts)
-            {
-                if (draft.Folders.All(folder => IsAlreadyManaged(draft.Kind, folder.Path))) continue;
-                var name = UniqueConfigName(draft.SuggestedName, additions);
-                var config = new BackupConfig
-                {
-                    Name = name,
-                    DestinationPath = ConfigService.BuildDefaultDestinationPath(name),
-                    Kind = new ConfigKindReference
-                    {
-                        OwnerId = draft.Kind.OwnerId.Value,
-                        KindId = draft.Kind.KindId
-                    },
-                    RequiredPluginId = commit.PluginId.Value,
-                    HostOrigin = new HostConfigOrigin
-                    {
-                        DiscoveryProviderId = commit.ProviderId.Value,
-                        DiscoveryCandidateId = candidate.CandidateId
-                    },
-                    ProviderStates = draft.ProviderStates.ToDictionary(
-                        pair => pair.Key.Value,
-                        pair => new ProviderStatePayload
-                        {
-                            SchemaVersion = pair.Value.SchemaVersion,
-                            Data = pair.Value.Data.Clone()
-                        },
-                        StringComparer.OrdinalIgnoreCase)
-                };
-                foreach (var folder in draft.Folders.Where(folder => !IsAlreadyManaged(draft.Kind, folder.Path)))
-                    config.SourceFolders.Add(ToManagedFolder(folder));
-                if (config.SourceFolders.Count > 0) additions.Add(config);
-            }
-            return additions;
-        }
-
-        private static bool IsAlreadyManaged(ConfigKindRef kind, string path)
-            => ConfigService.CurrentConfig.BackupConfigs.Any(config =>
-                PluginV3ModelMapper.ToKind(config) == kind
-                && config.SourceFolders.Any(folder => PathsEqual(folder.Path, path)));
-
-        private static bool PathsEqual(string left, string right)
-        {
-            try
-            {
-                return string.Equals(
-                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),
-                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)),
-                    StringComparison.OrdinalIgnoreCase);
-            }
-            catch { return false; }
-        }
-
-        private static string UniqueConfigName(string requested, IEnumerable<BackupConfig> pending)
-        {
-            var baseName = string.IsNullOrWhiteSpace(requested) ? "Discovered configuration" : requested.Trim();
-            var names = ConfigService.CurrentConfig.BackupConfigs.Select(value => value.Name)
-                .Concat(pending.Select(value => value.Name))
-                .ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-            var name = baseName;
-            var suffix = 2;
-            while (!names.Add(name)) name = $"{baseName} ({suffix++})";
-            return name;
-        }
     }
 }

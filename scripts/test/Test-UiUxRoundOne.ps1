@@ -1,9 +1,9 @@
 param(
     [Parameter(Mandatory)][int]$AppPid,
     [Parameter(Mandatory)][string]$FixtureRoot,
-    [ValidateSet('Environment', 'Manager', 'Names', 'Scenario', 'FirstBackup', 'Export', 'Template', 'History')][string]$Phase = 'Environment',
+    [ValidateSet('Environment', 'Manager', 'TaskNavigation', 'Names', 'Scenario', 'FirstBackup', 'Export', 'Recipe', 'History')][string]$Phase = 'Environment',
     [string]$ExportProjectName = 'UI warning project',
-    [string]$TemplateName = 'Round one manual template',
+    [string]$RecipeName = 'Round one manual recipe',
     [string]$BranchName = 'UI round one branch'
 )
 . (Join-Path $PSScriptRoot '../common/Repository.ps1')
@@ -82,6 +82,33 @@ try {
     if ($main.Count -ne 1) { throw 'Expected one main application window.' }
     $script:hwnd = $main[0].hwnd
     switch ($Phase) {
+        'TaskNavigation' {
+            # Use a fixture with a maintenance task (or another task exposing details).
+            Test-UI 'Populated task cards lay out and remain interactive across navigation' {
+                $logs = Join-Path $FixtureRoot 'appdata/FolderRewind/logs'
+                function Get-LayoutCycleCount {
+                    @(Get-ChildItem -LiteralPath $logs -File -Filter '*.log' -ErrorAction Stop |
+                        Select-String -SimpleMatch 'Microsoft.UI.Xaml.LayoutCycleException').Count
+                }
+                $before = Get-LayoutCycleCount
+                foreach ($visit in 1..3) {
+                    Invoke-Ui @('invoke', 'NavTasks') | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskDetails', '-t', '5000') | Out-Null
+                    $list = Get-UiJson @('inspect', 'BackupTaskList', '-i', '-d', '6')
+                    $details = Get-Elements $list.windows.elements | Where-Object {
+                        $_.automationId -eq 'BackupTaskDetails' -and !$_.isOffscreen
+                    } | Select-Object -First 1
+                    if (!$details) { throw "No visible task details on visit $visit." }
+                    Invoke-Ui @('invoke', $details.selector) | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskDetailsText', '-t', '5000') | Out-Null
+                    Invoke-Ui @('invoke', 'CloseButton') | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskDetailsText', '--gone', '-t', '5000') | Out-Null
+                    Invoke-Ui @('invoke', 'NavHome') | Out-Null
+                    Invoke-Ui @('wait-for', 'BackupTaskList', '--gone', '-t', '5000') | Out-Null
+                }
+                if ((Get-LayoutCycleCount) -gt $before) { throw 'WinUI reported a layout cycle during task navigation.' }
+            }
+        }
         'Environment' {
             Test-UI 'Environment report includes every project and the tool path' {
                 Invoke-Ui @('invoke', 'SettingsItem') | Out-Null
@@ -112,8 +139,14 @@ try {
                 Invoke-Ui @('invoke', 'SettingsItem') | Out-Null
                 Expand-Settings 'SettingsPage_PersonalizationExpander'
                 Invoke-Ui @('wait-for', 'SettingsStartupWidth', '-t', '5000') | Out-Null
-                Invoke-Ui @('set-value', 'SettingsStartupWidth', '1200') | Out-Null
-                Invoke-Ui @('set-value', 'SettingsStartupHeight', '600') | Out-Null
+                if (-not ('FolderRewindUi.ManagerWindowDpi' -as [type])) {
+                    Add-Type -Name ManagerWindowDpi -Namespace FolderRewindUi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetDpiForWindow(System.IntPtr hwnd);'
+                }
+                $scale = [FolderRewindUi.ManagerWindowDpi]::GetDpiForWindow([IntPtr]$script:hwnd) / 96.0
+                $minWidth = [int][Math]::Ceiling(640 * $scale)
+                $minHeight = [int][Math]::Ceiling(480 * $scale)
+                Invoke-Ui @('set-value', 'SettingsStartupWidth', "$minWidth") | Out-Null
+                Invoke-Ui @('set-value', 'SettingsStartupHeight', "$minHeight") | Out-Null
                 Invoke-Ui @('invoke', 'SettingsStartupSizeApply') | Out-Null
                 Invoke-Ui @('invoke', 'NavManager') | Out-Null
                 Invoke-Ui @('wait-for', 'FolderManagerBackupConfig', '-t', '3000') | Out-Null
@@ -121,11 +154,56 @@ try {
                     $properties = Get-UiJson @('get-property', $id, '-p', 'IsOffscreen')
                     if ($properties.properties.IsOffscreen -ne $false) { throw "Offscreen command: $id" }
                 }
+                foreach ($pair in @(@('FolderManagerAddFolder','FolderManagerBackupSelected'), @('FolderManagerBackupConfig','FolderManagerOpenHistory'))) {
+                    $upper = (Get-UiJson @('inspect', $pair[0], '-d', '0')).windows[0].elements[0]
+                    $lower = (Get-UiJson @('inspect', $pair[1], '-d', '0')).windows[0].elements[0]
+                    if ($lower.y -le $upper.y -or [Math]::Abs($upper.x - $lower.x) -gt 1 -or [Math]::Abs($upper.width - $lower.width) -gt 1) {
+                        throw "Manager toolbar columns do not align: $($pair -join ', ')."
+                    }
+                }
+                $window = (Get-UiJson @('inspect', '-d', '0')).windows[0].elements[0]
+                if ($window.width -ne $minWidth -or $window.height -ne $minHeight) { throw "Unexpected minimum window size: $($window.width) x $($window.height)." }
+                $selector = (Get-UiJson @('inspect', 'FolderManagerConfigSelector', '-d', '0')).windows[0].elements[0]
+                $toggle = (Get-UiJson @('inspect', 'TogglePaneButton', '-d', '0')).windows[0].elements[0]
+                if ($toggle.x + $toggle.width -gt $selector.x) { throw 'Navigation overlaps the project selector.' }
+                foreach ($id in @('FolderManagerAddFolder', 'FolderManagerBackupConfig', 'FolderManagerBackupSelected', 'FolderManagerOpenHistory')) {
+                    $button = (Get-UiJson @('inspect', $id, '-d', '2')).windows[0].elements[0]
+                    if (@($button.children | Where-Object { $_.type -eq 'Text' -and !$_.isOffscreen }).Count) { throw "Compact button still displays text: $id" }
+                }
                 Save-Evidence 'manager-minimum'
+            }
+            Test-UI 'Card description editing preserves the backup draft and returns focus to its button' {
+                $tree = Get-UiJson @('inspect', 'FolderManagerFolderList', '-i', '-d', '5')
+                $row = Get-Elements $tree.windows.elements | Where-Object {
+                    $_.automationId -like 'FolderManagerFolder_*' -and -not $_.isOffscreen
+                } | Select-Object -First 1
+                if (!$row) { throw 'The manager fixture needs one visible source.' }
+                $folderId = $row.automationId.Substring('FolderManagerFolder_'.Length)
+                Invoke-Ui @('invoke', $row.automationId) | Out-Null
+                Invoke-Ui @('set-value', 'FolderManagerBackupComment', 'layout draft') | Out-Null
+                $editButton = "FolderManagerCardDescription_$folderId"
+                $editor = "FolderManagerDescription_$folderId"
+                Invoke-Ui @('wait-for', $editButton, '-t', '3000') | Out-Null
+                Invoke-Ui @('wait-for', 'FolderManagerBackupComment', '--value', 'layout draft', '-t', '3000') | Out-Null
+                Invoke-Ui @('click', $editButton) | Out-Null
+                Invoke-Ui @('wait-for', $editor, '-t', '3000') | Out-Null
+                $before = (Get-UiJson @('get-value', $editor)).text
+                Invoke-Ui @('set-value', $editor, 'cancel this edit') | Out-Null
+                Invoke-Ui @('send-keys', 'esc', '--via', 'send-input') | Out-Null
+                Invoke-Ui @('wait-for', $editButton, '-p', 'HasKeyboardFocus', '--value', 'True', '-t', '3000') | Out-Null
+                if ((Get-UiJson @('get-focused')).element.automationId -ne $editButton) { throw 'Focus left the card edit button.' }
+                Invoke-Ui @('click', $editButton) | Out-Null
+                Invoke-Ui @('wait-for', $editor, '-t', '3000') | Out-Null
+                if ((Get-UiJson @('get-value', $editor)).text -ne $before) { throw 'Escape changed the description.' }
+                Invoke-Ui @('send-keys', 'enter', '--via', 'send-input') | Out-Null
+                Invoke-Ui @('wait-for', $editButton, '-p', 'HasKeyboardFocus', '--value', 'True', '-t', '3000') | Out-Null
+                if ((Get-UiJson @('get-value', 'FolderManagerBackupComment')).text -ne 'layout draft') { throw 'Editing the description changed the backup draft.' }
+                Invoke-Ui @('set-value', 'FolderManagerBackupComment', '') | Out-Null
+                Save-Evidence 'manager-edit-focus'
             }
         }
         'Names' {
-            Test-UI 'Destination and template buttons have accessible names' {
+            Test-UI 'Destination and recipe buttons have accessible names' {
                 Invoke-Ui @('invoke', 'NavManager') | Out-Null
                 Invoke-Ui @('invoke', 'FolderManagerConfigSettings') | Out-Null
                 foreach ($id in @('ConfigSettingsDialog_BrowseButton','ConfigSettingsDialog_OpenDestination','ConfigSettingsSaveTemplate')) { Assert-Name $id }
@@ -194,24 +272,40 @@ try {
                 Invoke-Ui @('send-keys', 'esc', '--via', 'send-input') | Out-Null
             }
         }
-        'Template' {
-            Test-UI 'A saved settings-only template opens directly at manual source selection' {
-                $config = Get-Content -LiteralPath (Join-Path $FixtureRoot 'appdata/FolderRewind/config.json') -Raw | ConvertFrom-Json
-                $template = @($config.Templates | Where-Object Name -eq $TemplateName)
-                if ($template.Count -ne 1 -or $template[0].PathRules.Count -ne 0 -or $template[0].DiscoverySources.Count -ne 0) { throw 'Expected one saved settings-only template fixture.' }
+        'Recipe' {
+            Test-UI 'A new manual recipe can be previewed offline without creating a project' {
+                if (-not (Test-Path -LiteralPath (Join-Path $FixtureRoot 'acceptance-owner'))) { throw 'Isolated fixture required.' }
+                $file = Join-Path $FixtureRoot 'appdata/FolderRewind/config.json'
+                $before = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
                 Invoke-Ui @('invoke', 'NavHome') | Out-Null
-                Invoke-Ui @('wait-for', 'HomeNewConfig', '-t', '3000') | Out-Null
-                Invoke-Ui @('invoke', 'HomeNewConfig', '--action', 'expand') | Out-Null
-                Invoke-Ui @('wait-for', 'HomeAddFromTemplate', '-t', '3000') | Out-Null
-                Invoke-Ui @('invoke', 'HomeAddFromTemplate') | Out-Null
-                Invoke-Ui @('wait-for', 'HomeTemplatePicker', '-t', '3000') | Out-Null
-                $selected = Get-UiJson @('get-value', 'HomeTemplatePicker')
-                if ($selected.text -ne $TemplateName) { throw 'Select the expected fixture template before running this phase.' }
-                Invoke-Ui @('set-value', 'HomeTemplateConfigName', "UI template $stamp") | Out-Null
-                Invoke-Ui @('invoke', 'PrimaryButton') | Out-Null
-                Invoke-Ui @('wait-for', 'SetupAddFolder', '-t', '5000') | Out-Null
-                Save-Evidence 'template-manual-sources'
-                Invoke-Ui @('invoke', 'SetupCancel') | Out-Null
+                if ($before.BackupConfigs.Count -eq 0) {
+                    Invoke-Ui @('wait-for', 'HomeOpenRecipes', '-t', '3000') | Out-Null
+                    Invoke-Ui @('invoke', 'HomeOpenRecipes') | Out-Null
+                } else {
+                    Invoke-Ui @('wait-for', 'HomeNewConfig', '-t', '3000') | Out-Null
+                    Invoke-Ui @('invoke', 'HomeNewConfig', '--action', 'expand') | Out-Null
+                    Invoke-Ui @('wait-for', 'HomeAddFromTemplate', '-t', '3000') | Out-Null
+                    Invoke-Ui @('invoke', 'HomeAddFromTemplate') | Out-Null
+                }
+                Invoke-Ui @('wait-for', 'RecipeNew', '-t', '3000') | Out-Null
+                Invoke-Ui @('invoke', 'RecipeNew') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeEditorName', '-t', '3000') | Out-Null
+                Invoke-Ui @('set-value', 'RecipeEditorName', "$RecipeName $stamp") | Out-Null
+                Invoke-Ui @('invoke', 'RecipeEditorSave') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeUse', '-t', '5000') | Out-Null
+                Invoke-Ui @('invoke', 'RecipeUse') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeRoot', '-t', '5000') | Out-Null
+                Assert-Name 'RecipeRoot'
+                Save-Evidence 'recipe-manual-sources'
+                Invoke-Ui @('invoke', 'RecipePreview') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeProceed', '-t', '5000') | Out-Null
+                Invoke-Ui @('invoke', 'RecipeBack') | Out-Null
+                $after = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+                if ($after.BackupConfigs.Count -ne $before.BackupConfigs.Count -or
+                    $after.Recipes.Instances.Count -ne $before.Recipes.Instances.Count -or
+                    @($after.Recipes.Library | Where-Object Name -eq "$RecipeName $stamp").Count -ne 1) {
+                    throw 'Review must save only the local recipe.'
+                }
             }
         }
         'Export' {

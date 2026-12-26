@@ -57,6 +57,25 @@ public sealed class MigrationWorkflowTests
         var done = await new MigrationWorkflowRunner(new(_root), backend).ConfirmAsync(document.WorkflowId);
         Assert.AreEqual(MigrationWorkflowStage.Completed, done.Stage); Assert.IsFalse(backend.CloudGranted);
     }
+    [TestMethod]
+    public async Task ConfirmingOneMigratedProjectKeepsOtherProjectsPaused()
+    {
+        var first = Project();
+        var second = Project();
+        var document = new MigrationWorkflowDocument(Id(), [first, second]) { ImportCommitted = true };
+        var store = new MigrationWorkflowStore(_root);
+        store.Save(document);
+        var backend = new Backend();
+        var runner = new MigrationWorkflowRunner(store, backend);
+        await runner.RunAsync(document.WorkflowId);
+        var result = await runner.ConfirmAsync(document.WorkflowId, default, second.ConfigId);
+        Assert.AreEqual(MigrationProjectPhase.Verified, result.Projects[0].Phase);
+        Assert.IsFalse(result.Projects[0].BackupPermissionGranted);
+        Assert.AreEqual(MigrationProjectPhase.Completed, result.Projects[1].Phase);
+        Assert.AreEqual(1, backend.Grants);
+        Assert.IsFalse(backend.CloudGranted);
+    }
+
     [TestMethod] public async Task CancellationKeepsEarlierProjectsAndResumesOnlyRemainingWork()
     {
         var first = Project(); var second = Project(); var document = new MigrationWorkflowDocument(Id(), [first, second]);

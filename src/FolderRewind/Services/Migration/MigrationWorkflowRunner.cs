@@ -79,7 +79,7 @@ internal sealed class MigrationWorkflowRunner(MigrationWorkflowStore store, IMig
         finally { Execution.Release(); }
     }
 
-    internal async Task<MigrationWorkflowDocument> ConfirmAsync(string id, CancellationToken token = default)
+    internal async Task<MigrationWorkflowDocument> ConfirmAsync(string id, CancellationToken token = default, string? projectId = null)
     {
         if (!await Execution.WaitAsync(0, token).ConfigureAwait(false)) throw new InvalidOperationException("Migration workflow is already running.");
         MigrationWorkflowDocument? document = null;
@@ -89,7 +89,7 @@ internal sealed class MigrationWorkflowRunner(MigrationWorkflowStore store, IMig
             for (int index = 0; index < document.Projects.Length; index++)
             {
                 token.ThrowIfCancellationRequested(); var project = document.Projects[index];
-                if (project.Phase != MigrationProjectPhase.Verified) continue;
+                if (project.Phase != MigrationProjectPhase.Verified || projectId is not null && project.ConfigId != projectId) continue;
                 try
                 {
                     if (!await backend.IsRecoveryCurrentAsync(project, token).ConfigureAwait(false))

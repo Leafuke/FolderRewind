@@ -59,6 +59,14 @@ internal static partial class NativeHistoryApplicationService
         return result;
     }
 
+    internal static async Task<CaptureScope?> GetRestoreCaptureScopeAsync(
+        BackupConfig config, SourceId sourceId, VersionId versionId, CancellationToken token)
+    {
+        var runtime = await NativeHistoryCoreGateway.EnsureReadyAsync(config, token).ConfigureAwait(false);
+        var version = await runtime.Query.GetVersionAsync(versionId, token).ConfigureAwait(false);
+        return version?.SourceId == sourceId ? version.CaptureScope : null;
+    }
+
     internal static async Task<HistoryRestoreResult> RestoreRunAsync(BackupConfig config, RunId runId,
         IReadOnlyCollection<SourceId> selectedSources, BackupService.RestoreMode mode, CancellationToken token)
     {

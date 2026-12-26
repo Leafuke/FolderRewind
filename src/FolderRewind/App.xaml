@@ -10,10 +10,18 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-                <ResourceDictionary Source="ms-appx:///Styles/TrayResources.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/SettingsStyles.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/StatusResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <Style x:Key="FileComparePane" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}"/>
+                <Setter Property="Padding" Value="12"/>
+                <Setter Property="RowSpacing" Value="4"/>
+            </Style>
 
             <!-- 注册全局转换器 -->
             <converters:BoolToVisibilityConverter x:Key="BoolToVisConverter"/>
@@ -26,25 +34,13 @@
             <converters:AutomationIdConverter x:Key="AutomationIdConverter"/>
             <converters:FilterTargetIndexConverter x:Key="FilterTargetIndexConverter"/>
 
+            <Style x:Key="DiffRowStyle" TargetType="ListViewItem">
+                <Setter Property="MinHeight" Value="20"/>
+                <Setter Property="Padding" Value="8,0"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            </Style>
+
             <!-- ==================== 全局共享样式 ==================== -->
-            
-            <!-- 页面标题样式 -->
-            <Style x:Key="PageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
-                <Setter Property="Margin" Value="0,24,0,24"/>
-                <Setter Property="AutomationProperties.HeadingLevel" Value="Level1"/>
-            </Style>
-            
-            <!-- 节标题样式 -->
-            <Style x:Key="SectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
-                <Setter Property="Margin" Value="0,32,0,12"/>
-                <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
-            </Style>
-            
-            <!-- 描述文字样式 -->
-            <Style x:Key="DescriptionTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
-                <Setter Property="TextWrapping" Value="Wrap"/>
-            </Style>
             
             <!-- 标准卡片边框样式 -->
             <Style x:Key="StandardCardStyle" TargetType="Border">
@@ -53,10 +49,6 @@
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}"/>
                 <Setter Property="Padding" Value="16"/>
-            </Style>
-
-            <Style x:Key="AccentCardStyle" TargetType="Border" BasedOn="{StaticResource StandardCardStyle}">
-                <Setter Property="BorderBrush" Value="{ThemeResource SystemControlForegroundAccentBrush}"/>
             </Style>
 
             <Style x:Key="FilledCardStyle" TargetType="Border">

@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using FolderRewind.History.Application;
 using FolderRewind.History.Representation;
 using FolderRewind.History.Domain;
+using FolderRewind.History.LocalState;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Artifacts;
 
@@ -95,12 +96,12 @@ public sealed class NativeArtifactReplicaService
             catch { held.Dispose(); throw; }
         }
 
-        public override async Task<bool> CanReuseAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
+        public override async Task<HistoryReplicaCheck?> CheckReuseAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
             IHistoryReplicaTransport transport, CancellationToken token)
         {
-            if (representation.Kind != RepresentationKind.PluginArtifact) return await base.CanReuseAsync(representation, manifest, transport, token);
+            if (representation.Kind != RepresentationKind.PluginArtifact) return await base.CheckReuseAsync(representation, manifest, transport, token);
             RequireSupported(representation);
-            if (manifest.Size is < 1 or > 16 * 1024 * 1024 || transport is not INativeArtifactObjectTransport objects) return false;
+            if (manifest.Size is < 1 or > 16 * 1024 * 1024 || transport is not INativeArtifactObjectTransport objects) return null;
             await using var workspaceOwner = await OwnedPluginTemporaryStorage.CreateAsync(Path.Combine(owner._store.Root, "transfer-workspaces"), token);
             var workspace = await workspaceOwner.CreateDirectoryAsync(token);
             var file = Path.Combine(workspace, "probe.bundle");
@@ -109,14 +110,15 @@ public sealed class NativeArtifactReplicaService
                 await transport.DownloadAsync(manifest, file, token);
                 await using (var input = File.OpenRead(file))
                     if (input.Length != manifest.Size || !StringComparer.OrdinalIgnoreCase.Equals(
-                        Convert.ToHexString(await SHA256.HashDataAsync(input, token)), manifest.StorageSha256)) return false;
+                        Convert.ToHexString(await SHA256.HashDataAsync(input, token)), manifest.StorageSha256)) return null;
                 var version = await history.Query.GetVersionAsync(representation.VersionId, token)
                     ?? throw new InvalidDataException("Native source Version is missing.");
                 var descriptor = NativeArtifactStore.ReadObjectClosure(file, Root(representation),
                     representation.RepresentationSpecificMetadata["storageSha256"], configId, version.SourceId.Value);
-                return await NativeArtifactStore.AreObjectsAvailableAsync(descriptor, objects, token, owner._store.ExistingPayloadPath);
+                var available = await NativeArtifactStore.AreObjectsAvailableAsync(descriptor, objects, token, owner._store.ExistingPayloadPath);
+                return new(available, HistoryReplicaCheckKind.Existence, "");
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException) { return false; }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException) { return null; }
             finally { HostArtifactWorkspace.DeleteOwnedDirectory(workspace); }
         }
     }
@@ -146,7 +148,7 @@ public sealed class NativeArtifactReplicaService
     }
 
     public async Task<HistoryReplicaOperationResult> DownloadAsync(VersionRepresentation representation, HistoryReplicaManifest manifest,
-        string configId, Guid folderId, CancellationToken token)
+        string configId, Guid folderId, CancellationToken token, bool managedCache = false)
     {
         RequireSupported(representation);
         var root = Root(representation);
@@ -167,8 +169,11 @@ public sealed class NativeArtifactReplicaService
             await _store.SaveTransferAsync(intent, token);
         }
         var bundle = Path.Combine(directory, id + ".bundle");
+        System.Collections.Generic.IReadOnlyList<ArtifactId> owned = [];
         var result = await _replicas.DownloadAsync(manifest, bundle, token,
-            (file, ct) => ImportDescriptorAsync(file, representation, configId, folderId, ct));
+            (file, ct) => ImportDescriptorAsync(file, representation, configId, folderId, ct, managedCache ? ids => owned = ids : null),
+            managedCache ? () => new LocalOfflineCacheOrigin(manifest.ReplicaId, manifest.Size, manifest.StorageSha256, null)
+            { NativeObjects = [.. owned.Select(artifact => artifact.Value)] } : null);
         if (result.Status == HistoryReplicaOperationStatus.Succeeded)
         {
             using (await _store.EnterAsync(token)) await _store.SaveTransferAsync(intent with { Complete = true }, token);
@@ -200,7 +205,8 @@ public sealed class NativeArtifactReplicaService
         }
     }
 
-    private Task<string> ImportDescriptorAsync(string path, VersionRepresentation representation, string configId, Guid folderId, CancellationToken token)
+    private Task<string> ImportDescriptorAsync(string path, VersionRepresentation representation, string configId, Guid folderId, CancellationToken token,
+        Action<System.Collections.Generic.IReadOnlyList<ArtifactId>>? recordNewObjects)
     {
         var root = Root(representation);
         var descriptor = ArtifactMetadataFile.ReadJson<NativeArtifactObjectClosure>(path, 16 * 1024 * 1024)
@@ -209,7 +215,8 @@ public sealed class NativeArtifactReplicaService
             ?? throw new InvalidDataException("Missing Native root binding.");
         if (!new HistoryConfigId(configId).Matches(storedConfigId)) throw new InvalidDataException("Foreign Native configuration binding.");
         return _store.ImportObjectsAsync(path, root, representation.RepresentationSpecificMetadata["storageSha256"], storedConfigId, folderId,
-            _replicas.ArtifactObjects ?? throw new InvalidOperationException("Artifact object transport is required."), token);
+            _replicas.ArtifactObjects ?? throw new InvalidOperationException("Artifact object transport is required."), token, recordNewObjects,
+            storageOnly: recordNewObjects is not null);
     }
 
     private static void RequireSupported(VersionRepresentation representation)

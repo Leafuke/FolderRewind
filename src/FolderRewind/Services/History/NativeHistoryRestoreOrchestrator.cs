@@ -3,6 +3,8 @@ using FolderRewind.Models;
 using FolderRewind.Plugin.Abstractions;
 using FolderRewind.Plugin.Runtime.Operations;
 using FolderRewind.Services.Plugins.V3;
+using FolderRewind.Interop;
+using FolderRewind.Services.KnotLink;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,10 +18,40 @@ internal sealed class NativeHistoryRestoreOrchestrator
     internal sealed record Operation(Guid Id, bool PreservePlayerData, bool? PreservePlayerDataOverride,
         IReadOnlyList<string> RestoreWhitelist, IReadOnlyList<string> RestorePreservePaths)
     {
+        internal string ConfigId { get; init; } = "";
+        internal IReadOnlyDictionary<Guid, string> SourcePaths { get; init; } = new Dictionary<Guid, string>();
+        internal bool ContinuationActive { get; set; }
         internal OperationOutcome? CoordinatorOutcome { get; set; }
+        internal MinecraftTargetGuard? Guard { get; set; }
+        internal bool MutationStarted { get; set; }
+        internal RestoreMutationSafetyCheck? MutationSafetyCheck;
     }
     private static readonly AsyncLocal<Operation?> CurrentOperation = new();
+    private static readonly AsyncLocal<bool> CheckingSafety = new();
+    internal static bool IsCheckingMutationSafety => CheckingSafety.Value;
     internal static Operation? Current => CurrentOperation.Value;
+    internal static async Task RevalidateMutationSafetyAsync(CancellationToken token)
+    {
+        if (Current?.MutationSafetyCheck is not { } check) return;
+        var previous = CheckingSafety.Value; CheckingSafety.Value = true;
+        try
+        {
+            using var callback = NativeHostMutationContext.EnterCoordinatorCallback();
+            var diagnostics = await check(token).ConfigureAwait(false);
+            OperationDiagnosticFormatter.Log(diagnostics, "Restore pre-mutation revalidation; operation=" + Current.Id, "History");
+            if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+                throw new RestoreCoordinationChangedException(OperationDiagnosticFormatter.Summary(diagnostics));
+        }
+        finally { CheckingSafety.Value = previous; }
+    }
+
+    internal static async Task BeforeDestinationMutationAsync(CancellationToken token)
+    {
+        await RevalidateMutationSafetyAsync(token).ConfigureAwait(false);
+        if (Current is not { } operation) return;
+        operation.MutationStarted = true;
+        if (MinecraftInteropService.Active.Value is { Kind: "restore" or "checkout" } work) work.MutationStarting();
+    }
     public static bool IsCoordinatorAvailable(BackupConfig config, out string diagnostic)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -54,35 +86,68 @@ internal sealed class NativeHistoryRestoreOrchestrator
         RestoreRequestOptions? options = null)
     {
         var previous = CurrentOperation.Value;
+        if (App.IsShuttingDown && previous is null)
+            return new(HistoryRestoreStatus.BlockedBeforeMutation, I18n.GetString("OperationDiagnostic_ApplicationClosing"), false, []);
         var isRestore = operationKind == WorkspaceOperationKind.Restore;
-        CurrentOperation.Value = new(Guid.NewGuid(), isRestore && options?.PreservePlayerData == true,
+        using var localInterop = MinecraftInteropService.EnterLocal("restore", config.Id, affectedFolders);
+        var work = MinecraftInteropService.Active.Value is { Kind: "restore" or "checkout" } linked ? linked : null;
+        CurrentOperation.Value = new(work?.GuidId ?? Guid.NewGuid(), isRestore && options?.PreservePlayerData == true,
             isRestore ? options?.PreservePlayerDataOverride : null,
             isRestore ? options?.RestoreWhitelist?.ToArray() ?? [] : [],
-            isRestore ? RestorePreservePaths.Normalize(options?.RestorePreservePaths ?? []) : []);
+            isRestore ? RestorePreservePaths.Normalize(options?.RestorePreservePaths ?? []) : [])
+        {
+            ConfigId = config.Id,
+            SourcePaths = affectedFolders.ToDictionary(f => Guid.Parse(f.Id), f => System.IO.Path.GetFullPath(f.Path))
+        };
+        var parentOperation = NotificationOperationScope.Current;
+        using var notificationScope = new NotificationOperationScope(new(NotificationTargetKind.History,
+            parentOperation?.OperationId ?? CurrentOperation.Value.Id.ToString("N"), config.Id), parentOperation is not null,
+            new("", operationKind.ToString()));
+        using var diagnostic = new BusinessOperationDiagnostics(operationKind.ToString(), parentOperation is not null);
+        await using var signalInteraction = KnotLink.KnotLinkCoordinationChannel.EnterInteraction(CurrentOperation.Value.Id);
+        HistoryRestoreResult? observed = null;
         try
         {
-            var result = await ExecuteCoreAsync(config, affectedFolders, targetIdentity, hostMutation,
+            CurrentOperation.Value.Guard = NativeHistoryApplicationService.AcquireInteropGuard(config, CurrentOperation.Value.Id,
+                affectedFolders.Select(f => f.Path).ToArray());
+            var result = observed = await ExecuteCoreAsync(config, affectedFolders, targetIdentity, hostMutation,
                 cancellationToken, operationKind).ConfigureAwait(false);
+            localInterop?.FinishRestore(result, targetIdentity);
+            HistoryRestoreOutcomePolicy.ThrowIfCanceledBeforeMutation(result, cancellationToken);
             var canceled = cancellationToken.IsCancellationRequested || Current?.CoordinatorOutcome == OperationOutcome.Canceled;
-            var level = canceled ? LogLevel.Info : result.Succeeded
+            var level = result.Status is HistoryRestoreStatus.CommittedRecoveryRequired or HistoryRestoreStatus.MutationFailedRecoveryRequired
+                ? LogLevel.Error : canceled ? LogLevel.Info : result.Succeeded
                 ? result.PostActionDiagnostic is null ? LogLevel.Info : LogLevel.Warning
                 : result.Status == HistoryRestoreStatus.BlockedBeforeMutation && Current?.CoordinatorOutcome != OperationOutcome.Failed
                     ? LogLevel.Warning : LogLevel.Error;
-            LogService.Log($"Restore completed: {Context(config, affectedFolders, targetIdentity, operationKind)}; status={result.Status}; "
-                + $"outcome={Current?.CoordinatorOutcome}; diagnostic={result.Diagnostic}", level, "History");
+            diagnostic.Complete(result.Status.ToString(), level,
+                $"config={config.Id}; sourceCount={affectedFolders.Count}; targetCommitted={result.TargetCommitted}; workspaceUpdated={result.WorkspaceUpdated}; coordinatorOutcome={Current?.CoordinatorOutcome}; cancellationRequested={canceled}");
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            LogService.LogInfo("Restore canceled: " + Context(config, affectedFolders, targetIdentity, operationKind), "History");
+            diagnostic.Failure(new OperationCanceledException(), canceled: true);
             throw;
         }
         catch (Exception ex)
         {
-            LogService.LogError($"Restore failed: {Context(config, affectedFolders, targetIdentity, operationKind)}; hresult=0x{ex.HResult:X8}", "History", ex);
+            diagnostic.Failure(ex);
             throw;
         }
-        finally { CurrentOperation.Value = previous; }
+        finally
+        {
+            try
+            {
+                if (CurrentOperation.Value.Guard is { } guard)
+                {
+                    if (work?.MustKeepGuard == true || work is { MayHaveOpened: true, OpenConfirmed: false }
+                        || observed?.Status is HistoryRestoreStatus.MutationFailedRecoveryRequired or HistoryRestoreStatus.CommittedRecoveryRequired
+                        || observed is null && CurrentOperation.Value.MutationStarted) guard.Detach();
+                    else guard.Release();
+                }
+            }
+            finally { CurrentOperation.Value = previous; }
+        }
     }
 
     private async Task<HistoryRestoreResult> ExecuteCoreAsync(BackupConfig config,
@@ -117,19 +182,33 @@ internal sealed class NativeHistoryRestoreOrchestrator
                 ? Blocked(I18n.GetString("Restore_CoordinatorUnavailable"))
                 : await hostMutation(cancellationToken).ConfigureAwait(false);
         }
+        if (MinecraftInteropService.Steps is not null && required &&
+            config.Kind.OwnerId == "com.folderrewind.minerewind" && config.Kind.KindId == "minecraft-saves" &&
+            lease.Capability is not ICorrelatedTargetMatcher)
+            return Blocked(I18n.GetString("MinecraftInterop_UpgradeRequired"));
 
         var configSnapshot = PluginV3ModelMapper.ToSnapshot(config);
         var folderSnapshots = affectedFolders.Select(folder => configSnapshot.Folders.Single(
             item => item.FolderId == Guid.Parse(folder.Id))).ToArray();
         HistoryRestoreResult? mutationResult = null;
+        var operation = Current!;
+        var registrationClosed = 0;
         var gate = new RestoreMutationContinuationGate(async token =>
         {
-            mutationResult = await NativeHostMutationContext.RunSuppliedContinuationAsync(
-                () => hostMutation(token)).ConfigureAwait(false);
+            operation.ContinuationActive = true;
+            try
+            {
+                mutationResult = await NativeHostMutationContext.RunSuppliedContinuationAsync(
+                    () => hostMutation(token)).ConfigureAwait(false);
+                if (MinecraftInteropService.Active.Value is { Kind: "restore" or "checkout" } work) work.MutationObserved(mutationResult);
+            }
+            finally { operation.ContinuationActive = false; }
             return mutationResult.Status == HistoryRestoreStatus.CommittedRecoveryRequired
                 ? OperationOutcome.CommittedRecoveryRequired
                 : mutationResult.Status == HistoryRestoreStatus.MutationFailedRecoveryRequired
                 ? OperationOutcome.RecoveryRequired
+                : mutationResult.Status == HistoryRestoreStatus.BlockedBeforeMutation
+                ? OperationOutcome.Blocked
                 : mutationResult.Succeeded ? OperationOutcome.Success : OperationOutcome.Failed;
         });
 
@@ -147,11 +226,21 @@ internal sealed class NativeHistoryRestoreOrchestrator
                         targetIdentity,
                         Current!.Id,
                         operationKind,
-                        gate.InvokeAsync),
-                    lease.Context).ConfigureAwait(false);
+                        gate.InvokeAsync)
+                    {
+                        AdmitKnotLinkChannelAsync = KnotLink.KnotLinkCoordinationChannel.AdmitInteractionAsync,
+                        RegisterMutationSafetyCheck = check =>
+                        {
+                            ArgumentNullException.ThrowIfNull(check);
+                            if (Volatile.Read(ref registrationClosed) != 0 || gate.WasInvoked
+                                || Interlocked.CompareExchange(ref operation.MutationSafetyCheck, check, null) is not null)
+                                throw new InvalidOperationException("Mutation safety check must be registered once before continuation.");
+                        }
+                    },
+                    lease.Context with { CorrelatedSteps = MinecraftInteropService.Steps }).ConfigureAwait(false);
                 }
             }
-            finally { await gate.CloseAndDrainAsync().ConfigureAwait(false); }
+            finally { Interlocked.Exchange(ref registrationClosed, 1); await gate.CloseAndDrainAsync().ConfigureAwait(false); }
 
             Current!.CoordinatorOutcome = coordinated.Outcome;
             var context = Context(config, affectedFolders, targetIdentity, operationKind)
@@ -163,14 +252,18 @@ internal sealed class NativeHistoryRestoreOrchestrator
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && mutationResult is null)
         {
             Current!.CoordinatorOutcome = OperationOutcome.Canceled;
+            if (operation.MutationStarted)
+                return new(HistoryRestoreStatus.MutationFailedRecoveryRequired, I18n.GetString("Interop_TargetRecoveryBlocked"), false, []);
             return Blocked(I18n.GetString("Restore_CoordinatorCanceled"));
         }
         catch (Exception ex)
         {
             Current!.CoordinatorOutcome = OperationOutcome.Failed;
-            LogService.LogError($"Restore callback/coordinator failed: {Context(config, affectedFolders, targetIdentity, operationKind)}; "
-                + $"continuation_invoked={gate.WasInvoked}; hresult=0x{ex.HResult:X8}", "History", ex);
+            LogService.LogError($"event=restore.coordinator-failed; operation={Current?.Id}; config={config.Id}; continuationInvoked={gate.WasInvoked}; "
+                + DiagnosticPrivacy.ExceptionMetadata(ex), "Plugin");
             if (mutationResult?.Status is HistoryRestoreStatus.CommittedRecoveryRequired or HistoryRestoreStatus.MutationFailedRecoveryRequired) return mutationResult;
+            if (mutationResult is null && operation.MutationStarted)
+                return new(HistoryRestoreStatus.MutationFailedRecoveryRequired, I18n.GetString("Interop_TargetRecoveryBlocked"), false, []);
             return mutationResult?.WithPostActionWarning(I18n.Format("Restore_CoordinatorPostActionFailed", ex.Message)) ?? Blocked(ex.Message);
         }
     }
@@ -180,4 +273,5 @@ internal sealed class NativeHistoryRestoreOrchestrator
 
     private static HistoryRestoreResult Blocked(string diagnostic)
         => new(HistoryRestoreStatus.BlockedBeforeMutation, diagnostic, false, []);
+
 }

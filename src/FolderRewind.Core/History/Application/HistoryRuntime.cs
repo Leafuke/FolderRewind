@@ -27,6 +27,8 @@ public sealed record HistoryRuntimeIssue(HistoryRuntimeIssueKind Kind, string Di
 
 public sealed class HistoryRuntime : IAsyncDisposable
 {
+    internal Func<HistoryRestoreTransactionJournal, HistoryRestoreTargetAdmission?, CancellationToken,
+        Task<HistoryRestoreReplayAdmission?>>? AdmitRestoreReplay { get; set; }
     private readonly HistoryPackCodec _codec;
     private readonly SemaphoreSlim _initializationGate = new(1, 1);
     private bool _initialized;
@@ -68,6 +70,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
         Query = new HistoryQueryService(Index);
         Commit = new HistoryCommitCoordinator(this, _codec);
         CloudJobs = new Cloud.HistoryCloudJobJournal(this);
+        HandoffSends = new(this);
+        Offline = new(this);
         Branches = new HistoryBranchService(this, _codec);
         Annotations = new HistoryAnnotationService(this, _codec);
         MaterializationPolicies = new MaterializationPolicyService(this, _codec);
@@ -88,6 +92,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
     public HistoryQueryService Query { get; }
     public HistoryCommitCoordinator Commit { get; }
     public Cloud.HistoryCloudJobJournal CloudJobs { get; }
+    internal Cloud.HistoryHandoffOutbox HandoffSends { get; }
+    internal HistoryOfflineState Offline { get; }
     public HistoryBranchService Branches { get; }
     public HistoryAnnotationService Annotations { get; }
     public MaterializationPolicyService MaterializationPolicies { get; }
@@ -197,28 +203,11 @@ public sealed class HistoryRuntime : IAsyncDisposable
         {
             if (_initialized) return;
             await Repository.InitializeAsync(cancellationToken).ConfigureAwait(false);
-            var packs = await Repository.ReadAllPacksAsync(cancellationToken).ConfigureAwait(false);
-            new HistoryRepositoryValidator(_codec).Validate(ConfigId, packs);
-
             var rebuilt = false;
-            try
+            await Repository.WithGateAsync(async () =>
             {
-                if (!File.Exists(Index.IndexPath)
-                    || await Index.GetSchemaVersionAsync(cancellationToken).ConfigureAwait(false) != HistoryIndex.CurrentSchemaVersion
-                    || !await Index.MatchesFilesAsync(Repository.GetPackFiles(), cancellationToken, packs).ConfigureAwait(false))
-                {
-                    await Index.RebuildAsync(packs, cancellationToken).ConfigureAwait(false);
-                    rebuilt = true;
-                }
-            }
-            catch (Exception ex) when (ex is SqliteException or InvalidDataException or HistoryRepositoryValidationException or IOException)
-            {
-                // SQLite 只是派生缓存；损坏时直接从 immutable packs 重建，不把 db 当 authority。
-                await Index.RebuildAsync(packs, cancellationToken).ConfigureAwait(false);
-                rebuilt = true;
-            }
-
-            await Index.RecordFilesAsync(Repository.GetPackFiles(), cancellationToken).ConfigureAwait(false);
+                rebuilt = await RefreshIndexInsideGateAsync(verifyContents: true, cancellationToken).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
             await RefreshLocalStateHealthAsync(cancellationToken).ConfigureAwait(false);
 
             _initialized = true;
@@ -267,7 +256,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
 
     internal async Task RecoverInsideOperationAsync(Services.NativeHistoryConfigurationOperationGate.Lease operation,
         IHistoryRestoreMutationBackend backend, CancellationToken token,
-        Func<Services.NativeHistoryConfigurationOperationGate.Lease, CancellationToken, Task>? recoverNative = null)
+        Func<Services.NativeHistoryConfigurationOperationGate.Lease, CancellationToken, Task>? recoverNative = null,
+        Func<HistoryStoppedRestoreRequirement, CancellationToken, Task<IAsyncDisposable>>? acquireStoppedReplay = null)
     {
         operation.Require(ConfigId);
         await using var lease = await MutationGate.EnterForRecoveryAsync(token).ConfigureAwait(false);
@@ -277,7 +267,7 @@ public sealed class HistoryRuntime : IAsyncDisposable
             var local = new HistoryLocalStateJournalRecovery(WorkspaceStore, LocalReplicaCatalogStore);
             await MigrationState.RecoverAsync(local, token).ConfigureAwait(false);
             await Repository.Journals.RecoverAsync(local.ApplyCommittedStateAsync, (_, _) => Task.CompletedTask, token).ConfigureAwait(false);
-            await new HistoryRestoreTransactionJournalStore(this, backend).RecoverIncompleteAsync(token).ConfigureAwait(false);
+            await new HistoryRestoreTransactionJournalStore(this, backend).RecoverIncompleteAsync(token, acquireStoppedReplay).ConfigureAwait(false);
             await EnsureIndexCurrentAsync(token).ConfigureAwait(false);
             try { await CloudJobs.ReplayAsync(Repository.ReadAllPacksAsync, token).ConfigureAwait(false); }
             catch (Exception ex) { CloudJobs.ObserveFailure(ex); }
@@ -298,7 +288,8 @@ public sealed class HistoryRuntime : IAsyncDisposable
     {
         if (!Retention.HistoryChainRewriteJournalStore.HasPending(Repository.Paths.LocalStateRoot)) return;
         await EnsureIndexCurrentAsync(token).ConfigureAwait(false);
-        var completed = await new Retention.HistoryChainRewriteJournalStore(this).RecoverAsync(token, insideMutationGate).ConfigureAwait(false);
+        await new Retention.HistoryChainRewriteJournalStore(this).RecoverAsync(token, insideMutationGate, reclaim: false).ConfigureAwait(false);
+        var completed = !Retention.HistoryChainRewriteJournalStore.HasPending(Repository.Paths.LocalStateRoot);
         MaintenanceDiagnostic = completed ? null : "Backup chain recovery or archive reclamation needs attention; original archive bytes have been retained.";
         await RefreshLocalStateHealthAsync(token).ConfigureAwait(false);
         ChangeFeed.Publish(ConfigId, HistoryChangeKind.LocalStateChanged);
@@ -320,7 +311,9 @@ public sealed class HistoryRuntime : IAsyncDisposable
         }
         var workspace = await WorkspaceStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var catalog = await LocalReplicaCatalogStore.LoadAsync(cancellationToken).ConfigureAwait(false);
-        var hasPacks = Repository.GetPackFiles().Count > 0;
+        Repository.Imports.RequireRecovered();
+        var hasPacks = (workspace.Status == DeviceLocalStateStatus.Missing || catalog.Status == DeviceLocalStateStatus.Missing)
+            && Repository.HasPacks();
         AddState(HistoryRuntimeIssueKind.Workspace, "workspace.json", workspace.Status, workspace.Diagnostic,
             HistoryRuntimeHealth.WorkspaceRecoveryRequired, workspace.ErrorCode);
         AddState(HistoryRuntimeIssueKind.ReplicaCatalog, "replicas.json", catalog.Status, catalog.Diagnostic,
@@ -367,9 +360,15 @@ public sealed class HistoryRuntime : IAsyncDisposable
             var files = Repository.GetPackFiles();
             var installedIds = installed.Select(p => p.Pack.PackId).ToHashSet();
             var previousFiles = files.Where(f => !installedIds.Contains(f.PackId)).ToArray();
-            if (File.Exists(Index.IndexPath)
-                && await Index.GetSchemaVersionAsync(token).ConfigureAwait(false) == HistoryIndex.CurrentSchemaVersion
-                && await Index.MatchesFilesAsync(previousFiles, token).ConfigureAwait(false))
+            var canApply = false;
+            try
+            {
+                canApply = File.Exists(Index.IndexPath)
+                    && await Index.MatchesFilesAsync(previousFiles, token).ConfigureAwait(false)
+                    && await Index.EnsureCurrentSchemaAsync(token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is SqliteException or InvalidDataException or HistoryRepositoryException or IOException) { }
+            if (canApply)
             {
                 await Index.ApplyPacksAsync(installed, token).ConfigureAwait(false);
                 await Index.RecordFilesAsync(files.Where(f => installedIds.Contains(f.PackId)).ToArray(), token).ConfigureAwait(false);
@@ -390,18 +389,37 @@ public sealed class HistoryRuntime : IAsyncDisposable
     internal Task EnsureIndexCurrentAsync(CancellationToken cancellationToken = default)
         => Repository.WithGateAsync(async () =>
         {
-            var files = Repository.GetPackFiles();
-            try
-            {
-                if (File.Exists(Index.IndexPath)
-                    && await Index.GetSchemaVersionAsync(cancellationToken).ConfigureAwait(false) == HistoryIndex.CurrentSchemaVersion
-                    && await Index.MatchesFilesAsync(files, cancellationToken).ConfigureAwait(false)) return;
-            }
-            catch (Exception ex) when (ex is SqliteException or InvalidDataException or HistoryRepositoryException or IOException) { }
-            var packs = await Repository.ReadAllPacksInsideGateAsync(cancellationToken).ConfigureAwait(false);
-            new HistoryRepositoryValidator(_codec).Validate(ConfigId, packs);
-            await Index.RebuildAsync(packs, cancellationToken).ConfigureAwait(false);
-            await Index.RecordFilesAsync(files, cancellationToken).ConfigureAwait(false);
-            ChangeFeed.Publish(ConfigId, HistoryChangeKind.IndexRebuilt);
+            if (await RefreshIndexInsideGateAsync(verifyContents: false, cancellationToken).ConfigureAwait(false))
+                ChangeFeed.Publish(ConfigId, HistoryChangeKind.IndexRebuilt);
         }, cancellationToken);
+
+    private async Task<bool> RefreshIndexInsideGateAsync(bool verifyContents, CancellationToken token)
+    {
+        // Cold opens always re-read the immutable facts, even when file sizes and timestamps
+        // are unchanged. Only a matching inventory can skip the per-pack UPDATEs.
+        var files = Repository.GetPackFiles();
+        var packs = verifyContents ? await ReadValidatedAsync().ConfigureAwait(false) : null;
+        try
+        {
+            if (File.Exists(Index.IndexPath)
+                && await Index.MatchesFilesAsync(files, token, packs).ConfigureAwait(false)
+                && await Index.EnsureCurrentSchemaAsync(token).ConfigureAwait(false)) return false;
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidDataException or HistoryRepositoryException or IOException)
+        {
+            // A broken derived index is recoverable from the validated repository.
+        }
+
+        packs ??= await ReadValidatedAsync().ConfigureAwait(false);
+        await Index.RebuildAsync(packs, token).ConfigureAwait(false);
+        await Index.RecordFilesAsync(files, token).ConfigureAwait(false);
+        return true;
+
+        async Task<IReadOnlyList<HistoryPackReadResult>> ReadValidatedAsync()
+        {
+            var stored = await Repository.ReadAllPacksInsideGateAsync(token).ConfigureAwait(false);
+            new HistoryRepositoryValidator(_codec).Validate(ConfigId, stored);
+            return stored;
+        }
+    }
 }

@@ -8,7 +8,7 @@ public sealed class ArtifactTransferBudget(long maximumBytes)
         ? maximumBytes : throw new ArgumentOutOfRangeException(nameof(maximumBytes));
     public long BytesRead => Interlocked.Read(ref _bytes);
 
-    public async Task CopyAsync(Stream input, Stream output, long expectedLength, CancellationToken token)
+    public async Task CopyAsync(Stream input, Stream output, long expectedLength, CancellationToken token, Action? reachedEnd = null)
     {
         if (expectedLength < 0 || expectedLength > _maximumBytes) throw new InvalidDataException("Object exceeds its transfer budget.");
         var buffer = new byte[65536]; long length = 0; int count;
@@ -19,6 +19,7 @@ public sealed class ArtifactTransferBudget(long maximumBytes)
             if (Interlocked.Add(ref _bytes, count) > _maximumBytes) throw new InvalidDataException("Closure transfer budget exceeded.");
             await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
         }
+        reachedEnd?.Invoke();
         if (length != expectedLength) throw new InvalidDataException("Object ended before its expected length.");
     }
 }

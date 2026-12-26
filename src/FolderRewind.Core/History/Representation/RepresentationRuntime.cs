@@ -34,6 +34,7 @@ public sealed class RepresentationRuntime
     {
         ArgumentNullException.ThrowIfNull(representations);
         ArgumentNullException.ThrowIfNull(environment);
+        cancellationToken.ThrowIfCancellationRequested();
         var graph = representations.ToDictionary(item => item.RepresentationId);
         var candidates = representations.Where(item => item.VersionId == versionId).ToArray();
         if (candidates.Length == 0)
@@ -48,13 +49,14 @@ public sealed class RepresentationRuntime
         }
 
         var assessments = new Dictionary<RepresentationId, RepresentationAssessment>();
-        var visiting = new HashSet<RepresentationId>();
         foreach (var candidate in candidates)
         {
-            await AssessRepresentationAsync(candidate, graph, environment, depth, assessments, visiting, cancellationToken, restoreVerification)
+            await AssessRepresentationAsync(candidate, graph, environment, depth, assessments, cancellationToken, restoreVerification)
                 .ConfigureAwait(false);
         }
 
+        Services.HistoryOperationDiagnostics.Current?.Count("representation-diagnostic-entries",
+            assessments.Values.Sum(item => (long)item.DirectDiagnosticCount));
         var candidateAssessments = candidates.Select(item => assessments[item.RepresentationId]).ToImmutableArray();
         var selected = candidateAssessments
             .Where(item => Satisfies(item.Fidelity, requiredFidelity))
@@ -96,6 +98,7 @@ public sealed class RepresentationRuntime
         ArchiveRestoreVerificationContext? restoreVerification = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stagingDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
         var graph = representations.ToDictionary(item => item.RepresentationId);
         if (!graph.TryGetValue(representationId, out var representation))
         {
@@ -112,7 +115,6 @@ public sealed class RepresentationRuntime
             environment,
             inlineVerification ? AssessmentDepth.Fast : AssessmentDepth.Deep,
             assessments,
-            new HashSet<RepresentationId>(),
             cancellationToken, restoreVerification).ConfigureAwait(false);
         var selected = assessments[representationId];
         if (selected.Readiness != HistoryReadiness.Ready
@@ -122,7 +124,7 @@ public sealed class RepresentationRuntime
                 $"Representation '{representationId}' is not Ready with required fidelity {requiredFidelity}.");
         }
 
-        var closure = BuildDependencyFirstClosure(representation, graph);
+        var closure = BuildDependencyFirstClosure(representation, graph, cancellationToken);
         Services.HistoryOperationDiagnostics.Current?.Count("logical-materializations");
         Directory.CreateDirectory(stagingDirectory);
         await handler.MaterializeAsync(
@@ -171,9 +173,9 @@ public sealed class RepresentationRuntime
             var graph = representations.ToDictionary(r => r.RepresentationId);
             var root = graph[assessment.Selected.RepresentationId];
             var assessments = new Dictionary<RepresentationId, RepresentationAssessment>();
-            await AssessRepresentationAsync(root, graph, environment, AssessmentDepth.Deep, assessments, [], token, verification).ConfigureAwait(false);
+            await AssessRepresentationAsync(root, graph, environment, AssessmentDepth.Deep, assessments, token, verification).ConfigureAwait(false);
             held.RepresentationId = root.RepresentationId;
-            foreach (var representation in BuildDependencyFirstClosure(root, graph))
+            foreach (var representation in BuildDependencyFirstClosure(root, graph, token))
             {
                 var selected = assessments[representation.RepresentationId];
                 if (selected.Readiness != HistoryReadiness.Ready) throw new IOException("Exact dependency became unavailable.");
@@ -183,7 +185,7 @@ public sealed class RepresentationRuntime
                 held.Streams.Add(file);
                 if (representation.RepresentationSpecificMetadata.TryGetValue("storageSha256", out var expected))
                 {
-                    var actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file, token).ConfigureAwait(false));
+                    var actual = await Retention.HistoryMaintenanceExecution.HashAsync(file, token).ConfigureAwait(false);
                     if (!StringComparer.OrdinalIgnoreCase.Equals(expected, actual)) throw new IOException("Exact payload storage hash changed.");
                     file.Position = 0;
                 }
@@ -193,68 +195,35 @@ public sealed class RepresentationRuntime
         catch { held.Dispose(); throw; }
     }
 
-    private async Task<RepresentationAssessment> AssessRepresentationAsync(
+    private async Task AssessRepresentationAsync(
         VersionRepresentation representation,
         IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph,
         IRepresentationEnvironment environment,
         AssessmentDepth depth,
         Dictionary<RepresentationId, RepresentationAssessment> assessments,
-        HashSet<RepresentationId> visiting,
         CancellationToken cancellationToken,
         ArchiveRestoreVerificationContext? restoreVerification = null)
     {
-        if (assessments.TryGetValue(representation.RepresentationId, out var known))
+        foreach (var current in DependencyFirst(representation, graph, cancellationToken, assessments))
         {
-            return known;
-        }
-        if (!visiting.Add(representation.RepresentationId))
-        {
-            throw new InvalidDataException("Representation dependency graph contains a cycle.");
-        }
-
-        var dependencyAssessments = new Dictionary<RepresentationId, RepresentationAssessment>();
-        foreach (var dependencyId in representation.DependencyRepresentationIds)
-        {
-            if (!graph.TryGetValue(dependencyId, out var dependency))
+            var dependencies = new Dictionary<RepresentationId, RepresentationAssessment>(current.DependencyRepresentationIds.Length);
+            foreach (var id in current.DependencyRepresentationIds)
             {
-                dependencyAssessments[dependencyId] = new RepresentationAssessment(
-                    dependencyId,
-                    HistoryReadiness.Blocked,
-                    MaterializationFidelity.Unknown,
-                    [],
-                    ["Representation dependency is absent from metadata."]);
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                dependencies[id] = assessments.GetValueOrDefault(id)
+                    ?? new(id, HistoryReadiness.Blocked, MaterializationFidelity.Unknown, [],
+                        ["Representation dependency is absent from metadata."]);
             }
 
-            dependencyAssessments[dependencyId] = await AssessRepresentationAsync(
-                dependency,
-                graph,
-                environment,
-                depth,
-                assessments,
-                visiting,
-                cancellationToken, restoreVerification).ConfigureAwait(false);
+            var handler = ResolveHandler(current);
+            var result = handler is null
+                ? new RepresentationAssessment(current.RepresentationId, HistoryReadiness.Blocked, MaterializationFidelity.Unknown,
+                    [], [$"No handler understands {current.Kind}/{current.Format}."])
+                : await handler.AssessAsync(new RepresentationAssessmentContext(
+                    current, graph, dependencies, environment, depth, restoreVerification), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            assessments.Add(current.RepresentationId, result);
         }
-
-        var handler = ResolveHandler(representation);
-        var result = handler is null
-            ? new RepresentationAssessment(
-                representation.RepresentationId,
-                HistoryReadiness.Blocked,
-                MaterializationFidelity.Unknown,
-                [],
-                [$"No handler understands {representation.Kind}/{representation.Format}."])
-            : await handler.AssessAsync(
-                new RepresentationAssessmentContext(
-                    representation,
-                    graph,
-                    dependencyAssessments,
-                    environment,
-                    depth, restoreVerification),
-                cancellationToken).ConfigureAwait(false);
-        visiting.Remove(representation.RepresentationId);
-        assessments.Add(representation.RepresentationId, result);
-        return result;
     }
 
     private IRepresentationHandler? ResolveHandler(VersionRepresentation representation)
@@ -271,25 +240,46 @@ public sealed class RepresentationRuntime
 
     internal static IReadOnlyList<VersionRepresentation> BuildDependencyFirstClosure(
         VersionRepresentation root,
-        IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph)
-    {
-        var visited = new HashSet<RepresentationId>();
-        var ordered = new List<VersionRepresentation>();
-        Visit(root);
-        return ordered.ToImmutableArray();
+        IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph,
+        CancellationToken token = default)
+        => DependencyFirst(root, graph, token).ToImmutableArray();
 
-        void Visit(VersionRepresentation item)
+    // Assessment consumes each completed node immediately and reports missing facts as Blocked.
+    // Materialization and explicit downloads require a complete graph before the first mutation.
+    private static IEnumerable<VersionRepresentation> DependencyFirst(
+        VersionRepresentation root,
+        IReadOnlyDictionary<RepresentationId, VersionRepresentation> graph,
+        CancellationToken token,
+        IReadOnlyDictionary<RepresentationId, RepresentationAssessment>? assessments = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (assessments?.ContainsKey(root.RepresentationId) == true) yield break;
+        var complete = assessments is null ? new HashSet<RepresentationId>() : null;
+        var visiting = new HashSet<RepresentationId> { root.RepresentationId };
+        var pending = new Stack<(VersionRepresentation Node, int Next)>();
+        pending.Push((root, 0));
+        while (pending.TryPop(out var frame))
         {
-            if (!visited.Add(item.RepresentationId)) return;
-            foreach (var dependencyId in item.DependencyRepresentationIds)
+            token.ThrowIfCancellationRequested();
+            var (node, next) = frame;
+            if (next == node.DependencyRepresentationIds.Length)
             {
-                if (!graph.TryGetValue(dependencyId, out var dependency))
-                {
-                    throw new InvalidDataException($"Representation dependency '{dependencyId}' is missing.");
-                }
-                Visit(dependency);
+                visiting.Remove(node.RepresentationId);
+                complete?.Add(node.RepresentationId);
+                yield return node;
+                continue;
             }
-            ordered.Add(item);
+
+            var id = node.DependencyRepresentationIds[next];
+            pending.Push((node, next + 1));
+            if (assessments?.ContainsKey(id) ?? complete!.Contains(id)) continue;
+            if (!graph.TryGetValue(id, out var dependency))
+            {
+                if (assessments is not null) continue;
+                throw new InvalidDataException($"Representation dependency '{id}' is missing.");
+            }
+            if (!visiting.Add(id)) throw new InvalidDataException("Representation dependency graph contains a cycle.");
+            pending.Push((dependency, 0));
         }
     }
 

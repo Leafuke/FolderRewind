@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using FolderRewind.Plugin.Abstractions;
@@ -12,6 +11,8 @@ public interface INativeArtifactObjectTransport
     Task<bool> HasVerifiedObjectAsync(string key, long size, string sha256, string? localPath, CancellationToken token)
         => HasVerifiedObjectAsync(key, size, sha256, token);
     Task UploadObjectAsync(string key, string path, long size, string sha256, ArtifactTransferBudget budget, CancellationToken token);
+    // Import staging holds the destination's space reservation; transports must not reserve it again.
+    // The transport still enforces expectedLength and the cumulative transfer budget while writing.
     Task DownloadObjectAsync(string key, string path, long expectedLength, ArtifactTransferBudget budget, CancellationToken token);
 }
 
@@ -93,7 +94,7 @@ public sealed partial class NativeArtifactStore
                 ExistingPayloadPath(node), token)) continue;
             await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
             if (file.Length != node.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(
-                Convert.ToHexString(await SHA256.HashDataAsync(file, token)), node.StorageSha256))
+                await HashStorageAsync(file, token), node.StorageSha256))
                 throw new InvalidDataException("Local ciphertext differs from committed Artifact.");
             await transport.UploadObjectAsync(key, path, node.StorageSize, node.StorageSha256, transferBudget, token);
         }
@@ -123,45 +124,35 @@ public sealed partial class NativeArtifactStore
     }
 
     public async Task<string> ImportObjectsAsync(string descriptorPath, ArtifactId expectedRoot, string expectedStorageHash,
-        string configId, Guid folderId, INativeArtifactObjectTransport transport, CancellationToken token)
+        string configId, Guid folderId, INativeArtifactObjectTransport transport, CancellationToken token,
+        Action<IReadOnlyList<ArtifactId>>? recordNewObjects = null, bool storageOnly = false)
     {
         var descriptor = ReadObjectClosure(descriptorPath, expectedRoot, expectedStorageHash, configId, folderId);
         var graph = new ArtifactLedgerDocument(ArtifactLedgerValidator.CurrentSchemaVersion, new("cloud-objects"), descriptor.Objects.Select(o => o.Node).ToArray());
-        // Reuse the validated v1 import transaction. This temporary archive is restore-only,
-        // never uploaded and never part of the incremental capture path.
-        await using var owner = await OwnedPluginTemporaryStorage.CreateAsync(Path.Combine(Root, "transfer-workspaces"), token);
-        var work = await owner.CreateDirectoryAsync(token);
-        var bundle = Path.Combine(work, "import.bundle");
+        var envelopes = descriptor.Objects.ToDictionary(o => o.Node.ArtifactId, o => o.Envelope);
         var transferBudget = new ArtifactTransferBudget(ArtifactTransformLimits.Default.MaximumBytes);
-        try
-        {
-            using (ArtifactSpaceBudget.Shared.Reserve(new ArtifactSpaceRequest(bundle,
-                checked(graph.Artifacts.Sum(n => n.StorageSize) + graph.Artifacts.Count * 8192L + 16 * 1024 * 1024))))
-            using (var output = new FileStream(bundle, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var zip = new ZipArchive(output, ZipArchiveMode.Create))
+        return await ImportClosureAsync(new(1, expectedRoot, graph.Artifacts), expectedRoot, expectedStorageHash,
+            configId, folderId, async (node, staging, allocation, cancellation) =>
             {
-                foreach (var item in descriptor.Objects)
-                {
-                    var file = Path.Combine(work, "object");
-                    await transport.DownloadObjectAsync(CloudObjectKey(item.Node), file, item.Node.StorageSize, transferBudget, token);
-                    await using (var input = File.OpenRead(file))
-                    {
-                        if (input.Length != item.Node.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(
-                            Convert.ToHexString(await SHA256.HashDataAsync(input, token)), item.Node.StorageSha256))
-                            throw new InvalidDataException("Downloaded ciphertext hash mismatch.");
-                        input.Position = 0;
-                        await using var entry = zip.CreateEntry(item.Node.ArtifactId.Value.ToString("N") + "/payload.7z", CompressionLevel.NoCompression).Open();
-                        await input.CopyToAsync(entry, token);
-                    }
-                    File.Delete(file);
-                    await using var metadata = zip.CreateEntry(item.Node.ArtifactId.Value.ToString("N") + "/envelope.json", CompressionLevel.NoCompression).Open();
-                    await JsonSerializer.SerializeAsync(metadata, item.Envelope, cancellationToken: token);
-                }
-                await using var manifest = zip.CreateEntry("closure.json", CompressionLevel.NoCompression).Open();
-                await JsonSerializer.SerializeAsync(manifest, new NativeArtifactClosure(1, expectedRoot, graph.Artifacts), cancellationToken: token);
-            }
-            return await ImportAsync(bundle, expectedRoot, expectedStorageHash, configId, folderId, token);
+                await staging.WriteExternalFileAsync(allocation.Staging, "payload.7z", node.StorageSize,
+                    (path, ct) => transport.DownloadObjectAsync(CloudObjectKey(node), path,
+                        node.StorageSize, transferBudget, ct), cancellation);
+                await using var metadata = await staging.OpenWriteAsync(allocation.Staging, "envelope.json", cancellation);
+                await JsonSerializer.SerializeAsync(metadata, envelopes[node.ArtifactId], cancellationToken: cancellation);
+            }, token, recordNewObjects, storageOnly ? VerifyCiphertextAsync : null);
+
+        async Task VerifyCiphertextAsync(ArtifactLedgerEntry node, CancellationToken cancellation)
+        {
+            var path = PayloadPath(node);
+            HostArtifactReadService.EnsureNoReparsePoints(Root, path);
+            var envelope = Path.Combine(Path.GetDirectoryName(path)!, "envelope.json");
+            HostArtifactReadService.EnsureNoReparsePoints(Root, envelope);
+            if (ArtifactMetadataFile.ReadJson<NativeEnvelope>(envelope, 4096) != envelopes[node.ArtifactId])
+                throw new InvalidDataException("Native envelope differs from the verified transfer descriptor.");
+            await using var input = File.OpenRead(path);
+            if (input.Length != node.StorageSize || !StringComparer.OrdinalIgnoreCase.Equals(
+                await HashStorageAsync(input, cancellation), node.StorageSha256))
+                throw new InvalidDataException("Artifact ciphertext/storage hash mismatch.");
         }
-        finally { DeleteDirectory(work); }
     }
 }

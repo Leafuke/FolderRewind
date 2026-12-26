@@ -14,12 +14,6 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.Services;
 
-internal sealed record HomeOfficialTemplateImportResult(
-    bool Success,
-    bool Canceled,
-    string Message,
-    BackupPreset? ImportedTemplate);
-
 internal interface IHomeInteractionService
 {
     Task ShowMessageAsync(string title, string message, CancellationToken cancellationToken = default);
@@ -29,15 +23,6 @@ internal interface IHomeInteractionService
         CancellationToken cancellationToken = default);
 
     Task<string?> RequestEncryptionPasswordAsync(CancellationToken cancellationToken = default);
-
-    Task<List<ManagedFolder>?> ConfirmTemplateFoldersAsync(
-        BackupPreset template,
-        IReadOnlyList<BackupPresetService.TemplateFolderCandidate> candidates,
-        CancellationToken cancellationToken = default);
-
-    Task<HomeOfficialTemplateImportResult> PickAndImportOfficialTemplateAsync(
-        string searchText,
-        CancellationToken cancellationToken = default);
 
     Task<string?> PickPluginBatchRootAsync(CancellationToken cancellationToken = default);
 
@@ -138,122 +123,10 @@ internal sealed class HomeInteractionService(Func<XamlRoot?> xamlRootProvider) :
             == ContentDialogResult.Primary ? passwordBox.Password : null;
     }
 
-    public async Task<List<ManagedFolder>?> ConfirmTemplateFoldersAsync(
-        BackupPreset template,
-        IReadOnlyList<BackupPresetService.TemplateFolderCandidate> candidates,
-        CancellationToken cancellationToken = default)
-    {
-        if (candidates.Count == 0)
-        {
-            return [];
-        }
-
-        var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(new TextBlock
-        {
-            Text = I18n.Format(
-                "Template_CreateFrom_Home_SelectFoldersDesc",
-                template.Name,
-                candidates.Count.ToString(CultureInfo.CurrentCulture)),
-            TextWrapping = TextWrapping.Wrap
-        });
-        if (!candidates.Any(candidate => candidate.IsSelectedByDefault))
-        {
-            panel.Children.Add(new InfoBar
-            {
-                Message = I18n.GetString("Template_CreateFrom_Home_SelectFoldersHint"),
-                Severity = InfoBarSeverity.Warning,
-                IsOpen = true,
-                IsClosable = false
-            });
-        }
-
-        var listPanel = new StackPanel { Spacing = 10 };
-        var entries = new List<(CheckBox Box, BackupPresetService.TemplateFolderCandidate Candidate)>();
-        foreach (var candidate in candidates
-                     .OrderByDescending(item => item.IsSelectedByDefault)
-                     .ThenByDescending(item => item.Confidence)
-                     .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase))
-        {
-            var checkBox = new CheckBox
-            {
-                Content = string.IsNullOrWhiteSpace(candidate.DisplayName)
-                    ? candidate.Path
-                    : candidate.DisplayName,
-                IsChecked = candidate.IsSelectedByDefault
-            };
-            AutomationProperties.SetAutomationId(checkBox, $"TemplateFolder_{entries.Count}");
-
-            var detail = new StackPanel { Spacing = 2 };
-            detail.Children.Add(checkBox);
-            detail.Children.Add(CreateCandidateDetailText(I18n.Format(
-                "Template_CreateFrom_Home_FolderCandidateMeta",
-                candidate.RuleName,
-                candidate.Confidence.ToString("P0", CultureInfo.CurrentCulture),
-                candidate.IsSelectedByDefault
-                    ? I18n.GetString("Template_CreateFrom_Home_FolderCandidateAuto")
-                    : I18n.GetString("Template_CreateFrom_Home_FolderCandidateSuggested"))));
-            detail.Children.Add(CreateCandidateDetailText(candidate.Path));
-            if (!string.IsNullOrWhiteSpace(candidate.MarkerSummary))
-            {
-                detail.Children.Add(CreateCandidateDetailText(candidate.MarkerSummary));
-            }
-            listPanel.Children.Add(detail);
-            entries.Add((checkBox, candidate));
-        }
-        panel.Children.Add(new ScrollViewer { Content = listPanel, MaxHeight = 360 });
-
-        var dialog = new ContentDialog
-        {
-            Title = I18n.GetString("Template_CreateFrom_Home_SelectFoldersTitle"),
-            Content = panel,
-            PrimaryButtonText = I18n.GetString("Common_Confirm"),
-            CloseButtonText = I18n.GetString("Common_Cancel"),
-            DefaultButton = ContentDialogButton.Primary
-        };
-        if (await AppDialogService.Default.ShowCustomAsync(dialog, GetXamlRoot(), cancellationToken)
-            != ContentDialogResult.Primary)
-        {
-            return null;
-        }
-
-        return entries
-            .Where(entry => entry.Box.IsChecked == true)
-            .Select(entry => new ManagedFolder
-            {
-                Path = entry.Candidate.Path,
-                DisplayName = entry.Candidate.DisplayName,
-                Description = I18n.GetString("Template_AutoDiscoveredFolderDescription"),
-                CoverImagePath = ResolveFolderCoverImagePath(entry.Candidate.Path)
-            })
-            .ToList();
-    }
-
-    public async Task<HomeOfficialTemplateImportResult> PickAndImportOfficialTemplateAsync(
-        string searchText,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var root = GetRequiredXamlRoot();
-        var item = await OfficialTemplateDialogService.PickTemplateAsync(
-            root,
-            I18n.GetString("OfficialTemplates_CreateFromOfficialTitle"),
-            searchText);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (item is null)
-        {
-            return new(false, true, string.Empty, null);
-        }
-
-        var result = await OfficialTemplateImportService.ImportTemplateAsync(root, item, cancellationToken);
-        return new(result.Success, result.Canceled, result.Message, result.ImportedTemplate);
-    }
-
     public async Task<string?> PickPluginBatchRootAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var path = await MainWindowService.PickFolderPathAsync(
-            AppResourceLoader.GetForViewIndependentUse().GetString("HomePage_PluginBatchCreatePickRootTitle"),
             "FolderRewind.HomePage.PluginBatch.Root",
             MainWindowService.SuggestedPickerLocation.ComputerFolder);
         cancellationToken.ThrowIfCancellationRequested();
@@ -269,34 +142,4 @@ internal sealed class HomeInteractionService(Func<XamlRoot?> xamlRootProvider) :
     public void NotifyError(string message) => NotificationService.ShowError(message);
 
     private XamlRoot? GetXamlRoot() => xamlRootProvider() ?? MainWindowService.GetXamlRoot();
-
-    private XamlRoot GetRequiredXamlRoot()
-        => GetXamlRoot() ?? throw new InvalidOperationException("The home page is not attached to a XamlRoot.");
-
-    private static TextBlock CreateCandidateDetailText(string text)
-        => new()
-        {
-            Text = text,
-            TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Margin = new Thickness(28, 0, 0, 0)
-        };
-
-    private static string ResolveFolderCoverImagePath(string? folderPath)
-    {
-        if (string.IsNullOrWhiteSpace(folderPath))
-        {
-            return string.Empty;
-        }
-
-        try
-        {
-            var iconPath = Path.Combine(folderPath, "icon.png");
-            return File.Exists(iconPath) ? iconPath : string.Empty;
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return string.Empty;
-        }
-    }
 }
