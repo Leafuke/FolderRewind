@@ -526,19 +526,58 @@ public sealed class MigrationWizardViewModel : ObservableObject, IDisposable
         _step = _step == WizardStep.Destination ? WizardStep.Selection : WizardStep.Source; Notify();
     }
     public void Cancel() => _operation?.Cancel();
-    internal async Task SaveDraftAsync()
+    private Task<bool>? _savingDraft;
+    private DataMigrationPreview? _savedDraftPreview;
+
+    private bool IsSavedDraft(DataMigrationPreview preview, Dictionary<string, MigrationProjectPaths> paths,
+        bool include, bool metadata) =>
+        ReferenceEquals(_savedDraftPreview, preview)
+        && _document is { Stage: MigrationWorkflowStage.AwaitingConfirmation } saved
+        && saved.IncludeConfiguration == include && saved.MetadataOnly == metadata && saved.Projects.Length == paths.Count
+        && saved.Projects.All(project => project.Paths is { } previous && paths.TryGetValue(project.ConfigId, out var current)
+            && previous.BackupRoot == current.BackupRoot && previous.Sources.SequenceEqual(current.Sources));
+
+    internal Task<bool> SaveDraftAsync()
     {
+        if (_savingDraft is { IsCompleted: false }) return _savingDraft;
         if (Busy || _preview is null || IsExport || IsOriginalSettings || _step is not (WizardStep.Source or WizardStep.Selection)
-            || _document?.ImportCommitted == true || !Projects.Any(p => p.Selected)) return;
-        var preview = _preview; var paths = Projects.Where(p => p.Selected).ToDictionary(p => p.Id, p => p.CapturePaths());
-        var include = IncludeConfiguration; var metadata = _request.Scope == DataMigrationScope.MetadataOnly; var id = _document?.WorkflowId;
+            || _document?.ImportCommitted == true || !Projects.Any(p => p.Selected)) return Task.FromResult(true);
+        return _savingDraft = SaveSelectedDraftAsync(_preview);
+    }
+
+    private async Task<bool> SaveSelectedDraftAsync(DataMigrationPreview preview)
+    {
+        Busy = true;
         try
         {
+            var paths = Projects.Where(p => p.Selected).ToDictionary(p => p.Id, p => p.CapturePaths());
+            var include = IncludeConfiguration;
+            var metadata = _request.Scope == DataMigrationScope.MetadataOnly;
+            if (IsSavedDraft(preview, paths, include, metadata)) return true;
+            var id = _document?.WorkflowId;
             var document = await Task.Run(() => MigrationWorkflowCoordinator.SaveDraftAsync(preview, paths, include, metadata, id));
-            if (!_disposed) _document = document;
+            if (!_disposed)
+            {
+                _document = document;
+                _savedDraftPreview = preview;
+            }
+            return true;
         }
-        catch (Exception error) { LogService.LogError("Could not retain migration draft.", nameof(MigrationWizardViewModel), error); }
+        catch (Exception error)
+        {
+            LogService.LogError("Could not retain migration draft.", nameof(MigrationWizardViewModel), error);
+            if (_disposed) NotificationService.ShowError(I18n.GetString("MigrationWizard_ActionFailed"));
+            else
+            {
+                Message = MigrationFailurePresentation.Message(error);
+                MessageStatus = SemanticStatus.Error;
+                ErrorDetails = CloudCommandSecurity.Redact(error.ToString());
+            }
+            return false;
+        }
+        finally { if (!_disposed) Busy = false; }
     }
+
     private async Task PerformAsync(Func<CancellationToken, Task> action)
     {
         if (Busy || _disposed) return;

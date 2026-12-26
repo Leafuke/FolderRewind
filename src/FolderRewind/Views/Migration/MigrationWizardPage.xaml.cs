@@ -32,8 +32,17 @@ public sealed partial class MigrationWizardPage : Page
         try { await ViewModel.InitializeAsync(e.Parameter as MigrationWizardRequest ?? new(MigrationWizardMode.Import)); }
         catch (Exception error) { NotificationService.ShowError(I18n.GetString("MigrationWizard_ActionFailed")); LogService.LogError("Could not open migration wizard.", nameof(MigrationWizardPage), error); }
     }
+    private bool _leaving;
+    private bool _navigatedAway;
+
     protected override void OnNavigatedFrom(NavigationEventArgs e)
-    { TaskObserver.Observe(ViewModel.SaveDraftAsync(), nameof(MigrationWizardPage)); OriginalPassword.Password = ""; ViewModel.Dispose(); base.OnNavigatedFrom(e); }
+    {
+        _navigatedAway = true;
+        TaskObserver.Observe(ViewModel.SaveDraftAsync(), nameof(MigrationWizardPage));
+        OriginalPassword.Password = "";
+        ViewModel.Dispose();
+        base.OnNavigatedFrom(e);
+    }
     private async void OnPrimary(object sender, RoutedEventArgs e) => await ViewModel.PrimaryAsync();
     private async void OnContinueRemaining(object sender, RoutedEventArgs e) => await ViewModel.ContinueRemainingAsync();
     private async void OnChoosePackage(object sender, RoutedEventArgs e) => await ViewModel.ChoosePackageAsync();
@@ -100,7 +109,17 @@ public sealed partial class MigrationWizardPage : Page
     private void OnApplyMapping(object sender, RoutedEventArgs e) => ViewModel.ApplyRootMapping();
     private void OnBack(object sender, RoutedEventArgs e) => ViewModel.GoBack();
     private void OnCancel(object sender, RoutedEventArgs e) => ViewModel.Cancel();
-    private async void OnLeave(object sender, RoutedEventArgs e) { await ViewModel.SaveDraftAsync(); NavigationService.NavigateTo("Settings"); }
+    private async void OnLeave(object sender, RoutedEventArgs e)
+    {
+        if (_leaving || _navigatedAway || ViewModel.Busy) return;
+        _leaving = true;
+        try
+        {
+            if (await ViewModel.SaveDraftAsync() && !_navigatedAway)
+                NavigationService.NavigateTo("Settings");
+        }
+        finally { _leaving = false; }
+    }
     private void OnManageConnections(object sender, RoutedEventArgs e) => NavigationService.NavigateTo("CloudConnections");
     private void OnReconnectCloud(object sender, RoutedEventArgs e)
     {
