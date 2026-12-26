@@ -123,23 +123,6 @@ namespace FolderRewind.Services
             => filters is null || matcher is null || (filters.BackupFilterMode == BackupFilterMode.Whitelist
                 ? matcher.MayContainDescendant(Path.Combine(root, relative)) : !matcher.ExcludesWholeSubtree(Path.Combine(root, relative)));
 
-        private static List<string> EnumerateBackupRelativeFiles(
-            string path,
-            FilterSettings? filters = null,
-            string? originalSourcePath = null,
-            BackupSourceScope? selection = null)
-        {
-            var originalRoot = originalSourcePath ?? path;
-            var matcher = CreateBackupMatcher(path, originalRoot, filters);
-            return BackupSourceFileEnumerator.Enumerate(
-                    path,
-                    selection,
-                    file => ShouldIncludeInBackup(file, filters, matcher),
-                    mayDescend: relative => MayDescendForBackup(relative, path, filters, matcher))
-                .Select(file => file.RelativePath)
-                .ToList();
-        }
-
         // --- 辅助：元数据处理 ---
         /// <summary>
         /// 扫描源目录构建"相对路径 → 文件状态"字典——这是全模式差异比对（增量基准）的唯一数据源。

@@ -78,15 +78,15 @@ namespace FolderRewind.Services
                 checked(inputBytes + currentStates.Count * 4096L + Math.Max(8L * 1024 * 1024, inputBytes / 20))));
             var fileTypeExclusions = config.Archive.FileTypeHandlingEnabled ? (IReadOnlyList<FileTypeRule>)config.Archive.FileTypeRules : null;
             var emptyDirectories = new List<string>();
-            bool result = await Run7zCommandAsync("a", source, destFile, config.Archive, password, null, null, fileTypeExclusions, taskToUpdate,
-                applyAdditionalArguments: true, selection: selection, originalSourcePath: originalSourcePath,
-                capturedPaths: currentStates.Keys.ToArray(), capturedDirectories: captureInput?.Directories,
+            var capturedPaths = currentStates.Keys.ToArray();
+            bool result = await Run7zCommandAsync(source, destFile, config.Archive, password, null, fileTypeExclusions, taskToUpdate,
+                applyAdditionalArguments: true, capturedPaths: capturedPaths, capturedDirectories: captureInput?.Directories,
                 cancellationToken: cancellationToken, archivedDirectories: emptyDirectories);
 
             // 2. 自定义文件类型追加压缩（不同压缩等级）
             if (result && config.Archive.FileTypeHandlingEnabled)
             {
-                bool ruleResult = await RunFileTypeRulePassesAsync(source, destFile, config.Archive, currentStates.Keys.ToArray(), null, password, taskToUpdate, selection, originalSourcePath, cancellationToken);
+                bool ruleResult = await RunFileTypeRulePassesAsync(source, destFile, config.Archive, capturedPaths, password, taskToUpdate, cancellationToken);
                 if (!ruleResult) result = false;
             }
 
@@ -281,7 +281,8 @@ namespace FolderRewind.Services
                 }
                 else if (!string.IsNullOrWhiteSpace(listFile))
                 {
-                    result = await Run7zCommandAsync("a", source, destFile, config.Archive, password, listFile, null, fileTypeExclusions, taskToUpdate, applyAdditionalArguments: true, selection: selection, cancellationToken: cancellationToken);
+                    result = await Run7zCommandAsync(source, destFile, config.Archive, password, listFile, fileTypeExclusions, taskToUpdate,
+                        applyAdditionalArguments: true, cancellationToken: cancellationToken);
                 }
                 else
                 {
@@ -292,7 +293,7 @@ namespace FolderRewind.Services
                 // 4.5 自定义文件类型追加压缩（增量模式下传递变更文件列表用于筛选）
                 if (result && hasFileTypeRules && contentChangedFiles.Count > 0)
                 {
-                    bool ruleResult = await RunFileTypeRulePassesAsync(source, destFile, config.Archive, contentChangedFiles, config.Filters, password, taskToUpdate, selection, cancellationToken: cancellationToken);
+                    bool ruleResult = await RunFileTypeRulePassesAsync(source, destFile, config.Archive, contentChangedFiles, password, taskToUpdate, cancellationToken);
                     if (!ruleResult) result = false;
                 }
 
@@ -558,7 +559,7 @@ namespace FolderRewind.Services
                     Path.Combine(internalDir, InternalRestoreMarkerFileName),
                     DateTime.UtcNow.ToString("O"), cancellationToken);
 
-                return await Run7zCommandAsync("a", tempDir, archivePath, settings, password, null, null, null, taskToUpdate, cancellationToken: cancellationToken);
+                return await Run7zCommandAsync(tempDir, archivePath, settings, password, taskToUpdate: taskToUpdate, cancellationToken: cancellationToken);
             }
             finally
             {
