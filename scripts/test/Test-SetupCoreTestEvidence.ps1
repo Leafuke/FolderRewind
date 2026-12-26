@@ -6,9 +6,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'CoreTestEvidence.ps1')
 $inputs = Get-CoreTestInputs (Join-Path $PSScriptRoot '../..') $SevenZip.tag $SevenZip.x64
+$fixtureBranch = 'dev'
 $releaseRun = @{
     repository='example/FolderRewind'; repositoryId='42'; workflow='.github/workflows/release-setup.yml'
-    event='workflow_dispatch'; ref='refs/heads/1.11.x'; sourceRevision=$SourceRevision; runId=$ReleaseRunId; attempt='2'
+    event='workflow_dispatch'; ref="refs/heads/$fixtureBranch"; sourceRevision=$SourceRevision; runId=$ReleaseRunId; attempt='2'
 }
 $pushRun = $releaseRun.Clone()
 $pushRun.workflow='.github/workflows/plugin-v3-hardening.yml'; $pushRun.event='push'; $pushRun.runId='456'
@@ -86,9 +87,10 @@ try {
     function Invoke-RestMethod($Uri, $Headers, $TimeoutSec) {
         switch -Wildcard ($Uri) {
             '*/workflows/plugin-v3-hardening.yml/runs?*' {
+                if ($Uri -cnotmatch "[?&]branch=$fixtureBranch(&|$)") { throw "Wrong push branch in $Uri" }
                 $runs = @(if ($mock.visibility -ne 'missing') {
                     @{id=$pushRun.runId;run_attempt=$pushRun.attempt;created_at='2026-01-01T00:00:00Z';event='push';path=$pushRun.workflow;
-                      head_sha=$SourceRevision;head_branch='1.11.x';repository=@{id=$pushRun.repositoryId};head_repository=@{id=$pushRun.repositoryId}}
+                      head_sha=$SourceRevision;head_branch=$fixtureBranch;repository=@{id=$pushRun.repositoryId};head_repository=@{id=$pushRun.repositoryId}}
                 })
                 return @{workflow_runs=$runs}
             }
