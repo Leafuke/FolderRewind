@@ -1,12 +1,9 @@
 using FolderRewind.Models;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,12 +34,6 @@ namespace FolderRewind.Services
             public required string WorkingDirectory { get; init; }
             public required string DisplayPreview { get; init; }
             public required string LogPreview { get; init; }
-        }
-
-        private static void SerializeToFile<T>(string path, T value, JsonTypeInfo<T> typeInfo)
-        {
-            using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-            JsonSerializer.Serialize(stream, value, typeInfo);
         }
 
         public static bool CanUseHistoryCloudActions(BackupConfig? config)

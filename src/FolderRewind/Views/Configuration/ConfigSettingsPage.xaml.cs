@@ -280,11 +280,6 @@ namespace FolderRewind.Views
             UpdateCloudBindings();
         }
 
-        private void OnOpenCloudGuideClick(object sender, RoutedEventArgs e)
-        {
-            ViewModel.OpenCloudGuideWebsite();
-        }
-
         private void UpdateCloudBindings()
         {
             ViewModel.RefreshCloudUi();

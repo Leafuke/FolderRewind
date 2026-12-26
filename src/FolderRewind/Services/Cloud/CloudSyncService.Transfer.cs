@@ -1,12 +1,10 @@
 using FolderRewind.Models;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -219,23 +217,5 @@ namespace FolderRewind.Services
             return ValidateExecutableAndWorkingDirectory(executablePath, workingDirectory, out errorMessage);
         }
 
-        private static async Task<(bool Success, int ExitCode, string Output, string ErrorMessage)> RunSilentCommandAsync(ResolvedCommand command, int timeoutSeconds, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                var start = command.Execution is { } context
-                    ? context.CreateStartInfo(ProcessArgumentTokenizer.Parse(command.Arguments))
-                    : new ProcessStartInfo(command.ExecutablePath, command.Arguments)
-                    {
-                        WorkingDirectory = command.WorkingDirectory, UseShellExecute = false, CreateNoWindow = true,
-                        RedirectStandardOutput = true, RedirectStandardError = true
-                    };
-                var output = await RcloneConnectionService.RunAsync(start, TimeSpan.FromSeconds(timeoutSeconds), cancellationToken).ConfigureAwait(false);
-                return (true, 0, output, string.Empty);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (RcloneProcessException ex) { return (false, ex.ExitCode, string.Empty, CloudCommandSecurity.Redact(ex.Message)); }
-            catch (Exception ex) { return (false, -1, string.Empty, CloudCommandSecurity.Redact(ex.Message)); }
-        }
     }
 }

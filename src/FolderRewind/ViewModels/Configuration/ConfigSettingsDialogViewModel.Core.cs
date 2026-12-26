@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 
@@ -36,13 +37,21 @@ namespace FolderRewind.ViewModels
         internal ConfigSettingsDialogViewModel(BackupConfig config,
             Func<ConfigSettingsDialogViewModel, IConfigSettingsActions> actionsFactory)
         {
+            _cpuThreadMax = Math.Max(Environment.ProcessorCount, 1);
+            Bind(config);
+            InitializeActions(actionsFactory(this));
+            RaiseCopyModeProperties();
+        }
+
+        [MemberNotNull(nameof(_config), nameof(_archive), nameof(_automation), nameof(_filters), nameof(_cloud))]
+        private void Bind(BackupConfig config)
+        {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _archive = _config.Archive ??= new ArchiveSettings();
             _automation = _config.Automation ??= new AutomationSettings();
             _filters = _config.Filters ??= new FilterSettings();
             _cloud = _config.Cloud ??= new CloudSettings();
             _config.BackupScope ??= new BackupScopeSettings();
-            _cpuThreadMax = Math.Max(Environment.ProcessorCount, 1);
 
             _archive.PropertyChanged += OnArchivePropertyChanged;
             _automation.PropertyChanged += OnAutomationPropertyChanged;
@@ -57,8 +66,6 @@ namespace FolderRewind.ViewModels
             RefreshBackupScopeOptions();
             RefreshAutomationFolderOptions();
             RaiseCloudUiProperties();
-            InitializeActions(actionsFactory(this));
-            RaiseCopyModeProperties();
         }
 
         public void Unbind()
@@ -89,28 +96,8 @@ namespace FolderRewind.ViewModels
         {
             Unbind();
             ResetPerformanceDraftState();
-            _config = config ?? throw new ArgumentNullException(nameof(config));
-            _archive = _config.Archive ??= new ArchiveSettings();
-            _automation = _config.Automation ??= new AutomationSettings();
-            _filters = _config.Filters ??= new FilterSettings();
-            _cloud = _config.Cloud ??= new CloudSettings();
-            _config.BackupScope ??= new BackupScopeSettings();
-
-            _archive.PropertyChanged += OnArchivePropertyChanged;
-            _automation.PropertyChanged += OnAutomationPropertyChanged;
-            _filters.PropertyChanged += OnFilterPropertyChanged;
-            _config.PropertyChanged += OnConfigPropertyChanged;
-            _cloud.PropertyChanged += OnCloudPropertyChanged;
-            _config.SourceFolders.CollectionChanged += OnSourceFoldersCollectionChanged;
-
-            AttachSourceFolderHandlers(_config.SourceFolders);
-
             _selectedPageIndex = 0;
-
-            NormalizeArchiveSettings();
-            RefreshBackupScopeOptions();
-            RefreshAutomationFolderOptions();
-            RaiseCloudUiProperties();
+            Bind(config);
             ObserveDraft();
             RaiseCopyModeProperties();
         }

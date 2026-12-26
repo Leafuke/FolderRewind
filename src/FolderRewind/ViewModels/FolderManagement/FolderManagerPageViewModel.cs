@@ -458,53 +458,6 @@ namespace FolderRewind.ViewModels
             // Persisted by the owning asynchronous command.
         }
 
-        private AddFolderResult AddFolderInternal(
-            string path,
-            string? name,
-            ISet<string>? knownPaths,
-            ISet<string>? knownDisplayNames,
-            out ManagedFolder? addedFolder)
-        {
-            addedFolder = null;
-            if (CurrentConfig == null || string.IsNullOrWhiteSpace(path))
-            {
-                return AddFolderResult.Invalid;
-            }
-
-            knownPaths ??= new HashSet<string>(
-                CurrentConfig.SourceFolders.Select(f => f.Path ?? string.Empty),
-                StringComparer.OrdinalIgnoreCase);
-            knownDisplayNames ??= new HashSet<string>(
-                CurrentConfig.SourceFolders.Select(FolderNameConflictService.ResolveDisplayName),
-                StringComparer.OrdinalIgnoreCase);
-
-            var displayName = FolderNameConflictService.ResolveDisplayName(name, path);
-
-            if (knownPaths.Contains(path))
-            {
-                return AddFolderResult.DuplicatePath;
-            }
-
-            if (knownDisplayNames.Contains(displayName))
-            {
-                return AddFolderResult.DuplicateDisplayName;
-            }
-
-            if (!IsSourceStorageSafe(path, displayName))
-            {
-                return AddFolderResult.UnsafePathOverlap;
-            }
-
-            addedFolder = BuildManagedFolderCandidate(path, displayName);
-            CurrentConfig.SourceFolders.Add(addedFolder);
-
-            knownPaths.Add(path);
-            knownDisplayNames.Add(displayName);
-
-
-            return AddFolderResult.Added;
-        }
-
         private bool IsSourceStorageSafe(string path, string displayName)
         {
             if (CurrentConfig is { StorageMode: BackupStorageMode.FolderCopy } project)
