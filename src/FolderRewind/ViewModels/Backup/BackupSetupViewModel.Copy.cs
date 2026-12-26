@@ -9,7 +9,7 @@ namespace FolderRewind.ViewModels;
 public sealed partial class BackupSetupViewModel
 {
     public bool IsFolderCopy => Draft.StorageMode == BackupStorageMode.FolderCopy;
-    public bool ShowStorageModePicker => IsContent || IsLocation;
+    public bool ShowStorageModePicker => _recipe == null && (IsContent || IsLocation);
     public bool ShowCopySlots => IsLocation && IsFolderCopy;
     public bool ShowCopyReview => IsReview && IsFolderCopy;
     public bool ShowVersionReview => IsReview && Draft.StorageMode == BackupStorageMode.VersionHistory;

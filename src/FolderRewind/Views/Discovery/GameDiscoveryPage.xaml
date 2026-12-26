@@ -29,11 +29,8 @@
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap">
                             <Run Text="{x:Bind KindText, Mode=OneTime}"/><Run Text="  ·  "/><Run Text="{x:Bind PluginText, Mode=OneTime}"/>
                         </TextBlock>
-                        <TextBlock Text="{x:Bind SettingsSummary, Mode=OneWay}" TextWrapping="Wrap"
-                            Visibility="{x:Bind HasPresetPicker, Mode=OneTime, Converter={StaticResource BoolToVisInvertConverter}}"/>
-                        <ComboBox x:Name="PresetPicker" x:Load="{x:Bind HasPresetPicker, Mode=OneTime}" x:Uid="GameDiscovery_SettingsPicker"
-                            ItemsSource="{x:Bind Presets, Mode=OneTime}" SelectedItem="{x:Bind SelectedPreset, Mode=TwoWay}"
-                            DisplayMemberPath="Name" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="DiscoveryPreset"/>
+                        <TextBlock Text="{x:Bind SettingsSummary, Mode=OneWay}" TextWrapping="Wrap"/>
+                        <Button x:Uid="Recipes_Discovery" Tag="{x:Bind Candidate, Mode=OneTime}" Click="OnRecipesClick" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -45,7 +42,8 @@
                     MinWidth="0" VerticalAlignment="Top" AutomationProperties.Name="{x:Bind Name, Mode=OneTime}"/>
                 <StackPanel Grid.Column="1" Spacing="4">
                     <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{x:Bind Name, Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{x:Bind IncludeSummary, Mode=OneTime}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                        Visibility="{x:Bind IncludeSummary, Mode=OneTime, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>
                     <TextBlock Text="{x:Bind Expression, Mode=OneTime}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Expression, Mode=OneTime}" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <TextBlock Text="{x:Bind PathSummary, Mode=OneTime}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                         Visibility="{x:Bind PathSummary, Mode=OneTime, Converter={StaticResource StringNullOrEmptyToVisConverter}}"/>

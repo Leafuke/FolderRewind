@@ -25,6 +25,25 @@ public static class BackupSetupCoordinator
         return FolderCopySession.IsValidOutputName(name);
     }
 
+    internal static string ValidateFreshCopySlots(BackupConfig project, IEnumerable<ManagedFolder> additions)
+    {
+        foreach (var folder in additions)
+        {
+            if (!TryGetCopySlot(folder, out var name)) return I18n.GetString("FolderCopy_InvalidSlot");
+            var slot = Path.Combine(project.DestinationPath, name);
+            try
+            {
+                if (File.Exists(slot) || Directory.Exists(slot) && Directory.EnumerateFileSystemEntries(slot).Any())
+                    return I18n.Format("FolderCopy_SlotInUse", slot);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return I18n.Format("FolderCopy_TargetUnavailable", slot);
+            }
+        }
+        return "";
+    }
+
     // 发现更新保留原三方复核。本边界只提交全新项目，不修改既有规则。
     public static string ValidateNewProjects(IReadOnlyList<BackupConfig> projects)
         => ValidateNewProjects(projects, ConfigService.CurrentConfig.BackupConfigs);
@@ -109,13 +128,15 @@ public static class BackupSetupCoordinator
     }
 
     internal static async Task AddSourcesAsync(BackupConfig config, string expectedSignature,
-        IReadOnlyList<ManagedFolder> sources, CancellationToken token = default)
+        IReadOnlyList<ManagedFolder> sources, CancellationToken token = default,
+        Func<bool>? requireCurrent = null, DiscoveryOrigin? reviewedOrigin = null, RecipeCommit? recipe = null)
     {
         if (sources.Count == 0) return;
         await using var operation = await NativeHistoryConfigurationOperationGate.EnterAsync(config.Id, token);
         void RequireCurrent()
         {
-            if (!ConfigService.CurrentConfig.BackupConfigs.Contains(config) || NativeHistoryConfigLease.Signature(config) != expectedSignature)
+            if (!ConfigService.CurrentConfig.BackupConfigs.Contains(config) || NativeHistoryConfigLease.Signature(config) != expectedSignature
+                || requireCurrent?.Invoke() == false)
                 throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
             ConfigMutationProtection.RequireWritable(config);
         }
@@ -141,24 +162,35 @@ public static class BackupSetupCoordinator
         if (config.StorageMode == BackupStorageMode.FolderCopy)
         {
             error = FolderCopyProjectLayout.Validate(draft, ConfigService.CurrentConfig.BackupConfigs);
+            if (error.Length == 0) error = await Task.Run(() => ValidateFreshCopySlots(draft, sources), token);
             if (error.Length != 0) throw new InvalidOperationException(error);
         }
         using var storage = config.StorageMode == BackupStorageMode.FolderCopy ? null : await ProjectArchiveStorage.Ownership.PinAsync(
             new(config.Id), sources.SelectMany(source => GetStorageSlots(config.DestinationPath, source)).ToArray(), token, includeOwnRegistrations: false);
         var previousRevision = config.ConfigRevision;
+        var previousOrigin = config.DiscoveryOrigin;
+        var applying = false;
         await ConfigEditTransaction.ApplyAsync(() =>
         {
+            RequireCurrent();
+            applying = true;
+            recipe?.Apply();
             foreach (var source in sources) config.SourceFolders.Add(source);
+            if (reviewedOrigin != null) config.DiscoveryOrigin = reviewedOrigin;
             config.ConfigRevision = Guid.NewGuid().ToString("N");
         }, () =>
         {
+            if (!applying) return;
+            recipe?.Rollback();
             foreach (var source in sources) config.SourceFolders.Remove(source);
+            if (reviewedOrigin != null) config.DiscoveryOrigin = previousOrigin;
             config.ConfigRevision = previousRevision;
         }, () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"), token);
     }
 
     internal static async Task<BackupSetupCommitResult> CommitAsync(IReadOnlyList<BackupConfig> projects,
-        IReadOnlyDictionary<string, string>? passwords = null, CancellationToken token = default, Func<bool>? requireCurrent = null)
+        IReadOnlyDictionary<string, string>? passwords = null, CancellationToken token = default, Func<bool>? requireCurrent = null,
+        RecipeCommit? recipe = null)
     {
         await CommitGate.WaitAsync(token);
         var newCredentials = new List<string>();
@@ -166,6 +198,7 @@ public static class BackupSetupCoordinator
         var keepRoots = false;
         try
         {
+            if (recipe != null) await recipe.ValidateAsync(token);
             var error = await ValidateNewProjectsAsync(projects, token);
             if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
             foreach (var config in projects)
@@ -212,9 +245,10 @@ public static class BackupSetupCoordinator
                 () =>
                 {
                     if (requireCurrent?.Invoke() == false) throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
+                    recipe?.Apply();
                     foreach (var config in projects) configs.Add(config);
                 },
-                () => { foreach (var config in projects) configs.Remove(config); },
+                () => { recipe?.Rollback(); foreach (var config in projects) configs.Remove(config); },
                 () => ConfigService.SaveAsync(), I18n.GetString("Common_Failed"), token);
             newCredentials.Clear();
             keepRoots = true;

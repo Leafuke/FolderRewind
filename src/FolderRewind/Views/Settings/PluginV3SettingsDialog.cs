@@ -45,8 +45,18 @@ internal sealed class PluginV3SettingsDialog : ContentDialog
 
         var panel = new StackPanel { Spacing = 16 };
         panel.Children.Add(_validation);
+        var mineRewind = _pluginId.Value == Plugin.Runtime.Configuration.ConfigSchema.MineRewindPluginId;
+        if (mineRewind)
+            panel.Children.Add(new TextBlock
+            {
+                Text = I18n.GetString("Discovery_Tracking_PluginSettings"),
+                TextWrapping = TextWrapping.Wrap
+            });
         foreach (var definition in _schema.Settings)
+        {
+            if (mineRewind && definition.Key is "AutoDiscoverSaves" or "AutoCreateConfigs") continue;
             panel.Children.Add(CreateSettingEditor(definition));
+        }
 
         Content = new ScrollViewer
         {

@@ -32,18 +32,11 @@ internal static class FolderCopyProjectLayout
             if (!BackupSetupCoordinator.TryGetCopySlot(folder, out var name)) return I18n.GetString("FolderCopy_InvalidSlot");
             var slot = Path.Combine(config.DestinationPath, name);
             if (!slots.Add(slot)) return I18n.GetString("Setup_DuplicateSource");
-            if (initializing)
-            {
-                try
-                {
-                    if (File.Exists(slot) || Directory.Exists(slot) && Directory.EnumerateFileSystemEntries(slot).Any())
-                        return I18n.Format("FolderCopy_SlotInUse", slot);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    return I18n.Format("FolderCopy_TargetUnavailable", slot);
-                }
-            }
+        }
+        if (initializing)
+        {
+            var slotError = BackupSetupCoordinator.ValidateFreshCopySlots(config, config.SourceFolders);
+            if (slotError.Length != 0) return slotError;
         }
 
         // 同一个父目录可承载多个独立来源；排他范围是实际输出槽和控制目录。

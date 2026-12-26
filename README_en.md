@@ -134,7 +134,7 @@ For ARM64, change the platform to `ARM64` in tool preparation, restore, and buil
 
 The core test runner prepares pinned, hash-verified tools and sequentially checks plugin contracts, the runtime, host behavior, and fault recovery using isolated directories and local cloud backends. Normal tests reference production Core; recovery acceptance uses isolated outputs through `FolderRewindFaultInjection=true`.
 
-The website, MineRewind, TextRewind, Catalog, and templates are maintained separately. Ordinary Host builds do not require their sources. See [development and verification](https://folderrewind.top/en/docs/architecture/development), [contribution rules](CONTRIBUTING.md), [Host constraints](docs/README.md), [installer entry points](Installer/README.md), and the [Setup release workflow](.github/workflows/release-setup.yml).
+The website, MineRewind, TextRewind, Catalog, and the backup recipe repository are maintained separately. Ordinary Host builds do not require their sources. See [development and verification](https://folderrewind.top/en/docs/architecture/development), [contribution rules](CONTRIBUTING.md), [Host constraints](docs/README.md), [installer entry points](Installer/README.md), and the [Setup release workflow](.github/workflows/release-setup.yml).
 
 ### Plugin Development
 

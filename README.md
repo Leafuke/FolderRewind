@@ -133,7 +133,7 @@ ARM64 构建需同时将工具准备、还原和构建的平台改为 `ARM64`。
 
 核心测试入口会准备固定哈希的测试工具，并依次验证插件契约、运行时、宿主及故障恢复；使用隔离目录和本地云后端。普通测试引用正式 Core；故障恢复验收通过 `FolderRewindFaultInjection=true` 使用隔离输出。
 
-网站、MineRewind、TextRewind、Catalog 和模板分别维护，普通 Host 构建不需要其源码。完整说明见[开发与验证](https://folderrewind.top/docs/architecture/development)、[贡献约定](CONTRIBUTING.md)、[Host 工程约束](docs/README.md)、[安装载荷入口](Installer/README.md)及 [Setup 发布工作流](.github/workflows/release-setup.yml)。
+网站、MineRewind、TextRewind、Catalog 和备份方案库分别维护，普通 Host 构建不需要其源码。完整说明见[开发与验证](https://folderrewind.top/docs/architecture/development)、[贡献约定](CONTRIBUTING.md)、[Host 工程约束](docs/README.md)、[安装载荷入口](Installer/README.md)及 [Setup 发布工作流](.github/workflows/release-setup.yml)。
 
 ### 插件开发
 

@@ -131,68 +131,10 @@ internal sealed class ConfigSettingsActions(ConfigSettingsDialogViewModel viewMo
         await ConfigService.OpenConfigFileAsync();
         await Task.CompletedTask;
     }
-    private async Task SaveAsTemplateAsync()
+    private Task SaveAsTemplateAsync()
     {
-        if (Config == null)
-        {
-            return;
-        }
-
-
-        var templateNameBox = new TextBox
-        {
-            Header = I18n.GetString("Template_SaveDialog_Name"),
-            Text = string.IsNullOrWhiteSpace(Config.Name) ? I18n.GetString("Template_DefaultName") : Config.Name
-        };
-        var authorBox = new TextBox
-        {
-            Header = I18n.GetString("Template_SaveDialog_Author"),
-            PlaceholderText = I18n.GetString("Template_SaveDialog_AuthorPlaceholder")
-        };
-        var descriptionBox = new TextBox
-        {
-            Header = I18n.GetString("Template_SaveDialog_Description"),
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            MinHeight = 96,
-            MaxHeight = 200
-        };
-
-        AutomationProperties.SetAutomationId(templateNameBox, "ConfigTemplateName");
-        AutomationProperties.SetAutomationId(authorBox, "ConfigTemplateAuthor");
-        AutomationProperties.SetAutomationId(descriptionBox, "ConfigTemplateDescription");
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock
-        {
-            Text = I18n.GetString("Template_SaveDialog_Hint"),
-            TextWrapping = TextWrapping.Wrap
-        });
-        panel.Children.Add(templateNameBox);
-        panel.Children.Add(authorBox);
-        panel.Children.Add(descriptionBox);
-
-        var dialog = new AppDialogRequest
-        {
-            Title = I18n.GetString("Template_SaveDialog_Title"),
-            Content = panel,
-            PrimaryButtonText = I18n.GetString("Common_Save"),
-            CloseButtonText = I18n.GetString("Common_Cancel"),
-            DefaultButton = ContentDialogButton.Primary
-        };
-        var result = await AppDialogService.Default.ShowRequestAsync(dialog, XamlRoot, _token);
-        if (result == ContentDialogResult.Primary)
-        {
-            var createResult = await BackupPresetService.UpsertTemplateFromConfigAsync(
-                Config,
-                templateNameBox.Text,
-                authorBox.Text,
-                descriptionBox.Text);
-
-            await AppDialogService.Default.ShowMessageAsync(
-                string.Empty,
-                createResult.Message,
-                MainWindowService.GetXamlRoot() ?? XamlRoot, cancellationToken: _token);
-        }
-
+        if (Config is not null)
+            NavigationService.NavigateTo("Recipes", ConfigSnapshotMapper.Copy(Config));
+        return Task.CompletedTask;
     }
 }

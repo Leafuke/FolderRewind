@@ -72,7 +72,7 @@
       </ItemsControl>
      </settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_KindCard" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-      <ComboBox ItemsSource="{x:Bind ViewModel.KindNames, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedKindIndex, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="SetupKind"/>
+      <ComboBox ItemsSource="{x:Bind ViewModel.KindNames, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedKindIndex, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanChangeKind, Mode=OneWay}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="SetupKind"/>
      </settings:SettingsCard>
      <settings:SettingsCard x:Uid="Setup_IconCard">
       <ComboBox ItemsSource="{x:Bind ViewModel.IconOptions, Mode=OneWay}" SelectedItem="{x:Bind ViewModel.IconGlyph, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}" AutomationProperties.AutomationId="SetupIcon">

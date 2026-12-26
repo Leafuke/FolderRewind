@@ -175,6 +175,8 @@ namespace FolderRewind.Views
                 "Settings" => typeof(SettingsPage),
                 "PluginCenter" => typeof(PluginStorePage),
                 "GameDiscovery" => typeof(GameDiscoveryPage),
+                "RecipeEditor" => typeof(RecipeEditorPage),
+                "Recipes" => typeof(RecipePage),
                 "BackupSetup" => typeof(BackupSetupPage),
                 "ConfigSettings" => typeof(ConfigSettingsPage),
                 "CloudSetup" => typeof(CloudSetupPage),
@@ -398,6 +400,8 @@ namespace FolderRewind.Views
             if (sourcePageType == typeof(LogPage)) return "Logs";
             if (sourcePageType == typeof(SettingsPage) || sourcePageType == typeof(PluginStorePage)) return "Settings";
             if (sourcePageType == typeof(GameDiscoveryPage)) return "GameDiscovery";
+            if (sourcePageType == typeof(RecipeEditorPage)) return "RecipeEditor";
+            if (sourcePageType == typeof(RecipePage)) return "Recipes";
             if (sourcePageType == typeof(BackupSetupPage)) return "BackupSetup";
             if (sourcePageType == typeof(ConfigSettingsPage)) return "ConfigSettings";
             if (sourcePageType == typeof(CloudSetupPage)) return "CloudSetup";

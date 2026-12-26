@@ -36,7 +36,8 @@ namespace FolderRewind.Models
         private int _schemaVersion = 1;
         private GlobalSettings _globalSettings = new();
         private ObservableCollection<BackupConfig> _backupConfigs = new GuardedObservableCollection<BackupConfig>();
-        private ObservableCollection<BackupPreset> _backupPresets = new();
+        public Recipes.RecipeState Recipes { get; set; } = new();
+        public DiscoveryTrackingSettings DiscoveryTracking { get; set; } = new();
 
         [JsonPropertyName("schemaVersion")]
         public int SchemaVersion
@@ -55,13 +56,6 @@ namespace FolderRewind.Models
         {
             get => _backupConfigs;
             set => SetProperty(ref _backupConfigs, GuardedObservableCollection<BackupConfig>.Wrap(value));
-        }
-
-        [JsonPropertyName("Templates")]
-        public ObservableCollection<BackupPreset> BackupPresets
-        {
-            get => _backupPresets;
-            set => SetProperty(ref _backupPresets, value ?? new ObservableCollection<BackupPreset>());
         }
     }
 

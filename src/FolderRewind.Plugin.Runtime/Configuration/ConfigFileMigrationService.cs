@@ -109,6 +109,8 @@ public sealed class ConfigFileMigrationService
         {
             recoveryCopyPath = CreateRecoveryCopy(fullPath, original);
             Observe(ConfigMigrationStage.RecoveryCopyFlushed);
+            if (!original.AsSpan().SequenceEqual(ReadAllBytes(recoveryCopyPath)))
+                throw new IOException("Configuration recovery copy differs from the original.");
 
             WriteNewFileAndFlush(tempPath, gateResult.Utf8Json!);
             Observe(ConfigMigrationStage.TemporaryFileFlushed);

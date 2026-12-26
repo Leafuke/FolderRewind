@@ -48,4 +48,7 @@ public sealed class BackupSetupDraftSelection
 // 非持久输入可携带预设已生成的完整草稿，不伪造发现身份。
 public sealed record BackupSetupNavigationParameter(BackupConfig? Draft = null, string? PresetShareId = null,
     IReadOnlyList<BackupConfig>? Drafts = null, GameDiscoveryNavigationParameter? DiscoveryReentry = null,
-    BackupSetupScenario Scenario = BackupSetupScenario.None, string? DraftGeneration = null, bool PreserveInputRules = false);
+    BackupSetupScenario Scenario = BackupSetupScenario.None, string? DraftGeneration = null, bool PreserveInputRules = false)
+{
+    internal Services.RecipeCommit? Recipe { get; init; }
+}

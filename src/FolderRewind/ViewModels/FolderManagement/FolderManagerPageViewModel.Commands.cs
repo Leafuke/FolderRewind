@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Input;
 using FolderRewind.Models;
 using FolderRewind.Services;
+using FolderRewind.Services.Discovery;
 using FolderRewind.Services.Plugins;
 using System;
 using System.Collections.Generic;
@@ -162,8 +163,16 @@ public sealed partial class FolderManagerPageViewModel
         var config = CurrentConfig ?? throw new InvalidOperationException(I18n.GetString("FolderManager_InvalidContext"));
         var before = config.SourceFolders.ToArray();
         var selected = _selectedFolder;
-        return ConfigEditTransaction.ApplyAsync(edit, () =>
+        var current = ConfigService.CurrentConfig;
+        var tracking = current.DiscoveryTracking;
+        return ConfigEditTransaction.ApplyAsync(() =>
         {
+            edit();
+            foreach (var removed in before.Except(config.SourceFolders))
+                current.DiscoveryTracking = DiscoveryTrackingService.ForRemoval(current.DiscoveryTracking, removed.Path);
+        }, () =>
+        {
+            current.DiscoveryTracking = tracking;
             config.SourceFolders.Clear();
             foreach (var folder in before) config.SourceFolders.Add(folder);
             if (ReferenceEquals(CurrentConfig, config)) SetSelectedFolder(selected, false);
@@ -311,39 +320,71 @@ public sealed partial class FolderManagerPageViewModel
     private async Task PluginDiscoverCoreAsync(CancellationToken token)
     {
         var config = CurrentConfig!;
+        if (RecipeTrackingService.Owns(config))
+        {
+            await MessageAsync("FolderManager_PluginDiscover_ConfirmTitle", "Discovery_Tracking_Managed", token);
+            return;
+        }
         var signature = NativeHistoryConfigLease.Signature(config);
         PluginService.Initialize();
         var path = await PickFolderAsync("PluginDiscover", token);
         if (string.IsNullOrWhiteSpace(path)) return;
-        var discovered = await FolderRewind.Services.Plugins.V3.PluginV3DiscoveryService.DiscoverFoldersAsync(config, path);
+        var choices = await FolderRewind.Services.Plugins.V3.PluginV3DiscoveryService.DiscoverFoldersAsync(config, path, token);
         token.ThrowIfCancellationRequested();
-        if (discovered is null || discovered.Count == 0)
+        var available = choices.Where(item => !RecipeTrackingService.Manages(config.Kind.OwnerId, item.CandidateId)).ToArray();
+        if (choices.Count != available.Length)
+        {
+            await MessageAsync("FolderManager_PluginDiscover_ConfirmTitle", "Discovery_Tracking_Managed", token);
+            if (available.Length == 0) return;
+        }
+        var discovered = available.Select(item => item.Folder).ToArray();
+        if (discovered.Length == 0)
         {
             await MessageAsync("FolderManager_PluginDiscover_NoResultTitle", "FolderManager_PluginDiscover_NoResultContent", token);
             return;
         }
         var candidates = BuildPluginDiscoverCandidates(discovered, distinguishNames: true);
+        var origin = config.DiscoveryOrigin == null ? null : ConfigSnapshotMapper.Copy(config.DiscoveryOrigin);
         if (candidates.ToAdd.Count > 0)
         {
             var existing = discovered.Where(item => config.SourceFolders.Any(source => string.Equals(source.Path, item.Path, StringComparison.OrdinalIgnoreCase))).ToArray();
-            var selected = await _interaction.ChooseDiscoveredAsync(candidates.ToAdd, existing, token);
+            var warnings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var tracking = ConfigService.CurrentConfig.DiscoveryTracking;
+            foreach (var candidate in candidates.ToAdd)
+            {
+                var matches = available.Where(item => DiscoveryPathPolicy.Equals(item.Folder.Path, candidate.Path)).ToArray();
+                var sameSet = origin != null && matches.Any(item => item.CandidateId == origin.Identity.SetId);
+                var reviewed = sameSet && origin!.ReviewedBaseline.Sources.Any(source =>
+                    DiscoveryPathPolicy.Equals(candidate.Path, source.NormalizedRootPath));
+                if (tracking.WasExcluded(candidate.Path) || reviewed
+                    || matches.Any(item => tracking.WasPluginDeleted(config.Kind.OwnerId, item.CandidateId)))
+                    warnings[candidate.Path] = I18n.GetString("Discovery_Tracking_Excluded");
+                else if (matches.Length != 1 || ConfigService.CurrentConfig.BackupConfigs.Any(p =>
+                    p.SourceFolders.Any(folder => DiscoveryPathPolicy.Equals(folder.Path, candidate.Path))))
+                    warnings[candidate.Path] = I18n.GetString("Discovery_Tracking_Existing");
+                else if (matches[0].IsAuxiliary)
+                    warnings[candidate.Path] = I18n.GetString("WorldTools_Auxiliary");
+                if (sameSet && !reviewed)
+                    origin!.ReviewedBaseline.Sources.Add(new() { NormalizedRootPath = candidate.Path });
+            }
+            var selected = await _interaction.ChooseDiscoveredAsync(candidates.ToAdd, existing, warnings, token);
             if (selected is null) return;
             candidates.ToAdd.RemoveAll(item => !selected.Contains(item));
         }
         token.ThrowIfCancellationRequested();
         if (candidates.ToAdd.Count == 0 && candidates.UnsafePaths.Count == 0 && candidates.DuplicateDisplayNames.Count == 0)
             await MessageAsync("FolderManager_PluginDiscover_NoNewTitle", "FolderManager_PluginDiscover_NoNewContent", token);
-        await ImportCandidatesAsync(candidates, token, config, signature);
+        await ImportCandidatesAsync(candidates, token, config, signature, origin);
     }
 
     private async Task ImportCandidatesAsync(PluginDiscoverCandidatesResult candidates, CancellationToken token,
-        BackupConfig config, string signature)
+        BackupConfig config, string signature, DiscoveryOrigin? reviewed = null)
     {
         if (candidates.ToAdd.Count > 0)
         {
             if (config.StorageMode == BackupStorageMode.FolderCopy &&
                 !await ChooseCopySlotsAsync(config, candidates.ToAdd, token)) return;
-            await BackupSetupCoordinator.AddSourcesAsync(config, signature, candidates.ToAdd, token);
+            await BackupSetupCoordinator.AddSourcesAsync(config, signature, candidates.ToAdd, token, reviewedOrigin: reviewed);
         }
         token.ThrowIfCancellationRequested();
         await SuggestPluginAsync(candidates.ToAdd, token);

@@ -189,13 +189,14 @@ namespace FolderRewind.Services
                 StringComparison.Ordinal);
 
             var regionsMigrated = ConfigPersistencePolicy.ResetLegacyMinecraftRegions(config, DateTimeOffset.UtcNow);
-            if (regionsMigrated)
+            var trackingMigrated = DiscoveryTrackingService.Migrate(config, createdDefault);
+            if (regionsMigrated || trackingMigrated)
             {
                 var saveResult = ConfigWriter.EnqueueAsync(() => SerializeConfig(config), publishSavedEvent: false)
                     .GetAwaiter().GetResult();
                 if (!saveResult.Success)
                 {
-                    EnterRecoveryMode(new ConfigRecoveryDiagnostic("config_minecraft_region_migration_failed",
+                    EnterRecoveryMode(new ConfigRecoveryDiagnostic(regionsMigrated ? "config_minecraft_region_migration_failed" : "config_tracking_migration_failed",
                         saveResult.ErrorMessage, ConfigPath, preparation.RecoveryCopyPath));
                     return;
                 }
@@ -207,7 +208,7 @@ namespace FolderRewind.Services
 
             if (!deferMachineBindings) RegisterRcloneCredentialMigrations();
 
-            if (!regionsMigrated && (createdDefault || languageNormalized))
+            if (!trackingMigrated && !regionsMigrated && (createdDefault || languageNormalized))
             {
                 var saveResult = SaveWithResult(publishSavedEvent: false);
                 if (!saveResult.Success)
@@ -347,28 +348,8 @@ namespace FolderRewind.Services
                 NormalizeCloudSettings(backupConfig.Cloud, defaultRemoteBasePath);
             }
 
-            foreach (var template in config.BackupPresets)
-            {
-                if (template == null) continue;
-
-                if (string.IsNullOrWhiteSpace(template.Id))
-                    template.Id = Guid.NewGuid().ToString("N");
-                if (string.IsNullOrWhiteSpace(template.ShareId))
-                    template.ShareId = Guid.NewGuid().ToString("N");
-
-                template.ShareCode = template.ShareCode.Trim().ToUpperInvariant();
-                template.GameName = template.GameName.Trim();
-                template.Automation.Normalize();
-                NormalizeBackupScope(template.BackupScope);
-                NormalizeCloudSettings(template.Cloud, defaultRemoteBasePath);
-                template.NormalizeDiscoverySources();
-
-                foreach (var rule in template.PathRules)
-                {
-                    if (rule != null && string.IsNullOrWhiteSpace(rule.Id))
-                        rule.Id = Guid.NewGuid().ToString("N");
-                }
-            }
+            config.Recipes ??= new();
+            config.DiscoveryTracking ??= new();
             CloudConnectionCatalog.MigrateLegacy(config);
         }
 
@@ -424,23 +405,7 @@ namespace FolderRewind.Services
                 }
             }
 
-            foreach (var preset in config.BackupPresets.Where(static item => item != null))
-            {
-                preset.SchemaVersion = ConfigSchema.CurrentVersion;
-                RemoveLegacyExtensions(preset, "BaseConfigType");
-                RemoveLegacyExtensions(preset.Cloud, "SyncHistoryAfterUpload");
-                if (string.IsNullOrWhiteSpace(preset.Kind.OwnerId)
-                    || string.IsNullOrWhiteSpace(preset.Kind.KindId))
-                {
-                    preset.Kind = new ConfigKindReference
-                    {
-                        OwnerId = ConfigSchema.CoreOwnerId,
-                        KindId = ConfigSchema.CoreDefaultKindId
-                    };
-                }
-
-                preset.ProviderDefaults ??= new Dictionary<string, PresetProviderDefaults>(StringComparer.OrdinalIgnoreCase);
-            }
+            RemoveLegacyExtensions(config, "Templates", "BackupPresets");
         }
 
         private static void RemoveLegacyExtensions(ObservableObject value, params string[] names)
@@ -1086,8 +1051,8 @@ namespace FolderRewind.Services
             config.GlobalSettings.SponsorEntitlementLastVerifiedUtc = DateTime.MinValue;
             config.GlobalSettings.OpenListRuntime = new();
             config.GlobalSettings.RcloneExecutablePath = "";
-            foreach (var preset in config.BackupPresets)
-                preset.Cloud = new() { RemoteBasePath = preset.Cloud.RemoteBasePath, TimeoutSeconds = preset.Cloud.TimeoutSeconds, RetryCount = preset.Cloud.RetryCount };
+            config.Recipes = new();
+            config.DiscoveryTracking = config.DiscoveryTracking.ForTransfer();
             foreach (var profile in config.CloudConnections) RemoveOnboardingMachineBindings(profile);
             foreach (var project in config.BackupConfigs)
             {

@@ -44,8 +44,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
     private GameDiscoveryCandidateItem? _selectedGame;
     private GameDiscoveryNavigationMode _navigationMode;
     private bool _modeReady;
-    private BackupPreset? _targetedPreset;
-    private string _targetedConfigName = string.Empty;
     private string _pluginBatchPluginId = string.Empty;
     private string _pluginBatchPluginName = string.Empty;
     private string _pluginBatchKindName = string.Empty;
@@ -72,6 +70,8 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         _httpClient = httpClient;
         _settings = CloneSettings(ConfigService.CurrentConfig.GlobalSettings.GameDiscovery);
         _settings.PropertyChanged += OnSettingsPropertyChanged;
+        _settings.LibraryRoots.CollectionChanged += OnLibraryRootsChanged;
+        foreach (var root in _settings.LibraryRoots) root.PropertyChanged += OnSettingsPropertyChanged;
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("FolderRewind/GameDiscovery");
     }
 
@@ -116,8 +116,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
     public int SelectedResourceCount => Games.Sum(game => game.BackupSets.Sum(set => set.SelectedResourceCount));
     public string SelectionSummary => I18n.Format("GameDiscovery_TotalSelection",
         Games.Sum(game => game.BackupSets.Count(set => set.IsSelected)), SelectedResourceCount);
-    public bool CanReview => IsSessionActive && !IsBusy && SelectedResourceCount > 0
-        && Games.SelectMany(game => game.BackupSets).Where(set => set.IsSelected).All(set => set.HasExistingConfiguration || set.SelectedPreset is not null);
+    public bool CanReview => IsSessionActive && !IsBusy && SelectedResourceCount > 0;
     public string CommitLabel => I18n.GetString(ReturnDraftToSetup ? "GameDiscovery_ContinueSetup" : "GameDiscoveryPage_Commit.Content");
     public void ReturnToResults() { Drafts.Clear(); ReviewRows.Clear(); NotifyReview(); }
     private void NotifyReview()
@@ -129,7 +128,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
     }
     private void OnCandidateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is not (nameof(GameDiscoveryCandidateItem.SelectionState) or nameof(GameDiscoveryBackupSetItem.SelectedPreset))) return;
+        if (args.PropertyName != nameof(GameDiscoveryCandidateItem.SelectionState)) return;
         _selectionRevision++;
         if (HasDrafts) ReturnToResults();
         NotifySelectionSummary();
@@ -141,7 +140,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         SelectedGame = null;
         NotifySelectionSummary();
     }
-    public bool IsTargetedMode => _navigationMode == GameDiscoveryNavigationMode.PresetTargeted;
     public bool IsPluginBatchMode => _modeReady && _navigationMode == GameDiscoveryNavigationMode.PluginBatch;
     public bool IsStandardDiscoveryMode => _modeReady && !IsPluginBatchMode;
     public bool IsFullMachineMode => _modeReady && _navigationMode == GameDiscoveryNavigationMode.FullMachine;
@@ -240,11 +238,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         }
 
         _navigationMode = requestedMode;
-        _targetedPreset = requestedMode == GameDiscoveryNavigationMode.PresetTargeted
-            ? BackupPresetService.GetTemplates().FirstOrDefault(preset =>
-                string.Equals(preset.ShareId, parameter?.PresetShareId, StringComparison.OrdinalIgnoreCase))
-            : null;
-        _targetedConfigName = _targetedPreset == null ? string.Empty : parameter?.RequestedConfigName ?? string.Empty;
         ResetPluginBatchState();
         if (requestedMode == GameDiscoveryNavigationMode.PluginBatch)
         {
@@ -267,7 +260,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
                     && string.Equals(kind.Kind.KindId, _pluginBatchKind.KindId, StringComparison.Ordinal))
                 ?.DisplayName ?? _pluginBatchKind?.KindId ?? I18n.GetString("GameDiscovery_PluginBatch_AutomaticKind");
         }
-        OnPropertyChanged(nameof(IsTargetedMode));
         OnPropertyChanged(nameof(IsPluginBatchMode));
         OnPropertyChanged(nameof(IsStandardDiscoveryMode));
         OnPropertyChanged(nameof(IsFullMachineMode));
@@ -276,20 +268,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(PluginBatchCommitLabel));
         OnPropertyChanged(nameof(PluginBatchRoot));
         OnPropertyChanged(nameof(CanCommitPluginBatch));
-        if (requestedMode == GameDiscoveryNavigationMode.PresetTargeted)
-        {
-            if (_targetedPreset == null)
-            {
-                ProgressText = I18n.GetString("GameDiscovery_TargetedPresetUnavailable");
-                ClearGames();
-                VisibleGames.Clear();
-                Drafts.Clear();
-        ReviewRows.Clear();
-                return;
-            }
-            await RunOperationAsync(ScanTargetedCoreAsync);
-        }
-        else if (requestedMode == GameDiscoveryNavigationMode.PluginBatch)
+        if (requestedMode == GameDiscoveryNavigationMode.PluginBatch)
         {
             if (string.IsNullOrWhiteSpace(_pluginBatchPluginId)
                 || (!_pluginBatchIncludeKnownLocations
@@ -346,7 +325,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
 
     public Task ScanAsync() => RunOperationAsync(_navigationMode switch
     {
-        GameDiscoveryNavigationMode.PresetTargeted => ScanTargetedCoreAsync,
         GameDiscoveryNavigationMode.PluginBatch => ScanPluginBatchCoreAsync,
         _ => ScanCoreAsync
     });
@@ -411,7 +389,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         if (IsBusy || IsPluginBatchMode) return;
         Drafts.Clear();
         ReviewRows.Clear();
-        var presets = BackupPresetService.GetTemplates();
         foreach (var gameItem in Games.Where(item => item.IsSelected))
         {
             foreach (var setItem in gameItem.BackupSets.Where(item => item.IsSelected))
@@ -423,11 +400,9 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
                 var draft = DiscoveryDraftService.CreateDraft(
                     gameItem.Candidate,
                     setItem.Candidate,
-                    presets,
                     ConfigService.CurrentConfig.BackupConfigs,
                     string.Empty,
-                    selectedResourceIds,
-                    setItem.SelectedPreset?.Preset);
+                    selectedResourceIds);
                 Drafts.Add(new GameDiscoveryDraftItem(draft));
             }
         }
@@ -438,12 +413,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         }
         _draftRevision = _selectionRevision;
         NotifyReview();
-        if (_targetedPreset != null
-            && Drafts.Count == 1
-            && !string.IsNullOrWhiteSpace(_targetedConfigName))
-        {
-            Drafts[0].ConfigName = _targetedConfigName;
-        }
     }
 
     public IReadOnlyList<BackupResourceCandidate> GetSelectedBroadRootResources() => Games
@@ -536,7 +505,8 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
                 if (saved.CopyFolderNames?.TryGetValue(source.Path, out var name) == true)
                     source.CopyFolderName = name;
         }
-        if (config.StorageMode == BackupStorageMode.FolderCopy) config.IsEncrypted = false;
+        if (config.StorageMode == BackupStorageMode.FolderCopy && config.IsEncrypted)
+            throw new InvalidOperationException(I18n.GetString("GameDiscovery_IncompatibleResume"));
         return config;
     }
     public IReadOnlyList<BackupConfig> TakeSelectedSetupDrafts()
@@ -564,6 +534,8 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         _disposed = true;
         _sessionCts.Cancel();
         _settings.PropertyChanged -= OnSettingsPropertyChanged;
+        _settings.LibraryRoots.CollectionChanged -= OnLibraryRootsChanged;
+        foreach (var root in _settings.LibraryRoots) root.PropertyChanged -= OnSettingsPropertyChanged;
         _operationCts?.Cancel();
         foreach (var sink in _progressSinks) sink.Detach();
         _progressSinks.Clear();
@@ -574,7 +546,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         ReviewRows.Clear();
         ResetPluginBatchState();
         SetupReentry = null;
-        _targetedPreset = null;
         ReleaseCompletedResources();
         OnPropertyChanged(nameof(HasResults));
         OnPropertyChanged(nameof(HasDrafts));
@@ -590,8 +561,29 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
 
     private void OnSettingsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(e.PropertyName))
+        if (sender == Settings && !string.IsNullOrWhiteSpace(e.PropertyName))
             OnPropertyChanged(e.PropertyName);
+        InvalidateScan();
+    }
+
+    private void OnLibraryRootsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems != null)
+            foreach (GameLibraryRootSetting root in e.OldItems) root.PropertyChanged -= OnSettingsPropertyChanged;
+        if (e.NewItems != null)
+            foreach (GameLibraryRootSetting root in e.NewItems) root.PropertyChanged += OnSettingsPropertyChanged;
+        InvalidateScan();
+    }
+
+    private void InvalidateScan()
+    {
+        _operationCts?.Cancel();
+        if (Games.Count == 0) return;
+        ReturnToResults();
+        ClearGames();
+        VisibleGames.Clear();
+        ResultSummary = ProgressText = "";
+        OnPropertyChanged(nameof(HasResults));
     }
 
     private async Task RunOperationAsync(Func<CancellationToken, Task> operation)
@@ -600,6 +592,10 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
         _operationCts = request;
         ReturnToResults();
+        ClearGames();
+        VisibleGames.Clear();
+        ResultSummary = string.Empty;
+        OnPropertyChanged(nameof(HasResults));
         IsBusy = true;
         try
         {
@@ -653,23 +649,7 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         var result = await discoveryService.DiscoverAsync(BuildRequest(), CreateProgress(), token,
             OnboardingOperationBudgets.Discovery, OnboardingOperationBudgets.DiscoveryCandidates);
         token.ThrowIfCancellationRequested();
-        ApplyResult(result, stopwatch, lockedPreset: null);
-    }
-
-    private async Task ScanTargetedCoreAsync(CancellationToken token)
-    {
-        var preset = _targetedPreset
-            ?? throw new InvalidOperationException("The targeted preset is unavailable.");
-        var composition = GameDiscoveryProviderFactory.Create(_cacheService);
-        var discoveryService = new GameDiscoveryService(composition.Providers, composition.Diagnostics);
-        var stopwatch = Stopwatch.StartNew();
-        var result = await DiscoveryDraftService.DiscoverPresetTargetsAsync(
-            preset,
-            discoveryService,
-            CreateProgress(),
-            token);
-        token.ThrowIfCancellationRequested();
-        ApplyResult(result, stopwatch, preset);
+        ApplyResult(result, stopwatch);
     }
 
     public async Task ScanPluginKnownLocationsAsync()
@@ -684,7 +664,11 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
         if (!IsPluginBatchMode || IsBusy || string.IsNullOrWhiteSpace(root)) return;
         if (!Directory.Exists(root))
         {
+            PluginBatchItems.Clear();
+            _pluginBatchPlan = null;
+            PluginBatchSummary = PluginBatchSkippedSummary = string.Empty;
             PluginBatchFatalMessage = I18n.GetString("GameDiscovery_PluginBatch_InvalidRequest");
+            OnPropertyChanged(nameof(CanCommitPluginBatch));
             return;
         }
         SetPluginBatchScope(root.Trim());
@@ -740,7 +724,6 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
             result,
             _pluginBatchPluginId,
             _pluginBatchKind,
-            BackupPresetService.GetTemplates(),
             ConfigService.CurrentConfig.BackupConfigs);
         foreach (var item in _pluginBatchPlan.Items)
         {
@@ -798,20 +781,14 @@ public sealed class GameDiscoveryPageViewModel : ViewModelBase, IDisposable
 
     private void ApplyResult(
         GameDiscoveryResult result,
-        Stopwatch stopwatch,
-        BackupPreset? lockedPreset)
+        Stopwatch stopwatch)
     {
         if (!IsSessionActive) return;
+        DiscoveryTrackingService.MarkExclusions(result);
         ClearGames();
         foreach (var game in result.Candidates.OrderBy(candidate => candidate.Definition.DisplayName, StringComparer.CurrentCultureIgnoreCase))
         {
-            var item = new GameDiscoveryCandidateItem(
-                game,
-                lockedPreset == null
-                    ? BackupPresetDiscoveryMatcher.FindMatches(game.Definition, BackupPresetService.GetTemplates())
-                    : [lockedPreset],
-                ConfigService.CurrentConfig.BackupConfigs,
-                lockedPreset);
+            var item = new GameDiscoveryCandidateItem(game, ConfigService.CurrentConfig.BackupConfigs);
             if (ReturnDraftToSetup)
                 foreach (var set in item.BackupSets)
                     foreach (var resource in set.Resources) resource.IsSelected = false;
@@ -1073,25 +1050,15 @@ public sealed class GameDiscoveryCandidateItem : FolderRewind.Models.ObservableO
 {
     private DiscoveryCandidateStatus _status;
     private bool _changingSelection;
-    public GameDiscoveryCandidateItem(DiscoveredGameCandidate candidate, IEnumerable<BackupPreset> presets,
-        IEnumerable<BackupConfig> existingConfigs, BackupPreset? lockedPreset = null)
+    public GameDiscoveryCandidateItem(DiscoveredGameCandidate candidate, IEnumerable<BackupConfig> existingConfigs)
     {
         Candidate = candidate;
         var configs = existingConfigs.ToList();
         _status = DiscoveryPresentationService.GetStatus(candidate, configs.Select(config => config.DiscoveryOrigin));
-        var available = presets.ToList();
         foreach (var set in candidate.BackupSets)
         {
-            var standard = set.PluginDraftContext is { } context
-                ? BackupPresetService.CreateStandardPluginPreset(context.PluginId, context.Kind)
-                : BackupPresetService.CreateStandardGamePreset();
-            var options = (lockedPreset is null ? new[] { standard }.Concat(available) : available)
-                .Where(preset => string.Equals(preset.Kind.OwnerId, standard.Kind.OwnerId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(preset.Kind.KindId, standard.Kind.KindId, StringComparison.Ordinal))
-                .GroupBy(preset => preset.ShareId, StringComparer.OrdinalIgnoreCase)
-                .Select(group => new GameDiscoveryPresetItem(group.First())).ToList();
-            var item = new GameDiscoveryBackupSetItem(set, options,
-                DiscoverySetIdentityMatcher.FindUnique(set.Identity, configs, config => config.DiscoveryOrigin), lockedPreset is not null);
+            var owners = DiscoveryTrackingService.Owners(set, configs);
+            var item = new GameDiscoveryBackupSetItem(set, owners.Count == 1 ? owners[0] : null);
             item.PropertyChanged += OnSetChanged;
             BackupSets.Add(item);
             DetailRows.Add(item);
@@ -1124,13 +1091,12 @@ public sealed class GameDiscoveryCandidateItem : FolderRewind.Models.ObservableO
             finally { _changingSelection = false; NotifySelection(); }
         }
     }
-    public void ToggleSelection() => IsSelected = SelectionState != true;
+    public void ToggleSelection() => IsSelected = GameDiscoverySelection.SelectNext(BackupSets.SelectMany(set => set.Resources));
     private void NotifySelection() { OnPropertyChanged(nameof(IsSelected)); OnPropertyChanged(nameof(SelectionState)); }
     private void OnSetChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (_changingSelection) return;
         if (args.PropertyName == nameof(GameDiscoveryBackupSetItem.SelectionState)) NotifySelection();
-        if (args.PropertyName == nameof(GameDiscoveryBackupSetItem.SelectedPreset)) OnPropertyChanged(nameof(GameDiscoveryBackupSetItem.SelectedPreset));
     }
     public DiscoveryCandidateStatus Status { get => _status; private set { if (SetProperty(ref _status, value)) OnPropertyChanged(nameof(StatusText)); } }
     public void RefreshStatus(IEnumerable<DiscoveryOrigin?> origins) => Status = DiscoveryPresentationService.GetStatus(Candidate, origins);
@@ -1139,6 +1105,10 @@ public sealed class GameDiscoveryCandidateItem : FolderRewind.Models.ObservableO
 
 internal static class GameDiscoverySelection
 {
+    internal static bool SelectNext(IEnumerable<GameDiscoveryResourceItem> resources) =>
+        resources.Any(resource => resource.CanSelect && !resource.IsSelected
+            && DiscoveryPresentationService.CanSelectTogether(resource.Candidate));
+
     public static bool? State(IEnumerable<GameDiscoveryResourceItem> resources)
     {
         var eligible = resources.Where(resource => resource.CanSelect).ToList();
@@ -1149,25 +1119,19 @@ internal static class GameDiscoverySelection
 
 public sealed class GameDiscoveryBackupSetItem : FolderRewind.Models.ObservableObject, IDisposable
 {
-    private GameDiscoveryPresetItem? _selectedPreset;
-    private readonly bool _isPresetLocked;
     private bool _changingSelection;
-    public GameDiscoveryBackupSetItem(BackupSetCandidate candidate, IReadOnlyList<GameDiscoveryPresetItem> presets,
-        BackupConfig? existingConfig, bool isPresetLocked = false)
+    public GameDiscoveryBackupSetItem(BackupSetCandidate candidate, BackupConfig? existingConfig)
     {
         Candidate = candidate;
         ExistingConfig = existingConfig;
-        _isPresetLocked = isPresetLocked;
+        _blocked = DiscoveryTrackingService.ManualBlockReason(candidate);
         foreach (var resource in candidate.Resources)
         {
-            var item = new GameDiscoveryResourceItem(resource);
+            var item = new GameDiscoveryResourceItem(resource, _blocked.Length != 0);
             item.PropertyChanged += OnResourceChanged;
             Resources.Add(item);
         }
-        foreach (var preset in presets) Presets.Add(preset);
-        SelectedPreset = HasExistingConfiguration ? null : Presets.Count(item => item.Preset.IsRecommended) == 1
-            ? Presets.Single(item => item.Preset.IsRecommended) : Presets.FirstOrDefault();
-        var kind = existingConfig?.Kind ?? candidate.PluginDraftContext?.Kind ?? SelectedPreset?.Preset.Kind ?? new ConfigKindReference();
+        var kind = existingConfig?.Kind ?? candidate.PluginDraftContext?.Kind ?? new ConfigKindReference();
         var option = PluginService.GetAllSupportedConfigKinds(includeEncrypted: true).FirstOrDefault(item =>
             string.Equals(item.Kind.OwnerId, kind.OwnerId, StringComparison.OrdinalIgnoreCase) && item.Kind.KindId == kind.KindId);
         KindText = I18n.Format("GameDiscovery_ConfigType", option?.DisplayName ?? kind.KindId);
@@ -1176,18 +1140,16 @@ public sealed class GameDiscoveryBackupSetItem : FolderRewind.Models.ObservableO
         PluginText = I18n.Format("GameDiscovery_ManagedBy", string.IsNullOrEmpty(pluginId) ? "FolderRewind" : pluginName ?? pluginId);
     }
     public BackupSetCandidate Candidate { get; }
+    private readonly string _blocked;
     public BackupConfig? ExistingConfig { get; }
     public bool HasExistingConfiguration => ExistingConfig is not null;
-    public bool CanChoosePreset => !HasExistingConfiguration && !_isPresetLocked && Presets.Count > 1;
-    public bool HasPresetPicker => CanChoosePreset;
-    public string SettingsSummary => HasExistingConfiguration
+    public string SettingsSummary => _blocked.Length != 0 ? _blocked : HasExistingConfiguration
         ? I18n.Format("GameDiscovery_UseExisting", ExistingConfig!.Name)
-        : I18n.Format("GameDiscovery_BackupSettings", SelectedPreset?.Name ?? I18n.GetString("GameDiscovery_NoCompatiblePreset"));
+        : I18n.GetString("GameDiscovery_DefaultSettings");
     public string KindText { get; }
     public string PluginText { get; }
     public string Name => Candidate.DisplayName;
     public ObservableCollection<GameDiscoveryResourceItem> Resources { get; } = new();
-    public ObservableCollection<GameDiscoveryPresetItem> Presets { get; } = new();
     public bool CanSelect => Resources.Any(resource => resource.CanSelect);
     public int SelectedResourceCount => Resources.Count(resource => resource.CanSelect && resource.IsSelected);
     public string SelectionSummary => I18n.Format("GameDiscovery_SetSelection", SelectedResourceCount, Resources.Count(resource => resource.CanSelect));
@@ -1198,16 +1160,15 @@ public sealed class GameDiscoveryBackupSetItem : FolderRewind.Models.ObservableO
         set
         {
             _changingSelection = true;
-            try { foreach (var resource in Resources.Where(resource => resource.CanSelect)) resource.IsSelected = value; }
+            try
+            {
+                foreach (var resource in Resources.Where(resource => resource.CanSelect))
+                    if (!value || DiscoveryPresentationService.CanSelectTogether(resource.Candidate)) resource.IsSelected = value;
+            }
             finally { _changingSelection = false; NotifySelection(); }
         }
     }
-    public void ToggleSelection() => IsSelected = SelectionState != true;
-    public GameDiscoveryPresetItem? SelectedPreset
-    {
-        get => _selectedPreset;
-        set { if (SetProperty(ref _selectedPreset, value)) OnPropertyChanged(nameof(SettingsSummary)); }
-    }
+    public void ToggleSelection() => IsSelected = GameDiscoverySelection.SelectNext(Resources);
     private void OnResourceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     { if (!_changingSelection && args.PropertyName == nameof(GameDiscoveryResourceItem.IsSelected)) NotifySelection(); }
     private void NotifySelection()
@@ -1222,16 +1183,21 @@ public sealed class GameDiscoveryResourceItem : FolderRewind.Models.ObservableOb
 {
     private bool _isSelected;
 
-    public GameDiscoveryResourceItem(BackupResourceCandidate candidate)
+    public GameDiscoveryResourceItem(BackupResourceCandidate candidate, bool blocked = false)
     {
         Candidate = candidate;
-        _isSelected = DiscoveryPresentationService.IsSelectedByDefault(candidate);
+        CanSelect = !blocked && DiscoveryPresentationService.CanSelect(candidate);
+        _isSelected = CanSelect && DiscoveryPresentationService.IsSelectedByDefault(candidate);
     }
 
     public BackupResourceCandidate Candidate { get; }
-    public bool CanSelect => DiscoveryPresentationService.CanSelect(Candidate);
+    public bool CanSelect { get; }
     public bool IsSelected { get => _isSelected; set { if (CanSelect) SetProperty(ref _isSelected, value); } }
-    public string Name => Candidate.DisplayName;
+    public string Name => Candidate.AccountId.Length == 0 ? Candidate.DisplayName
+        : Candidate.DisplayName + " · " + I18n.Format("Discovery_Tracking_Account", Candidate.AccountId);
+    public string IncludeSummary => Candidate.Kind == BackupResourceKind.Registry ? ""
+        : Candidate.IncludePatterns.Count == 0 ? I18n.GetString("Discovery_Tracking_All")
+        : I18n.Format("Discovery_Tracking_Includes", string.Join(", ", Candidate.IncludePatterns));
     public string Expression => Candidate.OriginalExpression;
     public bool CanOpenPath => Candidate.FixedRootExists && Candidate.Kind != BackupResourceKind.Registry;
     public string Tags => string.Join(", ", Candidate.Tags.Select(tag => tag.ToLowerInvariant() switch
@@ -1245,7 +1211,7 @@ public sealed class GameDiscoveryResourceItem : FolderRewind.Models.ObservableOb
     public string Evidence => string.Join("; ", Candidate.Evidence.Select(item => $"{I18n.GetString("GameDiscovery_Confidence_" + item.Confidence)}: {item.Description}"));
     public string PathSummary => Candidate.Kind == BackupResourceKind.Registry
         ? string.Empty
-        : I18n.GetString(Candidate.FixedRootExists
+        : Candidate.FixedRoot + " · " + I18n.GetString(Candidate.FixedRootExists
             ? "GameDiscovery_ResourcePathExists"
             : "GameDiscovery_ResourcePathMissing");
     public string SupportText => Candidate.SupportState switch
@@ -1255,22 +1221,13 @@ public sealed class GameDiscoveryResourceItem : FolderRewind.Models.ObservableOb
         BackupResourceSupportState.InvalidPath => I18n.GetString("GameDiscovery_Resource_InvalidPath"),
         BackupResourceSupportState.UnsafeRoot => I18n.GetString("GameDiscovery_Resource_UnsafeRoot"),
         _ when Candidate.IsSuppressed => I18n.Format("GameDiscovery_Resource_Suppressed", Candidate.SuppressedByProviderId, Candidate.SuppressionReason),
+        _ when Candidate.WasExcluded => I18n.GetString("Discovery_Tracking_Excluded"),
         _ when !string.IsNullOrWhiteSpace(Candidate.ConflictWarning) => Candidate.ConflictWarning,
-        _ when Candidate.RequiresExplicitConfirmation => Candidate.SafetyWarning,
+        _ when Candidate.RequiresExplicitConfirmation => Candidate.SafetyWarning.Length > 0 ? Candidate.SafetyWarning : Evidence,
+        _ when Candidate.IsAuxiliary => I18n.GetString("WorldTools_Auxiliary"),
         _ => string.Empty
     };
 
-}
-
-public sealed class GameDiscoveryPresetItem
-{
-    public GameDiscoveryPresetItem(BackupPreset preset) => Preset = preset;
-    public BackupPreset Preset { get; }
-    public string Name => Preset.IsBuiltIn && (Preset.ShareId == "builtin.standard-game" || Preset.ShareId.StartsWith("builtin.plugin-batch:", StringComparison.OrdinalIgnoreCase))
-        ? I18n.GetString("GameDiscovery_DefaultSettings")
-        : Preset.IsRecommended
-        ? I18n.Format("GameDiscovery_Preset_Recommended", Preset.Name)
-        : Preset.Name;
 }
 
 public sealed class GameDiscoveryDraftItem : FolderRewind.Models.ObservableObject

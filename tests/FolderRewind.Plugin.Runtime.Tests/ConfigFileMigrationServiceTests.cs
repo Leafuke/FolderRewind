@@ -101,6 +101,31 @@ public sealed class ConfigFileMigrationServiceTests
     }
 
     [TestMethod]
+    [DataRow("Templates", "[{\"Name\":\"old\"}]")]
+    [DataRow("BackupPresets", "[null,{\"SchemaVersion\":\"broken\"}]")]
+    [DataRow("templates", "false")]
+    public void RetiringTemplatesKeepsProjectAndVerifiableOriginal(string key, string obsolete)
+    {
+        var (path, _) = CreateConfig("legacy-representative.json");
+        var doc = new ConfigDocumentGate().Prepare(File.ReadAllBytes(path)).Document!;
+        doc[key] = JsonNode.Parse(obsolete);
+        var first = doc["BackupConfigs"]![0]!;
+        first["HistoryRepositoryBinding"] = new JsonObject { ["FormatVersion"] = 1 };
+        var projects = doc["BackupConfigs"]!.DeepClone();
+        File.WriteAllText(path, doc.ToJsonString());
+        var before = File.ReadAllBytes(path);
+        var service = new ConfigFileMigrationService();
+        var result = service.Prepare(path);
+        Assert.AreEqual(ConfigFilePreparationStatus.Migrated, result.Status, result.Diagnostic?.Message);
+        CollectionAssert.AreEqual(before, File.ReadAllBytes(result.RecoveryCopyPath!));
+        var after = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+        Assert.IsFalse(after.ContainsKey(key));
+        Assert.IsTrue(JsonNode.DeepEquals(projects, after["BackupConfigs"]));
+        Assert.AreEqual(ConfigFilePreparationStatus.Current, service.Prepare(path).Status);
+        Assert.AreEqual(1, ConfigFileMigrationService.ListRecoveryCopies(path).Count);
+    }
+
+    [TestMethod]
     public void CurrentConfigurationIsReadOnlyAtTheSchemaGate()
     {
         var (path, _) = CreateConfig("legacy-representative.json");

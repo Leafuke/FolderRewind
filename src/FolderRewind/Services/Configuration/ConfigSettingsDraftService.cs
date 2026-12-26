@@ -68,6 +68,7 @@ internal sealed class ConfigSettingsDraftService
     private static void CopyCloudRuntime(CloudSettings source, CloudSettings target)
     { target.LastRunUtc = source.LastRunUtc; target.LastExitCode = source.LastExitCode; target.LastErrorMessage = source.LastErrorMessage; }
     private static string Serialize(BackupConfig config) => JsonSerializer.Serialize(config, AppJsonContext.Default.BackupConfig);
+    internal RecipeCommit? RecipeChange { get; set; }
     public Task<ConfigSaveResult> CommitAsync() => CommitAsync(default);
     public Task<ConfigSaveResult> CommitAsync(System.Threading.CancellationToken token, Action? validateBeforeApply = null)
         => CommitCoreAsync(token, validateBeforeApply, null, null);
@@ -224,9 +225,11 @@ internal sealed class ConfigSettingsDraftService
                     ? CloudSyncService.FreezeTarget(replacement) : null, replacement.Cloud.PublishMetadataOnly);
                 cloudRuntime.Repository.CloudAdmissionExpected = admit;
             }
+            RecipeChange?.Apply();
             configs[index] = replacement;
         }, () =>
         {
+            RecipeChange?.Rollback();
             configs[index] = current;
             if (cloudRuntime is not null)
             {

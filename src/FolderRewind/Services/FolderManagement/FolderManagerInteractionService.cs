@@ -15,7 +15,8 @@ internal interface IFolderManagerInteractionService
 {
     Task MessageAsync(string title, string message, CancellationToken token);
     Task<bool> ConfirmAsync(string title, string message, CancellationToken token, bool destructive = false, string? primaryButtonText = null);
-    Task<IReadOnlyList<ManagedFolder>?> ChooseDiscoveredAsync(IReadOnlyList<ManagedFolder> candidates, IReadOnlyList<ManagedFolder> existing, CancellationToken token);
+    Task<IReadOnlyList<ManagedFolder>?> ChooseDiscoveredAsync(IReadOnlyList<ManagedFolder> candidates, IReadOnlyList<ManagedFolder> existing,
+        IReadOnlyDictionary<string, string> warnings, CancellationToken token);
     Task<string?> PickFolderAsync(string identifier, CancellationToken token);
     Task<string?> PickIconAsync(CancellationToken token);
     Task<string?> RequestRenameAsync(ManagedFolder folder, CancellationToken token);
@@ -32,7 +33,8 @@ internal sealed class FolderManagerInteractionService(Func<XamlRoot?> root) : IF
         => AppDialogService.Default.ShowMessageAsync(title, message, root(), cancellationToken: token);
     public Task<bool> ConfirmAsync(string title, string message, CancellationToken token, bool destructive = false, string? primaryButtonText = null)
         => AppDialogService.Default.ConfirmAsync(title, message, primaryButtonText ?? I18n.GetString("Common_Confirm"), root(), destructive, token);
-    public async Task<IReadOnlyList<ManagedFolder>?> ChooseDiscoveredAsync(IReadOnlyList<ManagedFolder> candidates, IReadOnlyList<ManagedFolder> existing, CancellationToken token)
+    public async Task<IReadOnlyList<ManagedFolder>?> ChooseDiscoveredAsync(IReadOnlyList<ManagedFolder> candidates, IReadOnlyList<ManagedFolder> existing,
+        IReadOnlyDictionary<string, string> warnings, CancellationToken token)
     {
         var list = new StackPanel { Spacing = 8 };
         var dialog = new ContentDialog { Title = I18n.GetString("FolderManager_PluginDiscover_ConfirmTitle"),
@@ -42,8 +44,10 @@ internal sealed class FolderManagerInteractionService(Func<XamlRoot?> root) : IF
         {
             var available = candidates.Contains(folder);
             var label = folder.DisplayName + (available ? "" : " · " + I18n.GetString("Discovery_AlreadyAdded")) + Environment.NewLine + folder.Path;
+            var review = warnings.TryGetValue(folder.Path, out var warning);
+            if (review) label += Environment.NewLine + warning;
             var check = new CheckBox { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
-                IsEnabled = available, IsChecked = available, HorizontalAlignment = HorizontalAlignment.Stretch };
+                IsEnabled = available, IsChecked = available && !review, HorizontalAlignment = HorizontalAlignment.Stretch };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, label);
             if (available)
             {

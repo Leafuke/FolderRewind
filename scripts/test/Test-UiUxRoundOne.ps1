@@ -1,9 +1,9 @@
 param(
     [Parameter(Mandatory)][int]$AppPid,
     [Parameter(Mandatory)][string]$FixtureRoot,
-    [ValidateSet('Environment', 'Manager', 'TaskNavigation', 'Names', 'Scenario', 'FirstBackup', 'Export', 'Template', 'History')][string]$Phase = 'Environment',
+    [ValidateSet('Environment', 'Manager', 'TaskNavigation', 'Names', 'Scenario', 'FirstBackup', 'Export', 'Recipe', 'History')][string]$Phase = 'Environment',
     [string]$ExportProjectName = 'UI warning project',
-    [string]$TemplateName = 'Round one manual template',
+    [string]$RecipeName = 'Round one manual recipe',
     [string]$BranchName = 'UI round one branch'
 )
 . (Join-Path $PSScriptRoot '../common/Repository.ps1')
@@ -203,7 +203,7 @@ try {
             }
         }
         'Names' {
-            Test-UI 'Destination and template buttons have accessible names' {
+            Test-UI 'Destination and recipe buttons have accessible names' {
                 Invoke-Ui @('invoke', 'NavManager') | Out-Null
                 Invoke-Ui @('invoke', 'FolderManagerConfigSettings') | Out-Null
                 foreach ($id in @('ConfigSettingsDialog_BrowseButton','ConfigSettingsDialog_OpenDestination','ConfigSettingsSaveTemplate')) { Assert-Name $id }
@@ -272,24 +272,40 @@ try {
                 Invoke-Ui @('send-keys', 'esc', '--via', 'send-input') | Out-Null
             }
         }
-        'Template' {
-            Test-UI 'A saved settings-only template opens directly at manual source selection' {
-                $config = Get-Content -LiteralPath (Join-Path $FixtureRoot 'appdata/FolderRewind/config.json') -Raw | ConvertFrom-Json
-                $template = @($config.Templates | Where-Object Name -eq $TemplateName)
-                if ($template.Count -ne 1 -or $template[0].PathRules.Count -ne 0 -or $template[0].DiscoverySources.Count -ne 0) { throw 'Expected one saved settings-only template fixture.' }
+        'Recipe' {
+            Test-UI 'A new manual recipe can be previewed offline without creating a project' {
+                if (-not (Test-Path -LiteralPath (Join-Path $FixtureRoot 'acceptance-owner'))) { throw 'Isolated fixture required.' }
+                $file = Join-Path $FixtureRoot 'appdata/FolderRewind/config.json'
+                $before = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
                 Invoke-Ui @('invoke', 'NavHome') | Out-Null
-                Invoke-Ui @('wait-for', 'HomeNewConfig', '-t', '3000') | Out-Null
-                Invoke-Ui @('invoke', 'HomeNewConfig', '--action', 'expand') | Out-Null
-                Invoke-Ui @('wait-for', 'HomeAddFromTemplate', '-t', '3000') | Out-Null
-                Invoke-Ui @('invoke', 'HomeAddFromTemplate') | Out-Null
-                Invoke-Ui @('wait-for', 'HomeTemplatePicker', '-t', '3000') | Out-Null
-                $selected = Get-UiJson @('get-value', 'HomeTemplatePicker')
-                if ($selected.text -ne $TemplateName) { throw 'Select the expected fixture template before running this phase.' }
-                Invoke-Ui @('set-value', 'HomeTemplateConfigName', "UI template $stamp") | Out-Null
-                Invoke-Ui @('invoke', 'PrimaryButton') | Out-Null
-                Invoke-Ui @('wait-for', 'SetupAddFolder', '-t', '5000') | Out-Null
-                Save-Evidence 'template-manual-sources'
-                Invoke-Ui @('invoke', 'SetupCancel') | Out-Null
+                if ($before.BackupConfigs.Count -eq 0) {
+                    Invoke-Ui @('wait-for', 'HomeOpenRecipes', '-t', '3000') | Out-Null
+                    Invoke-Ui @('invoke', 'HomeOpenRecipes') | Out-Null
+                } else {
+                    Invoke-Ui @('wait-for', 'HomeNewConfig', '-t', '3000') | Out-Null
+                    Invoke-Ui @('invoke', 'HomeNewConfig', '--action', 'expand') | Out-Null
+                    Invoke-Ui @('wait-for', 'HomeAddFromTemplate', '-t', '3000') | Out-Null
+                    Invoke-Ui @('invoke', 'HomeAddFromTemplate') | Out-Null
+                }
+                Invoke-Ui @('wait-for', 'RecipeNew', '-t', '3000') | Out-Null
+                Invoke-Ui @('invoke', 'RecipeNew') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeEditorName', '-t', '3000') | Out-Null
+                Invoke-Ui @('set-value', 'RecipeEditorName', "$RecipeName $stamp") | Out-Null
+                Invoke-Ui @('invoke', 'RecipeEditorSave') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeUse', '-t', '5000') | Out-Null
+                Invoke-Ui @('invoke', 'RecipeUse') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeRoot', '-t', '5000') | Out-Null
+                Assert-Name 'RecipeRoot'
+                Save-Evidence 'recipe-manual-sources'
+                Invoke-Ui @('invoke', 'RecipePreview') | Out-Null
+                Invoke-Ui @('wait-for', 'RecipeProceed', '-t', '5000') | Out-Null
+                Invoke-Ui @('invoke', 'RecipeBack') | Out-Null
+                $after = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+                if ($after.BackupConfigs.Count -ne $before.BackupConfigs.Count -or
+                    $after.Recipes.Instances.Count -ne $before.Recipes.Instances.Count -or
+                    @($after.Recipes.Library | Where-Object Name -eq "$RecipeName $stamp").Count -ne 1) {
+                    throw 'Review must save only the local recipe.'
+                }
             }
         }
         'Export' {

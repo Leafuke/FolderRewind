@@ -21,17 +21,6 @@ public sealed class GameDiscoveryNavigationParameter
     public string? DraftGeneration { get; init; }
     public System.Collections.Generic.List<BackupSetupDraftSelection> ResumingSelections { get; init; } = [];
 
-    public static GameDiscoveryNavigationParameter ForPreset(
-        string presetShareId,
-        string? requestedConfigName = null,
-        bool returnDraftToSetup = false) => new()
-    {
-        Mode = GameDiscoveryNavigationMode.PresetTargeted,
-        ReturnDraftToSetup = returnDraftToSetup,
-        PresetShareId = presetShareId ?? string.Empty,
-        RequestedConfigName = requestedConfigName?.Trim() ?? string.Empty
-    };
-
     public static GameDiscoveryNavigationParameter ForPluginBatch(
         string pluginId,
         ConfigKindReference? configKind,

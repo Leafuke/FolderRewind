@@ -26,6 +26,10 @@
             <StackPanel Spacing="16" Margin="0,0,0,32" Visibility="{x:Bind ViewModel.HasProjects, Mode=OneWay, Converter={StaticResource BoolToVisInvertConverter}}">
                 <TextBlock x:Uid="Setup_HomeTitle" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"/>
                 <controls:BackupScenarioPicker ScenarioChosen="OnScenarioChosen"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Uid="Recipes_FromLibrary" Click="OnAddConfigFromTemplateClick" AutomationProperties.AutomationId="HomeOpenRecipes"/>
+                    <Button x:Uid="Recipes_ImportFile" Click="OnImportRecipeClick" AutomationProperties.AutomationId="HomeImportRecipe"/>
+                </StackPanel>
                 <StackPanel Spacing="4">
                     <TextBlock x:Uid="Home_RecoveryGroup" Style="{StaticResource SubtitleTextBlockStyle}"/>
                     <HyperlinkButton x:Uid="Home_RecoveryLocal" Click="OnOpenHistory" Padding="0" AutomationProperties.AutomationId="HomeOpenLocalRecovery"/>
@@ -220,6 +224,7 @@
                                         <FontIcon Glyph="&#xE71D;"/>
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Uid="Recipes_ImportMenu" Click="OnImportRecipeClick" AutomationProperties.AutomationId="HomeImportRecipeFile"/>
                             </MenuFlyout>
                         </SplitButton.Flyout>
                     </SplitButton>

@@ -22,6 +22,8 @@ internal static class Program
             return Services.Development.NativeArtifactAcceptance.RunTextRewindAsync(args[1]).GetAwaiter().GetResult();
 #endif
 #if NATIVE_ARTIFACT_ACCEPTANCE
+        if (args.Length == 2 && args[0] == "--recipe-acceptance")
+            return Services.Development.RecipeAcceptance.RunAsync(args[1]).GetAwaiter().GetResult();
         if (args.Length == 2 && args[0] == "--folder-copy-acceptance")
             return Services.Development.FolderCopyAcceptance.RunAsync(args[1]).GetAwaiter().GetResult();
         if (args.Length == 2 && args[0] == "--ui-round2-acceptance")

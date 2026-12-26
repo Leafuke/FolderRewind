@@ -61,50 +61,9 @@ public sealed class LegacyConfigMigrator
             config["Cloud"] = new JsonObject { ["Enabled"] = false };
         }
 
-        MigratePresets(root, warnings);
         ConfigFilterRuleMigration.Upgrade(root);
 
         return new LegacyConfigMigrationResult(root, warnings);
-    }
-
-    private static void MigratePresets(JsonObject root, List<string> warnings)
-    {
-        if ((ConfigDocumentValidator.Get(root, "BackupPresets") ?? ConfigDocumentValidator.Get(root, "Templates")) is not JsonArray presets)
-        {
-            return;
-        }
-
-        for (var index = 0; index < presets.Count; index++)
-        {
-            if (presets[index] is not JsonObject preset)
-            {
-                warnings.Add($"Templates[{index}] was not an object and could not be migrated.");
-                continue;
-            }
-
-            preset["SchemaVersion"] = ConfigSchema.CurrentVersion;
-            preset["Cloud"] = new JsonObject { ["Enabled"] = false };
-            var configType = ConfigDocumentValidator.GetString(preset, "BaseConfigType")?.Trim();
-            var isMinecraft = string.Equals(configType, "Minecraft Saves", StringComparison.OrdinalIgnoreCase);
-            preset["Kind"] = isMinecraft
-                ? Kind(ConfigSchema.MineRewindPluginId, ConfigSchema.MineRewindKindId)
-                : Kind(ConfigSchema.CoreOwnerId, ConfigSchema.CoreDefaultKindId);
-            EnsureObject(preset, "ProviderDefaults");
-
-            if (isMinecraft)
-            {
-                var required = EnsureArray(preset, "RequiredPluginIds");
-                if (!required.Any(node => node is JsonValue value
-                                          && value.TryGetValue<string>(out var text)
-                                          && string.Equals(text, ConfigSchema.MineRewindPluginId, StringComparison.OrdinalIgnoreCase)))
-                {
-                    required.Add(ConfigSchema.MineRewindPluginId);
-                }
-            }
-
-            // clean break 后，已知 v2 字段只参与迁移，不能进入 schema v1 文档。
-            RemoveProperty(preset, "BaseConfigType");
-        }
     }
 
     private void MigrateConfig(

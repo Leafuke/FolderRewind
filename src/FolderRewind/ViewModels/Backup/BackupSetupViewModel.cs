@@ -45,7 +45,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     public bool IsMinecraftContent => IsContent && _scenario == BackupSetupScenario.Minecraft;
     public bool IsOtherGameContent => IsContent && _scenario == BackupSetupScenario.OtherGame;
     public bool ShowDraftActions => IsContent && HasSavedDraft;
-    public bool ShowBack => IsLocation || IsReview;
+    public bool ShowBack => IsLocation && _recipe is null || IsReview;
     public bool CanSaveDraft => !IsChoosingScenario && !IsResult;
     public bool ShowResultSourcePicker => IsResult && HasMultipleSources && HasVersions;
     public bool ShowMinecraftGameBackup =>
@@ -77,7 +77,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     private bool _busy;
     private string _message = string.Empty;
     public BackupSetupStage Stage { get => _stage; private set { SetProperty(ref _stage, value); Refresh(); } }
-    public bool IsBusy { get => _busy; private set { SetProperty(ref _busy, value); OnPropertyChanged(nameof(CanEdit)); } }
+    public bool IsBusy { get => _busy; private set { SetProperty(ref _busy, value); OnPropertyChanged(nameof(CanEdit)); OnPropertyChanged(nameof(CanChangeKind)); } }
     public bool CanEdit => !IsBusy;
     private SetupMessageSeverity _messageSeverity;
     public SetupMessageSeverity MessageSeverity { get => _messageSeverity; private set => SetProperty(ref _messageSeverity, value); }
@@ -115,7 +115,8 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     public string StageTitle => I18n.GetString(IsChoosingScenario ? "Setup_ChooseTitle" : "Setup_Stage" + Stage);
     public string? CreatedConfigId => _created ? Draft.Id : null;
     public SetupBackupResult? BackupResult => _results.GetValueOrDefault(Draft.Id);
-    private string _presetId = string.Empty;
+    private RecipeCommit? _recipe;
+    public bool CanChangeKind => _recipe is null && CanEdit;
     private bool _preserveInputRules;
     private string? _draftGeneration;
     private GameDiscoveryNavigationParameter? _discoveryReentry;
@@ -129,7 +130,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
         get => _selectedKind;
         set
         {
-            if (_updatingKinds || !SetProperty(ref _selectedKind, value) || value < 0 || value >= _kinds.Length) return;
+            if (_recipe != null || _updatingKinds || !SetProperty(ref _selectedKind, value) || value < 0 || value >= _kinds.Length) return;
             PluginService.ApplyConfigKind(Draft, _kinds[value]);
             Refresh();
         }
@@ -148,9 +149,10 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
         Message = string.Empty;
         MessageSeverity = SetupMessageSeverity.Informational;
         ProjectNames.Clear(); foreach (var project in _projects) ProjectNames.Add(project.Name);
-        _presetId = input?.PresetShareId ?? string.Empty;
+        _recipe = input?.Recipe;
+        OnPropertyChanged(nameof(CanChangeKind));
         _discoveryReentry = input?.DiscoveryReentry;
-        // 新建不会因模板附带开关而自动注册周期任务或上传。已有项目不经过本入口。
+        // 新建不会因方案附带开关而自动注册周期任务或上传。已有项目不经过本入口。
         foreach (var project in _projects)
         {
             project.Automation.AutoBackupEnabled = false;
@@ -161,8 +163,6 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
         RefreshSelectedDraft();
         OnPropertyChanged(nameof(IsBatch)); OnPropertyChanged(nameof(SelectedProjectIndex));
         Stage = _projects.All(p => p.SourceFolders.Count > 0) ? BackupSetupStage.Location : BackupSetupStage.Content;
-        if (_presetId.Length != 0 && IsContent)
-            Message = I18n.Format("Setup_TemplateSources", BackupPresetService.GetTemplates().FirstOrDefault(p => p.ShareId == _presetId)?.Name ?? Name);
     }
     private void RefreshSelectedDraft()
     {
@@ -184,7 +184,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     }
     public void AddSource(string path)
     {
-        if (SourcePaths.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
+        if (_recipe != null || SourcePaths.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         Draft.SourceFolders.Add(new ManagedFolder { Path = path, DisplayName = Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) });
         SourcePaths.Add(path);
         UpdateSourceValidation();
@@ -195,6 +195,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     }
     public void RemoveSource(string path)
     {
+        if (_recipe != null) return;
         SourcePaths.Remove(path);
         var source = Draft.SourceFolders.FirstOrDefault(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase));
         if (source is not null) Draft.SourceFolders.Remove(source);
@@ -220,7 +221,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
         if (IsContent || IsLocation) Stage++;
         Message = string.Empty;
     }
-    public void Back() { if (!IsBusy && Stage is BackupSetupStage.Location or BackupSetupStage.Review) { Stage--; Message = string.Empty; } }
+    public void Back() { if (!IsBusy && ShowBack) { Stage--; Message = string.Empty; } }
     public void SelectScenario(BackupSetupScenario scenario) { _scenario = scenario; Refresh(); }
     public void RefreshSavedDraft() => OnPropertyChanged(nameof(ShowDraftActions));
 
@@ -239,10 +240,10 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
                 passwords.Add(project.Id, password);
             }
             token.ThrowIfCancellationRequested();
-            await BackupSetupCoordinator.CommitAsync(_projects, passwords, token);
+            await BackupSetupCoordinator.CommitAsync(_projects, passwords, token, recipe: _recipe);
             foreach (var project in _projects) _confirmedSignatures[project.Id] = NativeHistoryConfigLease.Signature(project);
             _created = true;
-            try { await BackupSetupSessionStore.DiscardIfCurrentAsync(_draftGeneration); }
+            try { if (_recipe is null) await BackupSetupSessionStore.DiscardIfCurrentAsync(_draftGeneration); }
             catch (Exception cleanup) when (cleanup is System.IO.IOException or UnauthorizedAccessException)
             { LogService.LogWarning("Created project draft cleanup: " + cleanup.GetType().Name, nameof(BackupSetupViewModel)); }
             Stage = BackupSetupStage.Result;
@@ -313,6 +314,12 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     public async Task SaveForLaterAsync()
     {
         if (IsBusy || CreatedConfigId is not null) return;
+        if (_recipe is not null)
+        {
+            await _recipe.SaveForLaterAsync();
+            NavigationService.NavigateTo("Recipes", "instances");
+            return;
+        }
         if (IsBatch || Draft.DiscoveryOrigin is not null)
         {
             if (_discoveryReentry is null) { Message = I18n.GetString("Setup_DraftRequiresReentry"); return; }
@@ -329,7 +336,7 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
         }
         // 有复杂预设的草稿由预设重建；此处只保存用户选择，不存 provider state/秘密。
         _draftGeneration = await BackupSetupSessionStore.SaveWithGenerationAsync(new() { ConfigId = Draft.Id, Name = Name, DestinationPath = Destination,
-            Stage = Stage, SourcePaths = SourcePaths.ToList(), PresetShareId = _presetId,
+            Stage = Stage, SourcePaths = SourcePaths.ToList(),
             Kind = new() { OwnerId = Draft.Kind.OwnerId, KindId = Draft.Kind.KindId }, IsEncrypted = Draft.IsEncrypted, IconGlyph = Draft.IconGlyph,
             StorageMode = Draft.StorageMode, CopyFolderNames = CaptureCopyFolderNames(Draft),
             InputRules = _preserveInputRules ? new(Draft.Filters, Draft.BackupScope, Draft.ConsistencyIntent, Draft.RequiredPluginId,
@@ -343,6 +350,8 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
     {
         var session = BackupSetupSessionStore.Load(out _draftGeneration);
         if (session is null) return;
+        if (!string.IsNullOrEmpty(session.PresetShareId) || session.DiscoveryReentry?.Mode == GameDiscoveryNavigationMode.PresetTargeted)
+            throw new InvalidOperationException(I18n.GetString("Recipes_OldDraft"));
         if (session.DiscoveryReentry is { } request)
         {
             NavigationService.NavigateTo("GameDiscovery", new GameDiscoveryNavigationParameter
@@ -354,22 +363,11 @@ public sealed partial class BackupSetupViewModel : ViewModelBase
             });
             return;
         }
-        if (!string.IsNullOrEmpty(session.PresetShareId))
-        {
-            var preset = BackupPresetService.GetTemplates().SingleOrDefault(p => p.ShareId == session.PresetShareId)
-                ?? throw new InvalidOperationException(I18n.GetString("Setup_ResumePreset"));
-            var kind = _availableKinds.SingleOrDefault(k => k.Kind.OwnerId == session.Kind.OwnerId && k.Kind.KindId == session.Kind.KindId && k.IsEncrypted == session.IsEncrypted);
-            if (kind is null) throw new InvalidOperationException(I18n.GetString("Setup_PluginUnavailable"));
-            var rebuilt = BackupPresetService.CreateConfigFromTemplate(preset, session.Name, kind);
-            Draft = rebuilt.Success && rebuilt.Config is not null ? rebuilt.Config : throw new InvalidOperationException(rebuilt.Message);
-            Draft.SourceFolders.Clear(); Draft.DestinationPath = session.DestinationPath; Draft.IconGlyph = session.IconGlyph;
-        }
-        else Draft = new BackupConfig { Name = session.Name, DestinationPath = session.DestinationPath, Kind = session.Kind,
+        Draft = new BackupConfig { Name = session.Name, DestinationPath = session.DestinationPath, Kind = session.Kind,
             IsEncrypted = session.IsEncrypted, IconGlyph = session.IconGlyph };
         Draft.StorageMode = session.StorageMode;
         if (Draft.StorageMode == BackupStorageMode.FolderCopy) Draft.IsEncrypted = false;
         if (Guid.TryParse(session.ConfigId, out var draftId) && draftId != Guid.Empty) Draft.Id = draftId.ToString("D");
-        _presetId = session.PresetShareId;
         Draft.Automation.AutoBackupEnabled = false; Draft.Cloud.Enabled = false;
         _projects.Clear(); _projects.Add(Draft); _selectedProject = 0;
         _scenario = BackupSetupScenario.Folder;

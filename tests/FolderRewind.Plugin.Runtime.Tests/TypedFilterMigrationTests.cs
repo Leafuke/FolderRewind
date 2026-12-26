@@ -50,13 +50,13 @@ public sealed class TypedFilterMigrationTests
     }
 
     [TestMethod]
-    public void PresetMigrationPreservesBothLegacyAndTypedRulesThroughExportAndImport()
+    public void ProjectMigrationPreservesBothLegacyAndTypedRulesThroughExportAndImport()
     {
         var gate = new ConfigDocumentGate();
         var root = gate.Prepare("{}"u8).Document!;
         root["schemaVersion"] = 1;
-        root["Templates"] = JsonNode.Parse("""
-            [{"SchemaVersion":1,"Kind":{"OwnerId":"folderrewind.core","KindId":"default"},"ProviderDefaults":{},
+        root["BackupConfigs"] = JsonNode.Parse("""
+            [{"Id":"project","SourceFolders":[],"ProviderStates":{},"Kind":{"OwnerId":"folderrewind.core","KindId":"default"},
               "Filters":{"Blacklist":["*.tmp",{"Pattern":"./cache/**","Target":"Directory","SemanticsVersion":2}],
                          "BackupWhitelist":["*.mca"],"RestoreWhitelist":["playerdata"]}}]
             """);
@@ -64,11 +64,10 @@ public sealed class TypedFilterMigrationTests
         Assert.AreEqual(ConfigDocumentGateStatus.Migrated, migrated.Status, migrated.DiagnosticMessage);
         var imported = gate.Prepare(migrated.Utf8Json!);
         Assert.AreEqual(ConfigDocumentGateStatus.Current, imported.Status, imported.DiagnosticMessage);
-        var preset = imported.Document!["Templates"]![0]!;
-        Assert.AreEqual(ConfigSchema.CurrentVersion, preset["SchemaVersion"]!.GetValue<int>());
-        var rules = JsonSerializer.Deserialize<PathFilterRule[]>(preset["Filters"]!["Blacklist"]!.ToJsonString())!;
+        var project = imported.Document!["BackupConfigs"]![0]!;
+        var rules = JsonSerializer.Deserialize<PathFilterRule[]>(project["Filters"]!["Blacklist"]!.ToJsonString())!;
         CollectionAssert.AreEqual(new[] { PathFilterRule.Legacy("*.tmp"), new("./cache/**", PathFilterTarget.Directory) }, rules);
         foreach (var name in new[] { "BackupWhitelist", "RestoreWhitelist" })
-            Assert.AreEqual(1, preset["Filters"]![name]![0]!["SemanticsVersion"]!.GetValue<int>());
+            Assert.AreEqual(1, project["Filters"]![name]![0]!["SemanticsVersion"]!.GetValue<int>());
     }
 }

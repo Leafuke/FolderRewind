@@ -3452,7 +3452,7 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
     <value>首选下载源</value>
   </data>
   <data name="SettingsPage_AppUpdateSourceDesc.Text" xml:space="preserve">
-    <value>用于检查应用版本及获取插件中心、在线模板内容。商店版应用从 Microsoft Store 安装更新。</value>
+    <value>用于检查版本、获取更新说明和官方方案。商店版通过 Microsoft Store 更新。</value>
   </data>
   <data name="SettingsPage_AppUpdateSource_Official.Content" xml:space="preserve">
     <value>官方 GitHub</value>
@@ -3509,775 +3509,22 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
     <value>阅读文档</value>
   </data>
   <data name="ConfigSettingsDialog_SaveAsTemplateText.Text" xml:space="preserve">
-    <value>保存为模板</value>
+    <value>提取备份方案</value>
   </data>
   <data name="ConfigSettingsDialog_SaveAsTemplateDesc.Text" xml:space="preserve">
-    <value>将当前备份项目保存为可复用模板（含策略、过滤器与路径规则）。</value>
+    <value>提取策略和定位规则，检查后保存至方案库。</value>
   </data>
   <data name="HomePage_AddFromTemplate.Text" xml:space="preserve">
-    <value>从模板创建</value>
+    <value>从备份方案创建…</value>
   </data>
   <data name="SettingsPage_TemplateData.Text" xml:space="preserve">
-    <value>模板数据</value>
+    <value>备份方案</value>
   </data>
   <data name="SettingsPage_TemplateDataDesc.Text" xml:space="preserve">
-    <value>导出或导入模板配置，用于跨设备共享和快速复用。</value>
-  </data>
-  <data name="SettingsPage_ExportTemplate.Content" xml:space="preserve">
-    <value>导出模板</value>
-  </data>
-  <data name="SettingsPage_ImportTemplate.Content" xml:space="preserve">
-    <value>导入模板</value>
-  </data>
-  <data name="Settings_Template_Export_NoTemplates" xml:space="preserve">
-    <value>当前没有可导出的模板。</value>
-  </data>
-  <data name="Settings_Template_SelectToExport" xml:space="preserve">
-    <value>选择要导出的模板</value>
-  </data>
-  <data name="Template_DefaultName" xml:space="preserve">
-    <value>新模板</value>
-  </data>
-  <data name="BackupPreset_StandardGame_Name" xml:space="preserve">
-    <value>标准游戏备份方案</value>
-  </data>
-  <data name="BackupPreset_StandardGame_Description" xml:space="preserve">
-    <value>使用 FolderRewind 当前的安全默认设置，不自动启用计划任务或云同步。</value>
-  </data>
-  <data name="Template_SaveDialog_Title" xml:space="preserve">
-    <value>保存为模板</value>
-  </data>
-  <data name="Template_SaveDialog_Hint" xml:space="preserve">
-    <value>将当前配置的策略与路径规则保存为模板，便于复用或分享。</value>
-  </data>
-  <data name="Template_SaveDialog_Name" xml:space="preserve">
-    <value>模板名称</value>
-  </data>
-  <data name="Template_SaveDialog_Author" xml:space="preserve">
-    <value>作者（可选）</value>
-  </data>
-  <data name="Template_SaveDialog_AuthorPlaceholder" xml:space="preserve">
-    <value>例如：你的昵称</value>
-  </data>
-  <data name="Template_SaveDialog_Description" xml:space="preserve">
-    <value>说明（可选）</value>
-  </data>
-  <data name="Template_Create_SourceConfigNull" xml:space="preserve">
-    <value>当前配置为空，无法创建模板。</value>
-  </data>
-  <data name="Template_Create_NameRequired" xml:space="preserve">
-    <value>模板名称不能为空。</value>
-  </data>
-  <data name="Template_Create_ConfigUnavailable" xml:space="preserve">
-    <value>当前配置不可用，无法保存模板。</value>
-  </data>
-  <data name="Template_Create_NoPathRules" xml:space="preserve">
-    <value>模板已保存，未找到可自动匹配文件夹的规则。</value>
-  </data>
-  <data name="Template_Create_Success" xml:space="preserve">
-    <value>已创建模板：{0}</value>
-  </data>
-  <data name="Template_Create_OverwriteSuccess" xml:space="preserve">
-    <value>已覆盖同名模板：{0}</value>
-  </data>
-  <data name="Template_Apply_TemplateNull" xml:space="preserve">
-    <value>模板为空，无法创建配置。</value>
-  </data>
-  <data name="Template_Apply_NameRequired" xml:space="preserve">
-    <value>配置名称不能为空。</value>
-  </data>
-  <data name="Template_AutoDiscoveredFolderDescription" xml:space="preserve">
-    <value>由模板自动识别</value>
-  </data>
-  <data name="Template_Apply_SuccessWithFolders" xml:space="preserve">
-    <value>项目已创建。找到的备份来源：{0} 个。</value>
-  </data>
-  <data name="Template_Apply_SuccessNoFolders" xml:space="preserve">
-    <value>配置已创建，但暂未自动识别到来源文件夹，请手动添加。</value>
-  </data>
-  <data name="Template_ConfigKindUnavailable" xml:space="preserve">
-    <value>模板种类“{0}”的所有者插件不可用，已回退为 Core 默认种类。</value>
-  </data>
-  <data name="Template_Export_TemplateNotFound" xml:space="preserve">
-    <value>未找到要导出的模板。</value>
-  </data>
-  <data name="Template_Export_PathEmpty" xml:space="preserve">
-    <value>导出路径为空。</value>
-  </data>
-  <data name="Template_Export_Success" xml:space="preserve">
-    <value>模板已导出到：{0}</value>
-  </data>
-  <data name="Template_Export_Failed" xml:space="preserve">
-    <value>模板导出失败：{0}</value>
-  </data>
-  <data name="Template_Import_FileNotFound" xml:space="preserve">
-    <value>未找到模板文件。</value>
-  </data>
-  <data name="Template_Import_ConfigUnavailable" xml:space="preserve">
-    <value>当前配置不可用，无法导入模板。</value>
-  </data>
-  <data name="Template_Import_InvalidFile" xml:space="preserve">
-    <value>模板文件无效或格式不受支持。</value>
-  </data>
-  <data name="Template_Import_SchemaUnsupported" xml:space="preserve">
-    <value>模板文件版本过新，当前程序暂不支持导入。</value>
-  </data>
-  <data name="Template_Import_Overwrite" xml:space="preserve">
-    <value>已覆盖同名模板：{0}</value>
-  </data>
-  <data name="Template_Import_Success" xml:space="preserve">
-    <value>已导入模板：{0}</value>
-  </data>
-  <data name="Template_Import_KeepBothRenamed" xml:space="preserve">
-    <value>已导入模板，并重命名为“{1}”（原名：{0}）。</value>
-  </data>
-  <data name="Template_Import_ConflictTitle" xml:space="preserve">
-    <value>模板冲突</value>
-  </data>
-  <data name="Template_Import_ConflictContent" xml:space="preserve">
-    <value>导入的模板“{0}”与现有模板“{1}”发生冲突。你想覆盖现有模板，还是保留两份？</value>
-  </data>
-  <data name="Template_Import_ConflictReplace" xml:space="preserve">
-    <value>覆盖现有模板</value>
-  </data>
-  <data name="Template_Import_ConflictKeepBoth" xml:space="preserve">
-    <value>保留两份</value>
-  </data>
-  <data name="Template_Import_Failed" xml:space="preserve">
-    <value>模板导入失败：{0}</value>
-  </data>
-  <data name="Template_CreateFrom_Home_Title" xml:space="preserve">
-    <value>从模板创建项目</value>
-  </data>
-  <data name="Template_CreateFrom_Home_NoTemplates" xml:space="preserve">
-    <value>当前还没有本地模板。你可以先搜索官方模板并导入，再继续创建配置。</value>
-  </data>
-  <data name="Template_CreateFrom_Home_Template" xml:space="preserve">
-    <value>选择模板</value>
-  </data>
-  <data name="Template_CreateFrom_Home_LocalTemplatesHint" xml:space="preserve">
-    <value>可直接选择本地模板，或先搜索官方模板并导入后再创建。</value>
-  </data>
-  <data name="Template_CreateFrom_Home_OfficialSearchHeader" xml:space="preserve">
-    <value>官方模板</value>
-  </data>
-  <data name="Template_CreateFrom_Home_OfficialSearchPlaceholder" xml:space="preserve">
-    <value>模板名、游戏名、作者或分享码</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SearchOfficial" xml:space="preserve">
-    <value>搜索</value>
-  </data>
-  <data name="Template_CreateFrom_Home_TemplateInfo" xml:space="preserve">
-    <value>模板“{0}” · 路径规则 {1} 条</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectFoldersTitle" xml:space="preserve">
-    <value>确认识别到的来源文件夹</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectFoldersDesc" xml:space="preserve">
-    <value>“{0}”找到了 {1} 个文件夹。选择要加入项目的文件夹。</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectFoldersHint" xml:space="preserve">
-    <value>请核对路径并勾选要备份的文件夹。</value>
-  </data>
-  <data name="Template_CreateFrom_Home_FolderCandidateMeta" xml:space="preserve">
-    <value>匹配规则：{0} · 匹配度：{1} · {2}</value>
-  </data>
-  <data name="Template_CreateFrom_Home_FolderCandidateAuto" xml:space="preserve">
-    <value>默认勾选</value>
-  </data>
-  <data name="Template_CreateFrom_Home_FolderCandidateSuggested" xml:space="preserve">
-    <value>需手动确认</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectionSummary" xml:space="preserve">
-    <value>项目已创建。已选中 {0}/{1} 个候选文件夹。</value>
-  </data>
-  <data name="Template_RequiredPluginsMissing" xml:space="preserve">
-    <value>模板依赖的插件未安装：{0}</value>
-  </data>
-  <data name="SettingsPage_ManageTemplates.Content" xml:space="preserve">
-    <value>管理模板</value>
-  </data>
-  <data name="TemplateManagerDialog.Title" xml:space="preserve">
-    <value>模板管理</value>
-  </data>
-  <data name="TemplateManagerDialog.CloseButtonText" xml:space="preserve">
-    <value>关闭</value>
-  </data>
-  <data name="TemplateManagerDialog_ListHeader.Text" xml:space="preserve">
-    <value>模板列表</value>
-  </data>
-  <data name="TemplateManagerDialog_Search.PlaceholderText" xml:space="preserve">
-    <value>按名称、作者或类型搜索</value>
-  </data>
-  <data name="TemplateManagerDialog_DetailHeader.Text" xml:space="preserve">
-    <value>模板详情</value>
-  </data>
-  <data name="TemplateManagerDialog_Name.Header" xml:space="preserve">
-    <value>模板名称</value>
-  </data>
-  <data name="TemplateManagerDialog_Author.Header" xml:space="preserve">
-    <value>作者</value>
-  </data>
-  <data name="TemplateManagerDialog_Description.Header" xml:space="preserve">
-    <value>说明</value>
-  </data>
-  <data name="TemplateManagerDialog_TemplateMeta.Text" xml:space="preserve">
-    <value>请选择左侧模板以查看详情。</value>
-  </data>
-  <data name="TemplateManagerDialog_TemplateMetaFormat" xml:space="preserve">
-    <value>类型：{0} | 更新时间：{1} | 规则数：{2}</value>
-  </data>
-  <data name="TemplateManagerDialog_Save.Content" xml:space="preserve">
-    <value>保存修改</value>
-  </data>
-  <data name="TemplateManagerDialog_Duplicate.Content" xml:space="preserve">
-    <value>复制模板</value>
-  </data>
-  <data name="TemplateManagerDialog_Delete.Content" xml:space="preserve">
-    <value>删除模板</value>
-  </data>
-  <data name="TemplateManagerDialog_Export.Content" xml:space="preserve">
-    <value>导出模板</value>
-  </data>
-  <data name="TemplateManagerDialog_DeleteConfirmYes.Content" xml:space="preserve">
-    <value>确认删除</value>
-  </data>
-  <data name="TemplateManagerDialog_DeleteConfirmNo.Content" xml:space="preserve">
-    <value>取消</value>
-  </data>
-  <data name="TemplateManagerDialog_PreviewHeader.Text" xml:space="preserve">
-    <value>规则预览</value>
-  </data>
-  <data name="TemplateManagerDialog_RefreshPreview.Content" xml:space="preserve">
-    <value>刷新预览</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulesHeader.Text" xml:space="preserve">
-    <value>路径匹配规则</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulesGuideHeader.Text" xml:space="preserve">
-    <value>支持的变量与语法</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulesHint.Text" xml:space="preserve">
-    <value>支持直接编辑路径表达式，例如 {AppDataRoaming}\.minecraft\versions\{*}\saves\{*}、{SteamUserData}\{UserIdCandidate}\123456\remote，或 {Process:Plain Craft Launcher 2.exe}\.minecraft\versions\{*}\saves\{*}。{*} 可写在路径中间或末尾，表示展开这一层下的全部子文件夹后继续匹配；{Process:xxx.exe} 会先定位当前运行中进程的程序目录，再继续向下拼接。</value>
-  </data>
-  <data name="TemplateManagerDialog_AddRule.Content" xml:space="preserve">
-    <value>添加规则</value>
-  </data>
-  <data name="TemplateManagerDialog_SaveRules.Content" xml:space="preserve">
-    <value>保存规则</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleName.Text" xml:space="preserve">
-    <value>规则名称</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulePath.Text" xml:space="preserve">
-    <value>路径表达式</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleFileMatch.Text" xml:space="preserve">
-    <value>目录中必须有的文件</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleFileMatchDesc.Text" xml:space="preserve">
-    <value>用半角分号分隔文件名。目录中必须包含列出的所有文件。</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleFileMatchInput.PlaceholderText" xml:space="preserve">
-    <value>例如：level.dat;session.lock</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleAuto.Content" xml:space="preserve">
-    <value>默认勾选</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleConfidence.Text" xml:space="preserve">
-    <value>置信度（0-1）</value>
-  </data>
-  <data name="TemplateManagerDialog_RemoveRule.Content" xml:space="preserve">
-    <value>删除规则</value>
-  </data>
-  <data name="TemplateManagerDialog_NoRules.Text" xml:space="preserve">
-    <value>当前模板还没有路径规则，可手动添加。</value>
-  </data>
-  <data name="TemplateManagerDialog_PreviewSummary.Text" xml:space="preserve">
-    <value>选择模板后可查看规则命中结果。</value>
-  </data>
-  <data name="TemplateManagerDialog_NoPreview.Text" xml:space="preserve">
-    <value>暂无预览结果。</value>
-  </data>
-  <data name="TemplateManagerDialog_EmptyList.Text" xml:space="preserve">
-    <value>没有匹配的模板。</value>
-  </data>
-  <data name="Template_Manager_SelectFirst" xml:space="preserve">
-    <value>请先选择一个模板。</value>
-  </data>
-  <data name="Template_Manager_DeleteConfirm" xml:space="preserve">
-    <value>确定删除模板“{0}”吗？此操作不可撤销。</value>
-  </data>
-  <data name="Template_Manager_PathRuleInvalid" xml:space="preserve">
-    <value>路径表达式无效：{0}</value>
-  </data>
-  <data name="Template_Manager_PathRuleFileMatchInvalid" xml:space="preserve">
-    <value>文件匹配项无效：{0}</value>
-  </data>
-  <data name="Template_Manager_PathRulesUpdated" xml:space="preserve">
-    <value>模板路径规则已更新。</value>
-  </data>
-  <data name="Template_PathRule_CollectionName" xml:space="preserve">
-    <value>{0}（集合匹配）</value>
-  </data>
-  <data name="Template_Update_NameRequired" xml:space="preserve">
-    <value>模板名称不能为空。</value>
-  </data>
-  <data name="Template_Update_TemplateNotFound" xml:space="preserve">
-    <value>未找到要更新的模板。</value>
-  </data>
-  <data name="Template_Update_NameConflict" xml:space="preserve">
-    <value>模板名“{0}”已存在，请使用其他名称。</value>
-  </data>
-  <data name="Template_Update_Success" xml:space="preserve">
-    <value>模板“{0}”已更新。</value>
-  </data>
-  <data name="Template_Duplicate_TemplateNotFound" xml:space="preserve">
-    <value>未找到要复制的模板。</value>
-  </data>
-  <data name="Template_Duplicate_Success" xml:space="preserve">
-    <value>已创建模板副本：{0}</value>
-  </data>
-  <data name="Template_Duplicate_CopySuffix" xml:space="preserve">
-    <value>副本</value>
-  </data>
-  <data name="Template_Delete_TemplateNotFound" xml:space="preserve">
-    <value>未找到要删除的模板。</value>
-  </data>
-  <data name="Template_Delete_Failed" xml:space="preserve">
-    <value>删除模板失败。</value>
-  </data>
-  <data name="Template_Delete_Success" xml:space="preserve">
-    <value>已删除模板：{0}</value>
-  </data>
-  <data name="Template_Preview_TemplateNotFound" xml:space="preserve">
-    <value>未找到要预览的模板。</value>
-  </data>
-  <data name="Template_Preview_NoRules" xml:space="preserve">
-    <value>该模板没有可预览的路径规则。</value>
-  </data>
-  <data name="Template_Preview_UnnamedRule" xml:space="preserve">
-    <value>未命名规则</value>
-  </data>
-  <data name="Template_Preview_NoPath" xml:space="preserve">
-    <value>无</value>
-  </data>
-  <data name="Template_Preview_StatusMatched" xml:space="preserve">
-    <value>已命中</value>
-  </data>
-  <data name="Template_Preview_StatusNoMatch" xml:space="preserve">
-    <value>未命中</value>
-  </data>
-  <data name="Template_Preview_MatchCount" xml:space="preserve">
-    <value>命中路径数：{0}</value>
-  </data>
-  <data name="Template_Preview_MarkerNone" xml:space="preserve">
-    <value>标记：无</value>
-  </data>
-  <data name="Template_Preview_MarkerSummary" xml:space="preserve">
-    <value>标记：必需 {0}，可选 {1}</value>
-  </data>
-  <data name="Template_SyntaxHelp_Variables_Title" xml:space="preserve">
-    <value>常用变量</value>
-  </data>
-  <data name="Template_SyntaxHelp_Variables_Description" xml:space="preserve">
-    <value>可直接使用这些变量作为路径起点：{UserProfile}、{Documents}、{DocumentsMyGames}、{SavedGames}、{AppDataRoaming}、{AppDataLocal}、{AppDataLocalLow}、{ProgramData}、{SteamUserData}、{UserName}。</value>
-  </data>
-  <data name="Template_SyntaxHelp_Variables_Example" xml:space="preserve">
-    <value>示例：{AppDataRoaming}\GameName\Saves</value>
-  </data>
-  <data name="Template_SyntaxHelp_Wildcard_Title" xml:space="preserve">
-    <value>{*} 通配目录</value>
-  </data>
-  <data name="Template_SyntaxHelp_Wildcard_Description" xml:space="preserve">
-    <value>{*} 展开当前层级下的所有子文件夹，可写在路径中间或连续使用。放在最前面时，会遍历所有可用盘符。</value>
-  </data>
-  <data name="Template_SyntaxHelp_Wildcard_Example" xml:space="preserve">
-    <value>示例：{*}\{*}\.minecraft\versions\{*}\saves\{*}</value>
-  </data>
-  <data name="Template_SyntaxHelp_Process_Title" xml:space="preserve">
-    <value>进程目录</value>
-  </data>
-  <data name="Template_SyntaxHelp_Process_Description" xml:space="preserve">
-    <value>{Process:xxx.exe} 会先定位当前正在运行进程的程序目录，再继续向下匹配，适合启动器或便携版游戏。</value>
-  </data>
-  <data name="Template_SyntaxHelp_Process_Example" xml:space="preserve">
-    <value>示例：{Process:Plain Craft Launcher 2.exe}\.minecraft\versions\{*}\saves\{*}</value>
-  </data>
-  <data name="Template_SyntaxHelp_Root_Title" xml:space="preserve">
-    <value>显式盘符路径</value>
-  </data>
-  <data name="Template_SyntaxHelp_Root_Description" xml:space="preserve">
-    <value>现在可以直接从盘符根目录开始写表达式，例如 C:\...；也可以把盘符和通配目录混用。</value>
-  </data>
-  <data name="Template_SyntaxHelp_Root_Example" xml:space="preserve">
-    <value>示例：C:\{*}\.minecraft\versions\{*}\saves\{*}</value>
-  </data>
-  <data name="Template_SyntaxHelp_FileMatch_Title" xml:space="preserve">
-    <value>文件匹配列表</value>
-  </data>
-  <data name="Template_SyntaxHelp_FileMatch_Description" xml:space="preserve">
-    <value>为规则填写一个用 ; 分隔的文件名列表后，只有当目录命中且列表中的所有文件都存在时，这条规则才会被视为命中。</value>
-  </data>
-  <data name="Template_SyntaxHelp_FileMatch_Example" xml:space="preserve">
-    <value>示例：level.dat;session.lock</value>
-  </data>
-  <data name="Template_Preview_Summary" xml:space="preserve">
-    <value>匹配规则 {0}/{1} 条</value>
-  </data>
-  <data name="SettingsPage_BrowseOfficialTemplates.Content" xml:space="preserve">
-    <value>导入官方模板</value>
-  </data>
-  <data name="SettingsPage_UseTemplateShareCode.Content" xml:space="preserve">
-    <value>分享码导入模板</value>
+    <value>管理本地方案、官方库、已应用实例和发现跟踪设置。</value>
   </data>
   <data name="SettingsPage_PrepareTemplateSubmission.Content" xml:space="preserve">
     <value>准备投稿文件</value>
-  </data>
-  <data name="OfficialTemplates_SourceCache" xml:space="preserve">
-    <value>本地缓存</value>
-  </data>
-  <data name="OfficialTemplates_UsingCachedIndex" xml:space="preserve">
-    <value>已回退到本地缓存索引。</value>
-  </data>
-  <data name="OfficialTemplates_IndexEmpty" xml:space="preserve">
-    <value>官方模板库当前暂无可用模板。</value>
-  </data>
-  <data name="OfficialTemplates_FetchIndexFailed" xml:space="preserve">
-    <value>无法获取官方模板索引，请稍后重试。</value>
-  </data>
-  <data name="OfficialTemplates_FetchIndexFailedLog" xml:space="preserve">
-    <value>获取官方模板索引失败：{0} - {1}</value>
-  </data>
-  <data name="OfficialTemplates_TemplateNotFound" xml:space="preserve">
-    <value>未找到对应的官方模板。</value>
-  </data>
-  <data name="OfficialTemplates_TemplateDisabled" xml:space="preserve">
-    <value>该模板已被停用，暂时无法使用。</value>
-  </data>
-  <data name="OfficialTemplates_TemplateUrlMissing" xml:space="preserve">
-    <value>模板下载地址缺失。</value>
-  </data>
-  <data name="OfficialTemplates_HashMismatch" xml:space="preserve">
-    <value>模板文件校验失败，已拒绝导入。</value>
-  </data>
-  <data name="OfficialTemplates_LoadFailed" xml:space="preserve">
-    <value>模板文件解析失败。</value>
-  </data>
-  <data name="OfficialTemplates_DownloadSuccess" xml:space="preserve">
-    <value>已下载官方模板：{0}</value>
-  </data>
-  <data name="OfficialTemplates_DownloadFailed" xml:space="preserve">
-    <value>下载官方模板失败：{0}</value>
-  </data>
-  <data name="OfficialTemplates_BrowseTitle" xml:space="preserve">
-    <value>官方模板库</value>
-  </data>
-  <data name="OfficialTemplates_CreateFromOfficialTitle" xml:space="preserve">
-    <value>从官方模板创建配置</value>
-  </data>
-  <data name="OfficialTemplates_SearchHeader" xml:space="preserve">
-    <value>搜索模板</value>
-  </data>
-  <data name="OfficialTemplates_SearchPlaceholder" xml:space="preserve">
-    <value>输入游戏名、模板名、Steam AppID 或分享码</value>
-  </data>
-  <data name="OfficialTemplates_TemplateHeader" xml:space="preserve">
-    <value>模板列表</value>
-  </data>
-  <data name="OfficialTemplates_SourceLabel" xml:space="preserve">
-    <value>索引来源：{0}</value>
-  </data>
-  <data name="OfficialTemplates_SourceLabelWithHint" xml:space="preserve">
-    <value>索引来源：{0}（{1}）</value>
-  </data>
-  <data name="OfficialTemplates_NoSearchResults" xml:space="preserve">
-    <value>没有匹配的模板。</value>
-  </data>
-  <data name="OfficialTemplates_ShareCodeHeader" xml:space="preserve">
-    <value>分享码</value>
-  </data>
-  <data name="OfficialTemplates_ShareCodePlaceholder" xml:space="preserve">
-    <value>输入 5 位分享码</value>
-  </data>
-  <data name="OfficialTemplates_UseByShareCodeTitle" xml:space="preserve">
-    <value>通过分享码使用模板</value>
-  </data>
-  <data name="OfficialTemplates_InvalidShareCode" xml:space="preserve">
-    <value>分享码格式无效，请输入 5 位大写字母/数字组合。</value>
-  </data>
-  <data name="OfficialTemplates_ShareCodeNotFound" xml:space="preserve">
-    <value>未找到对应的分享码。</value>
-  </data>
-  <data name="OfficialTemplates_DetailName" xml:space="preserve">
-    <value>模板：{0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailGame" xml:space="preserve">
-    <value>游戏：{0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailShareCode" xml:space="preserve">
-    <value>分享码：{0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailSteamAppId" xml:space="preserve">
-    <value>Steam AppID：{0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailAuthor" xml:space="preserve">
-    <value>作者：{0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailVersion" xml:space="preserve">
-    <value>版本：{0}</value>
-  </data>
-  <data name="Template_Submission_TemplateNull" xml:space="preserve">
-    <value>模板不存在。</value>
-  </data>
-  <data name="Template_Submission_NameRequired" xml:space="preserve">
-    <value>投稿模板必须填写名称。</value>
-  </data>
-  <data name="Template_Submission_DescriptionRequired" xml:space="preserve">
-    <value>投稿模板必须填写描述。</value>
-  </data>
-  <data name="Template_Submission_PathRulesRequired" xml:space="preserve">
-    <value>投稿模板至少需要一条有效路径规则。</value>
-  </data>
-  <data name="Template_Submission_DryRunFailed" xml:space="preserve">
-    <value>模板基础校验失败，无法正常用于创建配置。</value>
-  </data>
-  <data name="Template_Submission_GameNameRecommended" xml:space="preserve">
-    <value>建议填写游戏名称，方便官方模板库检索。</value>
-  </data>
-  <data name="Template_Submission_ValidationFailed" xml:space="preserve">
-    <value>模板未通过检查。发现 {0} 项问题。</value>
-  </data>
-  <data name="Template_Submission_ValidationWarning" xml:space="preserve">
-    <value>模板已通过检查。有 {0} 项建议。</value>
-  </data>
-  <data name="Template_Submission_ValidationPassed" xml:space="preserve">
-    <value>模板校验通过，可以导出投稿文件。</value>
-  </data>
-  <data name="Template_Submission_SummaryName" xml:space="preserve">
-    <value>模板名称：{0}</value>
-  </data>
-  <data name="Template_Submission_SummaryGame" xml:space="preserve">
-    <value>游戏名称：{0}</value>
-  </data>
-  <data name="Template_Submission_SummaryAuthor" xml:space="preserve">
-    <value>作者：{0}</value>
-  </data>
-  <data name="Template_Submission_SummaryConfigKind" xml:space="preserve">
-    <value>配置种类：{0}</value>
-  </data>
-  <data name="Template_Submission_SummaryVersion" xml:space="preserve">
-    <value>模板版本：{0}</value>
-  </data>
-  <data name="Template_Submission_SummaryRuleCount" xml:space="preserve">
-    <value>路径规则数：{0}</value>
-  </data>
-  <data name="Template_Submission_SummaryPlugins" xml:space="preserve">
-    <value>依赖插件：{0}</value>
-  </data>
-  <data name="Template_Submission_SummaryDescription" xml:space="preserve">
-    <value>模板描述：</value>
-  </data>
-  <data name="Template_Submission_AuthorAnonymous" xml:space="preserve">
-    <value>匿名</value>
-  </data>
-  <data name="Template_Submission_SelectTemplate.Text" xml:space="preserve">
-    <value>选择要投稿的本地模板</value>
-  </data>
-  <data name="Template_Submission_GameNameHeader.Text" xml:space="preserve">
-    <value>游戏名称（可选）</value>
-  </data>
-  <data name="Template_Submission_PrepareHint.Text" xml:space="preserve">
-    <value>可以导出投稿包，导出时也会复制投稿摘要。支持自动投稿的版本还可通过 GitHub 提交。</value>
-  </data>
-  <data name="Template_Submission_SummaryTitle" xml:space="preserve">
-    <value>投稿摘要</value>
-  </data>
-  <data name="TemplateSubmissionDialog.Title" xml:space="preserve">
-    <value>投稿模板</value>
-  </data>
-  <data name="TemplateSubmissionDialog_ExportPackage" xml:space="preserve">
-    <value>导出投稿文件</value>
-  </data>
-  <data name="TemplateSubmissionDialog_SubmitToGitHub" xml:space="preserve">
-    <value>自动提交模板</value>
-  </data>
-  <data name="TemplateSubmissionDialog_PrepareSection.Text" xml:space="preserve">
-    <value>准备投稿文件</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubSection.Text" xml:space="preserve">
-    <value>GitHub 自动提交</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubHint.Text" xml:space="preserve">
-    <value>在浏览器中授权后，FolderRewind 会使用你的 GitHub 账号准备模板文件，并向官方模板库提交审核。</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubSecurityNotice.Text" xml:space="preserve">
-    <value>此版本可导出投稿包，以便手动投稿。</value>
-  </data>
-  <data name="TemplateSubmissionDialog_SelectedTemplate.Text" xml:space="preserve">
-    <value>当前模板信息</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubStatus.Text" xml:space="preserve">
-    <value>授权状态</value>
-  </data>
-  <data name="TemplateSubmissionDialog_RefreshAuth.Content" xml:space="preserve">
-    <value>刷新状态</value>
-  </data>
-  <data name="TemplateSubmissionDialog_TemplateMeta.Text" xml:space="preserve">
-    <value>选择模板后会在这里显示作者、配置类型和规则数量。</value>
-  </data>
-  <data name="TemplateSubmissionDialog_TemplateMetaFormat" xml:space="preserve">
-    <value>作者：{0}
-配置类型：{1}
-路径规则：{2}</value>
-  </data>
-  <data name="Template_Submission_RuleHasNoSegments" xml:space="preserve">
-    <value>规则“{0}”缺少路径段定义。</value>
-  </data>
-  <data name="Template_Submission_RuleContainsUnsafePath" xml:space="preserve">
-    <value>规则“{0}”包含不安全路径段：{1}</value>
-  </data>
-  <data name="Template_Submission_RuleContainsSensitiveSegment" xml:space="preserve">
-    <value>规则“{0}”包含敏感目录段：{1}</value>
-  </data>
-  <data name="Template_Submission_RuleContainsUnsafeMarker" xml:space="preserve">
-    <value>规则“{0}”包含不安全标记：{1}</value>
-  </data>
-  <data name="SettingsPage_GitHubSignOut.Content" xml:space="preserve">
-    <value>断开本机 GitHub 连接</value>
-  </data>
-  <data name="GitHubOAuth_ConfigUnavailable" xml:space="preserve">
-    <value>此版本未启用 GitHub 投稿。你可以导出投稿文件。</value>
-  </data>
-  <data name="GitHubOAuth_NotAuthorized" xml:space="preserve">
-    <value>尚未授权 GitHub。</value>
-  </data>
-  <data name="GitHubOAuth_Authorized" xml:space="preserve">
-    <value>已保存 GitHub 授权。</value>
-  </data>
-  <data name="GitHubOAuth_AuthorizedAs" xml:space="preserve">
-    <value>已授权使用 GitHub 账号 {0}</value>
-  </data>
-  <data name="GitHubOAuth_LoginTitle" xml:space="preserve">
-    <value>GitHub 授权</value>
-  </data>
-  <data name="GitHubOAuth_LoginHint" xml:space="preserve">
-    <value>默认浏览器已经打开 GitHub 授权页面。请在浏览器中完成登录并授权 FolderRewind 访问公开仓库，然后返回此窗口等待完成。</value>
-  </data>
-  <data name="GitHubOAuth_BrowserOpenFailedWithReason" xml:space="preserve">
-    <value>无法打开默认浏览器启动 GitHub 授权：{0}</value>
-  </data>
-  <data name="GitHubOAuth_LoginCanceled" xml:space="preserve">
-    <value>已取消 GitHub 授权。</value>
-  </data>
-  <data name="GitHubOAuth_StateMismatch" xml:space="preserve">
-    <value>GitHub 授权状态校验失败。</value>
-  </data>
-  <data name="GitHubOAuth_ListenerStartFailedWithReason" xml:space="preserve">
-    <value>无法启动本地 OAuth 回调监听：{0}</value>
-  </data>
-  <data name="GitHubOAuth_MissingAuthorizationCode" xml:space="preserve">
-    <value>GitHub 未返回授权码，请重试。</value>
-  </data>
-  <data name="GitHubOAuth_TokenExchangeFailed" xml:space="preserve">
-    <value>GitHub access token 交换失败。</value>
-  </data>
-  <data name="GitHubOAuth_TokenExchangeFailedWithReason" xml:space="preserve">
-    <value>GitHub access token 交换失败：{0}</value>
-  </data>
-  <data name="GitHubOAuth_UserLookupFailed" xml:space="preserve">
-    <value>无法获取 GitHub 当前用户信息。</value>
-  </data>
-  <data name="GitHubOAuth_UserLookupFailedWithReason" xml:space="preserve">
-    <value>获取 GitHub 用户信息失败：{0}</value>
-  </data>
-  <data name="GitHubOAuth_TokenInvalid" xml:space="preserve">
-    <value>当前 GitHub 授权已失效，请重新授权。</value>
-  </data>
-  <data name="GitHubOAuth_LoginSuccess" xml:space="preserve">
-    <value>GitHub 授权成功：{0}</value>
-  </data>
-  <data name="GitHubOAuth_SignedOut" xml:space="preserve">
-    <value>已清除本机保存的 GitHub 授权。</value>
-  </data>
-  <data name="GitHubSubmit_TemplateNull" xml:space="preserve">
-    <value>未选择要提交的模板。</value>
-  </data>
-  <data name="GitHubSubmit_RepoLookupFailed" xml:space="preserve">
-    <value>无法访问官方模板库。请检查网络连接后重试，或导出投稿包。</value>
-  </data>
-  <data name="GitHubSubmit_ForkFailed" xml:space="preserve">
-    <value>自动 Fork 官方模板仓库失败。</value>
-  </data>
-  <data name="GitHubSubmit_BaseBranchLookupFailed" xml:space="preserve">
-    <value>无法获取 Fork 默认分支的最新提交。</value>
-  </data>
-  <data name="GitHubSubmit_BranchCreateFailed" xml:space="preserve">
-    <value>创建提交分支失败。</value>
-  </data>
-  <data name="GitHubSubmit_CommitFailed" xml:space="preserve">
-    <value>写入模板文件到 GitHub 仓库失败。</value>
-  </data>
-  <data name="GitHubSubmit_PullRequestFailed" xml:space="preserve">
-    <value>创建 Pull Request 失败。</value>
-  </data>
-  <data name="GitHubSubmit_PullRequestCreated" xml:space="preserve">
-    <value>投稿已提交，等待审核：{0}</value>
-  </data>
-  <data name="GitHubSubmit_PullRequestExists" xml:space="preserve">
-    <value>这份投稿正在等待审核：{0}</value>
-  </data>
-  <data name="GitHubSubmit_Success" xml:space="preserve">
-    <value>模板已提交，分享码：{0}</value>
-  </data>
-  <data name="GitHubSubmit_FailedWithReason" xml:space="preserve">
-    <value>自动提交失败：{0}</value>
-  </data>
-  <data name="GitHubSubmit_ShareCodeExhausted" xml:space="preserve">
-    <value>分享码生成失败，请稍后重试。</value>
-  </data>
-  <data name="GitHubSubmit_Canceled" xml:space="preserve">
-    <value>已取消自动提交流程。</value>
-  </data>
-  <data name="GitHubSubmit_UnknownFailure" xml:space="preserve">
-    <value>自动提交未返回结果，请查看日志。</value>
-  </data>
-  <data name="GitHubSubmit_ResultTitle" xml:space="preserve">
-    <value>自动提交结果</value>
-  </data>
-  <data name="GitHubSubmit_ResultContent" xml:space="preserve">
-    <value>分享码：{0}
-Pull Request：{1}</value>
-  </data>
-  <data name="GitHubSubmit_OpenPullRequest" xml:space="preserve">
-    <value>在 GitHub 查看投稿</value>
-  </data>
-  <data name="GitHubSubmit_Progress_Starting" xml:space="preserve">
-    <value>正在准备自动提交…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_LoadRepo" xml:space="preserve">
-    <value>正在读取官方模板仓库信息…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_LoadIndex" xml:space="preserve">
-    <value>正在读取最新模板索引并分配分享码…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_ExportTemplate" xml:space="preserve">
-    <value>正在导出标准模板文件…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_EnsureFork" xml:space="preserve">
-    <value>正在检查或创建你账号下的模板库副本…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_SyncFork" xml:space="preserve">
-    <value>正在更新你账号下的模板库副本…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_CreateBranch" xml:space="preserve">
-    <value>正在创建提交分支…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_CommitTemplate" xml:space="preserve">
-    <value>正在将模板写入你账号下的仓库…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_CreatePr" xml:space="preserve">
-    <value>正在向官方模板库提交审核请求…</value>
   </data>
   <data name="History_CloudStatus_CloudAvailable" xml:space="preserve">
     <value>还原时需要从云端下载数据</value>
@@ -4925,7 +4172,6 @@ Pull Request：{1}</value>
   <data name="GameDiscovery_Resource_ConstraintUnsupported" xml:space="preserve"><value>规则包含当前版本无法安全匹配的条件。</value></data>
   <data name="GameDiscovery_Resource_InvalidPath" xml:space="preserve"><value>路径表达式无效或不安全。</value></data>
   <data name="GameDiscovery_Resource_Suppressed" xml:space="preserve"><value>此项已由插件列出。详情：{0} · {1}</value></data>
-  <data name="GameDiscovery_Preset_Recommended" xml:space="preserve"><value>{0}（推荐）</value></data>
   <data name="GameDiscoveryPage_PickManifest" xml:space="preserve"><value>选择 Ludusavi YAML 清单</value></data>
   <data name="GameDiscoveryPage_PickOverride" xml:space="preserve"><value>选择 FolderRewind Override JSON</value></data>
   <data name="GameDiscoveryPage_PickStoreRoot" xml:space="preserve"><value>选择 {0} 游戏库根目录</value></data>
@@ -5117,12 +4363,10 @@ Pull Request：{1}</value>
   <data name="FolderManager_InvalidContext" xml:space="preserve"><value>未提供活动备份项目或有效文件夹。</value></data>
   <data name="FolderManager_InvalidIconSource" xml:space="preserve"><value>图标来源或目标文件夹无效。</value></data>
   <data name="Hotkeys_BackupCommentMarker" xml:space="preserve"><value>[快捷键]</value></data>
-  <data name="GameDiscovery_TargetedPresetUnavailable" xml:space="preserve"><value>所选的提供者定向预设已不可用。</value></data>
   <data name="GameDiscovery_OperationRunning" xml:space="preserve"><value>游戏发现操作仍在运行。</value></data>
   <data name="GameDiscovery_SelectDraft" xml:space="preserve"><value>请至少选择一个项目再继续。</value></data>
   <data name="CoreValidation_Report_DurationValue" xml:space="preserve"><value>{0:N1} 秒</value></data>
   <data name="CoreValidation_Report_StepFormat" xml:space="preserve"><value>[{0}] {1}（{2}）</value></data>
-  <data name="Template_CreateFrom_Home_InvalidPreset" xml:space="preserve"><value>这个模板没有可用于查找来源文件夹的规则。请选择其他模板，或编辑模板规则。</value></data>
   <data name="MiniWindow_TitleFormat" xml:space="preserve"><value>迷你窗口 · {0}</value></data>
   <data name="MiniWindow_DefaultFolderName" xml:space="preserve"><value>文件夹</value></data>
   <data name="BackupService_MissingEncryptionPassword" xml:space="preserve"><value>此配置缺少加密密码。</value></data>
@@ -5358,7 +4602,6 @@ Pull Request：{1}</value>
   <data name="Setup_OutcomeCanceled" xml:space="preserve"><value>已取消</value></data>
   <data name="Setup_OutcomeNotExecuted" xml:space="preserve"><value>未执行</value></data>
   <data name="Setup_DraftSaved" xml:space="preserve"><value>选择已保存在本机：{0}。继续时将重新检查。可随时丢弃草稿。</value></data>
-  <data name="Setup_ResumePreset" xml:space="preserve"><value>请从创建此草稿时使用的预设继续，并核对备份规则。</value></data>
   <data name="Setup_DraftDiscarded" xml:space="preserve"><value>已丢弃保存的草稿。</value></data>
   <data name="Setup_MinecraftConsent" xml:space="preserve"><value>安装并启用应用内置 MineRewind 适配插件，仅用于发现与基础备份。不会安装模组、开启 KnotLink 或启动游戏。</value></data>
   <data name="Setup_InstanceRoot" xml:space="preserve"><value>选择 Minecraft 实例或世界发现根目录</value></data>
@@ -5672,7 +4915,7 @@ Pull Request：{1}</value>
   <data name="SettingsCard_ConfigSettingsDialog_Icon.Header" xml:space="preserve"><value>图标</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_DestPath.Header" xml:space="preserve"><value>保存位置</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_ConfigFilePath.Header" xml:space="preserve"><value>配置文件</value></data>
-  <data name="SettingsCard_ConfigSettingsDialog_SaveAsTemplateText.Header" xml:space="preserve"><value>保存为模板</value></data>
+  <data name="SettingsCard_ConfigSettingsDialog_SaveAsTemplateText.Header" xml:space="preserve"><value>提取备份方案</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_BackupMode.Header" xml:space="preserve"><value>备份模式</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_BackupScope.Header" xml:space="preserve"><value>备份范围</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_SkipIfUnchanged.Header" xml:space="preserve"><value>无变更时跳过备份</value></data>
@@ -5998,7 +5241,6 @@ Pull Request：{1}</value>
   <data name="GameDiscovery_BackupSettings" xml:space="preserve"><value>备份设置：{0}</value></data>
   <data name="GameDiscovery_UseExisting" xml:space="preserve"><value>沿用现有配置：{0}</value></data>
   <data name="GameDiscovery_DefaultSettings" xml:space="preserve"><value>默认设置</value></data>
-  <data name="GameDiscovery_NoCompatiblePreset" xml:space="preserve"><value>没有兼容的预设</value></data>
   <data name="GameDiscovery_SetSelection" xml:space="preserve"><value>已选 {0}/{1} 项</value></data>
   <data name="GameDiscovery_TotalSelection" xml:space="preserve"><value>已选 {0} 组，共 {1} 项</value></data>
   <data name="GameDiscovery_SettingsPicker.Header" xml:space="preserve"><value>备份设置</value></data>
@@ -6047,7 +5289,6 @@ Pull Request：{1}</value>
   <data name="Hotkeys_MineRewind_RestoreActive_DisplayName" xml:space="preserve"><value>将当前 Minecraft Java 世界还原到最新备份</value></data>
   <data name="Hotkeys_MineRewind_RestoreActive_Description" xml:space="preserve"><value>通过全局热键将当前活动的 Minecraft Java 世界还原到最新备份。</value></data>
   <data name="SettingsPage_About_Link_KnotLink.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>由 KnotLink-Protocol 提供</value></data>
-  <data name="FilePicker_FolderRewindTemplate" xml:space="preserve"><value>FolderRewind 模板</value></data>
   <data name="FilePicker_FolderRewindHistory" xml:space="preserve"><value>FolderRewind 历史记录</value></data>
   <data name="GameDiscovery_Confidence_Low" xml:space="preserve"><value>低</value></data>
   <data name="GameDiscovery_Confidence_Medium" xml:space="preserve"><value>中</value></data>
@@ -6078,8 +5319,6 @@ Pull Request：{1}</value>
   <data name="GameDiscovery_Conflict_SpecializedResource" xml:space="preserve"><value>与专用提供程序“{1}”的资源“{0}”部分重叠。</value></data>
   <data name="GameDiscovery_Conflict_GenericResource" xml:space="preserve"><value>与通用资源“{0}”部分重叠。</value></data>
   <data name="GameDiscovery_DefaultResourceName" xml:space="preserve"><value>游戏数据</value></data>
-  <data name="GameDiscovery_Draft_MultiplePresets" xml:space="preserve"><value>匹配到多个推荐预设，已改用标准预设。</value></data>
-  <data name="GameDiscovery_Draft_PresetUnavailable" xml:space="preserve"><value>无法使用这组备份设置，请重新选择。</value></data>
   <data name="GameDiscovery_Draft_NoResources" xml:space="preserve"><value>请至少选择一项可备份的内容。</value></data>
   <data name="GameDiscovery_Draft_PasswordRequired" xml:space="preserve"><value>保存此草稿前必须提供加密密码。</value></data>
   <data name="GameDiscovery_Draft_InvalidDefinition" xml:space="preserve"><value>预设未包含有效的提供程序定义引用。</value></data>
@@ -7044,7 +6283,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="MigrationWizard_ProjectContents" xml:space="preserve"><value>{0} 个来源 · {1} 个历史版本</value></data>
   <data name="SettingsProject_More.AutomationProperties.Name" xml:space="preserve"><value>项目操作</value></data>
   <data name="SettingsProject_More.ToolTipService.ToolTip" xml:space="preserve"><value>更多项目操作</value></data>
-  <data name="SettingsProject_SaveTemplateMenu.Text" xml:space="preserve"><value>保存为模板…</value></data>
+  <data name="SettingsProject_SaveTemplateMenu.Text" xml:space="preserve"><value>提取备份方案…</value></data>
   <data name="SettingsProject_DeleteMenu.Text" xml:space="preserve"><value>删除项目…</value></data>
   <data name="SettingsProject_Category.Header" xml:space="preserve"><value>设置分类</value></data>
   <data name="SettingsProject_Category.AutomationProperties.Name" xml:space="preserve"><value>设置分类</value></data>
@@ -7059,11 +6298,6 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SettingsDiagnostics_OpenConfigFolder.Content" xml:space="preserve"><value>打开所在文件夹</value></data>
   <data name="SettingsDiagnostics_OpenConfigFile.Content" xml:space="preserve"><value>打开配置文件</value></data>
   <data name="SettingsDiagnostics_OpenFailed" xml:space="preserve"><value>无法打开配置文件，请检查文件是否存在及访问权限。</value></data>
-  <data name="SettingsTemplates_More.AutomationProperties.Name" xml:space="preserve"><value>更多模板操作</value></data>
-  <data name="SettingsTemplates_ExportMenu.Text" xml:space="preserve"><value>导出模板…</value></data>
-  <data name="SettingsTemplates_ShareCodeMenu.Text" xml:space="preserve"><value>使用分享码…</value></data>
-  <data name="SettingsTemplates_SubmitMenu.Text" xml:space="preserve"><value>投稿模板…</value></data>
-  <data name="SettingsTemplates_ManageMenu.Text" xml:space="preserve"><value>管理模板…</value></data>
   <data name="MigrationWizard_AttentionCount" xml:space="preserve"><value>项目：{0} · 需要处理：{1}</value></data>
   <data name="MigrationWizard_OriginalOperations" xml:space="preserve"><value>原设置：自动备份 {0} · 云上传 {1}</value></data>
   <data name="MigrationWizard_On" xml:space="preserve"><value>开启</value></data>
@@ -7750,7 +6984,6 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="MigrationExport_BackupFiles" xml:space="preserve"><value>已包含备份文件（{0} 个文件）</value></data>
   <data name="MigrationExport_NoBackupFiles" xml:space="preserve"><value>此项目尚无备份文件</value></data>
   <data name="MigrationExport_ExternalFiles" xml:space="preserve"><value>备份文件保留在原目录，需另行复制</value></data>
-  <data name="Template_CreateFrom_MissingPlugins" xml:space="preserve"><value>请先安装并启用这些插件，再使用此模板：{0}</value></data>
   <data name="History_Branch_CheckoutProtectedPrimary" xml:space="preserve"><value>备份并切换</value></data>
   <data name="History_Checkout_Project" xml:space="preserve"><value>项目</value></data>
   <data name="History_Checkout_CurrentBranch" xml:space="preserve"><value>当前分支</value></data>
@@ -7760,7 +6993,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="History_Checkout_TargetVersion" xml:space="preserve"><value>目标版本</value></data>
   <data name="ConfigSettingsDialog_BrowseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择备份目标目录</value></data>
   <data name="ConfigSettingsDialog_OpenDestination.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开备份目标目录</value></data>
-  <data name="ConfigSettingsSaveTemplate.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>保存为模板</value></data>
+  <data name="ConfigSettingsSaveTemplate.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>提取备份方案</value></data>
   <data name="Schedule_HourName" xml:space="preserve"><value>小时，计划于 {0}</value></data>
   <data name="Schedule_MinuteName" xml:space="preserve"><value>分钟，计划于 {0}</value></data>
   <data name="Schedule_DeleteName" xml:space="preserve"><value>删除计划，下次运行于 {0}</value></data>
@@ -7771,7 +7004,7 @@ Enter：在窄窗口中打开预览或批量操作
   <data name="SettingsPage_CoreBehaviorExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>启动与窗口</value></data>
   <data name="SettingsPage_NotificationsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>通知</value></data>
   <data name="SettingsPage_HotkeysExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>快捷键</value></data>
-  <data name="SettingsPage_TemplateDataExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>模板数据</value></data>
+  <data name="SettingsPage_TemplateDataExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>备份方案</value></data>
   <data name="SettingsPage_DataMigrationExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>数据迁移</value></data>
   <data name="SettingsPage_CoreValidationExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>备份环境检查</value></data>
   <data name="SettingsPage_LogDiagExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>日志与诊断</value></data>
@@ -9111,5 +8344,326 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Appearance_AutomaticColor" xml:space="preserve"><value>根据基础色自动调整</value></data>
   <data name="Appearance_PreviewColor" xml:space="preserve"><value>预览强调色</value></data>
   <data name="Appearance_PreviewAuthor" xml:space="preserve"><value>作者 · {0}</value></data>
+  <data name="Recipes_Title.Text" xml:space="preserve"><value>备份方案</value></data>
+  <data name="Recipes_Stop.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="Recipes_Library.Content" xml:space="preserve"><value>本地库</value></data>
+  <data name="Recipes_Official.Content" xml:space="preserve"><value>官方库</value></data>
+  <data name="Recipes_Instances.Content" xml:space="preserve"><value>已应用</value></data>
+  <data name="Recipes_Tracking.Content" xml:space="preserve"><value>发现与跟踪</value></data>
+  <data name="Recipes_Discovery.Content" xml:space="preserve"><value>查找适用方案</value></data>
+  <data name="Recipes_Open.Content" xml:space="preserve"><value>管理备份方案</value></data>
+  <data name="Recipes_Mine" xml:space="preserve"><value>我的方案与定义</value></data>
+  <data name="Recipes_Extract" xml:space="preserve"><value>从项目提取方案</value></data>
+  <data name="Recipes_ExtractHint" xml:space="preserve"><value>仅提取可分享的设置。推断结果需要手动核对，请先检查是否包含个人信息。</value></data>
+  <data name="Recipes_Infer" xml:space="preserve"><value>推断定位规则</value></data>
+  <data name="Recipes_Manual" xml:space="preserve"><value>使用手选目录</value></data>
+  <data name="Recipes_Confirm" xml:space="preserve"><value>确认更改</value></data>
+  <data name="Recipes_InvalidImport" xml:space="preserve"><value>文件无效或格式不受支持。旧版 V1/V2 模板已停止支持，请使用新版方案或发现定义。</value></data>
+  <data name="Recipes_New" xml:space="preserve"><value>新建方案</value></data>
+  <data name="Recipes_NewDefinition" xml:space="preserve"><value>新建发现定义</value></data>
+  <data name="Recipes_NewName" xml:space="preserve"><value>未命名</value></data>
+  <data name="Recipes_Data" xml:space="preserve"><value>项目数据</value></data>
+  <data name="Recipes_GroupN" xml:space="preserve"><value>数据组 {0}</value></data>
+  <data name="Recipes_Regex" xml:space="preserve"><value>此项目使用正则过滤，请新建方案并手动设置可移植的规则。</value></data>
+  <data name="Recipes_EmptyScope" xml:space="preserve"><value>包含范围为空，请重新选择文件。</value></data>
+  <data name="Recipes_OldDraft" xml:space="preserve"><value>旧模板草稿已失效，请重新创建项目。</value></data>
+  <data name="Recipes_Import" xml:space="preserve"><value>导入文件</value></data>
+  <data name="Recipes_Imported" xml:space="preserve"><value>已保存至本地库。导入不会启动扫描。</value></data>
+  <data name="Recipes_Matched" xml:space="preserve"><value>正在显示适用于此集合的方案。</value></data>
+  <data name="Recipes_AllRecipes" xml:space="preserve"><value>显示全部</value></data>
+  <data name="Recipes_Details" xml:space="preserve"><value>查看详情</value></data>
+  <data name="Recipes_Remove" xml:space="preserve"><value>移出本地库</value></data>
+  <data name="Recipes_RemoveHint" xml:space="preserve"><value>移出本地库后，已应用的实例和已有项目会保留。</value></data>
+  <data name="Recipes_EmptyLibrary" xml:space="preserve"><value>这里还没有可用内容。可以从官方库获取，或导入本地文件。</value></data>
+  <data name="Recipes_SearchOfficial" xml:space="preserve"><value>浏览官方库</value></data>
+  <data name="Recipes_Definition" xml:space="preserve"><value>发现定义</value></data>
+  <data name="Recipes_Plan" xml:space="preserve"><value>备份方案</value></data>
+  <data name="Recipes_Catalog" xml:space="preserve"><value>官方方案与发现定义</value></data>
+  <data name="Recipes_Search" xml:space="preserve"><value>查找方案或定义</value></data>
+  <data name="Recipes_SearchHint" xml:space="preserve"><value>名称、作者或分享码</value></data>
+  <data name="Recipes_Reload" xml:space="preserve"><value>刷新</value></data>
+  <data name="Recipes_Cached" xml:space="preserve"><value>未获取到更新，正在使用上次验证过的内容。</value></data>
+  <data name="Recipes_NoMatches" xml:space="preserve"><value>没有找到匹配内容。</value></data>
+  <data name="Recipes_Download" xml:space="preserve"><value>获取并查看</value></data>
+  <data name="Recipes_Required" xml:space="preserve"><value>必需</value></data>
+  <data name="Recipes_Optional" xml:space="preserve"><value>可选</value></data>
+  <data name="Recipes_Disable" xml:space="preserve"><value>停用</value></data>
+  <data name="Recipes_Enable" xml:space="preserve"><value>启用</value></data>
+  <data name="Recipes_EnableHint" xml:space="preserve"><value>允许游戏发现使用此版本的定位规则在本机扫描。同一份定义之前启用的版本将停用。</value></data>
+  <data name="Recipes_Use" xml:space="preserve"><value>使用方案</value></data>
+  <data name="Recipes_Edit" xml:space="preserve"><value>编辑</value></data>
+  <data name="Recipes_Export" xml:space="preserve"><value>导出</value></data>
+  <data name="Recipes_Submit" xml:space="preserve"><value>社区投稿</value></data>
+  <data name="Recipes_Smart" xml:space="preserve"><value>智能备份</value></data>
+  <data name="Recipes_Full" xml:space="preserve"><value>完整备份</value></data>
+  <data name="Recipes_CompressionValue" xml:space="preserve"><value>压缩等级 {0}</value></data>
+  <data name="Recipes_KeepValue" xml:space="preserve"><value>保留 {0} 份（0 为不限）</value></data>
+  <data name="Recipes_IntervalValue" xml:space="preserve"><value>间隔 {0} 分钟</value></data>
+  <data name="Recipes_Include" xml:space="preserve"><value>仅包含</value></data>
+  <data name="Recipes_Exclude" xml:space="preserve"><value>排除</value></data>
+  <data name="Recipes_ContributionHint" xml:space="preserve"><value>下方是准备公开的完整内容。检查名称、相对路径、匹配规则和作者信息，再保存文件。可通过 GitHub Issue 或 PR 投稿。</value></data>
+  <data name="Recipes_Privacy" xml:space="preserve"><value>请检查所有公开字段，尤其是名称、示例和相对路径。保存的文件将使用以下内容。</value></data>
+  <data name="Recipes_PublicPreview" xml:space="preserve"><value>分享前检查</value></data>
+  <data name="Recipes_SaveFile" xml:space="preserve"><value>保存文件</value></data>
+  <data name="Recipes_Exported" xml:space="preserve"><value>文件已导出。</value></data>
+  <data name="Recipes_IssueHint" xml:space="preserve"><value>在浏览器中打开 GitHub 投稿表单？请自行粘贴检查过的文件内容。打开页面不会上传任何内容。</value></data>
+  <data name="Recipes_Collision" xml:space="preserve"><value>已有同一 ID、版本的不同内容（{0} {1}）。请核对来源，或修改版本号后再保存。</value></data>
+  <data name="Recipes_Configure" xml:space="preserve"><value>选择数据与默认策略</value></data>
+  <data name="Recipes_ExistingHint" xml:space="preserve"><value>本页只修改实例和未来新建的项目。已建项目保留原设置，可稍后选择同步。</value></data>
+  <data name="Recipes_Defaults" xml:space="preserve"><value>实例默认值</value></data>
+  <data name="Recipes_Author" xml:space="preserve"><value>作者建议</value></data>
+  <data name="Recipes_UseDefaults" xml:space="preserve"><value>采用作者建议</value></data>
+  <data name="Recipes_instance" xml:space="preserve"><value>按实例</value></data>
+  <data name="Recipes_resource" xml:space="preserve"><value>按资源</value></data>
+  <data name="Recipes_aggregate" xml:space="preserve"><value>汇总</value></data>
+  <data name="Recipes_copy" xml:space="preserve"><value>文件夹副本</value></data>
+  <data name="Recipes_history" xml:space="preserve"><value>版本备份</value></data>
+  <data name="Recipes_Organization" xml:space="preserve"><value>项目组织</value></data>
+  <data name="Recipes_Storage" xml:space="preserve"><value>存储方式</value></data>
+  <data name="Recipes_CopyWarning" xml:space="preserve"><value>副本是普通文件，不提供版本历史、归档加密或自动云端历史发布。源文件删除或范围缩小时，旧副本仍保留。</value></data>
+  <data name="Recipes_Retention" xml:space="preserve"><value>保留份数（0 为不限）</value></data>
+  <data name="Recipes_Compression" xml:space="preserve"><value>压缩等级</value></data>
+  <data name="Recipes_Interval" xml:space="preserve"><value>间隔（分钟）</value></data>
+  <data name="Recipes_Mode" xml:space="preserve"><value>备份方式</value></data>
+  <data name="Recipes_Default" xml:space="preserve"><value>跟随默认值</value></data>
+  <data name="Recipes_Root" xml:space="preserve"><value>选择根目录</value></data>
+  <data name="Recipes_ClearRoot" xml:space="preserve"><value>清除手选位置</value></data>
+  <data name="Recipes_Missing" xml:space="preserve"><value>未找到可用来源。请检查目录、账号或插件后重新扫描。</value></data>
+  <data name="Recipes_ConfirmSource" xml:space="preserve"><value>需要手动确认</value></data>
+  <data name="Recipes_All" xml:space="preserve"><value>整个目录</value></data>
+  <data name="Recipes_Preview" xml:space="preserve"><value>预览项目</value></data>
+  <data name="Recipes_Rescan" xml:space="preserve"><value>重新扫描</value></data>
+  <data name="Recipes_PreviewHint" xml:space="preserve"><value>勾选本批要创建的项目。未勾选的项目会留待下次配置。重叠来源默认不选，如确需多份保护，请逐项核对。</value></data>
+  <data name="Recipes_Pending" xml:space="preserve"><value>待配置</value></data>
+  <data name="Recipes_Review" xml:space="preserve"><value>待确认</value></data>
+  <data name="Recipes_Created" xml:space="preserve"><value>已创建</value></data>
+  <data name="Recipes_Skipped" xml:space="preserve"><value>已跳过</value></data>
+  <data name="Recipes_Detached" xml:space="preserve"><value>已解除关联</value></data>
+  <data name="Recipes_SyncLater" xml:space="preserve"><value>这是建议范围。需在已应用实例中另行确认同步。</value></data>
+  <data name="Recipes_CreateNow" xml:space="preserve"><value>本次创建</value></data>
+  <data name="Recipes_Skip" xml:space="preserve"><value>跳过此项目，停止自动跟踪</value></data>
+  <data name="Recipes_Proceed" xml:space="preserve"><value>保存并继续</value></data>
+  <data name="Recipes_SaveOnly" xml:space="preserve"><value>本次不创建项目，仅保存实例及其选择。继续吗？</value></data>
+  <data name="Recipes_Saved" xml:space="preserve"><value>已保存</value></data>
+  <data name="Recipes_Back" xml:space="preserve"><value>返回选择</value></data>
+  <data name="Recipes_ScopeConflict" xml:space="preserve"><value>来源重叠或无法安全合并范围。请拆分项目或重新选择。</value></data>
+  <data name="Recipes_Overlap" xml:space="preserve"><value>来源与这些项目重叠：{0}</value></data>
+  <data name="Recipes_Count" xml:space="preserve"><value>包含 {0} 个文件，共 {1} 字节。排除 {2} 个文件。</value></data>
+  <data name="Recipes_Limit" xml:space="preserve"><value>仅统计前 5,000 个条目，实际备份会检查完整范围。</value></data>
+  <data name="Recipes_Change" xml:space="preserve"><value>{0}　上次 {1}　当前 {2}　建议 {3}</value></data>
+  <data name="Recipes_Customized" xml:space="preserve"><value>已自定义</value></data>
+  <data name="Recipes_SkipUnchanged" xml:space="preserve"><value>跳过未改动的文件</value></data>
+  <data name="Recipes_Filters" xml:space="preserve"><value>过滤规则</value></data>
+  <data name="Recipes_Applied" xml:space="preserve"><value>已应用的方案</value></data>
+  <data name="Recipes_EmptyInstances" xml:space="preserve"><value>应用方案后，可以在这里继续配置、更新和同步。</value></data>
+  <data name="Recipes_Detach" xml:space="preserve"><value>解除关联</value></data>
+  <data name="Recipes_DetachHint" xml:space="preserve"><value>仅解除方案与此项目的关联。保留项目、备份和历史，不再通过此方案更新。</value></data>
+  <data name="Recipes_Continue" xml:space="preserve"><value>继续配置</value></data>
+  <data name="Recipes_Sync" xml:space="preserve"><value>同步已有项目</value></data>
+  <data name="Recipes_Versions" xml:space="preserve"><value>方案和定义版本</value></data>
+  <data name="Recipes_Forget" xml:space="preserve"><value>删除实例</value></data>
+  <data name="Recipes_ForgetHint" xml:space="preserve"><value>将删除实例和所有待配置项。已建项目和历史会保留，后续不再与该方案同步。</value></data>
+  <data name="Recipes_VersionsHint" xml:space="preserve"><value>下方列出本地可选版本。可从官方库获取其他版本。更换定义仅影响此实例，不会直接改动项目。</value></data>
+  <data name="Recipes_Compare" xml:space="preserve"><value>比较并选择</value></data>
+  <data name="Recipes_Track" xml:space="preserve"><value>发现与跟踪</value></data>
+  <data name="Recipes_Modes" xml:space="preserve"><value>跟踪方式</value></data>
+  <data name="Recipes_TrackHint" xml:space="preserve"><value>设置支持发现的项目如何处理新增来源。固定范围不自动变更。提醒模式等你确认。自动模式仅在身份和位置均明确时执行。</value></data>
+  <data name="Recipes_Fixed" xml:space="preserve"><value>固定范围</value></data>
+  <data name="Recipes_Notify" xml:space="preserve"><value>发现并提醒</value></data>
+  <data name="Recipes_Automatic" xml:space="preserve"><value>自动跟踪</value></data>
+  <data name="Recipes_Existing" xml:space="preserve"><value>已有实例中的新资源</value></data>
+  <data name="Recipes_NewInstances" xml:space="preserve"><value>全新实例</value></data>
+  <data name="Recipes_SaveTracking" xml:space="preserve"><value>保存跟踪设置</value></data>
+  <data name="Recipes_AutoHint" xml:space="preserve"><value>自动跟踪可添加来源或创建项目。涉及不明确的身份、新上传范围或凭据时仍需确认。</value></data>
+  <data name="Recipes_OfficialData" xml:space="preserve"><value>官方发现定义库</value></data>
+  <data name="Recipes_OfficialHint" xml:space="preserve"><value>启用后下载已审核的定位规则并参与本机扫描。完整方案按需下载，已应用的方案仍使用原定义。</value></data>
+  <data name="Recipes_Loaded" xml:space="preserve"><value>已加载 {0} 份发现定义。</value></data>
+  <data name="Recipes_Auth" xml:space="preserve"><value>旧版投稿授权</value></data>
+  <data name="Recipes_AuthHint" xml:space="preserve"><value>清除仅删除本机旧模板投稿的 GitHub 凭据。要撤销远端访问权限，请在 GitHub 的授权应用中操作。</value></data>
+  <data name="Recipes_RevokeLocal" xml:space="preserve"><value>清除旧授权</value></data>
+  <data name="Recipes_GitHub" xml:space="preserve"><value>查看 GitHub 授权</value></data>
+  <data name="Recipes_SyncHint" xml:space="preserve"><value>对照上次接受值、当前项目值和实例建议值。默认保留个性化修改。调整间隔不会开启计划任务。</value></data>
+  <data name="Recipes_KeepExisting" xml:space="preserve"><value>此项目无法按原结构匹配。保留现有项目，可另建或解除关联。</value></data>
+  <data name="Recipes_ChangeScope" xml:space="preserve"><value>采用新来源和包含范围，保留额外手选目录</value></data>
+  <data name="Recipes_Unchanged" xml:space="preserve"><value>未修改</value></data>
+  <data name="Recipes_SyncSelected" xml:space="preserve"><value>同步所选项</value></data>
+  <data name="Recipes_SyncCount" xml:space="preserve"><value>将逐个保存 {0} 个项目。减少保留份数和修改范围需另行确认。</value></data>
+  <data name="Recipes_SyncResult" xml:space="preserve"><value>同步结果</value></data>
+  <data name="Recipes_Cancelled" xml:space="preserve"><value>已停止，已保存的项目保持不变。</value></data>
+  <data name="Recipes_ChangeTarget" xml:space="preserve"><value>请先在项目设置中重选单目录自动化目标或改为全部目录。</value></data>
+  <data name="Recipes_ReviewScope" xml:space="preserve"><value>{0} 的后续备份及已启用的云端上传可能改变。旧历史按原版本范围还原，旧副本会保留。
+
+当前范围
+{1}
+
+变更后
+{2}</value></data>
+  <data name="Recipes_Reduce" xml:space="preserve"><value>将 {0} 的保留份数降至 {1} 可能触发后台清理旧版本。确认减少吗？</value></data>
+  <data name="Recipes_ConfigKindUnavailable" xml:space="preserve"><value>项目类型 {0} 不可用。请检查插件。</value></data>
+  <data name="Recipes_MissingPlugins" xml:space="preserve"><value>请安装并启用插件后再试：{0}</value></data>
+  <data name="Discovery_Tracking_Managed" xml:space="preserve"><value>此集合已由方案实例管理。请在方案实例中确认新增来源或调整范围。</value></data>
+  <data name="Discovery_Tracking_Ambiguous" xml:space="preserve"><value>多个项目关联到此集合。请先在对应项目中确认来源归属。</value></data>
+  <data name="Discovery_Tracking_Excluded" xml:space="preserve"><value>你曾排除或删除此来源。若要恢复，请单独勾选并确认。</value></data>
+  <data name="Discovery_Tracking_Existing" xml:space="preserve"><value>已有项目使用此位置。请核对来源范围，避免重复备份。</value></data>
+  <data name="Discovery_Tracking_Includes" xml:space="preserve"><value>仅包含 {0}</value></data>
+  <data name="Discovery_Tracking_Account" xml:space="preserve"><value>账号 {0}</value></data>
+  <data name="Discovery_Tracking_All" xml:space="preserve"><value>包含整个目录</value></data>
+  <data name="Discovery_Tracking_RecipeSummary" xml:space="preserve"><value>方案跟踪已新建 {0} 个项目，添加 {1} 个来源。另有 {2} 项需要在方案实例中确认。</value></data>
+  <data name="Discovery_Tracking_Review" xml:space="preserve"><value>查看</value></data>
+  <data name="Discovery_Tracking_PluginSettings" xml:space="preserve"><value>启动时如何处理新增世界和新实例，现由「发现跟踪」统一管理。</value></data>
+  <data name="Discovery_Tracking_Migration" xml:space="preserve"><value>Minecraft 启动发现设置已迁移。已有实例新增资源为{0}，新实例为{1}。原来开启的选项改为提醒。可在「发现跟踪」中重新启用自动处理。</value></data>
+  <data name="Discovery_Tracking_Off" xml:space="preserve"><value>关闭</value></data>
+  <data name="Discovery_Tracking_Notify" xml:space="preserve"><value>提醒</value></data>
+  <data name="Discovery_Tracking_Summary" xml:space="preserve"><value>发现跟踪已新建 {0} 个项目，添加 {1} 个来源。另有 {2} 项需要在游戏发现中确认。</value></data>
+  <data name="Discovery_Tracking_Warning" xml:space="preserve"><value>部分来源未完成扫描。已暂停本次自动跟踪，请前往游戏发现查看详情。</value></data>
+  <data name="Discovery_Rules_Title" xml:space="preserve"><value>发现定义</value></data>
+  <data name="Discovery_Rules_Invalid" xml:space="preserve"><value>{0} 的定位规则无效。请检查根目录、路径和匹配条件。</value></data>
+  <data name="Discovery_Rules_NoRoot" xml:space="preserve"><value>{0} 未找到起始目录。请检查游戏安装、启动游戏或指定目录。</value></data>
+  <data name="Discovery_Rules_NotFound" xml:space="preserve"><value>{0} 未找到符合路径和标记的目录。</value></data>
+  <data name="Discovery_Rules_Unsafe" xml:space="preserve"><value>{0} 指向的范围过大、包含链接或不是本机目录。</value></data>
+  <data name="Discovery_Rules_Inaccessible" xml:space="preserve"><value>无法读取 {0} 的目录或进程。请检查权限后重试。</value></data>
+  <data name="Discovery_Rules_Collision" xml:space="preserve"><value>发现定义 {0} 有多个来源。请先解决版本或内容冲突。</value></data>
+  <data name="Discovery_Rules_Evidence" xml:space="preserve"><value>规则 {0} · {1} · {2}</value></data>
+  <data name="Discovery_Rules_Review" xml:space="preserve"><value>检测到多个位置、通配目录或较大范围。请确认实际需要的来源和文件范围。</value></data>
   <data name="Discovery_Rules_Conflict" xml:space="preserve"><value>此来源与 {0} 的备份范围可能重复。请确认目录、包含规则与插件处理方式。</value></data>
+  <data name="RecipeEditor_About.Text" xml:space="preserve"><value>基本信息</value></data>
+  <data name="RecipeEditor_Add.Content" xml:space="preserve"><value>添加</value></data>
+  <data name="RecipeEditor_Author.Header" xml:space="preserve"><value>作者</value></data>
+  <data name="RecipeEditor_Back.Content" xml:space="preserve"><value>返回</value></data>
+  <data name="RecipeEditor_BackupMode.Header" xml:space="preserve"><value>备份方式</value></data>
+  <data name="RecipeEditor_Bump.Content" xml:space="preserve"><value>递增版本</value></data>
+  <data name="RecipeEditor_Compression.Header" xml:space="preserve"><value>压缩等级 (0–9)</value></data>
+  <data name="RecipeEditor_CopyHelp.Text" xml:space="preserve"><value>副本以普通文件保存，不包含历史、归档加密或自动云上传。移除来源后已复制的文件仍会保留。</value></data>
+  <data name="RecipeEditor_DefinitionId.Header" xml:space="preserve"><value>发现定义 ID</value></data>
+  <data name="RecipeEditor_DefinitionName.Header" xml:space="preserve"><value>发现定义名称</value></data>
+  <data name="RecipeEditor_DefinitionSection.Text" xml:space="preserve"><value>发现定义与规则</value></data>
+  <data name="RecipeEditor_Description.Header" xml:space="preserve"><value>说明</value></data>
+  <data name="RecipeEditor_Duplicate.Content" xml:space="preserve"><value>创建副本</value></data>
+  <data name="RecipeEditor_External.Header" xml:space="preserve"><value>游戏或应用的定义 ID</value></data>
+  <data name="RecipeEditor_External.PlaceholderText" xml:space="preserve"><value>例如 minecraft-java 或 Hades</value></data>
+  <data name="RecipeEditor_Filter.Header" xml:space="preserve"><value>相对过滤规则</value></data>
+  <data name="RecipeEditor_FilterAdd.Content" xml:space="preserve"><value>添加过滤规则</value></data>
+  <data name="RecipeEditor_Group.Header" xml:space="preserve"><value>选择数据组</value></data>
+  <data name="RecipeEditor_GroupId.Header" xml:space="preserve"><value>数据组 ID</value></data>
+  <data name="RecipeEditor_GroupName.Header" xml:space="preserve"><value>数据组名称</value></data>
+  <data name="RecipeEditor_GroupRole.Header" xml:space="preserve"><value>资源角色</value></data>
+  <data name="RecipeEditor_GroupRole.PlaceholderText" xml:space="preserve"><value>与规则中的角色相同，例如 save</value></data>
+  <data name="RecipeEditor_Groups.Text" xml:space="preserve"><value>数据来源</value></data>
+  <data name="RecipeEditor_Guidance.Header" xml:space="preserve"><value>使用和还原注意事项</value></data>
+  <data name="RecipeEditor_Hint.Header" xml:space="preserve"><value>商店游戏 ID 或进程文件名</value></data>
+  <data name="RecipeEditor_Id.Header" xml:space="preserve"><value>方案 ID</value></data>
+  <data name="RecipeEditor_IdentityHelp.Text" xml:space="preserve"><value>ID 由小写英文字母、数字、点、短横线或下划线组成。编辑已保存的内容时请递增版本。</value></data>
+  <data name="RecipeEditor_Include.Header" xml:space="preserve"><value>相对包含规则，每行一条</value></data>
+  <data name="RecipeEditor_Include.PlaceholderText" xml:space="preserve"><value>例如 *.sav，可留空</value></data>
+  <data name="RecipeEditor_Infer.Content" xml:space="preserve"><value>从文件夹重新推断当前规则…</value></data>
+  <data name="RecipeEditor_Interval.Header" xml:space="preserve"><value>建议间隔（分钟）</value></data>
+  <data name="RecipeEditor_Kind.Header" xml:space="preserve"><value>项目类型 ID</value></data>
+  <data name="RecipeEditor_Legacy.Content" xml:space="preserve"><value>兼容旧过滤语义（任意类型）</value></data>
+  <data name="RecipeEditor_LinkHelp.Text" xml:space="preserve"><value>本方案引用该定义的所有数据组会共用编辑结果。修改已保存的规则时需要更新定义和方案的版本。</value></data>
+  <data name="RecipeEditor_Locate.Header" xml:space="preserve"><value>定位方式</value></data>
+  <data name="RecipeEditor_Markers.Header" xml:space="preserve"><value>必需的标记文件，每行一个</value></data>
+  <data name="RecipeEditor_Markers.PlaceholderText" xml:space="preserve"><value>例如 level.dat 或 *.sav</value></data>
+  <data name="RecipeEditor_Name.Header" xml:space="preserve"><value>方案名称</value></data>
+  <data name="RecipeEditor_NewLocation.Content" xml:space="preserve"><value>新建定义</value></data>
+  <data name="RecipeEditor_Organization.Header" xml:space="preserve"><value>创建方式</value></data>
+  <data name="RecipeEditor_Owner.Header" xml:space="preserve"><value>项目类型提供方 ID</value></data>
+  <data name="RecipeEditor_Path.Header" xml:space="preserve"><value>相对目录</value></data>
+  <data name="RecipeEditor_Path.PlaceholderText" xml:space="preserve"><value>Profiles/*/Saves</value></data>
+  <data name="RecipeEditor_PathHelp.Text" xml:space="preserve"><value>用 / 分隔层级，用 * 匹配一层子目录。分享前请检查账号名、设备路径和可能多选的目录。</value></data>
+  <data name="RecipeEditor_PickRoot.Content" xml:space="preserve"><value>选择测试根目录</value></data>
+  <data name="RecipeEditor_Plugins.Header" xml:space="preserve"><value>所需插件 ID，每行一个</value></data>
+  <data name="RecipeEditor_Policy.Text" xml:space="preserve"><value>备份策略</value></data>
+  <data name="RecipeEditor_PolicyHelp.Text" xml:space="preserve"><value>留空时沿用默认值。保留数量为 0 表示不按数量清理。建议间隔不会自动开启定时任务。</value></data>
+  <data name="RecipeEditor_Project.Header" xml:space="preserve"><value>选择项目</value></data>
+  <data name="RecipeEditor_ProjectId.Header" xml:space="preserve"><value>项目用途 ID</value></data>
+  <data name="RecipeEditor_ProjectName.Header" xml:space="preserve"><value>建议项目名</value></data>
+  <data name="RecipeEditor_Projects.Text" xml:space="preserve"><value>要创建的项目</value></data>
+  <data name="RecipeEditor_Provider.Header" xml:space="preserve"><value>发现提供器 ID</value></data>
+  <data name="RecipeEditor_Reference.Header" xml:space="preserve"><value>引用的定义和版本</value></data>
+  <data name="RecipeEditor_Remove.Content" xml:space="preserve"><value>移除</value></data>
+  <data name="RecipeEditor_Required.Content" xml:space="preserve"><value>创建此项目必须包含这一组数据</value></data>
+  <data name="RecipeEditor_Retention.Header" xml:space="preserve"><value>保留版本数（每个来源）</value></data>
+  <data name="RecipeEditor_Role.Header" xml:space="preserve"><value>规则角色</value></data>
+  <data name="RecipeEditor_Root.Header" xml:space="preserve"><value>起始位置</value></data>
+  <data name="RecipeEditor_Rule.Header" xml:space="preserve"><value>选择规则</value></data>
+  <data name="RecipeEditor_RuleTest.Text" xml:space="preserve"><value>本机测试</value></data>
+  <data name="RecipeEditor_Save.Content" xml:space="preserve"><value>保存到本地</value></data>
+  <data name="RecipeEditor_Skip.Header" xml:space="preserve"><value>跳过未变化的内容</value></data>
+  <data name="RecipeEditor_Stop.Content" xml:space="preserve"><value>停止</value></data>
+  <data name="RecipeEditor_Storage.Header" xml:space="preserve"><value>存储模式</value></data>
+  <data name="RecipeEditor_Target.Header" xml:space="preserve"><value>匹配目标</value></data>
+  <data name="RecipeEditor_Test.Content" xml:space="preserve"><value>实时测试</value></data>
+  <data name="RecipeEditor_Version.Header" xml:space="preserve"><value>版本号</value></data>
+  <data name="RecipeEditor_Version.PlaceholderText" xml:space="preserve"><value>1.0.0</value></data>
+  <data name="RecipeEditor_Whitelist.Content" xml:space="preserve"><value>只备份符合过滤规则的内容（默认排除匹配项）</value></data>
+  <data name="RecipeEditor_NewDefinition" xml:space="preserve"><value>新的发现定义</value></data>
+  <data name="RecipeEditor_NewGroup" xml:space="preserve"><value>新的数据组</value></data>
+  <data name="RecipeEditor_NewOutput" xml:space="preserve"><value>新的项目</value></data>
+  <data name="RecipeEditor_InvalidNumber" xml:space="preserve"><value>{0} 需要填写 {1} 到 {2} 之间的整数。</value></data>
+  <data name="RecipeEditor_Any" xml:space="preserve"><value>任意类型</value></data>
+  <data name="RecipeEditor_File" xml:space="preserve"><value>文件</value></data>
+  <data name="RecipeEditor_Directory" xml:space="preserve"><value>目录</value></data>
+  <data name="RecipeEditor_Instance" xml:space="preserve"><value>每个实例一个项目</value></data>
+  <data name="RecipeEditor_Resource" xml:space="preserve"><value>每个资源一个项目</value></data>
+  <data name="RecipeEditor_Aggregate" xml:space="preserve"><value>汇总为一个项目</value></data>
+  <data name="RecipeEditor_History" xml:space="preserve"><value>版本备份</value></data>
+  <data name="RecipeEditor_Copy" xml:space="preserve"><value>文件夹副本</value></data>
+  <data name="RecipeEditor_Manual" xml:space="preserve"><value>手动选择文件夹</value></data>
+  <data name="RecipeEditor_Documents" xml:space="preserve"><value>文档</value></data>
+  <data name="RecipeEditor_Local" xml:space="preserve"><value>本地应用数据 (Local)</value></data>
+  <data name="RecipeEditor_Roaming" xml:space="preserve"><value>漫游应用数据 (Roaming)</value></data>
+  <data name="RecipeEditor_Low" xml:space="preserve"><value>本地应用数据 (LocalLow)</value></data>
+  <data name="RecipeEditor_SavedGames" xml:space="preserve"><value>保存的游戏</value></data>
+  <data name="RecipeEditor_Installation" xml:space="preserve"><value>商店安装目录</value></data>
+  <data name="RecipeEditor_Process" xml:space="preserve"><value>正在运行的程序目录</value></data>
+  <data name="RecipeEditor_RuleSource" xml:space="preserve"><value>自定义发现定义</value></data>
+  <data name="RecipeEditor_Ludusavi" xml:space="preserve"><value>Ludusavi 游戏清单</value></data>
+  <data name="RecipeEditor_Plugin" xml:space="preserve"><value>插件发现</value></data>
+  <data name="RecipeEditor_Inherit" xml:space="preserve"><value>使用默认值</value></data>
+  <data name="RecipeEditor_Smart" xml:space="preserve"><value>智能备份</value></data>
+  <data name="RecipeEditor_Full" xml:space="preserve"><value>完整备份</value></data>
+  <data name="RecipeEditor_On" xml:space="preserve"><value>开启</value></data>
+  <data name="RecipeEditor_Off" xml:space="preserve"><value>关闭</value></data>
+  <data name="RecipeEditor_PreviewHelp" xml:space="preserve"><value>点击实时测试后，修改当前规则将刷新匹配结果。测试目录仅在本机使用。</value></data>
+  <data name="RecipeEditor_Recipe" xml:space="preserve"><value>编辑备份方案</value></data>
+  <data name="RecipeEditor_Definition" xml:space="preserve"><value>编辑发现定义</value></data>
+  <data name="RecipeEditor_Unavailable" xml:space="preserve"><value>无法读取已保存的定义“{0}”。</value></data>
+  <data name="RecipeEditor_LastOutput" xml:space="preserve"><value>方案至少需要一个项目。</value></data>
+  <data name="RecipeEditor_LastGroup" xml:space="preserve"><value>项目至少需要一个数据组。</value></data>
+  <data name="RecipeEditor_LastRule" xml:space="preserve"><value>发现定义至少需要一条规则。</value></data>
+  <data name="RecipeEditor_CopyName" xml:space="preserve"><value>{0}（副本）</value></data>
+  <data name="RecipeEditor_InvalidVersion" xml:space="preserve"><value>请输入三段数字版本号，例如 1.0.0。</value></data>
+  <data name="RecipeEditor_NoDefinition" xml:space="preserve"><value>请先选择发现定义。</value></data>
+  <data name="RecipeEditor_MissingRole" xml:space="preserve"><value>数据组“{0}”引用的定义缺少角色“{1}”。请检查规则和数据组的角色。</value></data>
+  <data name="RecipeEditor_Invalid" xml:space="preserve"><value>请检查输入和规则。错误位置为 {0}。</value></data>
+  <data name="RecipeEditor_ReviewInferred" xml:space="preserve"><value>已推断规则草稿。请检查通配范围和标记文件，再运行测试。</value></data>
+  <data name="RecipeEditor_Testing" xml:space="preserve"><value>正在匹配当前规则…</value></data>
+  <data name="RecipeEditor_PickFirst" xml:space="preserve"><value>请先选择一个本机测试根目录。</value></data>
+  <data name="RecipeEditor_Result" xml:space="preserve"><value>当前规则匹配了 {0} 个位置。最终备份范围还会应用项目过滤和插件规则。</value></data>
+  <data name="RecipeEditor_AllFiles" xml:space="preserve"><value>整个目录</value></data>
+  <data name="RecipeEditor_ReviewMatch" xml:space="preserve"><value>需要确认匹配范围</value></data>
+  <data name="RecipeEditor_PreviewLimit" xml:space="preserve"><value>仅列出前 24 个匹配位置。</value></data>
+  <data name="RecipeEditor_Missing" xml:space="preserve"><value>未收到要编辑的方案或发现定义。</value></data>
+  <data name="RecipeEditor_DiscardTitle" xml:space="preserve"><value>放弃编辑？</value></data>
+  <data name="RecipeEditor_DiscardBody" xml:space="preserve"><value>离开后将丢失尚未保存的修改。</value></data>
+  <data name="RecipeEditor_Discard" xml:space="preserve"><value>放弃修改</value></data>
+  <data name="Recipes_FromLibrary.Content" xml:space="preserve"><value>浏览备份方案</value></data>
+  <data name="Recipes_ImportFile.Content" xml:space="preserve"><value>导入方案文件</value></data>
+  <data name="Recipes_Provider_manual" xml:space="preserve"><value>手选目录</value></data>
+  <data name="Recipes_Provider_recipe" xml:space="preserve"><value>发现定义</value></data>
+  <data name="Recipes_ChooseLocation" xml:space="preserve"><value>请选择要备份的目录。可以先保留此项，稍后继续。</value></data>
+  <data name="Recipes_Encrypt" xml:space="preserve"><value>加密版本备份，在创建时输入本机密码</value></data>
+  <data name="Recipes_DisableEncryption" xml:space="preserve"><value>切换到文件夹副本将不再使用加密，文件以明文存储。是否继续？</value></data>
+  <data name="Recipes_EncryptionUnavailable" xml:space="preserve"><value>该类型无法使用已选择的加密方式。请保留待配置或检查插件。</value></data>
+  <data name="RecipeEditor_ConfirmManual" xml:space="preserve"><value>移除规则后，有 {0} 个数据组需要改为手动选目录。会保留相对包含范围。请在应用时核对新的实际来源。是否继续？</value></data>
+  <data name="RecipeEditor_TestScope" xml:space="preserve"><value>以下为命中目录第一层文件的示例。+ 表示符合包含规则，− 表示已排除。</value></data>
+  <data name="RecipeEditor_TestScopeLimit" xml:space="preserve"><value>示例只取前 3 个目录中的部分文件。</value></data>
+  <data name="RecipeEditor_TestRootHint" xml:space="preserve"><value>指定测试根目录后，将从该位置匹配当前规则，不再查找程序或安装目录。</value></data>
+  <data name="Recipes_Shared" xml:space="preserve"><value>{0} 由 {1} 个实例共享，本项目只保存一份。</value></data>
+  <data name="Recipes_AdoptField" xml:space="preserve"><value>采用此项建议</value></data>
+  <data name="Recipes_ImportMenu.Text" xml:space="preserve"><value>导入方案文件…</value></data>
+  <data name="Recipes_Ready" xml:space="preserve"><value>来源已就绪</value></data>
+  <data name="Recipes_CatalogUnavailable" xml:space="preserve"><value>暂时无法连接官方库。请稍后刷新，或使用本地方案。</value></data>
+  <data name="Recipes_Timeout" xml:space="preserve"><value>请求超时，请重试。</value></data>
+  <data name="Recipes_Invalid" xml:space="preserve"><value>内容未通过校验，原有数据仍然保留。详情：{0}</value></data>
 </root>

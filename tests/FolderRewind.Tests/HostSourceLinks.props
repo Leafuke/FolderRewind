@@ -113,7 +113,6 @@
     <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkFuncListModels.cs" Link="Host/Services/KnotLink/KnotLinkFuncListModels.cs" />
     <Compile Include="../../src/FolderRewind/Services/KnotLink/KnotLinkFuncListService.cs" Link="Host/Services/KnotLink/KnotLinkFuncListService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Common/RestoreWhitelistPreparation.cs" Link="Host/Services/Common/RestoreWhitelistPreparation.cs" />
-    <Compile Include="../../src/FolderRewind/Services/Discovery/TemplateFormatPolicy.cs" Link="Host/Services/Discovery/TemplateFormatPolicy.cs" />
     <Compile Include="../../src/FolderRewind/Models/Discovery/DiscoveryModels.cs" Link="Host/Models/Discovery/DiscoveryModels.cs" />
     <Compile Include="../../src/FolderRewind/Models/Discovery/LudusaviIndexModels.cs" Link="Host/Models/Discovery/LudusaviIndexModels.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/DiscoveryCandidateMerger.cs" Link="Host/Services/Discovery/DiscoveryCandidateMerger.cs" />
@@ -123,7 +122,6 @@
     <Compile Include="../../src/FolderRewind/Services/Discovery/DiscoveryPresentationService.cs" Link="Host/Services/Discovery/DiscoveryPresentationService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/DiscoverySetIdentityMatcher.cs" Link="Host/Services/Discovery/DiscoverySetIdentityMatcher.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/DiscoveryThreeWayReviewService.cs" Link="Host/Services/Discovery/DiscoveryThreeWayReviewService.cs" />
-    <Compile Include="../../src/FolderRewind/Services/Common/OfficialPresetIndexMergePolicy.cs" Link="Host/Services/Common/OfficialPresetIndexMergePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/GameDiscoveryService.cs" Link="Host/Services/Discovery/GameDiscoveryService.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/IGameDiscoveryProvider.cs" Link="Host/Services/Discovery/IGameDiscoveryProvider.cs" />
     <Compile Include="../../src/FolderRewind/Services/Discovery/LudusaviManifestCompiler.cs" Link="Host/Services/Discovery/LudusaviManifestCompiler.cs" />

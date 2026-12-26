@@ -151,8 +151,7 @@
                         </StackPanel>
                     </StackPanel>
                 </settings:SettingsCard>
-                <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" x:Uid="SettingsCard_ConfigSettingsDialog_SaveAsTemplateText"
-                                       Visibility="{x:Bind ViewModel.IsVersionHistory, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}">
+                <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" x:Uid="SettingsCard_ConfigSettingsDialog_SaveAsTemplateText">
                     <StackPanel Spacing="6">
                         <Button x:Uid="ConfigSettingsSaveTemplate" AutomationProperties.AutomationId="ConfigSettingsSaveTemplate" Click="OnSaveAsTemplateClick" HorizontalAlignment="Left">
                             <StackPanel Orientation="Horizontal" Spacing="6">

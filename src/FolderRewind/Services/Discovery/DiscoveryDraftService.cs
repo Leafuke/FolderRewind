@@ -16,52 +16,25 @@ public static class DiscoveryDraftService
     public static BackupConfigDraft CreateDraft(
         DiscoveredGameCandidate game,
         BackupSetCandidate backupSet,
-        IEnumerable<BackupPreset>? availablePresets,
         IEnumerable<BackupConfig>? existingConfigs,
         string manifestRevision,
-        IReadOnlySet<string>? selectedResourceIds = null,
-        BackupPreset? selectedPreset = null)
+        IReadOnlySet<string>? selectedResourceIds = null)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(backupSet);
 
         var issues = new List<BackupConfigDraftIssue>();
+        var blocked = DiscoveryTrackingService.ManualBlockReason(backupSet);
+        if (blocked.Length != 0) issues.Add(new() { Code = "managed-set", IsBlocking = true, Message = blocked });
         var existing = FindExistingConfiguration(backupSet, existingConfigs);
-        var matchingPresets = BackupPresetDiscoveryMatcher.FindMatches(game.Definition, availablePresets).ToList();
-        var recommended = matchingPresets.Where(preset => preset.IsRecommended).ToList();
-        var preset = selectedPreset;
-        if (preset == null)
-        {
-            preset = recommended.Count == 1
-                ? recommended[0]
-                : backupSet.PluginDraftContext is { } context
-                    ? BackupPresetService.CreateStandardPluginPreset(context.PluginId, context.Kind)
-                    : BackupPresetService.CreateStandardGamePreset();
-            if (recommended.Count > 1)
-            {
-                issues.Add(new BackupConfigDraftIssue
-                {
-                    Code = "multiple-recommended-presets",
-                    Message = I18n.GetString("GameDiscovery_Draft_MultiplePresets")
-                });
-            }
-        }
-
-        var unavailablePlugins = BackupPresetService.GetMissingRequiredPluginIds(preset)
-            .Concat((preset.RequiredPluginIds ?? new ObservableCollection<string>())
-                .Where(id => !string.IsNullOrWhiteSpace(id) && !PluginService.GetPluginEnabled(id)))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (existing == null && unavailablePlugins.Count > 0)
-        {
+        var plugin = backupSet.PluginDraftContext;
+        if (existing == null && plugin != null && !PluginService.GetPluginEnabled(plugin.PluginId))
             issues.Add(new BackupConfigDraftIssue
             {
                 Code = "missing-required-plugins",
-                Message = string.Format(I18n.GetString("GameDiscovery_Draft_PluginsUnavailable"), string.Join(", ", unavailablePlugins)),
+                Message = I18n.Format("GameDiscovery_Draft_PluginsUnavailable", plugin.PluginId),
                 IsBlocking = true
             });
-        }
 
         BackupConfig config;
         if (existing != null)
@@ -72,6 +45,7 @@ public static class DiscoveryDraftService
             {
                 Name = existing.Name,
                 DestinationPath = existing.DestinationPath,
+                StorageMode = existing.StorageMode,
                 Kind = new ConfigKindReference
                 {
                     OwnerId = existing.Kind.OwnerId,
@@ -91,35 +65,23 @@ public static class DiscoveryDraftService
         }
         else
         {
-            var presetResult = BackupPresetService.CreateConfigFromTemplate(
-                preset,
-                backupSet.DisplayName);
-            if (!presetResult.Success || presetResult.Config == null)
+            config = new BackupConfig
             {
-                issues.Add(new BackupConfigDraftIssue
+                Name = backupSet.DisplayName,
+                DestinationPath = ConfigService.BuildDefaultDestinationPath(backupSet.DisplayName),
+                Kind = plugin == null ? new ConfigKindReference() : new ConfigKindReference
                 {
-                    Code = "preset-unavailable",
-                    Message = string.IsNullOrWhiteSpace(presetResult.Message)
-                        ? I18n.GetString("GameDiscovery_Draft_PresetUnavailable")
-                        : presetResult.Message,
-                    IsBlocking = true
-                });
-                config = BackupPresetService.CreateConfigFromTemplate(
-                    BackupPresetService.CreateStandardGamePreset(),
-                    backupSet.DisplayName).Config ?? new BackupConfig { Name = backupSet.DisplayName };
-            }
-            else
-            {
-                config = presetResult.Config;
-            }
+                    OwnerId = plugin.Kind.OwnerId, KindId = plugin.Kind.KindId
+                },
+                RequiredPluginId = plugin?.PluginId ?? string.Empty
+            };
         }
-
-        ApplyPluginDraftContext(config, existing, backupSet, issues);
 
         var plans = DiscoveryResourcePlanner.CreatePlans(backupSet.Resources, selectedResourceIds);
         var selectedResources = backupSet.Resources
             .Where(resource => plans.Any(plan => plan.ResourceIds.Contains(resource.ResourceId, StringComparer.OrdinalIgnoreCase)))
             .ToList();
+        ApplyPluginDraftContext(config, existing, backupSet, issues, selectedResources.Any(r => !r.IsAuxiliary));
         if (existing == null && plans.Count == 0)
         {
             issues.Add(new BackupConfigDraftIssue
@@ -139,8 +101,8 @@ public static class DiscoveryDraftService
         {
             Identity = CloneIdentity(backupSet.Identity),
             ReviewedBaseline = discoveredBaseline,
-            PresetShareId = preset.ShareId,
-            PresetVersion = preset.Version,
+            PresetShareId = existing?.DiscoveryOrigin?.PresetShareId ?? string.Empty,
+            PresetVersion = existing?.DiscoveryOrigin?.PresetVersion ?? string.Empty,
             ManifestRevision = string.IsNullOrWhiteSpace(backupSet.DiscoveryRevision)
                 ? manifestRevision ?? string.Empty
                 : backupSet.DiscoveryRevision
@@ -160,14 +122,12 @@ public static class DiscoveryDraftService
         var reconciliation = BackupConfigDraftReconciliation.NewConfiguration;
         if (existing != null)
         {
-            var defaultSelectedRoots = plans
-                .Select(plan => DiscoveryResourcePlanner.NormalizePath(plan.FixedRoot))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            discoveryChanges = DiscoveryThreeWayReviewService.Review(
+            discoveryChanges = DiscoveryThreeWayReviewService.ReviewSelection(
                 existing.DiscoveryOrigin?.ReviewedBaseline,
                 BuildCurrentSources(existing),
                 discoveredBaseline,
-                defaultSelectedRoots);
+                plans,
+                selectedResourceIds == null ? [] : selectedResources);
             reconciliation = discoveryChanges.Count == 0
                 ? BackupConfigDraftReconciliation.UpToDate
                 : BackupConfigDraftReconciliation.NewResources;
@@ -177,129 +137,14 @@ public static class DiscoveryDraftService
         {
             Game = game,
             BackupSet = backupSet,
-            AppliedPreset = preset,
             ProposedConfig = config,
             ExistingConfig = existing,
+            ExistingSignature = existing == null ? "" : NativeHistoryConfigLease.Signature(existing),
             Reconciliation = reconciliation,
             SelectedResources = selectedResources,
             DiscoveryChanges = discoveryChanges,
             Issues = issues
         };
-    }
-
-    public static async Task<GameDiscoveryResult> DiscoverPresetTargetsAsync(
-        BackupPreset preset,
-        GameDiscoveryService discoveryService,
-        IProgress<DiscoveryProgress>? progress,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(preset);
-        ArgumentNullException.ThrowIfNull(discoveryService);
-        var definitions = preset.DiscoverySources
-            .Where(source => source.Kind == BackupPresetDiscoverySourceKind.ProviderReference)
-            .Where(source => !string.IsNullOrWhiteSpace(source.ProviderId)
-                             && !string.IsNullOrWhiteSpace(source.DefinitionId))
-            .Select(source => new DiscoveryDefinitionReference
-            {
-                ProviderId = source.ProviderId,
-                DefinitionId = source.DefinitionId,
-                ExternalIds = source.ExternalIds
-            })
-            .ToList();
-        if (definitions.Count == 0)
-        {
-            return TargetedFailure(
-                "invalid-provider-preset",
-                I18n.GetString("GameDiscovery_Draft_InvalidDefinition"),
-                string.Empty);
-        }
-        var providerId = definitions.FirstOrDefault()?.ProviderId ?? string.Empty;
-        var missingPlugins = BackupPresetService.GetMissingRequiredPluginIds(preset);
-        if (missingPlugins.Count > 0)
-        {
-            return TargetedFailure(
-                "provider-unavailable",
-                string.Format(I18n.GetString("GameDiscovery_Draft_PluginsMissing"), string.Join(", ", missingPlugins)),
-                providerId);
-        }
-        var installedV3 = GetInstalledV3PluginIds();
-        var inactivePlugins = (preset.RequiredPluginIds ?? new ObservableCollection<string>())
-            .Where(id => !string.IsNullOrWhiteSpace(id)
-                && (!PluginService.GetPluginEnabled(id)
-                    || (installedV3.Contains(id) && !IsV3PluginActive(id))))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (inactivePlugins.Count > 0)
-        {
-            return TargetedFailure(
-                "provider-inactive",
-                string.Format(I18n.GetString("GameDiscovery_Draft_PluginsInactive"), string.Join(", ", inactivePlugins)),
-                providerId);
-        }
-        var result = await discoveryService.DiscoverAsync(
-            new DiscoveryRequest
-            {
-                Mode = DiscoveryRequestMode.PresetTargeted,
-                Definitions = definitions
-            },
-            progress,
-            cancellationToken, OnboardingOperationBudgets.Discovery, OnboardingOperationBudgets.DiscoveryCandidates).ConfigureAwait(false);
-        if (result.Candidates.Count != 0
-            || result.Diagnostics.Any(value => value.Severity == DiscoveryDiagnosticSeverity.Error))
-        {
-            return result;
-        }
-        return new GameDiscoveryResult
-        {
-            Candidates = result.Candidates,
-            Diagnostics = result.Diagnostics.Concat(
-            [
-                new DiscoveryDiagnostic
-                {
-                    Severity = DiscoveryDiagnosticSeverity.Error,
-                    Code = "no-candidates",
-                    Message = I18n.GetString("GameDiscovery_Draft_NoTargets"),
-                    ProviderId = providerId,
-                    Category = "preset-targeted"
-                }
-            ]).ToList()
-        };
-    }
-
-    private static GameDiscoveryResult TargetedFailure(string code, string message, string providerId) => new()
-    {
-        Diagnostics =
-        [
-            new DiscoveryDiagnostic
-            {
-                Severity = DiscoveryDiagnosticSeverity.Error,
-                Code = code,
-                Message = message,
-                ProviderId = providerId,
-                Category = "preset-targeted"
-            }
-        ]
-    };
-
-    private static HashSet<string> GetInstalledV3PluginIds()
-    {
-        try
-        {
-            return PluginV3PackageService.GetInstalledPluginInfos()
-                .Select(plugin => plugin.Id)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        }
-        catch (Exception ex)
-        {
-            LogService.LogWarning($"Installed Plugin V3 inventory could not be read for targeted discovery: {ex.Message}", "GameDiscovery");
-            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        }
-    }
-
-    private static bool IsV3PluginActive(string pluginId)
-    {
-        try { return PluginV3RuntimeService.IsActive(new FolderRewind.Plugin.Abstractions.PluginId(pluginId)); }
-        catch { return false; }
     }
 
     public static async Task<BackupConfigDraftCommitResult> CommitAsync(IEnumerable<BackupConfigDraft> drafts)
@@ -332,6 +177,8 @@ public static class DiscoveryDraftService
         var keep = false;
         try
         {
+            validationError = await ValidateBoundariesAsync(selected, newConfigs);
+            if (validationError.Length > 0) return new() { ErrorMessage = validationError };
             var directory = ConfigService.ConfigDirectory;
             foreach (var config in newConfigs)
             {
@@ -349,6 +196,7 @@ public static class DiscoveryDraftService
                 config.DestinationPath = reservation.Root;
             }
             validationError = BackupSetupCoordinator.ValidateNewProjects(newConfigs);
+            if (validationError.Length == 0) validationError = ValidateCommit(selected, newConfigs);
             if (validationError.Length > 0) return new() { ErrorMessage = validationError };
             var committed = CommitSelected(selected);
             keep = committed.Success;
@@ -381,6 +229,8 @@ public static class DiscoveryDraftService
         var removedFolders = new List<(BackupConfig Config, ManagedFolder Folder, int Index)>();
         var updateSnapshots = new List<(ManagedFolder Folder, BackupSourceScope SourceScope)>();
         var originSnapshots = new List<(BackupConfig Config, DiscoveryOrigin? Origin)>();
+        var app = ConfigService.CurrentConfig;
+        var priorTracking = app.DiscoveryTracking;
         var transaction = DiscoveryDraftTransaction.Execute(
             apply: () =>
             {
@@ -410,8 +260,25 @@ public static class DiscoveryDraftService
                         draft.ProposedConfig.DiscoveryOrigin,
                         trackedRoots);
                 }
+                // Preserve explicit exclusions even if the resource disappears during this scan.
+                // Otherwise it could be classified as an entirely new root when it returns.
+                var missing = originSnapshots.SelectMany(snapshot =>
+                    (snapshot.Origin?.ReviewedBaseline.Sources ?? []).Where(source =>
+                        !snapshot.Config.SourceFolders.Any(folder => PathsEqual(folder.Path, source.NormalizedRootPath)))
+                    .Select(source => source.NormalizedRootPath)).Concat(removedFolders.Select(item => item.Folder.Path))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (missing.Length > 0)
+                {
+                    var next = priorTracking.Copy();
+                    foreach (var path in missing) next.Exclude(path);
+                    app.DiscoveryTracking = next;
+                }
             },
-            rollback: () => Rollback(addedConfigs, addedFolders, removedFolders, updateSnapshots, originSnapshots),
+            rollback: () =>
+            {
+                app.DiscoveryTracking = priorTracking;
+                Rollback(addedConfigs, addedFolders, removedFolders, updateSnapshots, originSnapshots);
+            },
             save: () =>
             {
                 var result = ConfigService.SaveWithResult(publishSavedEvent: false);
@@ -434,6 +301,8 @@ public static class DiscoveryDraftService
 
     public static BackupConfig PrepareNewSetupDraft(BackupConfigDraft draft)
     {
+        var error = ValidateOwnership(draft);
+        if (error.Length > 0) throw new InvalidOperationException(error);
         if (draft.Reconciliation != BackupConfigDraftReconciliation.NewConfiguration || draft.Issues.Any(i => i.IsBlocking && i.Code != "encryption-password-required"))
             throw new InvalidOperationException(I18n.GetString("Setup_DraftInvalid"));
         CompleteProposedOriginReview(draft.ProposedConfig, draft.ProposedConfig.DiscoveryOrigin, Array.Empty<string>());
@@ -493,10 +362,8 @@ public static class DiscoveryDraftService
         BackupSetCandidate backupSet,
         IEnumerable<BackupConfig>? configs)
     {
-        return DiscoverySetIdentityMatcher.FindUnique(
-            backupSet.Identity,
-            configs,
-            config => config.DiscoveryOrigin);
+        var owners = DiscoveryTrackingService.Owners(backupSet, configs ?? []);
+        return owners.Count == 1 ? owners[0] : null;
     }
 
     private static string ValidateCommit(
@@ -539,10 +406,12 @@ public static class DiscoveryDraftService
 
         foreach (var draft in selectedDrafts.Where(draft => draft.IsCommittable))
         {
+            var ownershipError = ValidateOwnership(draft);
+            if (ownershipError.Length != 0) return ownershipError;
             var config = draft.Reconciliation == BackupConfigDraftReconciliation.NewConfiguration
                 ? draft.ProposedConfig
                 : draft.ExistingConfig;
-            if (config == null)
+            if (config == null || config.StorageMode == BackupStorageMode.FolderCopy)
             {
                 continue;
             }
@@ -579,13 +448,69 @@ public static class DiscoveryDraftService
         return string.Empty;
     }
 
+    private static string ValidateOwnership(BackupConfigDraft draft)
+    {
+        var reason = DiscoveryTrackingService.ManualBlockReason(draft.BackupSet);
+        if (reason.Length > 0) return reason;
+        var existing = FindExistingConfiguration(draft.BackupSet, ConfigService.CurrentConfig.BackupConfigs);
+        if (!ReferenceEquals(existing, draft.ExistingConfig)
+            || existing != null && NativeHistoryConfigLease.Signature(existing) != draft.ExistingSignature
+            || draft.SelectedResources.Any(resource => !resource.WasExcluded
+                && DiscoveryTrackingService.IsExcluded(draft.BackupSet, resource)
+                && (existing == null || !existing.SourceFolders.Any(folder => PathsEqual(folder.Path, resource.FixedRoot)))))
+            return I18n.GetString("SettingsProject_Stale");
+        return "";
+    }
+
+    private static async Task<string> ValidateBoundariesAsync(IReadOnlyList<BackupConfigDraft> selected,
+        IReadOnlyList<BackupConfig> newConfigs)
+    {
+        foreach (var draft in selected)
+        {
+            var config = draft.ProposedConfig;
+            IEnumerable<ManagedFolder> affected = config.SourceFolders;
+            if (draft.ExistingConfig != null)
+            {
+                config = ConfigSnapshotMapper.Copy(draft.ExistingConfig);
+                ApplyDiscoveryChanges(draft, [], [], [], config);
+                var changed = draft.DiscoveryChanges.Where(c => c.IsSelected && c.IsActionable && c.Discovered != null)
+                    .Select(c => c.NormalizedRootPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var updates = config.SourceFolders.Where(f => changed.Contains(DiscoveryResourcePlanner.NormalizePath(f.Path))).ToList();
+                var error = BackupSetupCoordinator.ValidateSources(config, updates, config.SourceFolders.Except(updates));
+                if (error.Length != 0) return error;
+                var all = ConfigService.CurrentConfig.BackupConfigs.Concat(newConfigs);
+                if (!FolderCopyProjectLayout.SourcesOutsideOtherCopies(config.Id, updates, all))
+                    return I18n.GetString("Setup_PathOverlap");
+                if (config.StorageMode == BackupStorageMode.FolderCopy)
+                {
+                    error = FolderCopyProjectLayout.Validate(config, all);
+                    var additions = updates.Where(update => !draft.ExistingConfig.SourceFolders.Any(
+                        old => PathsEqual(old.Path, update.Path))).ToArray();
+                    if (error.Length == 0)
+                        error = await Task.Run(() => BackupSetupCoordinator.ValidateFreshCopySlots(config, additions));
+                    if (error.Length != 0) return error;
+                }
+                affected = updates;
+            }
+            foreach (var folder in affected)
+            {
+                var result = await PluginV3BackupSourceResolver.ResolveAsync(config, folder);
+                if (result.IsBoundaryBlocked)
+                    return result.Diagnostics.Count > 0 ? string.Join(", ", result.Diagnostics.Select(d => d.Code))
+                        : I18n.GetString("Setup_DraftInvalid");
+            }
+        }
+        return "";
+    }
+
     private static void ApplyDiscoveryChanges(
         BackupConfigDraft draft,
         ICollection<(BackupConfig Config, ManagedFolder Folder)> addedFolders,
         ICollection<(BackupConfig Config, ManagedFolder Folder, int Index)> removedFolders,
-        ICollection<(ManagedFolder Folder, BackupSourceScope SourceScope)> updateSnapshots)
+        ICollection<(ManagedFolder Folder, BackupSourceScope SourceScope)> updateSnapshots,
+        BackupConfig? preview = null)
     {
-        var config = draft.ExistingConfig!;
+        var config = preview ?? draft.ExistingConfig!;
         foreach (var change in draft.DiscoveryChanges.Where(change => change.IsActionable && change.IsSelected))
         {
             var existingFolder = config.SourceFolders.FirstOrDefault(folder => PathsEqual(folder.Path, change.NormalizedRootPath));
@@ -611,6 +536,8 @@ public static class DiscoveryDraftService
                     folder.ProviderStates = CloneProviderStates(proposed.ProviderStates);
                 }
                 folder.DisplayName = UniqueFolderName(config, folder.DisplayName);
+                if (config.StorageMode == BackupStorageMode.FolderCopy && BackupSetupCoordinator.TryGetCopySlot(folder, out var slot))
+                    folder.CopyFolderName = slot;
                 config.SourceFolders.Add(folder);
                 addedFolders.Add((config, folder));
                 continue;
@@ -688,7 +615,8 @@ public static class DiscoveryDraftService
         BackupConfig config,
         BackupConfig? existing,
         BackupSetCandidate backupSet,
-        ICollection<BackupConfigDraftIssue> issues)
+        ICollection<BackupConfigDraftIssue> issues,
+        bool hasPrimary)
     {
         var context = backupSet.PluginDraftContext;
         if (context == null)
@@ -708,10 +636,9 @@ public static class DiscoveryDraftService
             return;
         }
 
-        foreach (var pair in context.ConfigProviderStates)
-        {
-            config.ProviderStates[pair.Key] = CloneProviderState(pair.Value);
-        }
+        if (hasPrimary)
+            foreach (var pair in context.ConfigProviderStates)
+                config.ProviderStates[pair.Key] = CloneProviderState(pair.Value);
         config.HostOrigin.DiscoveryProviderId = context.ProviderId;
         config.HostOrigin.DiscoveryCandidateId = context.CandidateId;
         if (existing == null)
@@ -774,6 +701,7 @@ public static class DiscoveryDraftService
         var materialized = (resources ?? Array.Empty<BackupResourceCandidate>()).ToList();
         var allResourceIds = materialized
             .Where(DiscoveryPresentationService.CanSelect)
+            .Where(resource => resource.FixedRootExists)
             .Select(resource => resource.ResourceId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new ReviewedDiscoveryBaseline

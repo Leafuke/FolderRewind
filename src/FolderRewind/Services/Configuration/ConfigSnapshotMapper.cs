@@ -18,7 +18,8 @@ internal static class ConfigSnapshotMapper
         CloudConnections = new ObservableCollection<CloudConnectionProfile>(value.CloudConnections.Select(Copy)),
         GlobalSettings = Copy(value.GlobalSettings),
         BackupConfigs = value.BackupConfigs is null ? null! : new ObservableCollection<BackupConfig>(value.BackupConfigs.Select(item0 => Copy(item0))),
-        BackupPresets = value.BackupPresets is null ? null! : new ObservableCollection<BackupPreset>(value.BackupPresets.Select(item0 => Copy(item0))),
+        Recipes = value.Recipes.Copy(),
+        DiscoveryTracking = value.DiscoveryTracking.Copy(),
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 
@@ -128,37 +129,6 @@ internal static class ConfigSnapshotMapper
         MinecraftRegionBackupEnabled = value.MinecraftRegionBackupEnabled,
         MinecraftRegionSelectionResetUtc = value.MinecraftRegionSelectionResetUtc,
         Cloud = Copy(value.Cloud),
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static BackupPreset Copy(BackupPreset? value) => value is null ? null! : new BackupPreset
-    {
-        Id = value.Id,
-        ShareId = value.ShareId,
-        ShareCode = value.ShareCode,
-        Name = value.Name,
-        Author = value.Author,
-        Description = value.Description,
-        GameName = value.GameName,
-        SteamAppId = value.SteamAppId,
-        Version = value.Version,
-        SchemaVersion = value.SchemaVersion,
-        Kind = Copy(value.Kind),
-        IsEncrypted = value.IsEncrypted,
-        IconGlyph = value.IconGlyph,
-        DefaultConfigName = value.DefaultConfigName,
-        CreatedUtc = value.CreatedUtc,
-        UpdatedUtc = value.UpdatedUtc,
-        Archive = Copy(value.Archive),
-        Automation = Copy(value.Automation),
-        Filters = Copy(value.Filters),
-        BackupScope = Copy(value.BackupScope),
-        Cloud = Copy(value.Cloud),
-        RequiredPluginIds = value.RequiredPluginIds is null ? null! : new ObservableCollection<string>(value.RequiredPluginIds.Select(item0 => item0)),
-        ProviderDefaults = value.ProviderDefaults is null ? null! : value.ProviderDefaults.ToDictionary(pair0 => pair0.Key, pair0 => Copy(pair0.Value), value.ProviderDefaults.Comparer),
-        PathRules = value.PathRules is null ? null! : new ObservableCollection<TemplatePathRule>(value.PathRules.Select(item0 => Copy(item0))),
-        DiscoverySources = value.DiscoverySources is null ? null! : new ObservableCollection<BackupPresetDiscoverySource>(value.DiscoverySources.Select(item0 => Copy(item0))),
-        IsRecommended = value.IsRecommended,
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 
@@ -366,34 +336,6 @@ internal static class ConfigSnapshotMapper
         VerificationEvidence = value.VerificationEvidence, ExecutablePath = value.ExecutablePath, WorkingDirectory = value.WorkingDirectory
     };
 
-    public static PresetProviderDefaults Copy(PresetProviderDefaults? value) => value is null ? null! : new PresetProviderDefaults
-    {
-        SchemaVersion = value.SchemaVersion,
-        Values = value.Values is null ? null! : value.Values.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.Values.Comparer),
-    };
-
-    public static TemplatePathRule Copy(TemplatePathRule? value) => value is null ? null! : new TemplatePathRule
-    {
-        Id = value.Id,
-        Name = value.Name,
-        Segments = value.Segments is null ? null! : new ObservableCollection<TemplatePathSegment>(value.Segments.Select(item0 => Copy(item0))),
-        Markers = value.Markers is null ? null! : new ObservableCollection<TemplatePathMarker>(value.Markers.Select(item0 => Copy(item0))),
-        Confidence = value.Confidence,
-        AutoAdd = value.AutoAdd,
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static BackupPresetDiscoverySource Copy(BackupPresetDiscoverySource? value) => value is null ? null! : new BackupPresetDiscoverySource
-    {
-        Kind = value.Kind,
-        ProviderId = value.ProviderId,
-        DefinitionId = value.DefinitionId,
-        PathRules = value.PathRules is null ? null! : new ObservableCollection<TemplatePathRule>(value.PathRules.Select(item0 => Copy(item0))),
-        ExternalIds = value.ExternalIds is null ? null! : value.ExternalIds.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value, value.ExternalIds.Comparer),
-        Properties = value.Properties is null ? null! : value.Properties.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value, value.Properties.Comparer),
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
     public static GameLibraryRootSetting Copy(GameLibraryRootSetting? value) => value is null ? null! : new GameLibraryRootSetting
     {
         Store = value.Store,
@@ -443,20 +385,6 @@ internal static class ConfigSnapshotMapper
         Hour = value.Hour,
         Minute = value.Minute,
         LastTriggeredUtc = value.LastTriggeredUtc,
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static TemplatePathSegment Copy(TemplatePathSegment? value) => value is null ? null! : new TemplatePathSegment
-    {
-        Type = value.Type,
-        Value = value.Value,
-        SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
-    };
-
-    public static TemplatePathMarker Copy(TemplatePathMarker? value) => value is null ? null! : new TemplatePathMarker
-    {
-        Type = value.Type,
-        Value = value.Value,
         SchemaExtensions = value.SchemaExtensions is null ? null! : value.SchemaExtensions.ToDictionary(pair0 => pair0.Key, pair0 => pair0.Value.Clone(), value.SchemaExtensions.Comparer),
     };
 

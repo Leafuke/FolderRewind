@@ -122,6 +122,8 @@ internal sealed class WorldToolsViewModel(WorldToolTarget target)
         foreach (var candidate in result.Candidates)
         foreach (var draft in candidate.ConfigDrafts)
         {
+            var managed = RecipeTrackingService.Manages(target.Owner.Value, candidate.CandidateId);
+            var tracking = ConfigService.CurrentConfig.DiscoveryTracking;
             var kind = manifest.ConfigKinds.FirstOrDefault(k => k.Kind == draft.Kind && k.Kind.OwnerId.Value == target.Owner.Value);
             if (kind is null || target.Kind is { } requested && requested != draft.Kind) continue;
             var heading = candidate.DisplayName + " · " + PluginV3RuntimeService.Resolve(kind.DisplayName);
@@ -133,7 +135,11 @@ internal sealed class WorldToolsViewModel(WorldToolTarget target)
                 var owners = projects.Where(c => c.SourceFolders.Any(f => PluginV3DiscoveryService.Covers(f.Path, folder.Path))).Select(c => c.Name).ToArray();
                 var status = owners.Length == 0 ? I18n.GetString("WorldTools_Unmanaged") : I18n.Format("WorldTools_Managed", string.Join(", ", owners));
                 if (folder.IsAuxiliary) status = I18n.GetString("WorldTools_Auxiliary") + " · " + status;
-                rows.Add(new(candidate, draft, folder, heading, status, Mode == WorldToolMode.Find && owners.Length == 0,
+                if (Mode == WorldToolMode.Find && managed) status = I18n.GetString("Discovery_Tracking_Managed");
+                else if (Mode == WorldToolMode.Find && owners.Length == 0 && (tracking.WasExcluded(folder.Path)
+                    || tracking.WasPluginDeleted(target.Owner.Value, candidate.CandidateId)))
+                    status = I18n.GetString("Discovery_Tracking_Excluded");
+                rows.Add(new(candidate, draft, folder, heading, status, Mode == WorldToolMode.Find && owners.Length == 0 && !managed,
                     canMap && !folder.IsAuxiliary));
             }
         }
@@ -145,6 +151,8 @@ internal sealed class WorldToolsViewModel(WorldToolTarget target)
         var drafts = new List<BackupConfig>();
         foreach (var group in Rows.Where(r => r.CanCreate && r.Selected).GroupBy(r => (r.Candidate, r.Project)))
         {
+            if (RecipeTrackingService.Manages(target.Owner.Value, group.Key.Candidate.CandidateId))
+                throw new InvalidOperationException(I18n.GetString("Discovery_Tracking_Managed"));
             if (group.Any(row => ConfigService.CurrentConfig.BackupConfigs.Any(c =>
                 c.SourceFolders.Any(f => PluginV3DiscoveryService.Covers(f.Path, row.Path)))))
                 throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));

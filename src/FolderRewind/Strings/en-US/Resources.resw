@@ -3452,7 +3452,7 @@ Release notes:
     <value>Preferred download source</value>
   </data>
   <data name="SettingsPage_AppUpdateSourceDesc.Text" xml:space="preserve">
-    <value>Used to check app versions and retrieve plugin center and online template content. Store editions install updates through Microsoft Store.</value>
+    <value>Used for update checks, release notes and official recipes. Store builds update via Microsoft Store.</value>
   </data>
   <data name="SettingsPage_AppUpdateSource_Official.Content" xml:space="preserve">
     <value>Official GitHub</value>
@@ -3509,775 +3509,22 @@ Release notes:
     <value>Documentation</value>
   </data>
   <data name="ConfigSettingsDialog_SaveAsTemplateText.Text" xml:space="preserve">
-    <value>Save as template</value>
+    <value>Create recipe</value>
   </data>
   <data name="ConfigSettingsDialog_SaveAsTemplateDesc.Text" xml:space="preserve">
-    <value>Save this backup project as a reusable template (strategy, filters, and path rules).</value>
+    <value>Extract settings and locations for review and reuse.</value>
   </data>
   <data name="HomePage_AddFromTemplate.Text" xml:space="preserve">
-    <value>Create from template</value>
+    <value>Create from recipe…</value>
   </data>
   <data name="SettingsPage_TemplateData.Text" xml:space="preserve">
-    <value>Template data</value>
+    <value>Backup recipes</value>
   </data>
   <data name="SettingsPage_TemplateDataDesc.Text" xml:space="preserve">
-    <value>Export or import templates for cross-device sharing and quick reuse.</value>
-  </data>
-  <data name="SettingsPage_ExportTemplate.Content" xml:space="preserve">
-    <value>Export template</value>
-  </data>
-  <data name="SettingsPage_ImportTemplate.Content" xml:space="preserve">
-    <value>Import template</value>
-  </data>
-  <data name="Settings_Template_Export_NoTemplates" xml:space="preserve">
-    <value>No templates are available to export.</value>
-  </data>
-  <data name="Settings_Template_SelectToExport" xml:space="preserve">
-    <value>Select a template to export</value>
-  </data>
-  <data name="Template_DefaultName" xml:space="preserve">
-    <value>New template</value>
-  </data>
-  <data name="BackupPreset_StandardGame_Name" xml:space="preserve">
-    <value>Standard Game Backup</value>
-  </data>
-  <data name="BackupPreset_StandardGame_Description" xml:space="preserve">
-    <value>Uses FolderRewind's current safe defaults without enabling schedules or cloud sync.</value>
-  </data>
-  <data name="Template_SaveDialog_Title" xml:space="preserve">
-    <value>Save as template</value>
-  </data>
-  <data name="Template_SaveDialog_Hint" xml:space="preserve">
-    <value>Save the current strategy and path rules as a template for reuse or sharing.</value>
-  </data>
-  <data name="Template_SaveDialog_Name" xml:space="preserve">
-    <value>Template name</value>
-  </data>
-  <data name="Template_SaveDialog_Author" xml:space="preserve">
-    <value>Author (optional)</value>
-  </data>
-  <data name="Template_SaveDialog_AuthorPlaceholder" xml:space="preserve">
-    <value>e.g. your nickname</value>
-  </data>
-  <data name="Template_SaveDialog_Description" xml:space="preserve">
-    <value>Description (optional)</value>
-  </data>
-  <data name="Template_Create_SourceConfigNull" xml:space="preserve">
-    <value>Current configuration is null and cannot be saved as a template.</value>
-  </data>
-  <data name="Template_Create_NameRequired" xml:space="preserve">
-    <value>Template name is required.</value>
-  </data>
-  <data name="Template_Create_ConfigUnavailable" xml:space="preserve">
-    <value>Current configuration is unavailable. Failed to save template.</value>
-  </data>
-  <data name="Template_Create_NoPathRules" xml:space="preserve">
-    <value>Template saved without folder discovery rules.</value>
-  </data>
-  <data name="Template_Create_Success" xml:space="preserve">
-    <value>Template created: {0}</value>
-  </data>
-  <data name="Template_Create_OverwriteSuccess" xml:space="preserve">
-    <value>Existing template overwritten: {0}</value>
-  </data>
-  <data name="Template_Apply_TemplateNull" xml:space="preserve">
-    <value>Template is null and cannot be applied.</value>
-  </data>
-  <data name="Template_Apply_NameRequired" xml:space="preserve">
-    <value>Configuration name is required.</value>
-  </data>
-  <data name="Template_AutoDiscoveredFolderDescription" xml:space="preserve">
-    <value>Auto-discovered from template</value>
-  </data>
-  <data name="Template_Apply_SuccessWithFolders" xml:space="preserve">
-    <value>Project created. Source folders found: {0}.</value>
-  </data>
-  <data name="Template_Apply_SuccessNoFolders" xml:space="preserve">
-    <value>Configuration created, but no source folder was auto-discovered. Please add folders manually.</value>
-  </data>
-  <data name="Template_ConfigKindUnavailable" xml:space="preserve">
-    <value>Template kind "{0}" is unavailable because its owner plugin is missing. Falling back to the Core default.</value>
-  </data>
-  <data name="Template_Export_TemplateNotFound" xml:space="preserve">
-    <value>Template not found.</value>
-  </data>
-  <data name="Template_Export_PathEmpty" xml:space="preserve">
-    <value>Export path is empty.</value>
-  </data>
-  <data name="Template_Export_Success" xml:space="preserve">
-    <value>Template exported to: {0}</value>
-  </data>
-  <data name="Template_Export_Failed" xml:space="preserve">
-    <value>Failed to export template: {0}</value>
-  </data>
-  <data name="Template_Import_FileNotFound" xml:space="preserve">
-    <value>Template file not found.</value>
-  </data>
-  <data name="Template_Import_ConfigUnavailable" xml:space="preserve">
-    <value>Current configuration is unavailable. Failed to import template.</value>
-  </data>
-  <data name="Template_Import_InvalidFile" xml:space="preserve">
-    <value>Invalid or unsupported template file.</value>
-  </data>
-  <data name="Template_Import_SchemaUnsupported" xml:space="preserve">
-    <value>This template file is from a newer version and cannot be imported yet.</value>
-  </data>
-  <data name="Template_Import_Overwrite" xml:space="preserve">
-    <value>Template overwritten: {0}</value>
-  </data>
-  <data name="Template_Import_Success" xml:space="preserve">
-    <value>Template imported: {0}</value>
-  </data>
-  <data name="Template_Import_KeepBothRenamed" xml:space="preserve">
-    <value>Template imported and renamed to "{1}" (original name: {0}).</value>
-  </data>
-  <data name="Template_Import_ConflictTitle" xml:space="preserve">
-    <value>Template conflict</value>
-  </data>
-  <data name="Template_Import_ConflictContent" xml:space="preserve">
-    <value>The imported template "{0}" conflicts with the existing template "{1}". Do you want to replace the existing one or keep both?</value>
-  </data>
-  <data name="Template_Import_ConflictReplace" xml:space="preserve">
-    <value>Replace existing</value>
-  </data>
-  <data name="Template_Import_ConflictKeepBoth" xml:space="preserve">
-    <value>Keep both</value>
-  </data>
-  <data name="Template_Import_Failed" xml:space="preserve">
-    <value>Failed to import template: {0}</value>
-  </data>
-  <data name="Template_CreateFrom_Home_Title" xml:space="preserve">
-    <value>Create project from template</value>
-  </data>
-  <data name="Template_CreateFrom_Home_NoTemplates" xml:space="preserve">
-    <value>No local templates yet. Search the official repository, import one, and then continue creating the configuration.</value>
-  </data>
-  <data name="Template_CreateFrom_Home_Template" xml:space="preserve">
-    <value>Select template</value>
-  </data>
-  <data name="Template_CreateFrom_Home_LocalTemplatesHint" xml:space="preserve">
-    <value>Select a local template directly, or search the official repository, import one, and then continue.</value>
-  </data>
-  <data name="Template_CreateFrom_Home_OfficialSearchHeader" xml:space="preserve">
-    <value>Official templates</value>
-  </data>
-  <data name="Template_CreateFrom_Home_OfficialSearchPlaceholder" xml:space="preserve">
-    <value>Template, game, author, or share code</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SearchOfficial" xml:space="preserve">
-    <value>Search</value>
-  </data>
-  <data name="Template_CreateFrom_Home_TemplateInfo" xml:space="preserve">
-    <value>Template “{0}” · Path rules: {1}</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectFoldersTitle" xml:space="preserve">
-    <value>Confirm discovered source folders</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectFoldersDesc" xml:space="preserve">
-    <value>Folders found by “{0}”: {1}. Choose which to add to the project.</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectFoldersHint" xml:space="preserve">
-    <value>Check the paths and select the folders to back up.</value>
-  </data>
-  <data name="Template_CreateFrom_Home_FolderCandidateMeta" xml:space="preserve">
-    <value>Rule: {0} · Confidence: {1} · {2}</value>
-  </data>
-  <data name="Template_CreateFrom_Home_FolderCandidateAuto" xml:space="preserve">
-    <value>Selected by default</value>
-  </data>
-  <data name="Template_CreateFrom_Home_FolderCandidateSuggested" xml:space="preserve">
-    <value>Needs manual review</value>
-  </data>
-  <data name="Template_CreateFrom_Home_SelectionSummary" xml:space="preserve">
-    <value>Project created. Candidate folders selected: {0} of {1}.</value>
-  </data>
-  <data name="Template_RequiredPluginsMissing" xml:space="preserve">
-    <value>Required plugins for this template are missing: {0}</value>
-  </data>
-  <data name="SettingsPage_ManageTemplates.Content" xml:space="preserve">
-    <value>Manage templates</value>
-  </data>
-  <data name="TemplateManagerDialog.Title" xml:space="preserve">
-    <value>Template manager</value>
-  </data>
-  <data name="TemplateManagerDialog.CloseButtonText" xml:space="preserve">
-    <value>Close</value>
-  </data>
-  <data name="TemplateManagerDialog_ListHeader.Text" xml:space="preserve">
-    <value>Templates</value>
-  </data>
-  <data name="TemplateManagerDialog_Search.PlaceholderText" xml:space="preserve">
-    <value>Search by name, author, or type</value>
-  </data>
-  <data name="TemplateManagerDialog_DetailHeader.Text" xml:space="preserve">
-    <value>Template details</value>
-  </data>
-  <data name="TemplateManagerDialog_Name.Header" xml:space="preserve">
-    <value>Name</value>
-  </data>
-  <data name="TemplateManagerDialog_Author.Header" xml:space="preserve">
-    <value>Author</value>
-  </data>
-  <data name="TemplateManagerDialog_Description.Header" xml:space="preserve">
-    <value>Description</value>
-  </data>
-  <data name="TemplateManagerDialog_TemplateMeta.Text" xml:space="preserve">
-    <value>Select a template from the left to view details.</value>
-  </data>
-  <data name="TemplateManagerDialog_TemplateMetaFormat" xml:space="preserve">
-    <value>Type: {0} | Updated: {1} | Rules: {2}</value>
-  </data>
-  <data name="TemplateManagerDialog_Save.Content" xml:space="preserve">
-    <value>Save changes</value>
-  </data>
-  <data name="TemplateManagerDialog_Duplicate.Content" xml:space="preserve">
-    <value>Duplicate</value>
-  </data>
-  <data name="TemplateManagerDialog_Delete.Content" xml:space="preserve">
-    <value>Delete</value>
-  </data>
-  <data name="TemplateManagerDialog_Export.Content" xml:space="preserve">
-    <value>Export</value>
-  </data>
-  <data name="TemplateManagerDialog_DeleteConfirmYes.Content" xml:space="preserve">
-    <value>Delete</value>
-  </data>
-  <data name="TemplateManagerDialog_DeleteConfirmNo.Content" xml:space="preserve">
-    <value>Cancel</value>
-  </data>
-  <data name="TemplateManagerDialog_PreviewHeader.Text" xml:space="preserve">
-    <value>Rule preview</value>
-  </data>
-  <data name="TemplateManagerDialog_RefreshPreview.Content" xml:space="preserve">
-    <value>Refresh preview</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulesHeader.Text" xml:space="preserve">
-    <value>Path matching rules</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulesGuideHeader.Text" xml:space="preserve">
-    <value>Supported variables and syntax</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulesHint.Text" xml:space="preserve">
-    <value>Edit path expressions directly, for example {AppDataRoaming}\.minecraft\versions\{*}\saves\{*}, {SteamUserData}\{UserIdCandidate}\123456\remote, or {Process:xxx.exe}\.minecraft\versions\{*}\saves\{*}. {*} can appear in the middle or at the end of a path and expands every child folder at that level before continuing. {Process:xxx.exe} resolves the install directory of a currently running process, then continues matching from there.</value>
-  </data>
-  <data name="TemplateManagerDialog_AddRule.Content" xml:space="preserve">
-    <value>Add rule</value>
-  </data>
-  <data name="TemplateManagerDialog_SaveRules.Content" xml:space="preserve">
-    <value>Save rules</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleName.Text" xml:space="preserve">
-    <value>Rule name</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRulePath.Text" xml:space="preserve">
-    <value>Path expression</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleFileMatch.Text" xml:space="preserve">
-    <value>Required files in the folder</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleFileMatchDesc.Text" xml:space="preserve">
-    <value>Separate file names with semicolons. The folder must contain every listed file.</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleFileMatchInput.PlaceholderText" xml:space="preserve">
-    <value>For example: level.dat;session.lock</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleAuto.Content" xml:space="preserve">
-    <value>Selected by default</value>
-  </data>
-  <data name="TemplateManagerDialog_PathRuleConfidence.Text" xml:space="preserve">
-    <value>Confidence (0-1)</value>
-  </data>
-  <data name="TemplateManagerDialog_RemoveRule.Content" xml:space="preserve">
-    <value>Remove rule</value>
-  </data>
-  <data name="TemplateManagerDialog_NoRules.Text" xml:space="preserve">
-    <value>This template has no path rules yet. You can add one manually.</value>
-  </data>
-  <data name="TemplateManagerDialog_PreviewSummary.Text" xml:space="preserve">
-    <value>Select a template to view rule match results.</value>
-  </data>
-  <data name="TemplateManagerDialog_NoPreview.Text" xml:space="preserve">
-    <value>No preview data.</value>
-  </data>
-  <data name="TemplateManagerDialog_EmptyList.Text" xml:space="preserve">
-    <value>No templates matched.</value>
-  </data>
-  <data name="Template_Manager_SelectFirst" xml:space="preserve">
-    <value>Please select a template first.</value>
-  </data>
-  <data name="Template_Manager_DeleteConfirm" xml:space="preserve">
-    <value>Delete template "{0}"? This action cannot be undone.</value>
-  </data>
-  <data name="Template_Manager_PathRuleInvalid" xml:space="preserve">
-    <value>Invalid path expression: {0}</value>
-  </data>
-  <data name="Template_Manager_PathRuleFileMatchInvalid" xml:space="preserve">
-    <value>Invalid file match entry: {0}</value>
-  </data>
-  <data name="Template_Manager_PathRulesUpdated" xml:space="preserve">
-    <value>Template path rules updated.</value>
-  </data>
-  <data name="Template_PathRule_CollectionName" xml:space="preserve">
-    <value>{0} (collection match)</value>
-  </data>
-  <data name="Template_Update_NameRequired" xml:space="preserve">
-    <value>Template name is required.</value>
-  </data>
-  <data name="Template_Update_TemplateNotFound" xml:space="preserve">
-    <value>Template to update was not found.</value>
-  </data>
-  <data name="Template_Update_NameConflict" xml:space="preserve">
-    <value>Template name "{0}" already exists. Please choose another name.</value>
-  </data>
-  <data name="Template_Update_Success" xml:space="preserve">
-    <value>Template "{0}" was updated.</value>
-  </data>
-  <data name="Template_Duplicate_TemplateNotFound" xml:space="preserve">
-    <value>Template to duplicate was not found.</value>
-  </data>
-  <data name="Template_Duplicate_Success" xml:space="preserve">
-    <value>Template copy created: {0}</value>
-  </data>
-  <data name="Template_Duplicate_CopySuffix" xml:space="preserve">
-    <value>Copy</value>
-  </data>
-  <data name="Template_Delete_TemplateNotFound" xml:space="preserve">
-    <value>Template to delete was not found.</value>
-  </data>
-  <data name="Template_Delete_Failed" xml:space="preserve">
-    <value>Failed to delete template.</value>
-  </data>
-  <data name="Template_Delete_Success" xml:space="preserve">
-    <value>Template deleted: {0}</value>
-  </data>
-  <data name="Template_Preview_TemplateNotFound" xml:space="preserve">
-    <value>Template for preview was not found.</value>
-  </data>
-  <data name="Template_Preview_NoRules" xml:space="preserve">
-    <value>This template has no path rules to preview.</value>
-  </data>
-  <data name="Template_Preview_UnnamedRule" xml:space="preserve">
-    <value>Unnamed rule</value>
-  </data>
-  <data name="Template_Preview_NoPath" xml:space="preserve">
-    <value>N/A</value>
-  </data>
-  <data name="Template_Preview_StatusMatched" xml:space="preserve">
-    <value>Matched</value>
-  </data>
-  <data name="Template_Preview_StatusNoMatch" xml:space="preserve">
-    <value>No match</value>
-  </data>
-  <data name="Template_Preview_MatchCount" xml:space="preserve">
-    <value>Matched paths: {0}</value>
-  </data>
-  <data name="Template_Preview_MarkerNone" xml:space="preserve">
-    <value>Markers: none</value>
-  </data>
-  <data name="Template_Preview_MarkerSummary" xml:space="preserve">
-    <value>Markers: required {0}, optional {1}</value>
-  </data>
-  <data name="Template_SyntaxHelp_Variables_Title" xml:space="preserve">
-    <value>Common variables</value>
-  </data>
-  <data name="Template_SyntaxHelp_Variables_Description" xml:space="preserve">
-    <value>You can use these variables as path roots: {UserProfile}, {Documents}, {DocumentsMyGames}, {SavedGames}, {AppDataRoaming}, {AppDataLocal}, {AppDataLocalLow}, {ProgramData}, {SteamUserData}, and {UserName}.</value>
-  </data>
-  <data name="Template_SyntaxHelp_Variables_Example" xml:space="preserve">
-    <value>Example: {AppDataRoaming}\GameName\Saves</value>
-  </data>
-  <data name="Template_SyntaxHelp_Wildcard_Title" xml:space="preserve">
-    <value>{*} wildcard folders</value>
-  </data>
-  <data name="Template_SyntaxHelp_Wildcard_Description" xml:space="preserve">
-    <value>{*} expands every child folder at the current level. You can place it in the middle of a path or chain it multiple times. When it is the first segment, it traverses every ready drive.</value>
-  </data>
-  <data name="Template_SyntaxHelp_Wildcard_Example" xml:space="preserve">
-    <value>Example: {*}\{*}\.minecraft\versions\{*}\saves\{*}</value>
-  </data>
-  <data name="Template_SyntaxHelp_Process_Title" xml:space="preserve">
-    <value>Process directory</value>
-  </data>
-  <data name="Template_SyntaxHelp_Process_Description" xml:space="preserve">
-    <value>{Process:xxx.exe} resolves the install directory of a currently running process before continuing the match. It works well for launchers and portable games.</value>
-  </data>
-  <data name="Template_SyntaxHelp_Process_Example" xml:space="preserve">
-    <value>Example: {Process:Plain Craft Launcher 2.exe}\.minecraft\versions\{*}\saves\{*}</value>
-  </data>
-  <data name="Template_SyntaxHelp_Root_Title" xml:space="preserve">
-    <value>Explicit drive roots</value>
-  </data>
-  <data name="Template_SyntaxHelp_Root_Description" xml:space="preserve">
-    <value>You can now start expressions directly from a drive root such as C:\..., and you can mix explicit drives with wildcard folders.</value>
-  </data>
-  <data name="Template_SyntaxHelp_Root_Example" xml:space="preserve">
-    <value>Example: C:\{*}\.minecraft\versions\{*}\saves\{*}</value>
-  </data>
-  <data name="Template_SyntaxHelp_FileMatch_Title" xml:space="preserve">
-    <value>File match list</value>
-  </data>
-  <data name="Template_SyntaxHelp_FileMatch_Description" xml:space="preserve">
-    <value>When you provide a ; separated list of file names, the rule only matches if the directory matches and every listed file exists.</value>
-  </data>
-  <data name="Template_SyntaxHelp_FileMatch_Example" xml:space="preserve">
-    <value>Example: level.dat;session.lock</value>
-  </data>
-  <data name="Template_Preview_Summary" xml:space="preserve">
-    <value>Matching rules: {0} of {1}</value>
-  </data>
-  <data name="SettingsPage_BrowseOfficialTemplates.Content" xml:space="preserve">
-    <value>Import official template</value>
-  </data>
-  <data name="SettingsPage_UseTemplateShareCode.Content" xml:space="preserve">
-    <value>Import by share code</value>
+    <value>Manage local recipes, the official catalog, instances and discovery settings.</value>
   </data>
   <data name="SettingsPage_PrepareTemplateSubmission.Content" xml:space="preserve">
     <value>Prepare submission</value>
-  </data>
-  <data name="OfficialTemplates_SourceCache" xml:space="preserve">
-    <value>Local cache</value>
-  </data>
-  <data name="OfficialTemplates_UsingCachedIndex" xml:space="preserve">
-    <value>Using the locally cached template index.</value>
-  </data>
-  <data name="OfficialTemplates_IndexEmpty" xml:space="preserve">
-    <value>No templates are currently available in the official library.</value>
-  </data>
-  <data name="OfficialTemplates_FetchIndexFailed" xml:space="preserve">
-    <value>Failed to fetch the official template index. Please try again later.</value>
-  </data>
-  <data name="OfficialTemplates_FetchIndexFailedLog" xml:space="preserve">
-    <value>Failed to fetch official template index: {0} - {1}</value>
-  </data>
-  <data name="OfficialTemplates_TemplateNotFound" xml:space="preserve">
-    <value>The requested official template was not found.</value>
-  </data>
-  <data name="OfficialTemplates_TemplateDisabled" xml:space="preserve">
-    <value>This template has been disabled and cannot be used right now.</value>
-  </data>
-  <data name="OfficialTemplates_TemplateUrlMissing" xml:space="preserve">
-    <value>The template download URL is missing.</value>
-  </data>
-  <data name="OfficialTemplates_HashMismatch" xml:space="preserve">
-    <value>The template file failed integrity verification.</value>
-  </data>
-  <data name="OfficialTemplates_LoadFailed" xml:space="preserve">
-    <value>Failed to parse the downloaded template file.</value>
-  </data>
-  <data name="OfficialTemplates_DownloadSuccess" xml:space="preserve">
-    <value>Downloaded official template: {0}</value>
-  </data>
-  <data name="OfficialTemplates_DownloadFailed" xml:space="preserve">
-    <value>Failed to download official template: {0}</value>
-  </data>
-  <data name="OfficialTemplates_BrowseTitle" xml:space="preserve">
-    <value>Official template library</value>
-  </data>
-  <data name="OfficialTemplates_CreateFromOfficialTitle" xml:space="preserve">
-    <value>Create config from official template</value>
-  </data>
-  <data name="OfficialTemplates_SearchHeader" xml:space="preserve">
-    <value>Search templates</value>
-  </data>
-  <data name="OfficialTemplates_SearchPlaceholder" xml:space="preserve">
-    <value>Search by game, template, Steam AppID, or share code</value>
-  </data>
-  <data name="OfficialTemplates_TemplateHeader" xml:space="preserve">
-    <value>Templates</value>
-  </data>
-  <data name="OfficialTemplates_SourceLabel" xml:space="preserve">
-    <value>Index source: {0}</value>
-  </data>
-  <data name="OfficialTemplates_SourceLabelWithHint" xml:space="preserve">
-    <value>Index source: {0} ({1})</value>
-  </data>
-  <data name="OfficialTemplates_NoSearchResults" xml:space="preserve">
-    <value>No matching templates.</value>
-  </data>
-  <data name="OfficialTemplates_ShareCodeHeader" xml:space="preserve">
-    <value>Share code</value>
-  </data>
-  <data name="OfficialTemplates_ShareCodePlaceholder" xml:space="preserve">
-    <value>Enter the 5-character share code</value>
-  </data>
-  <data name="OfficialTemplates_UseByShareCodeTitle" xml:space="preserve">
-    <value>Use template by share code</value>
-  </data>
-  <data name="OfficialTemplates_InvalidShareCode" xml:space="preserve">
-    <value>Invalid share code format. Please enter 5 uppercase letters or digits.</value>
-  </data>
-  <data name="OfficialTemplates_ShareCodeNotFound" xml:space="preserve">
-    <value>No template matched that share code.</value>
-  </data>
-  <data name="OfficialTemplates_DetailName" xml:space="preserve">
-    <value>Template: {0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailGame" xml:space="preserve">
-    <value>Game: {0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailShareCode" xml:space="preserve">
-    <value>Share code: {0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailSteamAppId" xml:space="preserve">
-    <value>Steam AppID: {0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailAuthor" xml:space="preserve">
-    <value>Author: {0}</value>
-  </data>
-  <data name="OfficialTemplates_DetailVersion" xml:space="preserve">
-    <value>Version: {0}</value>
-  </data>
-  <data name="Template_Submission_TemplateNull" xml:space="preserve">
-    <value>Template not found.</value>
-  </data>
-  <data name="Template_Submission_NameRequired" xml:space="preserve">
-    <value>A submission template must have a name.</value>
-  </data>
-  <data name="Template_Submission_DescriptionRequired" xml:space="preserve">
-    <value>A submission template must include a description.</value>
-  </data>
-  <data name="Template_Submission_PathRulesRequired" xml:space="preserve">
-    <value>A submission template must include at least one valid path rule.</value>
-  </data>
-  <data name="Template_Submission_DryRunFailed" xml:space="preserve">
-    <value>The template failed a basic dry run and cannot be used to create a config.</value>
-  </data>
-  <data name="Template_Submission_GameNameRecommended" xml:space="preserve">
-    <value>Adding a game name is recommended for discoverability.</value>
-  </data>
-  <data name="Template_Submission_ValidationFailed" xml:space="preserve">
-    <value>Template check failed. Issues found: {0}.</value>
-  </data>
-  <data name="Template_Submission_ValidationWarning" xml:space="preserve">
-    <value>Template check passed. Suggestions: {0}.</value>
-  </data>
-  <data name="Template_Submission_ValidationPassed" xml:space="preserve">
-    <value>Template validation passed. You can export the submission package now.</value>
-  </data>
-  <data name="Template_Submission_SummaryName" xml:space="preserve">
-    <value>Template name: {0}</value>
-  </data>
-  <data name="Template_Submission_SummaryGame" xml:space="preserve">
-    <value>Game name: {0}</value>
-  </data>
-  <data name="Template_Submission_SummaryAuthor" xml:space="preserve">
-    <value>Author: {0}</value>
-  </data>
-  <data name="Template_Submission_SummaryConfigKind" xml:space="preserve">
-    <value>Configuration kind: {0}</value>
-  </data>
-  <data name="Template_Submission_SummaryVersion" xml:space="preserve">
-    <value>Template version: {0}</value>
-  </data>
-  <data name="Template_Submission_SummaryRuleCount" xml:space="preserve">
-    <value>Path rules: {0}</value>
-  </data>
-  <data name="Template_Submission_SummaryPlugins" xml:space="preserve">
-    <value>Required plugins: {0}</value>
-  </data>
-  <data name="Template_Submission_SummaryDescription" xml:space="preserve">
-    <value>Description:</value>
-  </data>
-  <data name="Template_Submission_AuthorAnonymous" xml:space="preserve">
-    <value>Anonymous</value>
-  </data>
-  <data name="Template_Submission_SelectTemplate.Text" xml:space="preserve">
-    <value>Select a local template to submit</value>
-  </data>
-  <data name="Template_Submission_GameNameHeader.Text" xml:space="preserve">
-    <value>Game name (optional)</value>
-  </data>
-  <data name="Template_Submission_PrepareHint.Text" xml:space="preserve">
-    <value>Export a submission package to copy its summary to the clipboard. Supported editions can also submit through GitHub.</value>
-  </data>
-  <data name="Template_Submission_SummaryTitle" xml:space="preserve">
-    <value>Submission summary</value>
-  </data>
-  <data name="TemplateSubmissionDialog.Title" xml:space="preserve">
-    <value>Submit template</value>
-  </data>
-  <data name="TemplateSubmissionDialog_ExportPackage" xml:space="preserve">
-    <value>Export submission package</value>
-  </data>
-  <data name="TemplateSubmissionDialog_SubmitToGitHub" xml:space="preserve">
-    <value>Submit template automatically</value>
-  </data>
-  <data name="TemplateSubmissionDialog_PrepareSection.Text" xml:space="preserve">
-    <value>Prepare submission package</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubSection.Text" xml:space="preserve">
-    <value>GitHub automated submission</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubHint.Text" xml:space="preserve">
-    <value>Authorize FolderRewind in your browser to prepare the template under your GitHub account and submit it to the official library for review.</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubSecurityNotice.Text" xml:space="preserve">
-    <value>Export a submission package to submit the template manually.</value>
-  </data>
-  <data name="TemplateSubmissionDialog_SelectedTemplate.Text" xml:space="preserve">
-    <value>Current template</value>
-  </data>
-  <data name="TemplateSubmissionDialog_GitHubStatus.Text" xml:space="preserve">
-    <value>Authorization status</value>
-  </data>
-  <data name="TemplateSubmissionDialog_RefreshAuth.Content" xml:space="preserve">
-    <value>Refresh status</value>
-  </data>
-  <data name="TemplateSubmissionDialog_TemplateMeta.Text" xml:space="preserve">
-    <value>Author, config type, and rule count will appear here after you select a template.</value>
-  </data>
-  <data name="TemplateSubmissionDialog_TemplateMetaFormat" xml:space="preserve">
-    <value>Author: {0}
-Config type: {1}
-Path rules: {2}</value>
-  </data>
-  <data name="Template_Submission_RuleHasNoSegments" xml:space="preserve">
-    <value>Rule "{0}" does not define any path segments.</value>
-  </data>
-  <data name="Template_Submission_RuleContainsUnsafePath" xml:space="preserve">
-    <value>Rule "{0}" contains an unsafe path segment: {1}</value>
-  </data>
-  <data name="Template_Submission_RuleContainsSensitiveSegment" xml:space="preserve">
-    <value>Rule "{0}" contains a sensitive directory segment: {1}</value>
-  </data>
-  <data name="Template_Submission_RuleContainsUnsafeMarker" xml:space="preserve">
-    <value>Rule "{0}" contains an unsafe marker: {1}</value>
-  </data>
-  <data name="SettingsPage_GitHubSignOut.Content" xml:space="preserve">
-    <value>Disconnect GitHub on this device</value>
-  </data>
-  <data name="GitHubOAuth_ConfigUnavailable" xml:space="preserve">
-    <value>GitHub submission isn’t available in this build. You can export the submission file.</value>
-  </data>
-  <data name="GitHubOAuth_NotAuthorized" xml:space="preserve">
-    <value>GitHub is not authorized yet.</value>
-  </data>
-  <data name="GitHubOAuth_Authorized" xml:space="preserve">
-    <value>GitHub authorization saved on this device.</value>
-  </data>
-  <data name="GitHubOAuth_AuthorizedAs" xml:space="preserve">
-    <value>Authorized GitHub account: {0}</value>
-  </data>
-  <data name="GitHubOAuth_LoginTitle" xml:space="preserve">
-    <value>GitHub authorization</value>
-  </data>
-  <data name="GitHubOAuth_LoginHint" xml:space="preserve">
-    <value>Your default browser has opened the GitHub authorization page. Finish signing in and authorizing FolderRewind in the browser, then return here and wait for completion.</value>
-  </data>
-  <data name="GitHubOAuth_BrowserOpenFailedWithReason" xml:space="preserve">
-    <value>Failed to open the default browser for GitHub authorization: {0}</value>
-  </data>
-  <data name="GitHubOAuth_LoginCanceled" xml:space="preserve">
-    <value>GitHub authorization was canceled.</value>
-  </data>
-  <data name="GitHubOAuth_StateMismatch" xml:space="preserve">
-    <value>GitHub authorization state verification failed.</value>
-  </data>
-  <data name="GitHubOAuth_ListenerStartFailedWithReason" xml:space="preserve">
-    <value>Failed to start the local OAuth callback listener: {0}</value>
-  </data>
-  <data name="GitHubOAuth_MissingAuthorizationCode" xml:space="preserve">
-    <value>GitHub did not return an authorization code. Please try again.</value>
-  </data>
-  <data name="GitHubOAuth_TokenExchangeFailed" xml:space="preserve">
-    <value>Failed to exchange the GitHub access token.</value>
-  </data>
-  <data name="GitHubOAuth_TokenExchangeFailedWithReason" xml:space="preserve">
-    <value>Failed to exchange the GitHub access token: {0}</value>
-  </data>
-  <data name="GitHubOAuth_UserLookupFailed" xml:space="preserve">
-    <value>Failed to fetch the current GitHub user.</value>
-  </data>
-  <data name="GitHubOAuth_UserLookupFailedWithReason" xml:space="preserve">
-    <value>Failed to fetch the GitHub user: {0}</value>
-  </data>
-  <data name="GitHubOAuth_TokenInvalid" xml:space="preserve">
-    <value>The current GitHub authorization is invalid. Please sign in again.</value>
-  </data>
-  <data name="GitHubOAuth_LoginSuccess" xml:space="preserve">
-    <value>GitHub authorization succeeded: {0}</value>
-  </data>
-  <data name="GitHubOAuth_SignedOut" xml:space="preserve">
-    <value>Saved GitHub authorization cleared from this device.</value>
-  </data>
-  <data name="GitHubSubmit_TemplateNull" xml:space="preserve">
-    <value>No template was selected for submission.</value>
-  </data>
-  <data name="GitHubSubmit_RepoLookupFailed" xml:space="preserve">
-    <value>Couldn’t reach the official template library. Check your connection and retry, or export a submission package.</value>
-  </data>
-  <data name="GitHubSubmit_ForkFailed" xml:space="preserve">
-    <value>Failed to create or load your fork of the official template repository.</value>
-  </data>
-  <data name="GitHubSubmit_BaseBranchLookupFailed" xml:space="preserve">
-    <value>Failed to resolve the latest commit of the fork default branch.</value>
-  </data>
-  <data name="GitHubSubmit_BranchCreateFailed" xml:space="preserve">
-    <value>Failed to create a submission branch.</value>
-  </data>
-  <data name="GitHubSubmit_CommitFailed" xml:space="preserve">
-    <value>Failed to commit the template file to your fork.</value>
-  </data>
-  <data name="GitHubSubmit_PullRequestFailed" xml:space="preserve">
-    <value>Failed to create the pull request.</value>
-  </data>
-  <data name="GitHubSubmit_PullRequestCreated" xml:space="preserve">
-    <value>Submission sent for review: {0}</value>
-  </data>
-  <data name="GitHubSubmit_PullRequestExists" xml:space="preserve">
-    <value>This submission is already under review: {0}</value>
-  </data>
-  <data name="GitHubSubmit_Success" xml:space="preserve">
-    <value>Template submitted successfully. Share code: {0}</value>
-  </data>
-  <data name="GitHubSubmit_FailedWithReason" xml:space="preserve">
-    <value>Automatic submission failed: {0}</value>
-  </data>
-  <data name="GitHubSubmit_ShareCodeExhausted" xml:space="preserve">
-    <value>Failed to generate a unique share code. Please try again later.</value>
-  </data>
-  <data name="GitHubSubmit_Canceled" xml:space="preserve">
-    <value>Automatic submission was canceled.</value>
-  </data>
-  <data name="GitHubSubmit_UnknownFailure" xml:space="preserve">
-    <value>Automatic submission did not return a result. Please check the logs.</value>
-  </data>
-  <data name="GitHubSubmit_ResultTitle" xml:space="preserve">
-    <value>Automatic submission result</value>
-  </data>
-  <data name="GitHubSubmit_ResultContent" xml:space="preserve">
-    <value>Share code: {0}
-Pull request: {1}</value>
-  </data>
-  <data name="GitHubSubmit_OpenPullRequest" xml:space="preserve">
-    <value>View submission on GitHub</value>
-  </data>
-  <data name="GitHubSubmit_Progress_Starting" xml:space="preserve">
-    <value>Preparing automatic submission...</value>
-  </data>
-  <data name="GitHubSubmit_Progress_LoadRepo" xml:space="preserve">
-    <value>Loading official repository metadata...</value>
-  </data>
-  <data name="GitHubSubmit_Progress_LoadIndex" xml:space="preserve">
-    <value>Loading the latest index and assigning a share code...</value>
-  </data>
-  <data name="GitHubSubmit_Progress_ExportTemplate" xml:space="preserve">
-    <value>Exporting the template package...</value>
-  </data>
-  <data name="GitHubSubmit_Progress_EnsureFork" xml:space="preserve">
-    <value>Checking or creating a copy of the template repository under your account…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_SyncFork" xml:space="preserve">
-    <value>Updating the repository copy in your account…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_CreateBranch" xml:space="preserve">
-    <value>Creating a submission branch...</value>
-  </data>
-  <data name="GitHubSubmit_Progress_CommitTemplate" xml:space="preserve">
-    <value>Saving the template to your repository…</value>
-  </data>
-  <data name="GitHubSubmit_Progress_CreatePr" xml:space="preserve">
-    <value>Submitting a review request to the official template library…</value>
   </data>
   <data name="History_CloudStatus_CloudAvailable" xml:space="preserve">
     <value>Restoring this version requires cloud data</value>
@@ -4925,7 +4172,6 @@ Pull request: {1}</value>
   <data name="GameDiscovery_Resource_ConstraintUnsupported" xml:space="preserve"><value>This rule contains a condition that cannot be matched safely yet.</value></data>
   <data name="GameDiscovery_Resource_InvalidPath" xml:space="preserve"><value>The path expression is invalid or unsafe.</value></data>
   <data name="GameDiscovery_Resource_Suppressed" xml:space="preserve"><value>Already listed by a plugin. Details: {0} · {1}</value></data>
-  <data name="GameDiscovery_Preset_Recommended" xml:space="preserve"><value>{0} (recommended)</value></data>
   <data name="GameDiscoveryPage_PickManifest" xml:space="preserve"><value>Select a Ludusavi YAML manifest</value></data>
   <data name="GameDiscoveryPage_PickOverride" xml:space="preserve"><value>Select a FolderRewind override JSON</value></data>
   <data name="GameDiscoveryPage_PickStoreRoot" xml:space="preserve"><value>Select the {0} game library root</value></data>
@@ -5117,12 +4363,10 @@ This updates the folder’s backup scope and restores the project’s backup fil
   <data name="FolderManager_InvalidContext" xml:space="preserve"><value>No active backup project or valid folder was provided.</value></data>
   <data name="FolderManager_InvalidIconSource" xml:space="preserve"><value>The icon source or target folder is invalid.</value></data>
   <data name="Hotkeys_BackupCommentMarker" xml:space="preserve"><value>[Shortcut]</value></data>
-  <data name="GameDiscovery_TargetedPresetUnavailable" xml:space="preserve"><value>The selected provider-targeted preset is no longer available.</value></data>
   <data name="GameDiscovery_OperationRunning" xml:space="preserve"><value>A discovery operation is still running.</value></data>
   <data name="GameDiscovery_SelectDraft" xml:space="preserve"><value>Select at least one project to continue.</value></data>
   <data name="CoreValidation_Report_DurationValue" xml:space="preserve"><value>{0:N1} s</value></data>
   <data name="CoreValidation_Report_StepFormat" xml:space="preserve"><value>[{0}] {1} ({2})</value></data>
-  <data name="Template_CreateFrom_Home_InvalidPreset" xml:space="preserve"><value>This template has no usable rules for finding source folders. Choose another template or edit its rules.</value></data>
   <data name="MiniWindow_TitleFormat" xml:space="preserve"><value>Mini · {0}</value></data>
   <data name="MiniWindow_DefaultFolderName" xml:space="preserve"><value>Folder</value></data>
   <data name="BackupService_MissingEncryptionPassword" xml:space="preserve"><value>The encryption password is missing for this configuration.</value></data>
@@ -5358,7 +4602,6 @@ This updates the folder’s backup scope and restores the project’s backup fil
   <data name="Setup_OutcomeCanceled" xml:space="preserve"><value>Canceled</value></data>
   <data name="Setup_OutcomeNotExecuted" xml:space="preserve"><value>Not executed</value></data>
   <data name="Setup_DraftSaved" xml:space="preserve"><value>Selections saved locally at {0}. They will be checked again on resume. You can discard the draft.</value></data>
-  <data name="Setup_ResumePreset" xml:space="preserve"><value>Resume from the preset used to create this draft and review its backup rules.</value></data>
   <data name="Setup_DraftDiscarded" xml:space="preserve"><value>Saved draft discarded.</value></data>
   <data name="Setup_MinecraftConsent" xml:space="preserve"><value>Install and enable the bundled MineRewind adapter for discovery and basic backup. This does not install mods, enable KnotLink, or start the game.</value></data>
   <data name="Setup_InstanceRoot" xml:space="preserve"><value>Choose the Minecraft instance or world discovery root</value></data>
@@ -5672,7 +4915,7 @@ Remote locations come from history records and have not been checked online. Dow
   <data name="SettingsCard_ConfigSettingsDialog_Icon.Header" xml:space="preserve"><value>Icon</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_DestPath.Header" xml:space="preserve"><value>Backup location</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_ConfigFilePath.Header" xml:space="preserve"><value>Configuration file</value></data>
-  <data name="SettingsCard_ConfigSettingsDialog_SaveAsTemplateText.Header" xml:space="preserve"><value>Save as template</value></data>
+  <data name="SettingsCard_ConfigSettingsDialog_SaveAsTemplateText.Header" xml:space="preserve"><value>Create recipe</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_BackupMode.Header" xml:space="preserve"><value>Backup mode</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_BackupScope.Header" xml:space="preserve"><value>Backup scope</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_SkipIfUnchanged.Header" xml:space="preserve"><value>Skip backup when unchanged</value></data>
@@ -5998,7 +5241,6 @@ Destination folder: {3}
   <data name="GameDiscovery_BackupSettings" xml:space="preserve"><value>Backup settings: {0}</value></data>
   <data name="GameDiscovery_UseExisting" xml:space="preserve"><value>Use existing configuration: {0}</value></data>
   <data name="GameDiscovery_DefaultSettings" xml:space="preserve"><value>Default settings</value></data>
-  <data name="GameDiscovery_NoCompatiblePreset" xml:space="preserve"><value>No compatible preset</value></data>
   <data name="GameDiscovery_SetSelection" xml:space="preserve"><value>Selected {0}/{1} items</value></data>
   <data name="GameDiscovery_TotalSelection" xml:space="preserve"><value>Groups selected: {0} · Items selected: {1}</value></data>
   <data name="GameDiscovery_SettingsPicker.Header" xml:space="preserve"><value>Backup settings</value></data>
@@ -6047,7 +5289,6 @@ Destination folder: {3}
   <data name="Hotkeys_MineRewind_RestoreActive_DisplayName" xml:space="preserve"><value>Restore the active Minecraft Java world to its latest backup</value></data>
   <data name="Hotkeys_MineRewind_RestoreActive_Description" xml:space="preserve"><value>Restore the currently active Minecraft Java world to its latest backup using a global hotkey.</value></data>
   <data name="SettingsPage_About_Link_KnotLink.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>By KnotLink-Protocol</value></data>
-  <data name="FilePicker_FolderRewindTemplate" xml:space="preserve"><value>FolderRewind Template</value></data>
   <data name="FilePicker_FolderRewindHistory" xml:space="preserve"><value>FolderRewind History</value></data>
   <data name="GameDiscovery_Confidence_Low" xml:space="preserve"><value>Low</value></data>
   <data name="GameDiscovery_Confidence_Medium" xml:space="preserve"><value>Medium</value></data>
@@ -6078,8 +5319,6 @@ Destination folder: {3}
   <data name="GameDiscovery_Conflict_SpecializedResource" xml:space="preserve"><value>Partially overlaps resource '{0}' from specialized provider '{1}'.</value></data>
   <data name="GameDiscovery_Conflict_GenericResource" xml:space="preserve"><value>Partially overlaps generic resource '{0}'.</value></data>
   <data name="GameDiscovery_DefaultResourceName" xml:space="preserve"><value>Game data</value></data>
-  <data name="GameDiscovery_Draft_MultiplePresets" xml:space="preserve"><value>More than one recommended preset matched. The standard preset was selected instead.</value></data>
-  <data name="GameDiscovery_Draft_PresetUnavailable" xml:space="preserve"><value>Choose different backup settings for this project.</value></data>
   <data name="GameDiscovery_Draft_NoResources" xml:space="preserve"><value>Select at least one item to back up.</value></data>
   <data name="GameDiscovery_Draft_PasswordRequired" xml:space="preserve"><value>An encryption password must be provided before this draft can be committed.</value></data>
   <data name="GameDiscovery_Draft_InvalidDefinition" xml:space="preserve"><value>The preset does not contain a valid provider definition reference.</value></data>
@@ -7044,7 +6283,7 @@ Attempts: {3}</value></data>
   <data name="MigrationWizard_ProjectContents" xml:space="preserve"><value>{0} sources · {1} historical versions</value></data>
   <data name="SettingsProject_More.AutomationProperties.Name" xml:space="preserve"><value>Project actions</value></data>
   <data name="SettingsProject_More.ToolTipService.ToolTip" xml:space="preserve"><value>More project actions</value></data>
-  <data name="SettingsProject_SaveTemplateMenu.Text" xml:space="preserve"><value>Save as template…</value></data>
+  <data name="SettingsProject_SaveTemplateMenu.Text" xml:space="preserve"><value>Create recipe…</value></data>
   <data name="SettingsProject_DeleteMenu.Text" xml:space="preserve"><value>Delete project…</value></data>
   <data name="SettingsProject_Category.Header" xml:space="preserve"><value>Settings category</value></data>
   <data name="SettingsProject_Category.AutomationProperties.Name" xml:space="preserve"><value>Settings category</value></data>
@@ -7059,11 +6298,6 @@ Attempts: {3}</value></data>
   <data name="SettingsDiagnostics_OpenConfigFolder.Content" xml:space="preserve"><value>Open containing folder</value></data>
   <data name="SettingsDiagnostics_OpenConfigFile.Content" xml:space="preserve"><value>Open configuration file</value></data>
   <data name="SettingsDiagnostics_OpenFailed" xml:space="preserve"><value>Could not open the configuration file. Check that it exists and that you have permission to access it.</value></data>
-  <data name="SettingsTemplates_More.AutomationProperties.Name" xml:space="preserve"><value>More template actions</value></data>
-  <data name="SettingsTemplates_ExportMenu.Text" xml:space="preserve"><value>Export template…</value></data>
-  <data name="SettingsTemplates_ShareCodeMenu.Text" xml:space="preserve"><value>Use a share code…</value></data>
-  <data name="SettingsTemplates_SubmitMenu.Text" xml:space="preserve"><value>Submit a template…</value></data>
-  <data name="SettingsTemplates_ManageMenu.Text" xml:space="preserve"><value>Manage templates…</value></data>
   <data name="MigrationWizard_AttentionCount" xml:space="preserve"><value>Projects: {0} · Need attention: {1}</value></data>
   <data name="MigrationWizard_OriginalOperations" xml:space="preserve"><value>Original settings: automatic backup {0} · cloud upload {1}</value></data>
   <data name="MigrationWizard_On" xml:space="preserve"><value>On</value></data>
@@ -7750,7 +6984,6 @@ The environment and authorization are checked before startup.</value></data>
   <data name="MigrationExport_BackupFiles" xml:space="preserve"><value>Backup files included: {0}</value></data>
   <data name="MigrationExport_NoBackupFiles" xml:space="preserve"><value>This project has no backup files yet</value></data>
   <data name="MigrationExport_ExternalFiles" xml:space="preserve"><value>Backup files remain in their original folders. Copy them separately.</value></data>
-  <data name="Template_CreateFrom_MissingPlugins" xml:space="preserve"><value>Install and enable these plugins to use this template: {0}</value></data>
   <data name="History_Branch_CheckoutProtectedPrimary" xml:space="preserve"><value>Back up and switch</value></data>
   <data name="History_Checkout_Project" xml:space="preserve"><value>Project</value></data>
   <data name="History_Checkout_CurrentBranch" xml:space="preserve"><value>Current branch</value></data>
@@ -7760,7 +6993,7 @@ The environment and authorization are checked before startup.</value></data>
   <data name="History_Checkout_TargetVersion" xml:space="preserve"><value>Target version</value></data>
   <data name="ConfigSettingsDialog_BrowseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose backup destination folder</value></data>
   <data name="ConfigSettingsDialog_OpenDestination.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open backup destination folder</value></data>
-  <data name="ConfigSettingsSaveTemplate.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save as template</value></data>
+  <data name="ConfigSettingsSaveTemplate.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Create recipe</value></data>
   <data name="Schedule_HourName" xml:space="preserve"><value>Hour, scheduled for {0}</value></data>
   <data name="Schedule_MinuteName" xml:space="preserve"><value>Minute, scheduled for {0}</value></data>
   <data name="Schedule_DeleteName" xml:space="preserve"><value>Delete schedule, next run {0}</value></data>
@@ -7771,7 +7004,7 @@ The environment and authorization are checked before startup.</value></data>
   <data name="SettingsPage_CoreBehaviorExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Startup and window</value></data>
   <data name="SettingsPage_NotificationsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Notifications</value></data>
   <data name="SettingsPage_HotkeysExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Keyboard shortcuts</value></data>
-  <data name="SettingsPage_TemplateDataExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Template data</value></data>
+  <data name="SettingsPage_TemplateDataExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Backup recipes</value></data>
   <data name="SettingsPage_DataMigrationExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Data migration</value></data>
   <data name="SettingsPage_CoreValidationExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Backup environment check</value></data>
   <data name="SettingsPage_LogDiagExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Logs &amp; diagnostics</value></data>
@@ -9111,5 +8344,326 @@ This PC  {1}</value></data>
   <data name="Appearance_AutomaticColor" xml:space="preserve"><value>Adjust automatically from the base color</value></data>
   <data name="Appearance_PreviewColor" xml:space="preserve"><value>Preview accent color</value></data>
   <data name="Appearance_PreviewAuthor" xml:space="preserve"><value>By {0}</value></data>
+  <data name="Recipes_Title.Text" xml:space="preserve"><value>Backup recipes</value></data>
+  <data name="Recipes_Stop.Content" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Recipes_Library.Content" xml:space="preserve"><value>Local library</value></data>
+  <data name="Recipes_Official.Content" xml:space="preserve"><value>Official catalog</value></data>
+  <data name="Recipes_Instances.Content" xml:space="preserve"><value>Instances</value></data>
+  <data name="Recipes_Tracking.Content" xml:space="preserve"><value>Discovery and tracking</value></data>
+  <data name="Recipes_Discovery.Content" xml:space="preserve"><value>Find matching recipes</value></data>
+  <data name="Recipes_Open.Content" xml:space="preserve"><value>Manage recipes</value></data>
+  <data name="Recipes_Mine" xml:space="preserve"><value>My recipes and definitions</value></data>
+  <data name="Recipes_Extract" xml:space="preserve"><value>Create a recipe from a project</value></data>
+  <data name="Recipes_ExtractHint" xml:space="preserve"><value>Only portable settings will be copied. Review inferred locations and remove any personal information.</value></data>
+  <data name="Recipes_Infer" xml:space="preserve"><value>Infer locations</value></data>
+  <data name="Recipes_Manual" xml:space="preserve"><value>Use manual locations</value></data>
+  <data name="Recipes_Confirm" xml:space="preserve"><value>Confirm changes</value></data>
+  <data name="Recipes_InvalidImport" xml:space="preserve"><value>Invalid or unsupported file. V1/V2 templates are retired. Use a new recipe or discovery definition.</value></data>
+  <data name="Recipes_New" xml:space="preserve"><value>New recipe</value></data>
+  <data name="Recipes_NewDefinition" xml:space="preserve"><value>New definition</value></data>
+  <data name="Recipes_NewName" xml:space="preserve"><value>Untitled</value></data>
+  <data name="Recipes_Data" xml:space="preserve"><value>Project data</value></data>
+  <data name="Recipes_GroupN" xml:space="preserve"><value>Data group {0}</value></data>
+  <data name="Recipes_Regex" xml:space="preserve"><value>This project uses regular expressions. Create a recipe and configure portable rules manually.</value></data>
+  <data name="Recipes_EmptyScope" xml:space="preserve"><value>The inclusion scope is empty. Select the files again.</value></data>
+  <data name="Recipes_OldDraft" xml:space="preserve"><value>This draft uses a retired template. Create a new project.</value></data>
+  <data name="Recipes_Import" xml:space="preserve"><value>Import file</value></data>
+  <data name="Recipes_Imported" xml:space="preserve"><value>Saved to the local library. Importing does not start a scan.</value></data>
+  <data name="Recipes_Matched" xml:space="preserve"><value>Showing recipes that match this set.</value></data>
+  <data name="Recipes_AllRecipes" xml:space="preserve"><value>Show all</value></data>
+  <data name="Recipes_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Recipes_Remove" xml:space="preserve"><value>Remove from library</value></data>
+  <data name="Recipes_RemoveHint" xml:space="preserve"><value>Remove this item from the library? Existing instances and projects will be kept.</value></data>
+  <data name="Recipes_EmptyLibrary" xml:space="preserve"><value>No matching items. Browse the catalog or import a file.</value></data>
+  <data name="Recipes_SearchOfficial" xml:space="preserve"><value>Browse catalog</value></data>
+  <data name="Recipes_Definition" xml:space="preserve"><value>Discovery definition</value></data>
+  <data name="Recipes_Plan" xml:space="preserve"><value>Backup recipe</value></data>
+  <data name="Recipes_Catalog" xml:space="preserve"><value>Official recipes and definitions</value></data>
+  <data name="Recipes_Search" xml:space="preserve"><value>Find recipes or definitions</value></data>
+  <data name="Recipes_SearchHint" xml:space="preserve"><value>Name, author or share code</value></data>
+  <data name="Recipes_Reload" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Recipes_Cached" xml:space="preserve"><value>Could not refresh. Using the last verified copy.</value></data>
+  <data name="Recipes_NoMatches" xml:space="preserve"><value>No matching items.</value></data>
+  <data name="Recipes_Download" xml:space="preserve"><value>Get and view</value></data>
+  <data name="Recipes_Required" xml:space="preserve"><value>Required</value></data>
+  <data name="Recipes_Optional" xml:space="preserve"><value>Optional</value></data>
+  <data name="Recipes_Disable" xml:space="preserve"><value>Disable</value></data>
+  <data name="Recipes_Enable" xml:space="preserve"><value>Enable</value></data>
+  <data name="Recipes_EnableHint" xml:space="preserve"><value>Allow discovery to scan this device with this version? Other versions of this definition will be disabled.</value></data>
+  <data name="Recipes_Use" xml:space="preserve"><value>Use recipe</value></data>
+  <data name="Recipes_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Recipes_Export" xml:space="preserve"><value>Export</value></data>
+  <data name="Recipes_Submit" xml:space="preserve"><value>Contribute</value></data>
+  <data name="Recipes_Smart" xml:space="preserve"><value>Smart backup</value></data>
+  <data name="Recipes_Full" xml:space="preserve"><value>Full backup</value></data>
+  <data name="Recipes_CompressionValue" xml:space="preserve"><value>Compression level {0}</value></data>
+  <data name="Recipes_KeepValue" xml:space="preserve"><value>Keep {0} versions (0 means unlimited)</value></data>
+  <data name="Recipes_IntervalValue" xml:space="preserve"><value>Every {0} minutes</value></data>
+  <data name="Recipes_Include" xml:space="preserve"><value>Include only</value></data>
+  <data name="Recipes_Exclude" xml:space="preserve"><value>Exclude</value></data>
+  <data name="Recipes_ContributionHint" xml:space="preserve"><value>Review the complete public content, including names, relative paths, rules and author details. Save the file to contribute via a GitHub issue or pull request.</value></data>
+  <data name="Recipes_Privacy" xml:space="preserve"><value>Check all public fields, especially names, examples and relative paths. The file will contain exactly the content below.</value></data>
+  <data name="Recipes_PublicPreview" xml:space="preserve"><value>Review before sharing</value></data>
+  <data name="Recipes_SaveFile" xml:space="preserve"><value>Save file</value></data>
+  <data name="Recipes_Exported" xml:space="preserve"><value>File exported.</value></data>
+  <data name="Recipes_IssueHint" xml:space="preserve"><value>Open the contribution form in your browser? Paste the reviewed file contents yourself. Opening the page does not upload anything.</value></data>
+  <data name="Recipes_Collision" xml:space="preserve"><value>The ID and version already exist with different content ({0} {1}). Verify the source or change the version before saving.</value></data>
+  <data name="Recipes_Configure" xml:space="preserve"><value>Select data and defaults</value></data>
+  <data name="Recipes_ExistingHint" xml:space="preserve"><value>Changes here affect the instance and future projects. You can sync existing projects separately.</value></data>
+  <data name="Recipes_Defaults" xml:space="preserve"><value>Instance defaults</value></data>
+  <data name="Recipes_Author" xml:space="preserve"><value>Author recommendations</value></data>
+  <data name="Recipes_UseDefaults" xml:space="preserve"><value>Use author recommendations</value></data>
+  <data name="Recipes_instance" xml:space="preserve"><value>Per instance</value></data>
+  <data name="Recipes_resource" xml:space="preserve"><value>Per resource</value></data>
+  <data name="Recipes_aggregate" xml:space="preserve"><value>Combined</value></data>
+  <data name="Recipes_copy" xml:space="preserve"><value>Folder copy</value></data>
+  <data name="Recipes_history" xml:space="preserve"><value>Version history</value></data>
+  <data name="Recipes_Organization" xml:space="preserve"><value>Grouping</value></data>
+  <data name="Recipes_Storage" xml:space="preserve"><value>Storage</value></data>
+  <data name="Recipes_CopyWarning" xml:space="preserve"><value>Copies are plain files without version history, archive encryption or automatic cloud history publishing. Old copies remain when sources are deleted or the scope shrinks.</value></data>
+  <data name="Recipes_Retention" xml:space="preserve"><value>Versions (0 for unlimited)</value></data>
+  <data name="Recipes_Compression" xml:space="preserve"><value>Compression level</value></data>
+  <data name="Recipes_Interval" xml:space="preserve"><value>Interval (minutes)</value></data>
+  <data name="Recipes_Mode" xml:space="preserve"><value>Backup type</value></data>
+  <data name="Recipes_Default" xml:space="preserve"><value>Use default</value></data>
+  <data name="Recipes_Root" xml:space="preserve"><value>Choose root</value></data>
+  <data name="Recipes_ClearRoot" xml:space="preserve"><value>Clear manual root</value></data>
+  <data name="Recipes_Missing" xml:space="preserve"><value>No usable source. Check the folder, account or plug-in and scan again.</value></data>
+  <data name="Recipes_ConfirmSource" xml:space="preserve"><value>Review required</value></data>
+  <data name="Recipes_All" xml:space="preserve"><value>Entire directory</value></data>
+  <data name="Recipes_Preview" xml:space="preserve"><value>Preview projects</value></data>
+  <data name="Recipes_Rescan" xml:space="preserve"><value>Scan again</value></data>
+  <data name="Recipes_PreviewHint" xml:space="preserve"><value>Select projects to create now. Others stay pending. Overlapping sources are unselected by default. Check each one before making multiple copies.</value></data>
+  <data name="Recipes_Pending" xml:space="preserve"><value>Pending</value></data>
+  <data name="Recipes_Review" xml:space="preserve"><value>Review required</value></data>
+  <data name="Recipes_Created" xml:space="preserve"><value>Created</value></data>
+  <data name="Recipes_Skipped" xml:space="preserve"><value>Skipped</value></data>
+  <data name="Recipes_Detached" xml:space="preserve"><value>Detached</value></data>
+  <data name="Recipes_SyncLater" xml:space="preserve"><value>This is a proposed scope. Review it separately when syncing the instance.</value></data>
+  <data name="Recipes_CreateNow" xml:space="preserve"><value>Create now</value></data>
+  <data name="Recipes_Skip" xml:space="preserve"><value>Skip this project and stop tracking it</value></data>
+  <data name="Recipes_Proceed" xml:space="preserve"><value>Save and continue</value></data>
+  <data name="Recipes_SaveOnly" xml:space="preserve"><value>Save the instance and its choices without creating projects?</value></data>
+  <data name="Recipes_Saved" xml:space="preserve"><value>Saved</value></data>
+  <data name="Recipes_Back" xml:space="preserve"><value>Back to selection</value></data>
+  <data name="Recipes_ScopeConflict" xml:space="preserve"><value>Overlapping sources or incompatible scopes. Split the project or revise the selection.</value></data>
+  <data name="Recipes_Overlap" xml:space="preserve"><value>Overlaps with {0}</value></data>
+  <data name="Recipes_Count" xml:space="preserve"><value>Included {0} files ({1} bytes). Excluded {2} files.</value></data>
+  <data name="Recipes_Limit" xml:space="preserve"><value>Preview limited to 5,000 entries. Backup checks the full scope.</value></data>
+  <data name="Recipes_Change" xml:space="preserve"><value>{0}　Last accepted {1}　Current {2}　Proposed {3}</value></data>
+  <data name="Recipes_Customized" xml:space="preserve"><value>Customized</value></data>
+  <data name="Recipes_SkipUnchanged" xml:space="preserve"><value>Skip unchanged files</value></data>
+  <data name="Recipes_Filters" xml:space="preserve"><value>Filters</value></data>
+  <data name="Recipes_Applied" xml:space="preserve"><value>Applied recipes</value></data>
+  <data name="Recipes_EmptyInstances" xml:space="preserve"><value>Apply a recipe to continue setup, review updates and sync here.</value></data>
+  <data name="Recipes_Detach" xml:space="preserve"><value>Detach</value></data>
+  <data name="Recipes_DetachHint" xml:space="preserve"><value>Detach this project? It keeps its backups and history and stops receiving updates from this recipe.</value></data>
+  <data name="Recipes_Continue" xml:space="preserve"><value>Continue setup</value></data>
+  <data name="Recipes_Sync" xml:space="preserve"><value>Sync existing projects</value></data>
+  <data name="Recipes_Versions" xml:space="preserve"><value>Recipe and definition versions</value></data>
+  <data name="Recipes_Forget" xml:space="preserve"><value>Remove instance</value></data>
+  <data name="Recipes_ForgetHint" xml:space="preserve"><value>Remove this instance and all pending items? Existing projects and history will be kept and will no longer sync with this recipe.</value></data>
+  <data name="Recipes_VersionsHint" xml:space="preserve"><value>Choose a local version or get another from the catalog. Replacing a definition affects only this instance and does not directly change projects.</value></data>
+  <data name="Recipes_Compare" xml:space="preserve"><value>Compare and select</value></data>
+  <data name="Recipes_Track" xml:space="preserve"><value>Discovery and tracking</value></data>
+  <data name="Recipes_Modes" xml:space="preserve"><value>Tracking modes</value></data>
+  <data name="Recipes_TrackHint" xml:space="preserve"><value>Choose how discoverable projects handle new sources. Fixed keeps the current scope. Notify waits for approval. Automatic requires an unambiguous identity and location.</value></data>
+  <data name="Recipes_Fixed" xml:space="preserve"><value>Fixed scope</value></data>
+  <data name="Recipes_Notify" xml:space="preserve"><value>Discover and notify</value></data>
+  <data name="Recipes_Automatic" xml:space="preserve"><value>Track automatically</value></data>
+  <data name="Recipes_Existing" xml:space="preserve"><value>New resources in existing instances</value></data>
+  <data name="Recipes_NewInstances" xml:space="preserve"><value>New instances</value></data>
+  <data name="Recipes_SaveTracking" xml:space="preserve"><value>Save tracking settings</value></data>
+  <data name="Recipes_AutoHint" xml:space="preserve"><value>Automatic tracking can add sources or create projects. Uncertain identity, expanded uploads or missing credentials still require confirmation.</value></data>
+  <data name="Recipes_OfficialData" xml:space="preserve"><value>Official discovery definitions</value></data>
+  <data name="Recipes_OfficialHint" xml:space="preserve"><value>Enable reviewed rules for local discovery. Full recipes download on demand. Existing instances keep their pinned definitions.</value></data>
+  <data name="Recipes_Loaded" xml:space="preserve"><value>Loaded {0} definitions.</value></data>
+  <data name="Recipes_Auth" xml:space="preserve"><value>Legacy contribution access</value></data>
+  <data name="Recipes_AuthHint" xml:space="preserve"><value>Clearing removes only the local credentials used for old template submissions. Revoke remote access in GitHub's authorized applications.</value></data>
+  <data name="Recipes_RevokeLocal" xml:space="preserve"><value>Clear local authorization</value></data>
+  <data name="Recipes_GitHub" xml:space="preserve"><value>Review GitHub access</value></data>
+  <data name="Recipes_SyncHint" xml:space="preserve"><value>Compare the last accepted value, the current project and the instance recommendation. Custom changes are preserved by default. Changing the interval never enables a task.</value></data>
+  <data name="Recipes_KeepExisting" xml:space="preserve"><value>The original structure no longer matches. Keep this project, create another, or detach it.</value></data>
+  <data name="Recipes_ChangeScope" xml:space="preserve"><value>Use the proposed sources and scope, keeping additional manual folders</value></data>
+  <data name="Recipes_Unchanged" xml:space="preserve"><value>Unchanged</value></data>
+  <data name="Recipes_SyncSelected" xml:space="preserve"><value>Sync selected changes</value></data>
+  <data name="Recipes_SyncCount" xml:space="preserve"><value>Save changes to {0} projects individually? Reducing retention or changing scope requires separate confirmation.</value></data>
+  <data name="Recipes_SyncResult" xml:space="preserve"><value>Sync results</value></data>
+  <data name="Recipes_Cancelled" xml:space="preserve"><value>Stopped. Completed updates are kept.</value></data>
+  <data name="Recipes_ChangeTarget" xml:space="preserve"><value>Select another single-folder target or switch automation to all folders in project settings first.</value></data>
+  <data name="Recipes_ReviewScope" xml:space="preserve"><value>Future backups and enabled cloud uploads for {0} may change. Existing versions restore with their original scope. Old copies remain.
+
+Current scope
+{1}
+
+New scope
+{2}</value></data>
+  <data name="Recipes_Reduce" xml:space="preserve"><value>Reducing retention for {0} to {1} versions may trigger background cleanup. Reduce retention?</value></data>
+  <data name="Recipes_ConfigKindUnavailable" xml:space="preserve"><value>Project type {0} is unavailable. Check your plug-ins.</value></data>
+  <data name="Recipes_MissingPlugins" xml:space="preserve"><value>Install and enable these plug-ins first: {0}</value></data>
+  <data name="Discovery_Tracking_Managed" xml:space="preserve"><value>A recipe instance manages this set. Review new sources or change the selection in the instance.</value></data>
+  <data name="Discovery_Tracking_Ambiguous" xml:space="preserve"><value>Several projects use this set. Review source ownership in those projects first.</value></data>
+  <data name="Discovery_Tracking_Excluded" xml:space="preserve"><value>You previously excluded or removed this source. Select it individually and confirm to restore it.</value></data>
+  <data name="Discovery_Tracking_Existing" xml:space="preserve"><value>Another project uses this location. Review its scope to avoid duplicate backups.</value></data>
+  <data name="Discovery_Tracking_Includes" xml:space="preserve"><value>Only include {0}</value></data>
+  <data name="Discovery_Tracking_Account" xml:space="preserve"><value>Account {0}</value></data>
+  <data name="Discovery_Tracking_All" xml:space="preserve"><value>Entire directory</value></data>
+  <data name="Discovery_Tracking_RecipeSummary" xml:space="preserve"><value>Recipe tracking created {0} projects and added {1} sources. Review {2} other items in your recipe instances.</value></data>
+  <data name="Discovery_Tracking_Review" xml:space="preserve"><value>Review</value></data>
+  <data name="Discovery_Tracking_PluginSettings" xml:space="preserve"><value>Use discovery tracking to choose how to handle new worlds and instances at startup.</value></data>
+  <data name="Discovery_Tracking_Migration" xml:space="preserve"><value>Minecraft startup settings moved to discovery tracking. New resources in existing instances are set to {0} and new instances to {1}. Previously enabled options now notify you. You can enable automatic tracking again in discovery tracking.</value></data>
+  <data name="Discovery_Tracking_Off" xml:space="preserve"><value>off</value></data>
+  <data name="Discovery_Tracking_Notify" xml:space="preserve"><value>notify</value></data>
+  <data name="Discovery_Tracking_Summary" xml:space="preserve"><value>Discovery tracking created {0} projects and added {1} sources. Review {2} other items in Game Discovery.</value></data>
+  <data name="Discovery_Tracking_Warning" xml:space="preserve"><value>Some sources could not be scanned completely. Automatic tracking was paused for this scan. Check Game Discovery for details.</value></data>
+  <data name="Discovery_Rules_Title" xml:space="preserve"><value>Discovery definitions</value></data>
+  <data name="Discovery_Rules_Invalid" xml:space="preserve"><value>The location rule for {0} is invalid. Check the root, path and match conditions.</value></data>
+  <data name="Discovery_Rules_NoRoot" xml:space="preserve"><value>No root was found for {0}. Check the installation, start the game or specify a directory.</value></data>
+  <data name="Discovery_Rules_NotFound" xml:space="preserve"><value>No directory matched both the path and marker rules for {0}.</value></data>
+  <data name="Discovery_Rules_Unsafe" xml:space="preserve"><value>The location for {0} is too broad, contains a link or is not a local directory.</value></data>
+  <data name="Discovery_Rules_Inaccessible" xml:space="preserve"><value>The directory or process for {0} could not be read. Check access and try again.</value></data>
+  <data name="Discovery_Rules_Collision" xml:space="preserve"><value>The discovery definition {0} has multiple sources. Resolve the version or content conflict first.</value></data>
+  <data name="Discovery_Rules_Evidence" xml:space="preserve"><value>Rule {0} · {1} · {2}</value></data>
+  <data name="Discovery_Rules_Review" xml:space="preserve"><value>Multiple locations, a wildcard directory or a broad path matched. Confirm the desired locations and files.</value></data>
   <data name="Discovery_Rules_Conflict" xml:space="preserve"><value>This source may overlap {0}. Review the paths, include rules and plug-in behavior.</value></data>
+  <data name="RecipeEditor_About.Text" xml:space="preserve"><value>Overview</value></data>
+  <data name="RecipeEditor_Add.Content" xml:space="preserve"><value>Add</value></data>
+  <data name="RecipeEditor_Author.Header" xml:space="preserve"><value>Author</value></data>
+  <data name="RecipeEditor_Back.Content" xml:space="preserve"><value>Back</value></data>
+  <data name="RecipeEditor_BackupMode.Header" xml:space="preserve"><value>Backup mode</value></data>
+  <data name="RecipeEditor_Bump.Content" xml:space="preserve"><value>Bump version</value></data>
+  <data name="RecipeEditor_Compression.Header" xml:space="preserve"><value>Compression level (0–9)</value></data>
+  <data name="RecipeEditor_CopyHelp.Text" xml:space="preserve"><value>Folder copies use plain files without history, archive encryption or automatic cloud uploads. Removing a source leaves its copied files in place.</value></data>
+  <data name="RecipeEditor_DefinitionId.Header" xml:space="preserve"><value>Discovery definition ID</value></data>
+  <data name="RecipeEditor_DefinitionName.Header" xml:space="preserve"><value>Definition name</value></data>
+  <data name="RecipeEditor_DefinitionSection.Text" xml:space="preserve"><value>Discovery definition and rules</value></data>
+  <data name="RecipeEditor_Description.Header" xml:space="preserve"><value>Description</value></data>
+  <data name="RecipeEditor_Duplicate.Content" xml:space="preserve"><value>Make a copy</value></data>
+  <data name="RecipeEditor_External.Header" xml:space="preserve"><value>Game or app definition ID</value></data>
+  <data name="RecipeEditor_External.PlaceholderText" xml:space="preserve"><value>For example, minecraft-java or Hades</value></data>
+  <data name="RecipeEditor_Filter.Header" xml:space="preserve"><value>Relative filter</value></data>
+  <data name="RecipeEditor_FilterAdd.Content" xml:space="preserve"><value>Add filter</value></data>
+  <data name="RecipeEditor_Group.Header" xml:space="preserve"><value>Select a data group</value></data>
+  <data name="RecipeEditor_GroupId.Header" xml:space="preserve"><value>Group ID</value></data>
+  <data name="RecipeEditor_GroupName.Header" xml:space="preserve"><value>Group name</value></data>
+  <data name="RecipeEditor_GroupRole.Header" xml:space="preserve"><value>Resource role</value></data>
+  <data name="RecipeEditor_GroupRole.PlaceholderText" xml:space="preserve"><value>Match the rule role, such as save</value></data>
+  <data name="RecipeEditor_Groups.Text" xml:space="preserve"><value>Data sources</value></data>
+  <data name="RecipeEditor_Guidance.Header" xml:space="preserve"><value>Backup and restore notes</value></data>
+  <data name="RecipeEditor_Hint.Header" xml:space="preserve"><value>Store game ID or executable name</value></data>
+  <data name="RecipeEditor_Id.Header" xml:space="preserve"><value>Recipe ID</value></data>
+  <data name="RecipeEditor_IdentityHelp.Text" xml:space="preserve"><value>Use lowercase letters, numbers, dots, hyphens or underscores in IDs. Bump the version when editing a saved item.</value></data>
+  <data name="RecipeEditor_Include.Header" xml:space="preserve"><value>Relative includes, one per line</value></data>
+  <data name="RecipeEditor_Include.PlaceholderText" xml:space="preserve"><value>For example, *.sav (optional)</value></data>
+  <data name="RecipeEditor_Infer.Content" xml:space="preserve"><value>Infer this rule from a folder…</value></data>
+  <data name="RecipeEditor_Interval.Header" xml:space="preserve"><value>Suggested interval (minutes)</value></data>
+  <data name="RecipeEditor_Kind.Header" xml:space="preserve"><value>Project kind ID</value></data>
+  <data name="RecipeEditor_Legacy.Content" xml:space="preserve"><value>Legacy matching (any type)</value></data>
+  <data name="RecipeEditor_LinkHelp.Text" xml:space="preserve"><value>All groups using this definition share edits within this recipe. Bump the definition and recipe versions after editing saved rules.</value></data>
+  <data name="RecipeEditor_Locate.Header" xml:space="preserve"><value>Find data using</value></data>
+  <data name="RecipeEditor_Markers.Header" xml:space="preserve"><value>Required marker files, one per line</value></data>
+  <data name="RecipeEditor_Markers.PlaceholderText" xml:space="preserve"><value>For example, level.dat or *.sav</value></data>
+  <data name="RecipeEditor_Name.Header" xml:space="preserve"><value>Recipe name</value></data>
+  <data name="RecipeEditor_NewLocation.Content" xml:space="preserve"><value>New definition</value></data>
+  <data name="RecipeEditor_Organization.Header" xml:space="preserve"><value>Group projects by</value></data>
+  <data name="RecipeEditor_Owner.Header" xml:space="preserve"><value>Project kind owner ID</value></data>
+  <data name="RecipeEditor_Path.Header" xml:space="preserve"><value>Relative folder</value></data>
+  <data name="RecipeEditor_Path.PlaceholderText" xml:space="preserve"><value>Profiles/*/Saves</value></data>
+  <data name="RecipeEditor_PathHelp.Text" xml:space="preserve"><value>Use / between folders and * for one level. Check account names, device paths and unexpected matches before sharing.</value></data>
+  <data name="RecipeEditor_PickRoot.Content" xml:space="preserve"><value>Pick test folder</value></data>
+  <data name="RecipeEditor_Plugins.Header" xml:space="preserve"><value>Required plugin IDs, one per line</value></data>
+  <data name="RecipeEditor_Policy.Text" xml:space="preserve"><value>Backup policy</value></data>
+  <data name="RecipeEditor_PolicyHelp.Text" xml:space="preserve"><value>Blank values use the default. Set retention to 0 for no count limit. An interval alone does not enable automation.</value></data>
+  <data name="RecipeEditor_Project.Header" xml:space="preserve"><value>Select a project</value></data>
+  <data name="RecipeEditor_ProjectId.Header" xml:space="preserve"><value>Project role ID</value></data>
+  <data name="RecipeEditor_ProjectName.Header" xml:space="preserve"><value>Suggested project name</value></data>
+  <data name="RecipeEditor_Projects.Text" xml:space="preserve"><value>Projects to create</value></data>
+  <data name="RecipeEditor_Provider.Header" xml:space="preserve"><value>Discovery provider ID</value></data>
+  <data name="RecipeEditor_Reference.Header" xml:space="preserve"><value>Referenced definition and version</value></data>
+  <data name="RecipeEditor_Remove.Content" xml:space="preserve"><value>Remove</value></data>
+  <data name="RecipeEditor_Required.Content" xml:space="preserve"><value>Require this group to create the project</value></data>
+  <data name="RecipeEditor_Retention.Header" xml:space="preserve"><value>Versions to keep per source</value></data>
+  <data name="RecipeEditor_Role.Header" xml:space="preserve"><value>Rule role</value></data>
+  <data name="RecipeEditor_Root.Header" xml:space="preserve"><value>Starting location</value></data>
+  <data name="RecipeEditor_Rule.Header" xml:space="preserve"><value>Select a rule</value></data>
+  <data name="RecipeEditor_RuleTest.Text" xml:space="preserve"><value>Test on this PC</value></data>
+  <data name="RecipeEditor_Save.Content" xml:space="preserve"><value>Save locally</value></data>
+  <data name="RecipeEditor_Skip.Header" xml:space="preserve"><value>Skip unchanged data</value></data>
+  <data name="RecipeEditor_Stop.Content" xml:space="preserve"><value>Stop</value></data>
+  <data name="RecipeEditor_Storage.Header" xml:space="preserve"><value>Storage mode</value></data>
+  <data name="RecipeEditor_Target.Header" xml:space="preserve"><value>Match</value></data>
+  <data name="RecipeEditor_Test.Content" xml:space="preserve"><value>Live test</value></data>
+  <data name="RecipeEditor_Version.Header" xml:space="preserve"><value>Version</value></data>
+  <data name="RecipeEditor_Version.PlaceholderText" xml:space="preserve"><value>1.0.0</value></data>
+  <data name="RecipeEditor_Whitelist.Content" xml:space="preserve"><value>Back up only matches (exclude matches by default)</value></data>
+  <data name="RecipeEditor_NewDefinition" xml:space="preserve"><value>New definition</value></data>
+  <data name="RecipeEditor_NewGroup" xml:space="preserve"><value>New data group</value></data>
+  <data name="RecipeEditor_NewOutput" xml:space="preserve"><value>New project</value></data>
+  <data name="RecipeEditor_InvalidNumber" xml:space="preserve"><value>Enter a whole number from {1} to {2} for {0}.</value></data>
+  <data name="RecipeEditor_Any" xml:space="preserve"><value>Any</value></data>
+  <data name="RecipeEditor_File" xml:space="preserve"><value>File</value></data>
+  <data name="RecipeEditor_Directory" xml:space="preserve"><value>Folder</value></data>
+  <data name="RecipeEditor_Instance" xml:space="preserve"><value>One project per instance</value></data>
+  <data name="RecipeEditor_Resource" xml:space="preserve"><value>One project per resource</value></data>
+  <data name="RecipeEditor_Aggregate" xml:space="preserve"><value>One combined project</value></data>
+  <data name="RecipeEditor_History" xml:space="preserve"><value>Version history</value></data>
+  <data name="RecipeEditor_Copy" xml:space="preserve"><value>Folder copy</value></data>
+  <data name="RecipeEditor_Manual" xml:space="preserve"><value>Manually selected folder</value></data>
+  <data name="RecipeEditor_Documents" xml:space="preserve"><value>Documents</value></data>
+  <data name="RecipeEditor_Local" xml:space="preserve"><value>Local app data</value></data>
+  <data name="RecipeEditor_Roaming" xml:space="preserve"><value>Roaming app data</value></data>
+  <data name="RecipeEditor_Low" xml:space="preserve"><value>LocalLow app data</value></data>
+  <data name="RecipeEditor_SavedGames" xml:space="preserve"><value>Saved Games</value></data>
+  <data name="RecipeEditor_Installation" xml:space="preserve"><value>Store installation folder</value></data>
+  <data name="RecipeEditor_Process" xml:space="preserve"><value>Running program folder</value></data>
+  <data name="RecipeEditor_RuleSource" xml:space="preserve"><value>Custom discovery definition</value></data>
+  <data name="RecipeEditor_Ludusavi" xml:space="preserve"><value>Ludusavi game manifest</value></data>
+  <data name="RecipeEditor_Plugin" xml:space="preserve"><value>Plugin discovery</value></data>
+  <data name="RecipeEditor_Inherit" xml:space="preserve"><value>Use default</value></data>
+  <data name="RecipeEditor_Smart" xml:space="preserve"><value>Smart</value></data>
+  <data name="RecipeEditor_Full" xml:space="preserve"><value>Full</value></data>
+  <data name="RecipeEditor_On" xml:space="preserve"><value>On</value></data>
+  <data name="RecipeEditor_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="RecipeEditor_PreviewHelp" xml:space="preserve"><value>Start a live test to see matches as you edit this rule. The test folder stays on this PC.</value></data>
+  <data name="RecipeEditor_Recipe" xml:space="preserve"><value>Edit recipe</value></data>
+  <data name="RecipeEditor_Definition" xml:space="preserve"><value>Edit discovery definition</value></data>
+  <data name="RecipeEditor_Unavailable" xml:space="preserve"><value>Could not read the saved definition “{0}”.</value></data>
+  <data name="RecipeEditor_LastOutput" xml:space="preserve"><value>Keep at least one project in the recipe.</value></data>
+  <data name="RecipeEditor_LastGroup" xml:space="preserve"><value>Keep at least one data group in the project.</value></data>
+  <data name="RecipeEditor_LastRule" xml:space="preserve"><value>Keep at least one rule in the definition.</value></data>
+  <data name="RecipeEditor_CopyName" xml:space="preserve"><value>{0} (copy)</value></data>
+  <data name="RecipeEditor_InvalidVersion" xml:space="preserve"><value>Enter a three-part version such as 1.0.0.</value></data>
+  <data name="RecipeEditor_NoDefinition" xml:space="preserve"><value>Select a discovery definition first.</value></data>
+  <data name="RecipeEditor_MissingRole" xml:space="preserve"><value>The definition for “{0}” has no role “{1}”. Check the group and rule roles.</value></data>
+  <data name="RecipeEditor_Invalid" xml:space="preserve"><value>Check the values and rules. The error is at {0}.</value></data>
+  <data name="RecipeEditor_ReviewInferred" xml:space="preserve"><value>Inferred a draft rule. Review wildcard matches and markers before testing.</value></data>
+  <data name="RecipeEditor_Testing" xml:space="preserve"><value>Checking this rule…</value></data>
+  <data name="RecipeEditor_PickFirst" xml:space="preserve"><value>Select a local test folder first.</value></data>
+  <data name="RecipeEditor_Result" xml:space="preserve"><value>This rule matched {0} locations. Project filters and plugin rules further limit the backup.</value></data>
+  <data name="RecipeEditor_AllFiles" xml:space="preserve"><value>Entire folder</value></data>
+  <data name="RecipeEditor_ReviewMatch" xml:space="preserve"><value>Review this match</value></data>
+  <data name="RecipeEditor_PreviewLimit" xml:space="preserve"><value>Showing the first 24 matches.</value></data>
+  <data name="RecipeEditor_Missing" xml:space="preserve"><value>No recipe or definition was selected.</value></data>
+  <data name="RecipeEditor_DiscardTitle" xml:space="preserve"><value>Discard edits?</value></data>
+  <data name="RecipeEditor_DiscardBody" xml:space="preserve"><value>Leaving will discard your unsaved changes.</value></data>
+  <data name="RecipeEditor_Discard" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="Recipes_FromLibrary.Content" xml:space="preserve"><value>Browse backup recipes</value></data>
+  <data name="Recipes_ImportFile.Content" xml:space="preserve"><value>Import recipe file</value></data>
+  <data name="Recipes_Provider_manual" xml:space="preserve"><value>Manual folder</value></data>
+  <data name="Recipes_Provider_recipe" xml:space="preserve"><value>Discovery definition</value></data>
+  <data name="Recipes_ChooseLocation" xml:space="preserve"><value>Choose a folder or leave this item pending and continue later.</value></data>
+  <data name="Recipes_Encrypt" xml:space="preserve"><value>Encrypt version history and enter a local password during setup</value></data>
+  <data name="Recipes_DisableEncryption" xml:space="preserve"><value>Switching to folder copy disables encryption. Files will be stored in plain form. Continue?</value></data>
+  <data name="Recipes_EncryptionUnavailable" xml:space="preserve"><value>This type does not support the selected encryption. Keep the item pending or check the plug-in.</value></data>
+  <data name="RecipeEditor_ConfirmManual" xml:space="preserve"><value>Removing this rule will switch {0} data groups to manual folder selection and keep their relative includes. Check the actual folders when applying. Continue?</value></data>
+  <data name="RecipeEditor_TestScope" xml:space="preserve"><value>Examples from the first level of each matching folder. + matches the include rules and − is excluded.</value></data>
+  <data name="RecipeEditor_TestScopeLimit" xml:space="preserve"><value>Only a sample of files from the first three folders is shown.</value></data>
+  <data name="RecipeEditor_TestRootHint" xml:space="preserve"><value>A selected test folder overrides the running program or store location for this rule.</value></data>
+  <data name="Recipes_Shared" xml:space="preserve"><value>{0} is shared by {1} instances. This project keeps a single copy.</value></data>
+  <data name="Recipes_AdoptField" xml:space="preserve"><value>Apply this recommendation</value></data>
+  <data name="Recipes_ImportMenu.Text" xml:space="preserve"><value>Import recipe file…</value></data>
+  <data name="Recipes_Ready" xml:space="preserve"><value>Sources ready</value></data>
+  <data name="Recipes_CatalogUnavailable" xml:space="preserve"><value>The official catalog is unavailable. Retry later or use a local recipe.</value></data>
+  <data name="Recipes_Timeout" xml:space="preserve"><value>Request timed out. Please try again.</value></data>
+  <data name="Recipes_Invalid" xml:space="preserve"><value>Validation failed. Existing data has been kept. Details: {0}</value></data>
 </root>

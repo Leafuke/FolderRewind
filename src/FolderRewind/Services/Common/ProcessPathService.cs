@@ -9,7 +9,11 @@ namespace FolderRewind.Services
     internal static class ProcessPathService
     {
         public static IReadOnlyList<string> GetRunningProcessDirectories(string? executableName)
+            => GetRunningProcessDirectories(executableName, out _);
+
+        public static IReadOnlyList<string> GetRunningProcessDirectories(string? executableName, out bool failed)
         {
+            failed = false;
             var normalizedExecutableName = NormalizeExecutableName(executableName);
             if (string.IsNullOrWhiteSpace(normalizedExecutableName))
             {
@@ -30,6 +34,7 @@ namespace FolderRewind.Services
             }
             catch (Exception ex)
             {
+                failed = true;
                 LogService.LogWarning(
                     I18n.Format("ProcessPathService_Log_QueryFailed", normalizedExecutableName, ex.Message),
                     nameof(ProcessPathService));
@@ -70,6 +75,7 @@ namespace FolderRewind.Services
 
             if (inspectFailures > 0)
             {
+                failed = true;
                 LogService.LogWarning(
                     I18n.Format("ProcessPathService_Log_InspectPartialFailed", normalizedExecutableName, inspectFailures.ToString()),
                     nameof(ProcessPathService));

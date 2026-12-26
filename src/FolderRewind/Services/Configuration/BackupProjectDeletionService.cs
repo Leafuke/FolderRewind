@@ -19,6 +19,8 @@ internal static class BackupProjectDeletionService
                 throw new InvalidOperationException(I18n.GetString("SettingsProject_Stale"));
 
             var settings = current.GlobalSettings;
+            var originalTracking = current.DiscoveryTracking;
+            var originalRecipes = current.Recipes;
             var managerId = settings.LastManagerConfigId;
             var managerPath = settings.LastManagerFolderPath;
             var historyId = settings.LastHistoryConfigId;
@@ -27,6 +29,8 @@ internal static class BackupProjectDeletionService
 
             await ConfigEditTransaction.ApplyAsync(() =>
             {
+                current.DiscoveryTracking = DiscoveryTrackingService.ForDeletion(originalTracking, project);
+                current.Recipes = RecipeTrackingService.Detach(originalRecipes, project.Id);
                 current.BackupConfigs.Remove(project);
                 if (managerId == project.Id)
                 {
@@ -40,6 +44,8 @@ internal static class BackupProjectDeletionService
                 }
             }, () =>
             {
+                current.DiscoveryTracking = originalTracking;
+                current.Recipes = originalRecipes;
                 if (!current.BackupConfigs.Contains(project))
                     current.BackupConfigs.Insert(Math.Min(index, current.BackupConfigs.Count), project);
                 settings.LastManagerConfigId = managerId;

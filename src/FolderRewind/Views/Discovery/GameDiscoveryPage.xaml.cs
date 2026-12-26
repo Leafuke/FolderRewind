@@ -459,4 +459,9 @@ public sealed partial class GameDiscoveryPage : Page
     private Task ShowMessageAsync(string title, string content) => ViewModel.IsSessionActive
         ? AppDialogService.Default.ShowMessageAsync(title, content, XamlRoot)
         : Task.CompletedTask;
+    private void OnRecipesClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: BackupSetCandidate set })
+            NavigationService.NavigateTo("Recipes", set);
+    }
 }
