@@ -248,9 +248,8 @@ internal static class StageTwoAcceptance
         if (redirectedRoot) Require(new DirectoryInfo(folder.Path).LinkTarget is not null, "Source root redirection entry was lost.");
         var snapshot = (await history.Query.GetSafetySnapshotsAsync()).Single();
         await AssertSnapshotAsync(config, history, snapshot, changed);
-        var restoreStats = measured.Diagnostics.Single(d => d.Operation == "ordinary-restore");
-        Require(restoreStats.Counters.GetValueOrDefault("target-source-materializations") == 1, "Target materialization must occur exactly once.");
-        Require(restoreStats.Counters.GetValueOrDefault("logical-materializations") == 1, "A missing cache must not materialize the old baseline during a protective capture.");
+        Require(measured.Count("target-source-materializations") == 1, "Target materialization must occur exactly once.");
+        Require(measured.Count("logical-materializations") == 1, "A missing cache must not materialize the old baseline during a protective capture.");
         var backupStats = measured.Diagnostics.Single(d => d.Operation == "safety-snapshot");
         Require(backupStats.Counters.GetValueOrDefault("safety-full-captures") == 1, "Core protection must use full capture.");
         await RecordAsync(new { scenario = "ordinary-protection", mode, grade, missingCache, redirectedRoot, measured.FileReadyMs, measured.TotalMs,
@@ -287,12 +286,11 @@ internal static class StageTwoAcceptance
         var snapshots = await history.Query.GetSafetySnapshotsAsync();
         Require(snapshots.Count == (scenario.StartsWith("equal", StringComparison.Ordinal) ? 0 : 1), "Checkout protection was not conditional on reliable equality.");
         if (snapshots.Count > 0) await AssertSnapshotAsync(config, history, snapshots.Single(), active);
-        var stats = measured.Diagnostics.Single(d => d.Operation == "host-stage2-checkout");
-        Require(stats.Counters.GetValueOrDefault("baseline-comparisons") <= 1, "Checkout compared the previous baseline more than once.");
-        Require(stats.Counters.GetValueOrDefault("target-source-materializations") == 1, "Checkout target was prepared more than once.");
-        Require(stats.Counters.GetValueOrDefault("restore-patch-calls") == 0, "Checkout must not apply ordinary restore patches.");
-        if (scenario == "equal-same-version") Require(stats.Counters.GetValueOrDefault("logical-materializations") == 1
-            && stats.Counters.GetValueOrDefault("file-moves") == 0, "Same-version Checkout must reuse preparation and avoid replacing equal files.");
+        Require(measured.Count("baseline-comparisons") <= 1, "Checkout compared the previous baseline more than once.");
+        Require(measured.Count("target-source-materializations") == 1, "Checkout target was prepared more than once.");
+        Require(measured.Count("restore-patch-calls") == 0, "Checkout must not apply ordinary restore patches.");
+        if (scenario == "equal-same-version") Require(measured.Count("logical-materializations") == 1
+            && measured.Count("file-moves") == 0, "Same-version Checkout must reuse preparation and avoid replacing equal files.");
         await RecordAsync(new { scenario = "checkout-" + scenario, measured.FileReadyMs, measured.TotalMs, measured.Result.Status, measured.Diagnostics,
             snapshotCount = snapshots.Count, branchCorrect = (await history.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).ActiveBranchId == branch.BranchUpdate.BranchId });
         await NativeHistoryCoreGateway.DetachActiveConfigAsync(config.Id);
@@ -318,8 +316,7 @@ internal static class StageTwoAcceptance
         Require(File.ReadAllText(Path.Combine(folder.Path, "keep.txt")) == "original", "Whitelist must not mask an existing archive file.");
         Require(File.ReadAllText(Path.Combine(outside, "foreign")) == "outside contents" && new DirectoryInfo(Path.Combine(folder.Path, "cache")).LinkTarget is not null,
             "Excluded link entry or outside content was modified.");
-        var stats = measured.Diagnostics.Single(d => d.Operation == "ordinary-restore");
-        Require(stats.Counters.GetValueOrDefault("restore-patch-calls") == 1, "Host preparation must run once.");
+        Require(measured.Count("restore-patch-calls") == 1, "Host preparation must run once.");
         Require((await history.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).Relation == FolderRewind.History.LocalState.WorkspaceBaselineRelation.Derived,
             "Preserve patch must retain Derived semantics.");
         await RecordAsync(new { scenario = "plugin-locked-view-excluded-link-whitelist", measured.FileReadyMs, measured.TotalMs, measured.Diagnostics, outsideIntact = true });
@@ -356,7 +353,7 @@ internal static class StageTwoAcceptance
         var snapshot = (await history.Query.GetSafetySnapshotsAsync()).Single();
         Require(snapshot.CheckpointIds.Length == 2, "A multi-Source safety capture must protect both Sources.");
         await AssertSnapshotAsync(config, history, snapshot, changed);
-        Require(measured.Diagnostics.Single(d => d.Operation == "host-stage2-batch").Counters.GetValueOrDefault("target-source-materializations") == 2, "Batch target materializations are duplicated.");
+        Require(measured.Count("target-source-materializations") == 2, "Batch target materializations are duplicated.");
         await RecordAsync(new { scenario = "multi-source-real-snapshot", measured.FileReadyMs, measured.TotalMs, measured.Diagnostics, bothSourcesProtected = true });
         await NativeHistoryCoreGateway.DetachActiveConfigAsync(config.Id);
     }
@@ -407,10 +404,9 @@ internal static class StageTwoAcceptance
         var measured = await MeasureAsync(history, "smart-chain", () => InvokeAsync<HistoryRestoreResult>("RestoreVersionAsync", config, folder,
             selected, BackupService.RestoreMode.Clean, CancellationToken.None));
         Require(measured.Result.Succeeded && File.ReadAllBytes(path)[0] == 5, measured.Result.Diagnostic);
-        var stats = measured.Diagnostics.Single(d => d.Operation == "ordinary-restore");
-        Require(stats.Counters.GetValueOrDefault("logical-materializations") == 1
-            && stats.Counters.GetValueOrDefault("target-source-materializations") == 1, "Smart target must materialize logically once.");
-        Require(stats.Counters.GetValueOrDefault("7z-x") >= 2, "Smart owner extracts must remain distinct from logical materialization count.");
+        Require(measured.Count("logical-materializations") == 1
+            && measured.Count("target-source-materializations") == 1, "Smart target must materialize logically once.");
+        Require(measured.Count("7z-x") >= 2, "Smart owner extracts must remain distinct from logical materialization count.");
         foreach (var archive in archives)
             Require(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(archive.Key)).AsSpan().SequenceEqual(archive.Value),
                 "Actual Smart capture or protection changed an older payload.");
@@ -454,7 +450,13 @@ internal static class StageTwoAcceptance
         return (config, folder);
     }
 
-    private sealed record Measurement(HistoryRestoreResult Result, double FileReadyMs, double TotalMs, IReadOnlyList<HistoryOperationDiagnostic> Diagnostics);
+    private sealed record Measurement(HistoryRestoreResult Result, double FileReadyMs, double TotalMs, IReadOnlyList<HistoryOperationDiagnostic> Diagnostics)
+    {
+        // Event counters belong to the innermost active scope (e.g. Restore inside ordinary-restore).
+        // The isolated host runs one operation at a time. Inclusive durations must not be summed.
+        internal long Count(string key) => Diagnostics.Sum(d => d.Counters.GetValueOrDefault(key));
+    }
+
     private static async Task<Measurement> MeasureAsync(HistoryRuntime history, string scenario, Func<Task<HistoryRestoreResult>> operation)
     {
         var start = DateTimeOffset.UtcNow; var clock = Stopwatch.StartNew();
