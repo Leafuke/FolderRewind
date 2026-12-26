@@ -13,6 +13,7 @@ internal sealed class ConfigSnapshotCoordinator<T>(Action<Action> schedule, Func
     private readonly object _sync = new();
     private List<Request> _pending = [];
     private readonly HashSet<Task> _settling = [];
+    private Task _editBarrier = Task.CompletedTask;
     private bool _scheduled;
     private bool _sealed;
 
@@ -51,7 +52,35 @@ internal sealed class ConfigSnapshotCoordinator<T>(Action<Action> schedule, Func
     {
         List<Request> batch;
         lock (_sync) { batch = _pending; _pending = []; _scheduled = false; }
-        var accepted = new List<Request>();
+        if (batch.Count == 0) return;
+
+        // A later field edit must not use a failed batch's provisional value as its undo baseline.
+        // Plain detached saves still coalesce through the writer while no field edit is pending.
+        var wait = !_editBarrier.IsCompleted;
+        var work = wait ? ApplyAfterAsync(_editBarrier, batch) : Apply(batch);
+        if (wait || batch.Exists(request => request.Edit is not null)) _editBarrier = work;
+        if (work.IsCompleted) return;
+        lock (_sync) _settling.Add(work);
+        _ = ForgetSettledAsync(work);
+    }
+
+    private async Task ApplyAfterAsync(Task previous, List<Request> batch)
+    {
+        await previous.ConfigureAwait(false);
+        try { await PostAsync(() => Apply(batch)).ConfigureAwait(false); }
+        catch (Exception error)
+        {
+            foreach (var request in batch)
+            {
+                request.Dispose();
+                request.Completion.TrySetResult(Failure(error));
+            }
+        }
+    }
+
+    private Task Apply(List<Request> batch)
+    {
+        var accepted = new List<Request>(batch.Count);
         foreach (var request in batch)
         {
             // Cancellation competes only with admission, never with an applied edit or its write.
@@ -64,13 +93,22 @@ internal sealed class ConfigSnapshotCoordinator<T>(Action<Action> schedule, Func
                 request.Completion.TrySetResult(Failure(error));
             }
         }
-        if (accepted.Count == 0) return;
+        if (accepted.Count == 0) return Task.CompletedTask;
         Task<ConfigSaveResult> write;
         try { write = persist(capture(), accepted.Exists(item => item.Publish)); }
         catch (Exception error) { write = Task.FromResult(Failure(error)); }
-        var batchTask = CompleteAsync(accepted, write);
-        lock (_sync) _settling.Add(batchTask);
-        _ = ForgetSettledAsync(batchTask);
+        return CompleteAsync(accepted, write);
+    }
+
+    private Task PostAsync(Func<Task> work)
+    {
+        var completion = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        schedule(() =>
+        {
+            try { completion.SetResult(work()); }
+            catch (Exception error) { completion.SetException(error); }
+        });
+        return completion.Task.Unwrap();
     }
 
     private async Task ForgetSettledAsync(Task batchTask)
@@ -99,25 +137,19 @@ internal sealed class ConfigSnapshotCoordinator<T>(Action<Action> schedule, Func
         {
             try
             {
-                var completion = new TaskCompletionSource<Task<ConfigSaveResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
-                schedule(() =>
+                await PostAsync(async () =>
                 {
-                    try
+                    List<Exception>? errors = null;
+                    for (int i = requests.Count - 1; i >= 0; i--)
                     {
-                        List<Exception>? errors = null;
-                        for (int i = requests.Count - 1; i >= 0; i--)
-                        {
-                            try { requests[i].Edit?.Undo(); }
-                            catch (Exception error) { (errors ??= []).Add(error); }
-                        }
-                        if (errors is not null) throw new AggregateException(errors);
-                        // Other producers can have captured this edit while the first write was in flight.
-                        completion.SetResult(persist(capture(), false));
+                        try { requests[i].Edit?.Undo(); }
+                        catch (Exception error) { (errors ??= []).Add(error); }
                     }
-                    catch (Exception error) { completion.SetException(error); }
-                });
-                var rollback = await completion.Task.Unwrap().ConfigureAwait(false);
-                if (!rollback.Success) throw rollback.Exception ?? new System.IO.IOException(rollback.ErrorMessage);
+                    if (errors is not null) throw new AggregateException(errors);
+                    // A compatibility save can have captured this edit while the first write was in flight.
+                    var rollback = await persist(capture(), false).ConfigureAwait(false);
+                    if (!rollback.Success) throw rollback.Exception ?? new System.IO.IOException(rollback.ErrorMessage);
+                }).ConfigureAwait(false);
             }
             catch (Exception rollback)
             {

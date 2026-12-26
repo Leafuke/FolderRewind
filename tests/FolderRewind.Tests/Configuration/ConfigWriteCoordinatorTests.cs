@@ -129,6 +129,32 @@ public sealed class ConfigWriteCoordinatorTests
     }
 
     [TestMethod]
+    public async Task ConsecutiveFailedEditsCannotRestoreEachOthersProvisionalValues()
+    {
+        var firstWrite = new TaskCompletionSource<FolderRewind.Models.ConfigSaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondWrite = new TaskCompletionSource<FolderRewind.Models.ConfigSaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = new ConcurrentQueue<int>();
+        var state = 1;
+        var queue = new ConfigSnapshotCoordinator<int>(action => action(), () => state,
+            (value, publish) =>
+            {
+                writes.Enqueue(value);
+                if (!publish) return Task.FromResult(new FolderRewind.Models.ConfigSaveResult { Success = true });
+                return value == 2 ? firstWrite.Task : secondWrite.Task;
+            });
+        var first = queue.EnqueueEditAsync(edit => edit.Set(() => state, v => state = v, 2), true, default);
+        var second = queue.EnqueueEditAsync(edit => edit.Set(() => state, v => state = v, 3), true, default);
+        queue.Seal();
+        firstWrite.SetResult(new() { Exception = new IOException("disk") });
+        Assert.IsFalse((await first.WaitAsync(TimeSpan.FromSeconds(5))).Success);
+        secondWrite.SetResult(new() { Exception = new IOException("disk") });
+        await queue.WaitForPendingAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsFalse((await second).Success);
+        Assert.AreEqual(1, state);
+        Assert.AreEqual(1, writes.Last());
+    }
+
+    [TestMethod]
     public async Task FailedMutationAndFailedCompensationRemainObservable()
     {
         var value = 1;
