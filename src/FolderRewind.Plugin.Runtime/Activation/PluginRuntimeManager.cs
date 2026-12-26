@@ -704,17 +704,10 @@ public sealed class PluginRuntimeManager
     {
         BeginCancellation(lifetime);
         var cleanupCancellation = new CancellationTokenSource();
-        Task cleanupTask;
-        try
-        {
-            cleanupTask = plugin.DeactivateAsync(cleanupCancellation.Token).AsTask();
-        }
-        catch (Exception ex)
-        {
-            cleanupCancellation.Dispose();
-            _restartRetained.Enqueue(new RestartRetainedPlugin(plugin, lifetime, null, null, ex));
-            return new PluginCleanupResult(PluginCleanupOutcome.Failed, ex);
-        }
+        // Deactivation has no caller-thread affinity. Include any synchronous work before
+        // the first await in the grace period, without blocking the Host's transition gate.
+        var cleanupTask = Task.Run(async () =>
+            await plugin.DeactivateAsync(cleanupCancellation.Token).ConfigureAwait(false));
 
         if (await Task.WhenAny(cleanupTask, Task.Delay(_deactivationGracePeriod)).ConfigureAwait(false) != cleanupTask)
         {
