@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][string]$RunDirectory,
     [ValidateRange(0, 500)][int]$ExpectedBatchRefreshCount = 1,
-    [switch]$ObserveResetFailure
+    [switch]$ObserveResetFailure,
+    [switch]$SkipRapidSwitch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +22,7 @@ Set-Content -LiteralPath (Join-Path $run 'acceptance-owner') -Value 'FolderRewin
 $fixtureEnvironment = @{
     FOLDERREWIND_TEST_DATA_ROOT = (Join-Path $run 'appdata')
     FOLDERREWIND_MANAGER_UI = '1'
+    FOLDERREWIND_MANAGER_SWITCH_UI = $(if ($SkipRapidSwitch) { '0' } else { '1' })
     FOLDERREWIND_MANAGER_OBSERVE_RESET_FAILURE = $(if ($ObserveResetFailure) { '1' } else { '0' })
     FOLDERREWIND_PERFORMANCE_UI = '0'
     FOLDERREWIND_UI_PROFILING = '0'
@@ -34,6 +36,9 @@ foreach ($name in $fixtureEnvironment.Keys) {
 $previousWorkflow = $env:WINAPP_UI_WORKFLOW_ID
 $process = $null
 $driverError = $null
+$rapid = $null
+$single = $null
+$leave = $null
 
 function Invoke-Ui([string[]]$Arguments) {
     $global:LASTEXITCODE = $null
@@ -110,10 +115,50 @@ try {
     if ($replacement.status -cne 'PASS') { throw 'Model replacement did not pass.' }
     Capture 'replacement.png'
     Set-Content -LiteralPath (Join-Path $run 'switch.request') -Value 'switch projects with an update queued'
+    if (!$SkipRapidSwitch) {
+        $rapid = Wait-Fixture 'rapid-switch-result.json' 60
+        if ($rapid.status -cne 'PASS' -or $rapid.returnResets -ne 0 -or $rapid.finalBResets -ne 1 -or
+            !$rapid.staleSelectionObserved -or !$rapid.staleSelectionRejected -or
+            !$rapid.pendingBPreserved -or !$rapid.pendingBInvalidatedAfterSwitch -or $rapid.staleVisibleIndex -lt 0 -or
+            !$rapid.finalProjectionMatches -or !$rapid.selectionCleared -or $rapid.finalCount -ne 500) {
+            throw 'Rapid project switching evidence is incomplete.'
+        }
+        Set-Content -LiteralPath (Join-Path $run 'single-switch.request') -Value 'switch separately to A and B'
+        $ready = Wait-Fixture 'single-switch-ready.json' 60
+        if ($ready.status -cne 'READY' -or $ready.count -ne 500 -or
+            $ready.singleToAResets -ne 1 -or $ready.singleToBResets -ne 1 -or $ready.projectId -ne $rapid.finalProjectId) {
+            throw 'Separate project switching did not display the final project.'
+        }
+        $tree = Invoke-Ui @('inspect', '-w', "$hwnd", '--interactive', '--depth', '15') | ConvertFrom-Json
+        $tree | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath (Join-Path $run 'single-switch-tree.json') -Encoding utf8
+        $folder = @(Nodes @($tree.windows | ForEach-Object { $_.elements }) | Where-Object {
+            $_.automationId -like 'FolderManagerFolder_*' -and -not $_.isOffscreen
+        } | Select-Object -First 1)
+        if ($folder.Count -ne 1) { throw 'No visible folder after the separate project switch.' }
+        $selectedId = $folder[0].automationId.Substring('FolderManagerFolder_'.Length)
+        Invoke-Ui @('invoke', "$($folder[0].automationId)", '-w', "$hwnd", '--action', 'select') | Out-Null
+        Capture 'single-project-selection.png'
+        $selectionRequest = Join-Path $run 'single-select.request'
+        $selectionTemporary = Join-Path $run 'single-select.request.tmp'
+        Set-Content -LiteralPath $selectionTemporary -Value $selectedId
+        Move-Item -LiteralPath $selectionTemporary -Destination $selectionRequest
+        $single = Wait-Fixture 'single-switch-result.json'
+        if ($single.status -cne 'PASS' -or $single.projectId -ne $ready.projectId -or $single.selectedId -ne $selectedId -or
+            !$single.selectedInCurrentProject -or !$single.uiAndViewModelMatch) {
+            throw 'The visible row was not selected in the final project.'
+        }
+        Set-Content -LiteralPath (Join-Path $run 'leave.request') -Value 'leave while a refresh is queued'
+        $leave = Wait-Fixture 'leave-result.json'
+        if ($leave.status -cne 'PASS' -or $leave.leaveResets -ne 0 -or !$leave.projectionUnchanged -or !$leave.homeVisible) {
+            throw 'A queued project refresh changed the projection after navigation.'
+        }
+        Capture 'after-leave.png'
+    }
     $final = Wait-Fixture 'manager-results.json'
-    if ($final.status -cne 'PASS') { throw $final.error }
+    if ($final.status -cne 'PASS' -or (!$SkipRapidSwitch -and !$final.rapidSwitchUi)) { throw $final.error }
     $status = if ($batch.refreshes -eq $ExpectedBatchRefreshCount) { 'PASS' } else { 'FAIL' }
-    [ordered]@{ status = $status; expectedRefreshes = $ExpectedBatchRefreshCount; reset = $reset; batch = $batch; final = $final } |
+    [ordered]@{ status = $status; expectedRefreshes = $ExpectedBatchRefreshCount; reset = $reset; batch = $batch;
+        rapidSwitch = $rapid; singleSwitch = $single; leave = $leave; final = $final } |
         ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $run 'driver-results.json') -Encoding utf8
     if ($status -ne 'PASS') { throw "Expected $ExpectedBatchRefreshCount batch refresh(es), observed $($batch.refreshes)." }
     Get-Content -Raw -LiteralPath (Join-Path $run 'driver-results.json')

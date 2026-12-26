@@ -221,25 +221,153 @@ internal static class FolderManagerUiAcceptance
             config.SourceFolders.Move(0, config.SourceFolders.Count - 1);
             page.ViewModel.RefreshCurrentFoldersView();
             var next = ConfigService.CurrentConfig.BackupConfigs[1];
-            page.ViewModel.CurrentConfig = next;
-            page.ViewModel.CurrentConfig = config;
-            page.ViewModel.CurrentConfig = next;
-            await Task.Delay(300);
-            if (!ReferenceEquals(page.ViewModel.CurrentConfig, next) || page.ViewModel.SelectedFolderItem is not null ||
-                page.ViewModel.CurrentFoldersView.Count != 500 ||
-                !page.ViewModel.CurrentFoldersView.SequenceEqual(next.SourceFolders.Cast<object>()))
-                throw new InvalidOperationException("Cross-project switch retained an old selection or wrong projection.");
-            var allocation = VerifyPreviewAllocations(next);
+            var rapidSwitchUi = Environment.GetEnvironmentVariable("FOLDERREWIND_MANAGER_SWITCH_UI") == "1";
+            object allocation;
+            if (rapidSwitchUi)
+                allocation = await VerifyRapidSwitchesAsync(window, page, list, config, next);
+            else
+            {
+                page.ViewModel.CurrentConfig = next;
+                page.ViewModel.CurrentConfig = config;
+                page.ViewModel.CurrentConfig = next;
+                await Task.Delay(300);
+                if (!ReferenceEquals(page.ViewModel.CurrentConfig, next) || page.ViewModel.SelectedFolderItem is not null ||
+                    page.ViewModel.CurrentFoldersView.Count != 500 ||
+                    !page.ViewModel.CurrentFoldersView.SequenceEqual(next.SourceFolders.Cast<object>()))
+                    throw new InvalidOperationException("Cross-project switch retained an old selection or wrong projection.");
+                allocation = VerifyPreviewAllocations(next);
+            }
             await File.WriteAllTextAsync(Path.Combine(_root!, "manager-results.json"), JsonSerializer.Serialize(new
             { status = "PASS", resets, beforeTop, afterTop, anchorId = anchor.Id, selectedId, uiSelectedId, replacementResets,
                 replacementBeforeTop, replacementAfterTop, modelReplacementPassed = true,
-                crossProjectSelectionCleared = true, previewAllocations = allocation }, new JsonSerializerOptions { WriteIndented = true }));
+                crossProjectSelectionCleared = true, rapidSwitchUi, previewAllocations = allocation }, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch (Exception error)
         {
             await File.WriteAllTextAsync(Path.Combine(_root!, "manager-results.json"), JsonSerializer.Serialize(new
             { status = "FAIL", error = error.ToString() }, new JsonSerializerOptions { WriteIndented = true }));
         }
+    }
+    private static async Task<object> VerifyRapidSwitchesAsync(Window window, FolderManagerPage page, ListView list,
+        BackupConfig first, BackupConfig second)
+    {
+        var viewModel = page.ViewModel;
+        var projection = viewModel.CurrentFoldersView;
+        var resetCount = 0;
+        void CountResets(object? _, NotifyCollectionChangedEventArgs args)
+        {
+            if (args.Action == NotifyCollectionChangedAction.Reset) resetCount++;
+        }
+        projection.CollectionChanged += CountResets;
+        try
+        {
+            // Each sequence is executed without yielding the UI dispatcher between assignments.
+            viewModel.CurrentConfig = second;
+            viewModel.CurrentConfig = first;
+            await Task.Delay(1200);
+            var returnResets = resetCount;
+            if (returnResets != 0 || !ReferenceEquals(viewModel.CurrentConfig, first) ||
+                !projection.SequenceEqual(first.SourceFolders.Cast<object>()) ||
+                viewModel.SelectedFolderItem is not null || list.SelectedItem is not null)
+                throw new InvalidOperationException($"A to B to A did not retain A without a reset: resets={returnResets}.");
+
+            resetCount = 0;
+            var visibleIndex = (list.ItemsPanelRoot as ItemsStackPanel)?.FirstVisibleIndex ?? -1;
+            if (visibleIndex < 0 || visibleIndex >= projection.Count || list.ContainerFromIndex(visibleIndex) is not ListViewItem)
+                throw new InvalidOperationException("No realized old A row is visible for the stale selection attempt.");
+            var staleRow = (ManagedFolder)projection[visibleIndex];
+            viewModel.CurrentConfig = second;
+            if (!projection.Contains(staleRow) || list.SelectedItem is not null)
+                throw new InvalidOperationException("The stale-row selection precondition was not observed.");
+            viewModel.SetPendingFolderPath(second.SourceFolders[0].Path);
+            var pendingB = viewModel.PendingSelection ?? throw new InvalidOperationException("The B selection request was not created.");
+            var staleSelectionObserved = false;
+            void SelectionChanged(object _, SelectionChangedEventArgs args)
+            {
+                if (args.AddedItems.Contains(staleRow)) staleSelectionObserved = true;
+            }
+            list.SelectionChanged += SelectionChanged;
+            try { list.SelectedItem = staleRow; }
+            finally { list.SelectionChanged -= SelectionChanged; }
+            if (!staleSelectionObserved || viewModel.SelectedFolderItem is not null ||
+                !ReferenceEquals(viewModel.PendingSelection, pendingB))
+                throw new InvalidOperationException("The old A row was not rejected without disturbing B's pending selection.");
+            viewModel.CurrentConfig = first;
+            if (viewModel.PendingSelection is not null)
+                throw new InvalidOperationException("The old B selection request survived the switch back to A.");
+            viewModel.CurrentConfig = second;
+            await Task.Delay(1200);
+            var finalBResets = resetCount;
+            if (finalBResets != 1 || !ReferenceEquals(viewModel.CurrentConfig, second) ||
+                !projection.SequenceEqual(second.SourceFolders.Cast<object>()) ||
+                viewModel.SelectedFolderItem is not null || list.SelectedItem is not null)
+                throw new InvalidOperationException($"A to B to A to B did not produce B with one reset: resets={finalBResets}.");
+
+            var allocation = VerifyPreviewAllocations(second);
+            await File.WriteAllTextAsync(Path.Combine(_root!, "rapid-switch-result.json"), JsonSerializer.Serialize(new
+            {
+                status = "PASS", returnResets, finalBResets, staleSelectionObserved, staleVisibleIndex = visibleIndex,
+                staleSelectionRejected = true, pendingBPreserved = true, pendingBInvalidatedAfterSwitch = true, finalProjectId = second.Id,
+                finalCount = projection.Count, finalProjectionMatches = true, selectionCleared = true
+            }, new JsonSerializerOptions { WriteIndented = true }));
+
+            await WaitForManagerRequestAsync("single-switch.request");
+            resetCount = 0;
+            viewModel.CurrentConfig = first;
+            await Task.Delay(1200);
+            var singleToAResets = resetCount;
+            if (singleToAResets != 1 || !projection.SequenceEqual(first.SourceFolders.Cast<object>()) ||
+                !ReferenceEquals(viewModel.CurrentConfig, first))
+                throw new InvalidOperationException($"The separate switch to A failed: resets={singleToAResets}.");
+            resetCount = 0;
+            viewModel.CurrentConfig = second;
+            await Task.Delay(1200);
+            var singleToBResets = resetCount;
+            if (singleToBResets != 1 || !projection.SequenceEqual(second.SourceFolders.Cast<object>()) ||
+                !ReferenceEquals(viewModel.CurrentConfig, second))
+                throw new InvalidOperationException($"The separate switch to B failed: resets={singleToBResets}.");
+            await File.WriteAllTextAsync(Path.Combine(_root!, "single-switch-ready.json"), JsonSerializer.Serialize(new
+            {
+                status = "READY", projectId = second.Id, count = projection.Count, singleToAResets, singleToBResets
+            }, new JsonSerializerOptions { WriteIndented = true }));
+
+            await WaitForManagerRequestAsync("single-select.request");
+            var selectedId = (await File.ReadAllTextAsync(Path.Combine(_root!, "single-select.request"))).Trim();
+            var selected = viewModel.SelectedFolderItem;
+            if (string.IsNullOrWhiteSpace(selectedId) || selected is null || selected.Id != selectedId ||
+                !second.SourceFolders.Contains(selected) || !ReferenceEquals(list.SelectedItem, selected))
+                throw new InvalidOperationException("The visible B row was not selected in both the UI and current project.");
+            await File.WriteAllTextAsync(Path.Combine(_root!, "single-switch-result.json"), JsonSerializer.Serialize(new
+            {
+                status = "PASS", projectId = second.Id, selectedId, selectedPath = selected.Path,
+                selectedInCurrentProject = true, uiAndViewModelMatch = true
+            }, new JsonSerializerOptions { WriteIndented = true }));
+
+            await WaitForManagerRequestAsync("leave.request");
+            var beforeLeave = projection.ToArray();
+            resetCount = 0;
+            viewModel.CurrentConfig = first; // This posts a refresh that must be invalidated by navigation.
+            if (!NavigationService.NavigateTo("Home")) throw new InvalidOperationException("Could not leave Manager.");
+            await Task.Delay(1200);
+            var leaveResets = resetCount;
+            if (!Find<HomePage>(window.Content).Any() || leaveResets != 0 ||
+                !ReferenceEquals(viewModel.CurrentConfig, first) || !projection.SequenceEqual(beforeLeave))
+                throw new InvalidOperationException($"A queued refresh changed the projection after leaving Manager: resets={leaveResets}.");
+            await File.WriteAllTextAsync(Path.Combine(_root!, "leave-result.json"), JsonSerializer.Serialize(new
+            {
+                status = "PASS", leaveResets, requestedProjectId = first.Id,
+                retainedProjectionProjectId = second.Id, projectionUnchanged = true, homeVisible = true
+            }, new JsonSerializerOptions { WriteIndented = true }));
+            return allocation;
+        }
+        finally { projection.CollectionChanged -= CountResets; }
+    }
+    private static async Task WaitForManagerRequestAsync(string name)
+    {
+        var path = Path.Combine(_root!, name);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!File.Exists(path) && DateTime.UtcNow < deadline) await Task.Delay(100);
+        if (!File.Exists(path)) throw new InvalidOperationException("No manager request: " + name);
     }
     private static object VerifyPreviewAllocations(BackupConfig config)
     {
