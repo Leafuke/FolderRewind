@@ -45,6 +45,8 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
     internal async Task<IDisposable> PinAsync(HistoryConfigId owner, IReadOnlyList<string> paths, CancellationToken token,
         SourceId? source = null, bool includeRegistrations = true, IReadOnlySet<LocalReplicaId>? releasing = null, bool includeOwnRegistrations = true)
     {
+        using var phase = HistoryOperationDiagnostics.Current?.Measure("storage-pin");
+        HistoryOperationDiagnostics.Current?.Count("storage-pins");
         var targets = new List<StorageLocation>();
         try
         {
@@ -125,8 +127,7 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
                 && UsesConfiguredRoot(project.BackupRoot, targets))
                 ProjectBackupRootReservation.RequireRecordedOwnership(project.BackupRoot, owner, configDirectory);
             if (!own || source is not null)
-                foreach (var slot in StorageSlots(project, own ? source : null, includeProjectSlots: !own))
-                    Compare(project, slot, targets);
+                CompareSlots(project, targets, own ? source : null, token);
             if (project.FolderCopySlots is not null || !includeRegistrations || own && !includeOwnRegistrations) continue;
             if (Exists(project.Repository.LocalStateRoot))
             {
@@ -179,6 +180,114 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
             if (catalog.ConfigId != project.Id) throw new InvalidDataException("Transaction replica catalog crosses projects.");
             foreach (var entry in catalog.Entries) CompareLocator(project, entry.Locator, targets);
         }
+    }
+
+    // This synchronous pass ends before reading registrations or awaiting any other operation.
+    // Re-open every leaf, even when it was absent on a previous check.
+    private static void CompareSlots(HistoryStorageProject project, IReadOnlyList<StorageLocation> targets,
+        SourceId? skip, CancellationToken token)
+    {
+        var diagnostics = HistoryOperationDiagnostics.Current;
+        using var phase = diagnostics?.Measure("storage-slot-checks");
+        using var parents = skip is not null && project.FolderCopySlots is null && project.Sources.Count > 1
+            ? SlotParents.TryCreate(project.BackupRoot) : null;
+        var checkedCount = 0;
+        var fastCount = 0;
+        try
+        {
+            foreach (var slot in StorageSlots(project, skip, includeProjectSlots: skip is null))
+            {
+                token.ThrowIfCancellationRequested();
+                checkedCount++;
+                if (parents is not null && parents.TryCompare(slot, targets, out var conflict))
+                {
+                    fastCount++;
+                    if (conflict is not null) throw Conflict(project, conflict.LogicalPath, false);
+                }
+                else Compare(project, slot, targets);
+            }
+        }
+        finally
+        {
+            diagnostics?.Count("storage-slot-comparisons", checkedCount);
+            diagnostics?.Count("storage-pinned-parent-comparisons", fastCount);
+        }
+    }
+
+    private sealed class SlotParents(string root, DirectoryPathLease lease) : IDisposable
+    {
+        private readonly string _metadata = Path.Combine(root, "_metadata");
+        private DirectoryPathLease? _metadataLease;
+
+        internal static SlotParents? TryCreate(string path)
+        {
+            if (!OperatingSystem.IsWindows() || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+                return null;
+            try
+            {
+                var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                if (DirectoryPathBoundary.FindRedirectedEntry(root, Path.GetPathRoot(root)!) is not null) return null;
+                return new(root, new DirectoryPathLease(root));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+        }
+
+        internal bool TryCompare(string slot, IReadOnlyList<StorageLocation> targets, out StorageLocation? conflict)
+        {
+            conflict = null;
+            try
+            {
+                var parent = Path.GetDirectoryName(slot);
+                if (parent != root && parent != _metadata) return false;
+                var pinned = lease;
+                var suffix = Path.GetFileName(slot);
+                if (parent == _metadata)
+                {
+                    if (_metadataLease is null)
+                    {
+                        using var entry = WindowsRestoreFileSystem.OpenStorageEntry(_metadata);
+                        if (entry is null)
+                        {
+                            // Missing metadata is not cached. Its nearest existing parent is the root.
+                            return CompareMissing(root, lease, Path.Combine("_metadata", suffix), targets, out conflict);
+                        }
+                        WindowsRestoreFileSystem.RequireOrdinary(entry);
+                        _metadataLease = new DirectoryPathLease(_metadata);
+                    }
+                    pinned = _metadataLease;
+                }
+                using var child = WindowsRestoreFileSystem.OpenStorageEntry(slot);
+                if (child is null) return CompareMissing(parent, pinned, suffix, targets, out conflict);
+                var attributes = WindowsRestoreFileSystem.Attributes(child);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory) return false;
+                var physical = WindowsRestoreFileSystem.StorageVolumePath(child);
+                if (Path.GetDirectoryName(physical) != pinned.PhysicalPath) return false;
+                var identity = WindowsRestoreFileSystem.Identity(child);
+                foreach (var target in targets)
+                    if (target.Overlaps(physical, identity)) { conflict = target; break; }
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+        }
+
+        private static bool CompareMissing(string path, DirectoryPathLease parent, string suffix,
+            IReadOnlyList<StorageLocation> targets, out StorageLocation? conflict)
+        {
+            conflict = null;
+            // Confirm the logical parent still names the pinned ordinary directory.
+            using var handle = WindowsRestoreFileSystem.OpenStorageEntry(path);
+            if (handle is null) return false;
+            WindowsRestoreFileSystem.RequireOrdinary(handle);
+            var current = WindowsRestoreFileSystem.Identity(handle);
+            if (!current.Directory || current.Volume != parent.Identity.Volume
+                || current.Low != parent.Identity.Low || current.High != parent.Identity.High) return false;
+            var physical = Path.Combine(parent.PhysicalPath, suffix);
+            foreach (var target in targets)
+                if (target.Overlaps(physical, null)) { conflict = target; break; }
+            return true;
+        }
+
+        public void Dispose() { _metadataLease?.Dispose(); lease.Dispose(); }
     }
 
     private static IEnumerable<string> StorageSlots(HistoryStorageProject project, SourceId? skip, bool includeProjectSlots)
@@ -283,8 +392,10 @@ internal sealed class HistoryArchiveStorageOwnership(Func<CancellationToken, Tas
         }
 
         internal bool Overlaps(StorageLocation other)
-            => Identity is not null && Identity == other.Identity
-                || HistoryArchiveStorageOwnership.Overlaps(PhysicalPath, other.PhysicalPath);
+            => Overlaps(other.PhysicalPath, other.Identity);
+        internal bool Overlaps(string physical, RestoreObjectIdentity? identity)
+            => Identity is not null && Identity == identity
+                || HistoryArchiveStorageOwnership.Overlaps(PhysicalPath, physical);
         public void Dispose() => lease.Dispose();
     }
 
