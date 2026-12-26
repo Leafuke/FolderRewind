@@ -217,6 +217,28 @@ public sealed class ConfigEditTransactionTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task FailedReplacementNeverOverwritesANewOccupantOfTheOldSlot(bool superseded)
+    {
+        var original = new object();
+        var transient = new object();
+        var inserted = new object();
+        var later = new object();
+        var items = new List<object> { original };
+        var release = new TaskCompletionSource<ConfigSaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saves = 0;
+        var operation = ConfigEditTransaction.ReplaceItemAsync(items, original, transient,
+            () => ++saves == 1 ? release.Task : Task.FromResult(new ConfigSaveResult { Success = true }), "failed");
+        items.Insert(0, inserted);
+        if (superseded) items[1] = later;
+        release.SetResult(new ConfigSaveResult { ErrorMessage = "disk unavailable" });
+        await Assert.ThrowsExactlyAsync<IOException>(() => operation);
+        CollectionAssert.AreEqual(new[] { inserted, superseded ? later : original }, items);
+        Assert.AreEqual(2, saves);
+    }
+
+    [TestMethod]
     public async Task ReadOnlyCollectionRejectsDeletionWithoutDuplicatingOriginal()
     {
         var original = new object();

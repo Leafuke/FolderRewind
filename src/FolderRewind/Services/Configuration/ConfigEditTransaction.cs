@@ -17,7 +17,14 @@ internal static class ConfigEditTransaction
         System.Collections.Generic.IList<T> items, T? original, T? replacement,
         Func<Task<ConfigSaveResult>> save, string failureMessage) where T : class
     {
-        var index = original is null ? items.Count : items.IndexOf(original);
+        int PositionOf(T value)
+        {
+            for (var i = 0; i < items.Count; i++)
+                if (ReferenceEquals(items[i], value)) return i;
+            return -1;
+        }
+
+        var index = original is null ? items.Count : PositionOf(original);
         if (index < 0) throw new InvalidOperationException("The edited item is no longer in the configuration.");
         return ApplyAsync(
             () =>
@@ -28,12 +35,17 @@ internal static class ConfigEditTransaction
             },
             () =>
             {
-                if (original is null) items.Remove(replacement!);
-                else if (replacement is null)
+                if (replacement is null)
                 {
-                    if (!items.Contains(original)) items.Insert(index, original);
+                    if (original is not null && PositionOf(original) < 0)
+                        items.Insert(Math.Min(index, items.Count), original);
+                    return;
                 }
-                else if (!ReferenceEquals(items[index], original)) items[index] = original;
+                // Other edits may have moved or replaced the provisional item while saving.
+                var current = PositionOf(replacement);
+                if (current < 0) return;
+                if (original is null) items.RemoveAt(current);
+                else items[current] = original;
             }, save, failureMessage);
     }
 
