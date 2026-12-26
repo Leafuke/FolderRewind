@@ -212,7 +212,7 @@ public static class PluginV3PackageService
                     result.State.PluginId,
                     "The update was installed and will take effect after FolderRewind restarts.");
             }
-            else if (prior is not null && PluginV3RuntimeService.IsActive(result.State.PluginId))
+            else if (result.Updated && PluginV3RuntimeService.IsActive(result.State.PluginId))
             {
                 transition = await ActivateInstalledWithoutLockAsync(
                     result.State, replace: true, cancellationToken).ConfigureAwait(false);
@@ -222,7 +222,8 @@ public static class PluginV3PackageService
                     var rollbackCompleted = false;
                     try
                     {
-                        await Installer.RollbackToPreviousKnownGoodAsync(result.State.PluginId, CancellationToken.None)
+                        await Installer.RollbackToPreviousKnownGoodAsync(result.State.PluginId, CancellationToken.None,
+                            result.State.LastTransactionId)
                             .ConfigureAwait(false);
                         rollbackCompleted = true;
                     }
