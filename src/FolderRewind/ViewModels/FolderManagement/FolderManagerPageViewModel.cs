@@ -44,7 +44,7 @@ namespace FolderRewind.ViewModels
         private bool _refreshingFolders;
         private string _backupComment = string.Empty;
         private bool _mineRewindHintShown;
-        // A posted refresh belongs to one active project. Explicit refreshes invalidate it.
+        // A posted refresh reads the current project. Explicit refreshes and leaving invalidate it.
         private object? _pendingFolderRefresh;
         private readonly SourceReceiptLoader _receipts = new();
 
@@ -85,11 +85,20 @@ namespace FolderRewind.ViewModels
                 OnPropertyChanged(nameof(CurrentConfig));
                 OnPropertyChanged(nameof(HasCurrentConfig));
                 OnPropertyChanged(nameof(CurrentConfigDisplayName));
-                NotifyActionState();
 
                 HookCurrentFoldersChanged(_currentConfig);
-                RefreshCurrentFoldersView();
-                RefreshBedrockFolderMetadata();
+                if (_isActive)
+                {
+                    // Invalidate the previous selection immediately. Project the last list once
+                    // after synchronous changes, before navigation applies a pending selection.
+                    CancelBedrockFolderMetadata();
+                    NotifySelectionChanged();
+                    ScheduleFolderRefresh();
+                }
+                else
+                {
+                    RefreshCurrentFoldersView();
+                }
 
                 // 这里只持久化配置选择；文件夹选择由显式用户操作触发。
                 PersistManagerSelection(_currentConfig?.Id, null);
@@ -120,7 +129,7 @@ namespace FolderRewind.ViewModels
             }
         }
 
-        public bool HasFolders => CurrentFoldersView.Count > 0;
+        public bool HasFolders => CurrentConfig?.SourceFolders.Count > 0;
         public bool IsEmpty => !HasFolders;
 
         public string? PendingFolderPath => _context.Pending?.Path;
@@ -225,7 +234,7 @@ namespace FolderRewind.ViewModels
 
         public void SetSelectedFolder(ManagedFolder? folder, bool persistSelection)
         {
-            _context.Select(folder);
+            if (!_context.TrySelect(folder)) return;
             NotifySelectionChanged();
 
             if (persistSelection && _selectedFolder != null)
@@ -560,7 +569,7 @@ namespace FolderRewind.ViewModels
             if (args.PropertyName == nameof(BackupConfig.Name)) OnPropertyChanged(nameof(CurrentConfigDisplayName));
             if (args.PropertyName != nameof(BackupConfig.SourceFolders)) return;
             HookCurrentFoldersChanged(_currentConfig);
-            OnCurrentFoldersChanged(sender, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+            ScheduleFolderRefresh();
         }
 
         private void OnConfigurationSaved()
@@ -571,6 +580,9 @@ namespace FolderRewind.ViewModels
         }
 
         private void OnCurrentFoldersChanged(object? sender, NotifyCollectionChangedEventArgs e)
+            => ScheduleFolderRefresh();
+
+        private void ScheduleFolderRefresh()
         {
             if (!_isActive || _pendingFolderRefresh is not null) return;
             var request = _pendingFolderRefresh = new object();
@@ -581,7 +593,6 @@ namespace FolderRewind.ViewModels
                 {
                     if (!ReferenceEquals(_pendingFolderRefresh, request)) return;
                     RefreshCurrentFoldersView();
-                    RefreshBedrockFolderMetadata();
                 });
             }
             catch (InvalidOperationException error)
@@ -604,6 +615,8 @@ namespace FolderRewind.ViewModels
 
         public void RefreshCurrentFoldersView()
         {
+            // An explicit navigation refresh can consume the posted request first.
+            bool refreshMetadata = _pendingFolderRefresh is not null;
             _pendingFolderRefresh = null;
             var configId = CurrentConfig?.Id;
             var desired = CurrentConfig?.SourceFolders.Cast<object>() ?? Enumerable.Empty<object>();
@@ -622,6 +635,7 @@ namespace FolderRewind.ViewModels
             OnPropertyChanged(nameof(HasFolders));
             OnPropertyChanged(nameof(IsEmpty));
             if (preserveViewport) CurrentFoldersViewRefreshed?.Invoke();
+            if (refreshMetadata) RefreshBedrockFolderMetadata();
         }
 
         private void PersistManagerSelection(string? configId, string? folderPath)

@@ -33,10 +33,13 @@ internal sealed class FolderManagerContext<TProject, TFolder>(
 
     public bool Contains(TFolder folder) => Project is not null && folders(Project).Any(f => ReferenceEquals(f, folder));
 
-    public void Select(TFolder? folder)
+    public bool TrySelect(TFolder? folder)
     {
-        SelectedFolder = folder is not null && Contains(folder) ? folder : null;
+        // A recycled row from the previous list must not cancel a pending selection.
+        if (folder is not null && !Contains(folder)) return false;
+        SelectedFolder = folder;
         InvalidatePending();
+        return true;
     }
 
     public void RefreshSelection()
