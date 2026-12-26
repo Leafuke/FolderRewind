@@ -24,6 +24,11 @@
         </StackPanel>
 
         <ListView x:Name="TaskList" Grid.Row="1" SelectionMode="None" ItemsSource="{x:Bind ViewModel.TasksView, Mode=OneWay}" AutomationProperties.AutomationId="BackupTaskList">
+            <ListView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsStackPanel CacheLength="0.5"/>
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>

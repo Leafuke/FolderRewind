@@ -45,6 +45,7 @@ public sealed partial class FolderManagerRow : UserControl
         viewModel.PropertyChanged += OnViewChanged;
         if (Folder is not null) Folder.PropertyChanged += OnFolderChanged;
         UpdateFolderIdentity();
+        UpdateDescription();
         UpdateColumns();
     }
 
@@ -70,12 +71,17 @@ public sealed partial class FolderManagerRow : UserControl
         if (previous is not null) previous.PropertyChanged -= OnFolderChanged;
         if (Folder is not null) Folder.PropertyChanged += OnFolderChanged;
         UpdateFolderIdentity();
+        UpdateDescription();
         UpdateActions();
     }
 
     private void OnFolderChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ManagedFolder.Description)) UpdateActions();
+        if (args.PropertyName == nameof(ManagedFolder.Description))
+        {
+            UpdateDescription();
+            UpdateActions();
+        }
         if (args.PropertyName is nameof(ManagedFolder.Path) or nameof(ManagedFolder.DisplayName)) UpdateFolderIdentity();
     }
 
@@ -90,7 +96,13 @@ public sealed partial class FolderManagerRow : UserControl
     private void OnViewChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(ViewModel.CanExecuteActions) or nameof(ViewModel.IsVersionHistory))
-            UpdateActions();
+            UpdateCommandState();
+    }
+
+    private void UpdateCommandState()
+    {
+        HistorySlot.Visibility = Visible(ViewModel.IsVersionHistory && ActualWidth >= 440);
+        Backup.IsEnabled = Browse.IsEnabled = History.IsEnabled = ViewModel.CanExecuteActions;
     }
 
     private void UpdateColumns()
@@ -103,6 +115,7 @@ public sealed partial class FolderManagerRow : UserControl
         Grid.SetColumnSpan(Status, stackStatus ? 3 : 1);
         BrowseSlot.Visibility = Visible(ShowBrowseShortcut);
         RepairActions.Orientation = stackStatus ? Orientation.Vertical : Orientation.Horizontal;
+        UpdateCommandState();
         UpdateActions();
     }
 
@@ -122,10 +135,13 @@ public sealed partial class FolderManagerRow : UserControl
         if (_container is null || Folder is null) return;
         bool active = _container.IsSelected || _hover || _focused;
         Browse.Visibility = Visible(active && ShowBrowseShortcut);
-        HistorySlot.Visibility = Visible(ViewModel.IsVersionHistory && ActualWidth >= 440);
         History.Visibility = Visible(active);
-        Backup.IsEnabled = Browse.IsEnabled = History.IsEnabled = ViewModel.CanExecuteActions;
         DescriptionButton.Visibility = Visible(_editor is null && (_container.IsSelected || !string.IsNullOrEmpty(Folder.Description)));
+    }
+
+    private void UpdateDescription()
+    {
+        if (Folder is null) return;
         DescriptionText.Text = string.IsNullOrEmpty(Folder.Description) ? I18n.GetString("FolderManager_AddDescriptionLabel") : Folder.Description;
         ToolTipService.SetToolTip(DescriptionButton, DescriptionText.Text);
     }

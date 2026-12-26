@@ -164,6 +164,11 @@
         <ListView x:Name="FolderList" Grid.Row="1" Padding="24,8,24,16" AutomationProperties.AutomationId="FolderManagerFolderList"
                   ContainerContentChanging="OnFolderContainerContentChanging" ItemsSource="{x:Bind ViewModel.CurrentFoldersView, Mode=OneWay}"
                   SelectionMode="Single" SelectedItem="{x:Bind ViewModel.SelectedFolderItem, Mode=TwoWay}">
+            <ListView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsStackPanel CacheLength="0.5"/>
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
