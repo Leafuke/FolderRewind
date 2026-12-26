@@ -358,12 +358,7 @@ namespace FolderRewind.Services
                             invocation.TargetFolder,
                             invocation.RequiresSingleFolder,
                             config.Automation.ScheduledMode,
-                            config.Automation.ScheduleEntries.Select(entry => new AutomationScheduleCandidate(
-                                entry.MonthSelection,
-                                entry.DaySelection,
-                                entry.Hour,
-                                entry.Minute,
-                                entry.LastTriggeredUtc)).ToArray(),
+                            config.Automation.ScheduleEntries.Select(entry => entry.ToCandidate()).ToArray(),
                             config.Automation.IntervalMode,
                             config.Automation.IntervalMinutes,
                             config.Automation.LastAutoBackupUtc);

@@ -182,6 +182,7 @@
     <Compile Include="../../src/FolderRewind/Services/Plugins/PluginSettingsOutcomePolicy.cs" Link="Host/Services/Plugins/PluginSettingsOutcomePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Automation/ChangeTrackingState.cs" Link="Host/Services/Automation/ChangeTrackingState.cs" />
     <Compile Include="../../src/FolderRewind/Models/Shell/MiniWindowState.cs" Link="Host/Models/Shell/MiniWindowState.cs" />
+    <Compile Include="../../src/FolderRewind/Models/Automation/ScheduleEntry.cs" Link="Host/Models/Automation/ScheduleEntry.cs" />
     <Compile Include="../../src/FolderRewind/Services/Automation/AutomationSchedulePolicy.cs" Link="Host/Services/Automation/AutomationSchedulePolicy.cs" />
     <Compile Include="../../src/FolderRewind/Services/Automation/AutomationConditionStateTracker.cs" Link="Host/Services/Automation/AutomationConditionStateTracker.cs" />
     <Compile Include="../../src/FolderRewind/Services/FolderManagement/FolderRenameService.Planning.cs" Link="Host/Services/FolderManagement/FolderRenameService.Planning.cs" />
