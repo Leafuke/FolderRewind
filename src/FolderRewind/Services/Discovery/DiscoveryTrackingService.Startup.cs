@@ -55,12 +55,18 @@ internal static partial class DiscoveryTrackingService
             MarkExclusions(result);
             await RecipeTrackingService.ReconcileAsync(result, token);
             var run = new DiscoveryTrackingRun(recipes: false);
+            DiscoveryTrackingIndex? index = null;
             foreach (var game in result.Candidates)
             foreach (var set in game.BackupSets)
             {
                 token.ThrowIfCancellationRequested();
                 if (RecipeTrackingService.Owns(set)) continue;
-                try { await TrackSetAsync(game, set, run, token); }
+                try
+                {
+                    if (index is null || index.Invalidated)
+                        index = new DiscoveryTrackingIndex(ConfigService.CurrentConfig.BackupConfigs);
+                    await TrackSetAsync(game, set, index, run, token);
+                }
                 catch (Exception ex) when (ex is not (OperationCanceledException or ConfigEditRollbackException))
                 {
                     LogService.LogWarning(ex.Message, nameof(DiscoveryTrackingService));
@@ -72,7 +78,7 @@ internal static partial class DiscoveryTrackingService
     }
 
     private static async Task TrackSetAsync(DiscoveredGameCandidate game, BackupSetCandidate set,
-        DiscoveryTrackingRun run, CancellationToken token)
+        DiscoveryTrackingIndex index, DiscoveryTrackingRun run, CancellationToken token)
     {
         var app = ConfigService.CurrentConfig;
         var resources = set.Resources.Where(r => r.FixedRootExists && DiscoveryPresentationService.CanSelect(r)).ToArray();
@@ -80,14 +86,9 @@ internal static partial class DiscoveryTrackingService
         if (actionable.Length == 0) return;
 
         // Only a stable, unique binding can authorize mutation. Path evidence is useful for review only.
-        var exact = app.BackupConfigs.Where(config => set.Identity.HasSameStableIdentity(config.DiscoveryOrigin?.Identity)).ToList();
-        var related = app.BackupConfigs.Where(config =>
-            exact.Contains(config)
-            || set.PluginDraftContext is { } plugin
-                && (config.HostOrigin.DiscoveryProviderId == plugin.PluginId || config.HostOrigin.DiscoveryProviderId == plugin.ProviderId)
-                && config.HostOrigin.DiscoveryCandidateId == plugin.CandidateId
-            || config.SourceFolders.Any(folder => resources.Any(resource => DiscoveryPathPolicy.Equals(folder.Path, resource.FixedRoot))))
-            .ToList();
+        var exact = index.Exact(set).ToList();
+        var related = exact.Concat(index.PluginCandidates(set)).Concat(resources.SelectMany(resource =>
+            index.Sources(resource.FixedRoot).Select(row => row.Project))).Distinct().ToList();
         if (related.Any(RecipeTrackingService.Owns)) return;
         var project = exact.Count == 1 ? exact[0] : null;
         var fresh = related.Count == 0;
@@ -97,15 +98,13 @@ internal static partial class DiscoveryTrackingService
                 ? DiscoveryTrackingMode.Fixed : DiscoveryTrackingMode.Notify;
         if (mode == DiscoveryTrackingMode.Fixed) return;
 
-        var draft = DiscoveryDraftService.CreateDraft(game, set, app.BackupConfigs, set.DiscoveryRevision);
+        var draft = DiscoveryDraftService.CreateTrackingDraft(game, set, index.Owners(set));
         var existing = draft.ExistingConfig;
         if (existing != null && (RecipeTrackingService.Owns(existing)
             || app.DiscoveryTracking.ForProject(existing.Id) == DiscoveryTrackingMode.Fixed)) return;
 
-        var pending = actionable.Where(r =>
-            !related.Any(p => p.SourceFolders.Any(folder => DiscoveryPathPolicy.Equals(r.FixedRoot, folder.Path)))
-            && existing?.DiscoveryOrigin?.ReviewedBaseline.Sources.Any(source =>
-                DiscoveryPathPolicy.Equals(source.NormalizedRootPath, r.FixedRoot)) != true).ToList();
+        var pending = actionable.Where(r => !index.Sources(r.FixedRoot).Any()
+            && (existing is null || !index.Reviewed(r.FixedRoot).Contains(existing))).ToList();
         if (pending.Count == 0) return;
         void Review()
         {
@@ -121,11 +120,15 @@ internal static partial class DiscoveryTrackingService
             return;
         }
 
+        var pendingRoots = pending.Select(r => index.Normalize(r.FixedRoot)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var pendingFolders = draft.ProposedConfig.SourceFolders.Where(folder =>
-            pending.Any(resource => DiscoveryPathPolicy.Equals(resource.FixedRoot, folder.Path))).ToArray();
+            index.Normalize(folder.Path) is { } path && pendingRoots.Contains(path)).ToArray();
         bool Current() => !RecipeTrackingService.Owns(set) && pending.All(r => !IsExcluded(set, r))
             && (project == null ? app.DiscoveryTracking.NewInstances : app.DiscoveryTracking.ForProject(project.Id))
                 == DiscoveryTrackingMode.Automatic;
+        // Everything above is synchronous. ApplyAsync can yield, change ownership or trigger a rollback.
+        // Never lend this index to another set once that happens.
+        index.Invalidated = true;
         if (fresh)
         {
             // Activating a discovery definition or receiving a catalog update only grants discovery.
@@ -142,8 +145,8 @@ internal static partial class DiscoveryTrackingService
             && origin.ManifestRevision == set.DiscoveryRevision
             && pending.All(resource => resources.Any(anchor =>
                 anchor.InstanceId == resource.InstanceId && anchor.AccountId == resource.AccountId && anchor.Role == resource.Role
-                && project.SourceFolders.Any(folder => DiscoveryPathPolicy.Equals(folder.Path, anchor.FixedRoot)
-                    && DiscoveryPresentationService.MatchesReviewedScope(resource, folder.SourceScope)))))
+                && index.Sources(anchor.FixedRoot).Any(row => row.Project == project
+                    && DiscoveryPresentationService.MatchesReviewedScope(resource, row.Folder.SourceScope)))))
         {
             // Append exactly these reviewed additions. Do not advance the baseline for missing or modified roots.
             var next = ConfigSnapshotMapper.Copy(origin);

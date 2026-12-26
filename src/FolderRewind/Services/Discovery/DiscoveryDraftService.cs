@@ -19,14 +19,24 @@ public static class DiscoveryDraftService
         IEnumerable<BackupConfig>? existingConfigs,
         string manifestRevision,
         IReadOnlySet<string>? selectedResourceIds = null)
+        => CreateDraftCore(game, backupSet, existingConfigs, manifestRevision, selectedResourceIds, null);
+
+    internal static BackupConfigDraft CreateTrackingDraft(DiscoveredGameCandidate game, BackupSetCandidate set,
+        IReadOnlyCollection<BackupConfig> owners)
+        => CreateDraftCore(game, set, null, set.DiscoveryRevision, null, owners);
+
+    private static BackupConfigDraft CreateDraftCore(DiscoveredGameCandidate game, BackupSetCandidate backupSet,
+        IEnumerable<BackupConfig>? existingConfigs, string manifestRevision, IReadOnlySet<string>? selectedResourceIds,
+        IReadOnlyCollection<BackupConfig>? owners)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(backupSet);
 
         var issues = new List<BackupConfigDraftIssue>();
-        var blocked = DiscoveryTrackingService.ManualBlockReason(backupSet);
+        var blocked = DiscoveryTrackingService.ManualBlockReason(backupSet, owners);
         if (blocked.Length != 0) issues.Add(new() { Code = "managed-set", IsBlocking = true, Message = blocked });
-        var existing = FindExistingConfiguration(backupSet, existingConfigs);
+        var existing = owners is null ? FindExistingConfiguration(backupSet, existingConfigs)
+            : owners.Count == 1 ? owners.Single() : null;
         var plugin = backupSet.PluginDraftContext;
         if (existing == null && plugin != null && !PluginService.GetPluginEnabled(plugin.PluginId))
             issues.Add(new BackupConfigDraftIssue
