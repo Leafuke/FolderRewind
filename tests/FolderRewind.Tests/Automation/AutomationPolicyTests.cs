@@ -35,19 +35,42 @@ public sealed class AutomationPolicyTests
         var entry = new FolderRewind.Models.ScheduleEntry { DayOptionIndex = 32 };
         var json = System.Text.Json.JsonSerializer.Serialize(entry);
         var copy = System.Text.Json.JsonSerializer.Deserialize<FolderRewind.Models.ScheduleEntry>(json)!;
-        Assert.AreEqual(-1, copy.DaySelection);
+        Assert.AreEqual(2, copy.MonthSelection);
+        Assert.AreEqual(31, copy.DaySelection);
+        Assert.AreEqual(0, copy.MonthEndMonthSelection);
+        Assert.AreEqual(0, copy.MonthOptionIndex);
         Assert.AreEqual(32, copy.DayOptionIndex);
         var next = new DateTime(year, month, day, 8, 0, 0);
         Assert.AreEqual(next, copy.CalculateNextRun(new DateTime(year, month, 1)));
         Assert.IsTrue(copy.ShouldTriggerNow(next));
         Assert.IsFalse(copy.ShouldTriggerNow(next.AddDays(-1)));
-        copy.MonthSelection = month == 1 ? 2 : 1;
+        copy.MonthOptionIndex = month == 1 ? 2 : 1;
         Assert.IsFalse(copy.ShouldTriggerNow(next));
         copy.DayOptionIndex = -1;
         Assert.AreEqual(32, copy.DayOptionIndex);
         copy.DayOptionIndex = 31;
         Assert.IsFalse(copy.LastDayOfMonth);
+        Assert.IsNull(copy.MonthEndMonthSelection);
+        Assert.AreEqual(month == 1 ? 2 : 1, copy.MonthSelection);
         Assert.AreEqual(31, copy.DaySelection);
+    }
+
+    [TestMethod]
+    public void LegacyDropdownValuesStayInRangeButNeverMatchAMonthEndSchedule()
+    {
+        var entry = new FolderRewind.Models.ScheduleEntry { MonthSelection = 2, DaySelection = 31 };
+        Assert.IsNull(entry.CalculateNextRun(new DateTime(2027, 1, 1)));
+        Assert.IsFalse(entry.LastDayOfMonth, "An old invalid pair must not acquire a new meaning.");
+        entry.DayOptionIndex = 32;
+        entry.MonthOptionIndex = -1;
+        Assert.AreEqual(2, entry.MonthOptionIndex);
+        Assert.AreEqual(new DateTime(2028, 2, 29, 8, 0, 0), entry.CalculateNextRun(new DateTime(2028, 1, 1)));
+        var legacy = new AutomationScheduleCandidate(entry.MonthSelection, entry.DaySelection, entry.Hour, entry.Minute, default);
+        for (var day = new DateTime(2027, 1, 1, 8, 0, 0); day.Year < 2029; day = day.AddDays(1))
+            Assert.IsFalse(legacy.ShouldTriggerNow(day));
+        entry.MonthSelection = 3;
+        Assert.IsFalse(entry.LastDayOfMonth);
+        Assert.IsTrue(entry.ShouldTriggerNow(new DateTime(2028, 3, 31, 8, 0, 0)));
     }
 
     [TestMethod]
@@ -61,9 +84,9 @@ public sealed class AutomationPolicyTests
             Assert.IsFalse(legacy.ShouldTriggerNow(date));
             Assert.AreNotEqual(32, legacy.DayOptionIndex);
             Assert.AreEqual(1, legacy.SchemaExtensions["Extra"].GetInt32());
-            Assert.IsFalse(System.Text.Json.JsonSerializer.Serialize(legacy).Contains("LastDayOfMonth"));
+            Assert.IsFalse(System.Text.Json.JsonSerializer.Serialize(legacy).Contains("MonthEndMonthSelection"));
         }
-        var changedByOlderHost = new FolderRewind.Models.ScheduleEntry { LastDayOfMonth = true, DaySelection = 7 };
+        var changedByOlderHost = new FolderRewind.Models.ScheduleEntry { MonthEndMonthSelection = 0, MonthSelection = 2, DaySelection = 7 };
         Assert.IsFalse(changedByOlderHost.ShouldTriggerNow(date));
         Assert.IsTrue(changedByOlderHost.ShouldTriggerNow(date.AddDays(-21)));
     }

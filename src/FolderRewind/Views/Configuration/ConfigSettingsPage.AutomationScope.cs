@@ -63,6 +63,7 @@ namespace FolderRewind.Views
             if (sender is ComboBox cb && cb.ItemsSource == null)
             {
                 cb.ItemsSource = _monthOptions;
+                if (cb.DataContext is ScheduleEntry entry) cb.SelectedIndex = entry.MonthOptionIndex;
             }
         }
 

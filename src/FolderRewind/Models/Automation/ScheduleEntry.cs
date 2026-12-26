@@ -8,56 +8,71 @@ namespace FolderRewind.Models
     /// Schedule entry: supports Month/Day/Hour/Minute granularity.
     /// MonthSelection: 0 = every month (wildcard), 1-12 = specific month.
     /// DaySelection:   0 = every day (wildcard), 1-31 = specific day.
-    /// The explicit last-day flag is effective only with -1, which legacy schedulers never match.
+    /// A month-end rule is persisted as February 31 plus MonthEndMonthSelection.
+    /// Both indices survive a legacy dropdown round-trip, but the legacy scheduler never matches the pair.
     /// </summary>
     public class ScheduleEntry : ObservableObject
     {
-        private int _monthSelection = 0;
-        private int _daySelection = 0;
-        private bool _lastDayOfMonth;
+        private int _monthSelection;
+        private int _daySelection;
+        private int? _monthEndMonthSelection;
         private int _hour = 8;
-        private int _minute = 0;
+        private int _minute;
         private DateTime _lastTriggeredUtc = DateTime.MinValue;
 
-        public int MonthSelection { get => _monthSelection; set { if (SetProperty(ref _monthSelection, value)) OnPropertyChanged(nameof(NextRunDisplay)); } }
-        public int DaySelection
+        public int MonthSelection { get => _monthSelection; set { if (SetProperty(ref _monthSelection, value)) NotifyDate(); } }
+        public int DaySelection { get => _daySelection; set { if (SetProperty(ref _daySelection, value)) NotifyDate(); } }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? MonthEndMonthSelection
         {
-            get => _daySelection;
+            get => _monthEndMonthSelection;
+            set { if (SetProperty(ref _monthEndMonthSelection, value)) NotifyDate(); }
+        }
+
+        [JsonIgnore]
+        public bool LastDayOfMonth => MonthSelection == 2 && DaySelection == 31 && MonthEndMonthSelection is >= 0 and <= 12;
+
+        // WinUI may briefly clear selection while loading either dropdown.
+        [JsonIgnore]
+        public int MonthOptionIndex
+        {
+            get => LastDayOfMonth ? MonthEndMonthSelection.GetValueOrDefault() : MonthSelection;
             set
             {
-                if (!SetProperty(ref _daySelection, value)) return;
-                OnPropertyChanged(nameof(NextRunDisplay));
-                OnPropertyChanged(nameof(IsMonthEnabled));
-                OnPropertyChanged(nameof(DayOptionIndex));
+                if (value is < 0 or > 12 || value == MonthOptionIndex) return;
+                if (LastDayOfMonth) MonthEndMonthSelection = value;
+                else { MonthEndMonthSelection = null; MonthSelection = value; }
             }
         }
 
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        public bool LastDayOfMonth
-        {
-            get => _lastDayOfMonth;
-            set
-            {
-                if (!SetProperty(ref _lastDayOfMonth, value)) return;
-                OnPropertyChanged(nameof(NextRunDisplay));
-                OnPropertyChanged(nameof(DayOptionIndex));
-            }
-        }
-
-        // The UI may transiently clear selection while the dropdown is being populated.
         [JsonIgnore]
         public int DayOptionIndex
         {
-            get => DaySelection is >= 0 and <= 31 ? DaySelection
-                : DaySelection == -1 && LastDayOfMonth ? 32 : -1;
+            get => LastDayOfMonth ? 32 : DaySelection is >= 0 and <= 31 ? DaySelection : -1;
             set
             {
                 if (value is < 0 or > 32 || value == DayOptionIndex) return;
-                DaySelection = value == 32 ? -1 : value;
-                LastDayOfMonth = value == 32;
+                // Publish the three fields together so two-way bindings cannot observe a partial date.
+                var month = MonthOptionIndex;
+                _monthEndMonthSelection = value == 32 ? month : null;
+                _monthSelection = value == 32 ? 2 : month;
+                _daySelection = value == 32 ? 31 : value;
+                OnPropertyChanged(nameof(MonthEndMonthSelection));
+                OnPropertyChanged(nameof(MonthSelection));
+                OnPropertyChanged(nameof(DaySelection));
+                NotifyDate();
             }
         }
 
+        private void NotifyDate()
+        {
+            OnPropertyChanged(nameof(LastDayOfMonth));
+            OnPropertyChanged(nameof(MonthOptionIndex));
+            OnPropertyChanged(nameof(DayOptionIndex));
+            OnPropertyChanged(nameof(IsMonthEnabled));
+            OnPropertyChanged(nameof(NextRunDisplay));
+        }
 
         [JsonIgnore]
         public bool IsMonthEnabled => DaySelection != 0;
@@ -76,8 +91,7 @@ namespace FolderRewind.Models
         }
 
         internal AutomationScheduleCandidate ToCandidate()
-            => new(MonthSelection, DaySelection, Hour, Minute, LastTriggeredUtc)
-            { IsMonthEnd = DaySelection == -1 && LastDayOfMonth };
+            => new(MonthOptionIndex, DaySelection, Hour, Minute, LastTriggeredUtc) { IsMonthEnd = LastDayOfMonth };
 
         public DateTime? CalculateNextRun(DateTime now) => ToCandidate().CalculateNextRun(now);
 
