@@ -52,14 +52,6 @@ namespace FolderRewind.Views
             _dayOptions.Add(I18n.GetString("Schedule_Every"));
             for (int i = 1; i <= 31; i++) _dayOptions.Add(i.ToString());
             _dayOptions.Add(I18n.GetString("Schedule_MonthEnd"));
-
-            // Set header texts (guard against x:Load deferred elements)
-            if (ScheduleEntriesHeader != null)
-                ScheduleEntriesHeader.Text = I18n.GetString("Schedule_Header");
-            if (ScheduleEntriesDesc != null)
-                ScheduleEntriesDesc.Text = I18n.GetString("Schedule_Description");
-            if (AddScheduleText != null)
-                AddScheduleText.Text = I18n.GetString("Schedule_Add");
         }
 
 

@@ -474,10 +474,9 @@
                     <settings:SettingsCard ContentAlignment="Left" HorizontalContentAlignment="Stretch">
                         <CheckBox x:Uid="ConfigSettingsDialog_ScheduledMode" IsChecked="{x:Bind ViewModel.ScheduledMode, Mode=TwoWay}" AutomationProperties.AutomationId="ConfigSettingsDialog_ScheduledMode"/>
                     </settings:SettingsCard>
-                    <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Visibility="{x:Bind ViewModel.ScheduledMode, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}" x:Uid="SettingsCard_Schedule_MonthLabel">
+                    <settings:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Visibility="{x:Bind ViewModel.ScheduledMode, Mode=OneWay, Converter={StaticResource BoolToVisConverter}}" x:Uid="SettingsCard_Schedule">
                         <StackPanel Spacing="8">
-                            <TextBlock x:Name="ScheduleEntriesHeader" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="ScheduleEntriesDesc" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Uid="Schedule_Description" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                             <ItemsControl x:Name="ScheduleEntriesControl" ItemsSource="{x:Bind ViewModel.ScheduleEntries, Mode=OneWay}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -516,7 +515,7 @@
                             <Button x:Name="AddScheduleButton" Click="OnAddScheduleEntryClick" AutomationProperties.AutomationId="AddScheduleButton">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="" FontSize="14"/>
-                                    <TextBlock x:Name="AddScheduleText"/>
+                                    <TextBlock x:Uid="Schedule_Add"/>
                                 </StackPanel>
                             </Button>
                         </StackPanel>

@@ -2925,16 +2925,16 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
   <data name="Schedule_Every" xml:space="preserve">
     <value>每一</value>
   </data>
-  <data name="Schedule_Header" xml:space="preserve">
+  <data name="SettingsCard_Schedule.Header" xml:space="preserve">
     <value>计划备份任务</value>
   </data>
-  <data name="Schedule_Description" xml:space="preserve">
+  <data name="Schedule_Description.Text" xml:space="preserve">
     <value>选择“每一”日时每天执行。指定日期在某月不存在时会跳过该月。选择“月末”可在当月最后一天执行。</value>
   </data>
   <data name="Schedule_MonthEnd" xml:space="preserve"><value>月末</value></data>
   <data name="Schedule_NoDate" xml:space="preserve"><value>无有效日期</value></data>
   <data name="Schedule_InvalidDate" xml:space="preserve"><value>计划中的日期或时间无效。请选择有效日期或“月末”。</value></data>
-  <data name="Schedule_Add" xml:space="preserve">
+  <data name="Schedule_Add.Text" xml:space="preserve">
     <value>添加计划</value>
   </data>
   <data name="Schedule_Month" xml:space="preserve">
@@ -4941,7 +4941,6 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
   <data name="SettingsCard_Automation_ConfigSettingsDialog_IntervalMode.Header" xml:space="preserve"><value>间隔备份模式</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_IntervalMinutes.Header" xml:space="preserve"><value>周期运行间隔</value></data>
   <data name="SettingsCard_Automation_ConfigSettingsDialog_ScheduledMode.Header" xml:space="preserve"><value>计划备份模式</value></data>
-  <data name="SettingsCard_Schedule_MonthLabel.Header" xml:space="preserve"><value>月：</value></data>
   <data name="SettingsCard_Automation_ConfigSettingsDialog_ConditionalMode.Header" xml:space="preserve"><value>条件备份模式</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_ConditionalModeDesc.Header" xml:space="preserve"><value>每 10 秒检查一次指定文件。当程序释放这个文件时，FolderRewind 会开始备份。</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_StopAfterNoChange.Header" xml:space="preserve"><value>多次没有变化后关闭自动备份</value></data>

@@ -2925,16 +2925,16 @@ Status: {3}</value>
   <data name="Schedule_Every" xml:space="preserve">
     <value>Every</value>
   </data>
-  <data name="Schedule_Header" xml:space="preserve">
+  <data name="SettingsCard_Schedule.Header" xml:space="preserve">
     <value>Scheduled Backup Tasks</value>
   </data>
-  <data name="Schedule_Description" xml:space="preserve">
+  <data name="Schedule_Description.Text" xml:space="preserve">
     <value>Select Every for the day to run daily. Months without the selected date are skipped. Select Last day to run on the last day of the month.</value>
   </data>
   <data name="Schedule_MonthEnd" xml:space="preserve"><value>Last day</value></data>
   <data name="Schedule_NoDate" xml:space="preserve"><value>No valid date</value></data>
   <data name="Schedule_InvalidDate" xml:space="preserve"><value>Choose a valid date and time or select Last day.</value></data>
-  <data name="Schedule_Add" xml:space="preserve">
+  <data name="Schedule_Add.Text" xml:space="preserve">
     <value>Add Schedule</value>
   </data>
   <data name="Schedule_Month" xml:space="preserve">
@@ -4941,7 +4941,6 @@ Remote locations come from history records and have not been checked online. Dow
   <data name="SettingsCard_Automation_ConfigSettingsDialog_IntervalMode.Header" xml:space="preserve"><value>Interval backup mode</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_IntervalMinutes.Header" xml:space="preserve"><value>Run every</value></data>
   <data name="SettingsCard_Automation_ConfigSettingsDialog_ScheduledMode.Header" xml:space="preserve"><value>Scheduled backup</value></data>
-  <data name="SettingsCard_Schedule_MonthLabel.Header" xml:space="preserve"><value>Month:</value></data>
   <data name="SettingsCard_Automation_ConfigSettingsDialog_ConditionalMode.Header" xml:space="preserve"><value>Conditional backup mode</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_ConditionalModeDesc.Header" xml:space="preserve"><value>FolderRewind checks the specified file every 10 seconds and starts a backup when the program releases it.</value></data>
   <data name="SettingsCard_ConfigSettingsDialog_StopAfterNoChange.Header" xml:space="preserve"><value>Turn off automatic backups after repeated runs with no changes</value></data>
