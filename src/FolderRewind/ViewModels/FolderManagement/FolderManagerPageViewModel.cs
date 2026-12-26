@@ -46,6 +46,7 @@ namespace FolderRewind.ViewModels
         private bool _mineRewindHintShown;
         // A posted refresh reads the current project. Explicit refreshes and leaving invalidate it.
         private object? _pendingFolderRefresh;
+        private bool _rememberProjectOnRefresh;
         private readonly SourceReceiptLoader _receipts = new();
 
         public event Action? PendingFolderSelectionRequested;
@@ -87,6 +88,7 @@ namespace FolderRewind.ViewModels
                 OnPropertyChanged(nameof(CurrentConfigDisplayName));
 
                 HookCurrentFoldersChanged(_currentConfig);
+                _rememberProjectOnRefresh = true;
                 if (_isActive)
                 {
                     // Invalidate the previous selection immediately. Project the last list once
@@ -99,9 +101,6 @@ namespace FolderRewind.ViewModels
                 {
                     RefreshCurrentFoldersView();
                 }
-
-                // 这里只持久化配置选择；文件夹选择由显式用户操作触发。
-                PersistManagerSelection(_currentConfig?.Id, null);
             }
         }
 
@@ -171,7 +170,7 @@ namespace FolderRewind.ViewModels
             _isActive = false;
             _receipts.Select(null);
             CancelBedrockFolderMetadata();
-            _pendingFolderRefresh = null;
+            CompleteFolderRefreshRequest();
             _context.InvalidatePending();
 
             ConfigService.Saved -= OnConfigurationSaved;
@@ -597,9 +596,19 @@ namespace FolderRewind.ViewModels
             }
             catch (InvalidOperationException error)
             {
-                _pendingFolderRefresh = null;
+                CompleteFolderRefreshRequest();
                 LogService.LogWarning(error.Message, nameof(FolderManagerPageViewModel));
             }
+        }
+
+        private void CompleteFolderRefreshRequest()
+        {
+            _pendingFolderRefresh = null;
+            if (!_rememberProjectOnRefresh) return;
+            _rememberProjectOnRefresh = false;
+            // Remember only the final project, including when leaving before the queued refresh.
+            // A synchronous round trip back to the same project needs no configuration snapshot.
+            PersistManagerSelection(_currentConfig?.Id, null);
         }
 
         public void RefreshConfigsView()
@@ -617,7 +626,7 @@ namespace FolderRewind.ViewModels
         {
             // An explicit navigation refresh can consume the posted request first.
             bool refreshMetadata = _pendingFolderRefresh is not null;
-            _pendingFolderRefresh = null;
+            CompleteFolderRefreshRequest();
             var configId = CurrentConfig?.Id;
             var desired = CurrentConfig?.SourceFolders.Cast<object>() ?? Enumerable.Empty<object>();
             var preserveViewport = configId is not null && configId == _foldersViewConfigId

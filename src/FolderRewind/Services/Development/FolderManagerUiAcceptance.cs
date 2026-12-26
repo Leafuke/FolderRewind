@@ -258,6 +258,10 @@ internal static class FolderManagerUiAcceptance
         {
             if (args.Action == NotifyCollectionChangedAction.Reset) resetCount++;
         }
+        await VerifyRememberedProjectAsync(first);
+        int saves = 0;
+        void CountSaves() => saves++;
+        ConfigService.Saved += CountSaves;
         projection.CollectionChanged += CountResets;
         try
         {
@@ -265,6 +269,9 @@ internal static class FolderManagerUiAcceptance
             viewModel.CurrentConfig = second;
             viewModel.CurrentConfig = first;
             await Task.Delay(1200);
+            await VerifyRememberedProjectAsync(first);
+            var returnSaves = saves;
+            if (returnSaves != 0) throw new InvalidOperationException($"Round trip saved configuration {returnSaves} times.");
             var returnResets = resetCount;
             if (returnResets != 0 || !ReferenceEquals(viewModel.CurrentConfig, first) ||
                 !projection.SequenceEqual(first.SourceFolders.Cast<object>()) ||
@@ -297,6 +304,9 @@ internal static class FolderManagerUiAcceptance
                 throw new InvalidOperationException("The old B selection request survived the switch back to A.");
             viewModel.CurrentConfig = second;
             await Task.Delay(1200);
+            await VerifyRememberedProjectAsync(second);
+            var finalBSaves = saves;
+            if (finalBSaves != 1) throw new InvalidOperationException($"Switching to B saved configuration {finalBSaves} times.");
             var finalBResets = resetCount;
             if (finalBResets != 1 || !ReferenceEquals(viewModel.CurrentConfig, second) ||
                 !projection.SequenceEqual(second.SourceFolders.Cast<object>()) ||
@@ -306,7 +316,7 @@ internal static class FolderManagerUiAcceptance
             var allocation = VerifyPreviewAllocations(second);
             await File.WriteAllTextAsync(Path.Combine(_root!, "rapid-switch-result.json"), JsonSerializer.Serialize(new
             {
-                status = "PASS", returnResets, finalBResets, staleSelectionObserved, staleVisibleIndex = visibleIndex,
+                status = "PASS", returnResets, returnSaves, finalBResets, finalBSaves, staleSelectionObserved, staleVisibleIndex = visibleIndex,
                 staleSelectionRejected = true, pendingBPreserved = true, pendingBInvalidatedAfterSwitch = true, finalProjectId = second.Id,
                 finalCount = projection.Count, finalProjectionMatches = true, selectionCleared = true
             }, new JsonSerializerOptions { WriteIndented = true }));
@@ -349,19 +359,34 @@ internal static class FolderManagerUiAcceptance
             viewModel.CurrentConfig = first; // This posts a refresh that must be invalidated by navigation.
             if (!NavigationService.NavigateTo("Home")) throw new InvalidOperationException("Could not leave Manager.");
             await Task.Delay(1200);
+            await VerifyRememberedProjectAsync(first);
             var leaveResets = resetCount;
             if (!Find<HomePage>(window.Content).Any() || leaveResets != 0 ||
                 !ReferenceEquals(viewModel.CurrentConfig, first) || !projection.SequenceEqual(beforeLeave))
                 throw new InvalidOperationException($"A queued refresh changed the projection after leaving Manager: resets={leaveResets}.");
             await File.WriteAllTextAsync(Path.Combine(_root!, "leave-result.json"), JsonSerializer.Serialize(new
             {
-                status = "PASS", leaveResets, requestedProjectId = first.Id,
+                status = "PASS", leaveResets, finalSelectionSaved = true, requestedProjectId = first.Id,
                 retainedProjectionProjectId = second.Id, projectionUnchanged = true, homeVisible = true
             }, new JsonSerializerOptions { WriteIndented = true }));
             return allocation;
         }
-        finally { projection.CollectionChanged -= CountResets; }
+        finally
+        {
+            projection.CollectionChanged -= CountResets;
+            ConfigService.Saved -= CountSaves;
+        }
     }
+
+    private static async Task VerifyRememberedProjectAsync(BackupConfig expected)
+    {
+        await ConfigService.FlushAsync();
+        using var config = JsonDocument.Parse(await File.ReadAllTextAsync(ConfigService.ConfigFilePath));
+        var settings = config.RootElement.GetProperty(nameof(AppConfig.GlobalSettings));
+        if (settings.GetProperty(nameof(GlobalSettings.LastManagerConfigId)).GetString() != expected.Id)
+            throw new InvalidOperationException("The last project was not persisted.");
+    }
+
     private static async Task WaitForManagerRequestAsync(string name)
     {
         var path = Path.Combine(_root!, name);
