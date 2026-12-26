@@ -13,6 +13,7 @@ public sealed record PluginActivationCandidate(
 {
     // Host-only guard acquired after draining the prior session, held through registry publication.
     public Func<CancellationToken, ValueTask<IAsyncDisposable>>? CommitGuard { get; init; }
+    public bool RequireStateMigration { get; init; }
 }
 
 public sealed record PluginActivationCommit(

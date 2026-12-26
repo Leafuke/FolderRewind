@@ -72,6 +72,18 @@
                     </Grid>
                 </Border>
                 <StackPanel Spacing="12" x:Name="DetailSections" x:Load="{x:Bind IsDetail, Mode=OneTime}">
+                    <Border Style="{StaticResource PluginSection}" Visibility="{x:Bind ShowRecovery, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}">
+                        <StackPanel Spacing="10">
+                            <TextBlock x:Uid="PluginRecovery_Title" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="{x:Bind RecoveryInfo, Mode=OneTime}" TextWrapping="Wrap"/>
+                            <Button x:Uid="PluginRecovery_Repair" AutomationProperties.AutomationId="PluginRepair"
+                                    Tag="{x:Bind}" Click="OnRepair" Visibility="{x:Bind CanRepair, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}"/>
+                            <Button x:Uid="PluginRecovery_Rollback" AutomationProperties.AutomationId="PluginRollback"
+                                    Tag="{x:Bind}" Click="OnRollback" Visibility="{x:Bind CanRollback, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}"/>
+                            <Button x:Uid="PluginRecovery_Unlock" AutomationProperties.AutomationId="PluginUnlock"
+                                    Tag="{x:Bind}" Click="OnUnlock" Visibility="{x:Bind Locked, Mode=OneTime, Converter={StaticResource BoolToVisConverter}}"/>
+                        </StackPanel>
+                    </Border>
                     <TextBlock x:Uid="Center_About" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                     <Border Style="{StaticResource PluginSection}">
                         <StackPanel Spacing="12">

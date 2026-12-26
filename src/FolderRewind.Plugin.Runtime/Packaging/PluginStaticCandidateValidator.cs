@@ -42,8 +42,7 @@ public static class PluginStaticCandidateValidator
 
         ValidateFacts(parsed, facts);
 
-        var schemaPath = ResolveUnderRoot(root, parsed.Contract.SettingsSchema);
-        var schema = PluginSettingsSchema.Parse(File.ReadAllBytes(schemaPath));
+        var schema = ValidatePayload(root, parsed);
         var settings = schema.Validate(facts.PersistedSettings);
         if (!settings.IsValid)
         {
@@ -52,12 +51,18 @@ public static class PluginStaticCandidateValidator
                 + string.Join(",", settings.Issues.Select(issue => issue.Code)));
         }
 
+        return settings.NormalizedSettings;
+    }
+
+    internal static PluginSettingsSchema ValidatePayload(string root, ParsedPluginPackageManifest parsed)
+    {
+        var schema = PluginSettingsSchema.Parse(File.ReadAllBytes(ResolveUnderRoot(root, parsed.Contract.SettingsSchema)));
         ValidateEntryAssembly(
             root,
             ResolveUnderRoot(root, parsed.Contract.EntryAssembly),
             parsed.Contract.EntryType,
             parsed.Architectures);
-        return settings.NormalizedSettings;
+        return schema;
     }
 
     public static void ValidateFacts(

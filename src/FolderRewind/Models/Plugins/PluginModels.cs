@@ -74,6 +74,18 @@ namespace FolderRewind.Models
         public string? PackageSha256 { get; init; }
 
         [JsonIgnore]
+        public string InstallTransactionId { get; init; } = string.Empty;
+
+        [JsonIgnore]
+        public bool VersionLocked { get; init; }
+
+        [JsonIgnore]
+        public string? RollbackVersion { get; init; }
+
+        [JsonIgnore]
+        public bool NeedsRepair { get; init; }
+
+        [JsonIgnore]
         public string InstallPath { get; set; } = string.Empty;
 
         [JsonIgnore]

@@ -451,6 +451,21 @@ public sealed partial class PluginRuntimeManagerTests
     }
 
     [TestMethod]
+    public async Task RollbackChecksProviderStateBeforeReplacingSession()
+    {
+        var manager = new PluginRuntimeManager();
+        var config = ConfigWithState(new(new("config", null), new(PluginOneId.Value), 2, Json("{}")));
+        await manager.ActivateAsync(Candidate(PluginOneId, PluginWithDiscovery("running"), new FakeStore(), [config]));
+        var store = new FakeStore();
+        var transition = await manager.ReplaceAsync(Candidate(PluginOneId, PluginWithDiscovery("older"), store, [config])
+            with { RequireStateMigration = true });
+        Assert.IsFalse(transition.Success);
+        Assert.IsEmpty(store.Commits);
+        using var lease = manager.TryAcquire<IDiscoveryCapability>(PluginOneId);
+        Assert.AreEqual("running", ((FakeDiscovery)lease!.Capability).Marker);
+    }
+
+    [TestMethod]
     public async Task ProviderMigrationIsStagedWithDataStoreDisabledThenCommittedOnce()
     {
         var owner = new StateOwnerId("com.folderrewind.state");

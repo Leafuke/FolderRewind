@@ -19,11 +19,34 @@ public static class PluginBundledPackageUpdater
             (PluginInstallProvenance.BundledOfficial or PluginInstallProvenance.OfficialCatalog))
             return null;
 
+        var current = prior.Versions.Single(v => v.Version == prior.CurrentVersion);
+        var exact = string.Equals(current.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase);
+        if (prior.VersionLocked && !exact) return null;
+        if (!exact)
+        {
+            // A broken installation needs a matching repair package or the user's choice.
+            // A newer bundle must not silently overwrite it or its last good version.
+            await installer.VerifyInstalledAsync(prior, cancellationToken).ConfigureAwait(false);
+        }
         var package = await PluginPackageValidator.ValidateAsync(
             packagePath, expectedSha256, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (package.Manifest.Contract.PluginId != pluginId)
             throw new InvalidDataException("Bundled update does not match the installed PluginId.");
-        if (PluginSemanticVersion.ComparePrecedence(package.Manifest.Contract.Version, prior.CurrentVersion) <= 0)
+        if (exact && package.Manifest.Contract.Version == prior.CurrentVersion)
+        {
+            try
+            {
+                await installer.VerifyInstalledAsync(prior, cancellationToken).ConfigureAwait(false);
+                return null;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
+            {
+                return await installer.InstallAsync(packagePath, prior.Provenance, expectedSha256,
+                    await validationFacts(package.Manifest, cancellationToken).ConfigureAwait(false),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        if (prior.VersionLocked || PluginSemanticVersion.ComparePrecedence(package.Manifest.Contract.Version, prior.CurrentVersion) <= 0)
             return null;
 
         return await installer.InstallAsync(packagePath, prior.Provenance, expectedSha256,

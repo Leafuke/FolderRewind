@@ -34,7 +34,15 @@ public sealed record PluginInstallState(
     string PreviousKnownGoodVersion,
     PluginInstallProvenance Provenance,
     IReadOnlyList<InstalledPluginVersion> Versions,
-    string LastTransactionId);
+    string LastTransactionId)
+{
+    public bool VersionLocked { get; init; }
+    public bool UnlockAfterActivation { get; init; }
+    [JsonIgnore]
+    public InstalledPluginVersion? RollbackCandidate => Versions.SingleOrDefault(v =>
+        v.Version == PreviousKnownGoodVersion && v.Provenance is not null && v.PayloadSha256?.Length == 64
+        && PluginSemanticVersion.TryComparePrecedence(v.Version, CurrentVersion, out var order) && order < 0);
+}
 public sealed record PluginInstallTransactionJournal(
     string TransactionId,
     PluginId PluginId,
@@ -56,7 +64,7 @@ public sealed record PluginInstallResult(
     public bool CleanupPending { get; init; }
 }
 
-public sealed class PluginPackageInstaller
+public sealed partial class PluginPackageInstaller
 {
     private readonly string _root;
     private readonly string _transactions;
@@ -81,7 +89,8 @@ public sealed class PluginPackageInstaller
         string? expectedSha256 = null,
         PluginPackageInstallValidationFacts? validationFacts = null,
         CancellationToken cancellationToken = default,
-        bool retainExistingVersions = false)
+        bool retainExistingVersions = false,
+        bool requireActivation = false)
     {
         // Hold the same read lease through validation and extraction, including manual packages.
         await using var packageLease = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -104,6 +113,9 @@ public sealed class PluginPackageInstaller
             var prior = await ReadStateAsync(pluginId, cancellationToken).ConfigureAwait(false);
             var recorded = prior?.Versions.SingleOrDefault(value => value.Version == version);
             var sameVersion = prior?.CurrentVersion == version;
+            var downgrade = prior is not null && PluginSemanticVersion.ComparePrecedence(version, prior.CurrentVersion) < 0;
+            if (downgrade)
+                throw new InvalidOperationException("Select a verified previous version in the plugin center to roll back.");
             if ((sameVersion || recorded is not null)
                 && (recorded is null || !StringComparer.OrdinalIgnoreCase.Equals(recorded.Sha256, package.Sha256)))
                 throw new InvalidDataException("The package does not match the recorded digest for this version.");
@@ -154,7 +166,11 @@ public sealed class PluginPackageInstaller
                 state = sameVersion
                     ? prior! with { Versions = versions, LastTransactionId = transactionId }
                     : new PluginInstallState(1, pluginId, version, prior?.CurrentVersion ?? string.Empty,
-                        provenance, versions, transactionId);
+                        provenance, versions, transactionId)
+                    {
+                        VersionLocked = prior?.VersionLocked == true && (requireActivation || retainExistingVersions),
+                        UnlockAfterActivation = prior?.VersionLocked == true && (requireActivation || retainExistingVersions)
+                    };
 
                 journal = journal with { Phase = PluginInstallTransactionPhase.CandidateValidated, UpdatedAtUtc = DateTimeOffset.UtcNow };
                 await WriteAtomicallyAsync(journalPath, journal, cancellationToken).ConfigureAwait(false);
@@ -207,13 +223,20 @@ public sealed class PluginPackageInstaller
         var state = await ReadAsync<PluginInstallState>(Path.Combine(PluginRoot(pluginId), "install-state.v1.json"),
             cancellationToken).ConfigureAwait(false);
         if (state is null) return null;
+        ValidateState(state, pluginId);
+        return state;
+    }
+
+    public static void ValidateState(PluginInstallState state, PluginId pluginId)
+    {
         if (state.PluginId != pluginId || state.SchemaVersion != 1 || state.Versions is null
+            || state.Versions.Any(v => v is null)
+            || state.Versions.DistinctBy(v => v.Version, StringComparer.OrdinalIgnoreCase).Count() != state.Versions.Count
             || state.Versions.Count(v => v.Version == state.CurrentVersion) != 1)
             throw new InvalidDataException("Invalid plugin install state.");
         PluginSemanticVersion.RequireStrict(state.CurrentVersion);
         if (!string.IsNullOrEmpty(state.PreviousKnownGoodVersion))
             PluginSemanticVersion.RequireStrict(state.PreviousKnownGoodVersion);
-        return state;
     }
 
     private static bool SameChannel(PluginInstallProvenance original, PluginInstallProvenance candidate)
@@ -222,7 +245,8 @@ public sealed class PluginPackageInstaller
     public async ValueTask<PluginInstallState> RollbackToPreviousKnownGoodAsync(
         PluginId pluginId,
         CancellationToken cancellationToken = default,
-        string? expectedTransactionId = null)
+        string? expectedTransactionId = null,
+        PluginInstallState? beforeSwitch = null)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -236,8 +260,23 @@ public sealed class PluginPackageInstaller
             if (string.IsNullOrWhiteSpace(state.PreviousKnownGoodVersion))
                 throw new InvalidOperationException("Plugin has no previous known-good version.");
             var previousPath = Path.Combine(pluginRoot, "versions", state.PreviousKnownGoodVersion);
-            if (!Directory.Exists(previousPath))
+            if (beforeSwitch is not null && (beforeSwitch.PluginId != pluginId
+                || beforeSwitch.CurrentVersion != state.PreviousKnownGoodVersion))
+                throw new InvalidOperationException("The prior state does not belong to this switch.");
+            if (beforeSwitch is null && !Directory.Exists(previousPath))
                 throw new InvalidDataException("Previous known-good payload is missing.");
+            if (beforeSwitch is not null)
+            {
+                // Recovery of a failed activation may need to restore an already damaged installation.
+                var restored = beforeSwitch with
+                {
+                    Versions = state.Versions,
+                    PreviousKnownGoodVersion = state.CurrentVersion,
+                    LastTransactionId = "rollback-" + Guid.NewGuid().ToString("N")
+                };
+                await WriteAtomicallyAsync(statePath, restored, CancellationToken.None).ConfigureAwait(false);
+                return restored;
+            }
             var rolledBack = state with
             {
                 CurrentVersion = state.PreviousKnownGoodVersion,

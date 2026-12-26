@@ -21,7 +21,8 @@ public sealed class PluginCenterItem
             HasUpdate = result > 0;
             Older = result < 0;
         }
-        CanReinstall = comparable && catalog!.Version == local!.Version && !Restart;
+        CanReinstall = comparable && catalog!.Version == local!.Version && !Restart
+            && string.Equals(catalog.Sha256, local.PackageSha256, StringComparison.OrdinalIgnoreCase);
     }
 
     public PluginStoreAssetItem? Catalog { get; }
@@ -33,11 +34,21 @@ public sealed class PluginCenterItem
     public bool ShowSwitch { get; }
     public bool Enabled => Local?.IsEnabled == true;
     public bool Restart => Local?.RequiresRestart == true;
-    public bool CanToggle => !Restart && PluginService.IsPluginSystemEnabled();
+    public bool CanToggle => !Restart && !NeedsRepair && PluginService.IsPluginSystemEnabled();
     public bool Manual => Local?.Provenance == PluginInstallProvenance.Manual;
     public bool HasUpdate { get; }
     private bool Older { get; }
     public bool CanReinstall { get; }
+    public bool NeedsRepair => Local?.NeedsRepair == true;
+    public bool CanRepair => NeedsRepair && !Restart && !string.IsNullOrEmpty(Local?.PackageSha256);
+    public bool Locked => Local?.VersionLocked == true;
+    public bool CanRollback => !Restart && Local?.RollbackVersion is not null;
+    public bool ShowRecovery => Installed && (NeedsRepair || Locked || CanRollback);
+    public string RecoveryInfo => Join(Environment.NewLine,
+        NeedsRepair ? I18n.GetString("PluginRecovery_RepairInfo") : "",
+        Locked ? I18n.Format("PluginRecovery_Locked", Local!.Version) : "",
+        CanRollback ? I18n.Format("PluginRecovery_Available", Local!.RollbackVersion!) :
+        NeedsRepair && !Restart ? I18n.GetString("PluginRecovery_NoEvidence") : "");
     public bool HasError => !string.IsNullOrWhiteSpace(Local?.LoadError);
     public bool Active => Enabled && !HasError && !Restart && PluginService.IsPluginSystemEnabled();
     public bool ShowMore => IsList || Installed;
@@ -55,7 +66,7 @@ public sealed class PluginCenterItem
         _ => "Center_Official"
     });
     public string State => !Installed ? "" : I18n.GetString(Restart ? "PluginStorePage_RestartRequired.Text"
-        : HasError ? "Center_LoadError" : Active ? "PluginStore_On" : "PluginStore_Off");
+        : NeedsRepair ? "PluginRecovery_Damaged" : HasError ? "Center_LoadError" : Active ? "PluginStore_On" : "PluginStore_Off");
 
     public string Metadata
     {
@@ -63,14 +74,15 @@ public sealed class PluginCenterItem
         {
             var version = "v" + (Local?.Version ?? Catalog!.Version);
             if (HasUpdate) version += " → v" + Catalog!.Version;
-            return Join("  ·  ", Author, version, Manual ? Source : Older ? I18n.GetString("PluginStore_Older")
+            return Join("  ·  ", Author, version, Locked ? I18n.GetString("PluginRecovery_Pin") : "",
+                Manual ? Source : Older ? I18n.GetString("PluginStore_Older")
                 : CanReinstall ? I18n.GetString("PluginStore_Current") : "");
         }
     }
 
     public string Primary => I18n.GetString(Restart ? "Center_Restart" : !Installed ? "PluginStorePage_Install.Content"
         : HasUpdate ? "PluginStore_Update" : "PluginStorePage_Enable.Content");
-    public bool HasPrimary => Restart || !Installed || HasUpdate || (!Enabled && !ShowSwitch);
+    public bool HasPrimary => Restart || !Installed || !NeedsRepair && (HasUpdate || (!Enabled && !ShowSwitch));
     public string MoreLabel => I18n.Format("Center_More", Name);
     public string Information => Join(Environment.NewLine, Description,
         I18n.Format("Center_Source", Source),

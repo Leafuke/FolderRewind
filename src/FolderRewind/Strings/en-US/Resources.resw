@@ -8663,4 +8663,25 @@ New scope
   <data name="Recipes_CatalogUnavailable" xml:space="preserve"><value>The official catalog is unavailable. Retry later or use a local recipe.</value></data>
   <data name="Recipes_Timeout" xml:space="preserve"><value>Request timed out. Please try again.</value></data>
   <data name="Recipes_Invalid" xml:space="preserve"><value>Validation failed. Existing data has been kept. Details: {0}</value></data>
+  <data name="PluginRecovery_Title.Text" xml:space="preserve"><value>Version and repair</value></data>
+  <data name="PluginRecovery_Repair.Content" xml:space="preserve"><value>Repair from original package…</value></data>
+  <data name="PluginRecovery_Rollback.Content" xml:space="preserve"><value>Roll back and lock</value></data>
+  <data name="PluginRecovery_Unlock.Content" xml:space="preserve"><value>Unlock version</value></data>
+  <data name="PluginRecovery_RollbackPrompt" xml:space="preserve"><value>Roll back {0} from v{1} to v{2}? FolderRewind will first check the files, settings and backup compatibility. A successful rollback locks v{2}. Update notices will continue.</value></data>
+  <data name="PluginRecovery_UnlockPrompt" xml:space="preserve"><value>Unlock {0} v{1}? On the next launch, FolderRewind can apply bundled updates allowed by the original installation channel.</value></data>
+  <data name="PluginRecovery_Locked" xml:space="preserve"><value>Version {0} is locked. You can still check for updates. A successful manual update or unlocking restores the original update policy.</value></data>
+  <data name="PluginRecovery_Available" xml:space="preserve"><value>Version {0} is available for rollback. Integrity and compatibility will be checked before switching.</value></data>
+  <data name="PluginRecovery_Damaged" xml:space="preserve"><value>Repair needed</value></data>
+  <data name="PluginRecovery_Pin" xml:space="preserve"><value>Locked</value></data>
+  <data name="PluginRecovery_RepairInfo" xml:space="preserve"><value>Plugin files are missing or failed verification. Choose the original .frplugin package to repair the installation and keep your settings and enable preference.</value></data>
+  <data name="PluginRecovery_NoEvidence" xml:space="preserve"><value>Rollback is unavailable because no earlier version has verifiable origin and file integrity.</value></data>
+  <data name="PluginRecovery_UseRollback" xml:space="preserve"><value>To use a previous version, open the plugin details and choose Roll back and lock.</value></data>
+  <data name="PluginRecovery_Incompatible" xml:space="preserve"><value>Rollback did not complete. Check the earlier files, system architecture, plugin API, settings and backup formats. See the log for details.</value></data>
+  <data name="PluginRecovery_History" xml:space="preserve"><value>Compatibility with all linked backups could not be verified. Connect the backup location, make cloud-only files available locally and check restore formats before retrying.</value></data>
+  <data name="PluginRecovery_Configuration" xml:space="preserve"><value>The earlier version does not support a configuration type, transformer or backup scope used by a project.</value></data>
+  <data name="PluginRecovery_State" xml:space="preserve"><value>The earlier version could not be verified against the saved plugin state. The current version was kept to preserve your data.</value></data>
+  <data name="PluginRecovery_Uncertain" xml:space="preserve"><value>The version change could not be confirmed. Restart FolderRewind to check the installation before repairing it.</value></data>
+  <data name="PluginRecovery_RepairFailed" xml:space="preserve"><value>Repair did not complete. Check the original plugin, version and SHA-256 digest, then review the diagnostic log.</value></data>
+  <data name="PluginRecovery_Repaired" xml:space="preserve"><value>Plugin files repaired.</value></data>
+  <data name="PluginRecovery_Unlocked" xml:space="preserve"><value>Version unlocked. The original update policy has been restored.</value></data>
 </root>

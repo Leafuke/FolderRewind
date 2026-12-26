@@ -44,7 +44,7 @@ public sealed record PluginV3InstallOperationResult(
         => IsNewInstall && !EnabledAfterOperation && !RequiresRestart;
 }
 
-public static class PluginV3PackageService
+public static partial class PluginV3PackageService
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly ConcurrentDictionary<PluginId, LoadedPluginAssembly> Loaded = new();
@@ -120,18 +120,32 @@ public static class PluginV3PackageService
                     PluginId pluginId;
                     try { pluginId = new PluginId(Path.GetFileName(directory)); }
                     catch { continue; }
-                    var state = await Installer.ReadStateAsync(pluginId, cancellationToken).ConfigureAwait(false);
-                    if (state is null || !EnabledIntent(pluginId)) continue;
-                    var transition = await ActivateInstalledWithoutLockAsync(
-                        state,
-                        replace: false,
-                        cancellationToken).ConfigureAwait(false);
-                    if (!transition.Success)
+                    try
                     {
-                        LogService.LogError(
-                            $"Plugin '{pluginId}' could not honor Enabled Intent during startup: "
-                            + string.Join(",", transition.Diagnostics.Select(value => value.Code)),
-                            "PluginV3");
+                        var state = await Installer.ReadStateAsync(pluginId, cancellationToken).ConfigureAwait(false);
+                        if (state is null) continue;
+                        if (!EnabledIntent(pluginId))
+                        {
+                            await VerifyInstallationAsync(state, cancellationToken).ConfigureAwait(false);
+                            if (state.UnlockAfterActivation)
+                                await Installer.UnlockVersionAsync(pluginId, state.LastTransactionId, cancellationToken).ConfigureAwait(false);
+                            continue;
+                        }
+                        var transition = await ActivateInstalledWithoutLockAsync(state, replace: false, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (!transition.Success)
+                        {
+                            LogService.LogError($"Plugin '{pluginId}' could not honor Enabled Intent during startup: "
+                                + string.Join(",", transition.Diagnostics.Select(value => value.Code)), "PluginV3");
+                            continue;
+                        }
+                        if (state.UnlockAfterActivation)
+                            await Installer.UnlockVersionAsync(pluginId, state.LastTransactionId).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                    catch (Exception error)
+                    {
+                        LogService.LogError($"Plugin '{pluginId}' could not be initialized: {error.Message}", "PluginV3", error);
                     }
                 }
             }
@@ -171,7 +185,8 @@ public static class PluginV3PackageService
         string packagePath,
         PluginInstallProvenance provenance,
         string? expectedSha256 = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        InstalledPluginInfo? repair = null)
     {
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
         await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -181,6 +196,10 @@ public static class PluginV3PackageService
                 packagePath, expectedSha256, cancellationToken: cancellationToken).ConfigureAwait(false);
             var prior = await Installer.ReadStateAsync(package.Manifest.Contract.PluginId, cancellationToken)
                 .ConfigureAwait(false);
+            if (repair is not null && (prior is null || repair.Id != prior.PluginId.Value
+                || repair.InstallTransactionId != prior.LastTransactionId || prior.CurrentVersion != package.Manifest.Contract.Version
+                || repair.Provenance != prior.Provenance || string.IsNullOrWhiteSpace(expectedSha256)))
+                throw new InvalidDataException(I18n.GetString("PluginRecovery_RepairFailed"));
             if (prior?.Provenance == PluginInstallProvenance.Manual
                 && provenance == PluginInstallProvenance.OfficialCatalog)
                 throw new InvalidOperationException("Official background updates cannot replace a manually installed build.");
@@ -195,13 +214,25 @@ public static class PluginV3PackageService
             }
 
             var runtimeBeforeInstall = PluginV3RuntimeService.Runtime.GetSnapshot(package.Manifest.Contract.PluginId);
+            if (prior is not null && prior.CurrentVersion != package.Manifest.Contract.Version)
+            {
+                if (PluginSemanticVersion.ComparePrecedence(package.Manifest.Contract.Version, prior.CurrentVersion) < 0)
+                    throw new InvalidOperationException(I18n.GetString("PluginRecovery_UseRollback"));
+                await VerifyInstallationAsync(prior, cancellationToken).ConfigureAwait(false);
+            }
+            var shouldActivate = !PluginRuntimeModeService.IsSafeMode
+                && (runtimeBeforeInstall.State == PluginRuntimeState.Active || EnabledIntent(package.Manifest.Contract.PluginId));
             var result = await Installer.InstallAsync(
                 packagePath,
                 provenance,
-                expectedSha256,
+                package.Sha256,
                 await BuildInstallValidationFactsAsync(package.Manifest, cancellationToken).ConfigureAwait(false),
                 cancellationToken,
-                retainExistingVersions: runtimeBeforeInstall.RequiresRestart).ConfigureAwait(false);
+                retainExistingVersions: runtimeBeforeInstall.RequiresRestart,
+                requireActivation: shouldActivate).ConfigureAwait(false);
+            BrokenPackages.TryRemove(result.State.PluginId, out _);
+            if (result.CleanupPending)
+                LogService.LogWarning($"Cleanup pending for plugin install {result.State.LastTransactionId}.", "PluginV3");
 
             PluginRuntimeTransitionResult? transition = null;
             if (runtimeBeforeInstall.RequiresRestart)
@@ -212,20 +243,22 @@ public static class PluginV3PackageService
                     result.State.PluginId,
                     "The update was installed and will take effect after FolderRewind restarts.");
             }
-            else if (result.Updated && PluginV3RuntimeService.IsActive(result.State.PluginId))
+            else if (shouldActivate && (result.Updated || (result.Repaired && runtimeBeforeInstall.State != PluginRuntimeState.Active)))
             {
                 transition = await ActivateInstalledWithoutLockAsync(
-                    result.State, replace: true, cancellationToken).ConfigureAwait(false);
+                    result.State, replace: runtimeBeforeInstall.State == PluginRuntimeState.Active, cancellationToken).ConfigureAwait(false);
                 if (!transition.Success)
                 {
                     var diagnostics = transition.Diagnostics;
                     var rollbackCompleted = false;
                     try
                     {
-                        await Installer.RollbackToPreviousKnownGoodAsync(result.State.PluginId, CancellationToken.None,
-                            result.State.LastTransactionId)
-                            .ConfigureAwait(false);
-                        rollbackCompleted = true;
+                        if (result.Updated)
+                        {
+                            await Installer.RollbackToPreviousKnownGoodAsync(result.State.PluginId, CancellationToken.None,
+                                result.State.LastTransactionId, prior).ConfigureAwait(false);
+                            rollbackCompleted = true;
+                        }
                     }
                     catch (Exception rollbackFailure)
                     {
@@ -256,6 +289,9 @@ public static class PluginV3PackageService
                 }
             }
 
+            if (result.Updated && result.State.UnlockAfterActivation && transition is { Success: true, RequiresRestart: false })
+                result = result with { State = await Installer.UnlockVersionAsync(result.State.PluginId,
+                    result.State.LastTransactionId).ConfigureAwait(false) };
             var runtimeAfterOperation = PluginV3RuntimeService.Runtime.GetSnapshot(result.State.PluginId);
             var outcome = transition?.Outcome ?? OperationOutcome.Success;
             if (runtimeAfterOperation.RequiresRestart)
@@ -367,7 +403,8 @@ public static class PluginV3PackageService
         PluginInstallState state,
         bool replace,
         CancellationToken cancellationToken,
-        PluginSettingsSnapshot? settingsOverride = null)
+        PluginSettingsSnapshot? settingsOverride = null,
+        bool requireStateMigration = false)
     {
         var beforeLoad = PluginV3RuntimeService.Runtime.GetSnapshot(state.PluginId);
         if (PluginV3RuntimeService.Runtime.IsSafeMode)
@@ -438,14 +475,17 @@ public static class PluginV3PackageService
         try
         {
             var root = Path.Combine(PluginsRoot, state.PluginId.Value, "versions", state.CurrentVersion);
-            var manifest = ReadManifest(root);
+            var manifest = await VerifyInstallationAsync(state, cancellationToken).ConfigureAwait(false);
             loaded = PluginAssemblyLoader.Load(new PluginLoadRequest(
                 state.PluginId,
                 root,
                 manifest.Contract.EntryAssembly,
                 manifest.Contract.EntryType,
                 manifest.Contract.RequiredApi));
-            var candidate = BuildCandidate(manifest.Contract, loaded, settingsOverride);
+            var candidate = BuildCandidate(manifest.Contract, loaded, settingsOverride) with
+            {
+                RequireStateMigration = requireStateMigration
+            };
             var result = replace
                 ? await PluginV3RuntimeService.ReplaceAsync(candidate, cancellationToken).ConfigureAwait(false)
                 : await PluginV3RuntimeService.ActivateAsync(candidate, cancellationToken).ConfigureAwait(false);
@@ -710,44 +750,44 @@ public static class PluginV3PackageService
             PluginId pluginId;
             try { pluginId = new PluginId(Path.GetFileName(directory)); }
             catch { continue; }
-            var state = ReadInstallState(directory);
-            if (state is null) continue;
-            var runtimeSnapshot = PluginV3RuntimeService.Runtime.GetSnapshot(pluginId);
+            var snapshot = PluginV3RuntimeService.Runtime.GetSnapshot(pluginId);
+            PluginInstallState? state = null;
+            ParsedPluginPackageManifest? manifest = null;
+            var error = snapshot.LastError;
+            var damaged = BrokenPackages.TryGetValue(pluginId, out var damage);
             try
             {
-                var manifest = ReadManifest(Path.Combine(directory, "versions", state.CurrentVersion));
-                result.Add(new InstalledPluginInfo
-                {
-                    Id = pluginId.Value,
-                    Name = Resolve(manifest.Contract.Name),
-                    Version = state.CurrentVersion,
-                    Author = manifest.Author,
-                    Description = Resolve(manifest.Contract.Description),
-                    RequiredApi = $"{manifest.Contract.RequiredApi.Major}.{manifest.Contract.RequiredApi.Minor}",
-                    Architectures = string.Join(", ", manifest.Architectures),
-                    InstallPath = directory,
-                    Provenance = state.Provenance,
-                    PackageSha256 = state.Versions.FirstOrDefault(v => v.Version == state.CurrentVersion)?.Sha256,
-                    IsEnabled = EnabledIntent(pluginId),
-                    LoadError = runtimeSnapshot.LastError,
-                    RequiresRestart = runtimeSnapshot.RequiresRestart
-                });
+                state = ReadInstallState(directory);
+                if (state is null) continue;
+                if (damaged) error = damage;
+                else manifest = ReadManifest(GetCurrentVersionRoot(state));
             }
             catch (Exception ex)
             {
-                result.Add(new InstalledPluginInfo
-                {
-                    Id = pluginId.Value,
-                    Name = pluginId.Value,
-                    Version = state.CurrentVersion,
-                    InstallPath = directory,
-                    Provenance = state.Provenance,
-                    PackageSha256 = state.Versions.FirstOrDefault(v => v.Version == state.CurrentVersion)?.Sha256,
-                    IsEnabled = EnabledIntent(pluginId),
-                    LoadError = ex.Message,
-                    RequiresRestart = runtimeSnapshot.RequiresRestart
-                });
+                damaged = true;
+                error = ex.Message;
             }
+            var contract = manifest?.Contract;
+            result.Add(new InstalledPluginInfo
+            {
+                Id = pluginId.Value,
+                Name = contract is null ? pluginId.Value : Resolve(contract.Name),
+                Version = state?.CurrentVersion ?? string.Empty,
+                Author = manifest?.Author ?? string.Empty,
+                Description = contract is null ? string.Empty : Resolve(contract.Description),
+                RequiredApi = contract?.RequiredApi.ToString(),
+                Architectures = manifest is null ? string.Empty : string.Join(", ", manifest.Architectures),
+                InstallPath = directory,
+                Provenance = state?.Provenance ?? PluginInstallProvenance.Manual,
+                PackageSha256 = state?.Versions.FirstOrDefault(v => v.Version == state.CurrentVersion)?.Sha256,
+                IsEnabled = EnabledIntent(pluginId),
+                LoadError = error,
+                RequiresRestart = snapshot.RequiresRestart,
+                NeedsRepair = damaged,
+                InstallTransactionId = state?.LastTransactionId ?? string.Empty,
+                RollbackVersion = state?.RollbackCandidate?.Version,
+                VersionLocked = state?.VersionLocked == true
+            });
         }
         return result;
     }
@@ -770,10 +810,10 @@ public static class PluginV3PackageService
         foreach (var directory in Directory.EnumerateDirectories(PluginsRoot))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var state = ReadInstallState(directory);
-            if (state is null) continue;
             try
             {
+                var state = ReadInstallState(directory);
+                if (state is null || BrokenPackages.ContainsKey(state.PluginId)) continue;
                 var manifest = ReadManifest(GetCurrentVersionRoot(state));
                 PluginManifestContractValidator.ValidateStatic(manifest.Contract, state.PluginId);
                 foreach (var kind in manifest.Contract.ConfigKinds)
@@ -923,10 +963,10 @@ public static class PluginV3PackageService
         foreach (var directory in Directory.EnumerateDirectories(PluginsRoot))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var state = ReadInstallState(directory);
-            if (state is null || state.PluginId == candidate.Contract.PluginId) continue;
             try
             {
+                var state = ReadInstallState(directory);
+                if (state is null || state.PluginId == candidate.Contract.PluginId || BrokenPackages.ContainsKey(state.PluginId)) continue;
                 var manifest = ReadManifest(GetCurrentVersionRoot(state));
                 PluginManifestContractValidator.ValidateStatic(manifest.Contract, state.PluginId);
                 installed.Add(manifest.Contract);
@@ -992,9 +1032,11 @@ public static class PluginV3PackageService
     private static PluginInstallState? ReadInstallState(string pluginDirectory)
     {
         var path = Path.Combine(pluginDirectory, "install-state.v1.json");
-        return File.Exists(path)
-            ? JsonSerializer.Deserialize<PluginInstallState>(File.ReadAllBytes(path), InstallStateJson)
-            : null;
+        if (!File.Exists(path)) return null;
+        var state = JsonSerializer.Deserialize<PluginInstallState>(File.ReadAllBytes(path), InstallStateJson)
+            ?? throw new InvalidDataException("Empty plugin install metadata.");
+        PluginPackageInstaller.ValidateState(state, new PluginId(Path.GetFileName(pluginDirectory)));
+        return state;
     }
 
 }

@@ -486,6 +486,10 @@ public sealed class PluginRuntimeManager
         CancellationToken cancellationToken)
     {
         var snapshots = FlattenStates(configs).ToDictionary(StateKey);
+        if (candidate.RequireStateMigration && snapshots.Values.Any(s => s.StateOwnerId.Value == candidate.PluginId.Value)
+            && !registrations.Capabilities.OfType<IProviderStateMigrationCapability>().Any(m =>
+                m.StateOwnerId.Value == candidate.PluginId.Value))
+            throw new InvalidOperationException("Cannot verify compatibility with stored plugin state.");
         var patches = new Dictionary<(ProviderStateLocation, StateOwnerId), ProviderStatePatch>();
         foreach (var patch in activationPatch.ProviderStatePatches ?? throw new InvalidOperationException("Activation state patches cannot be null."))
         {

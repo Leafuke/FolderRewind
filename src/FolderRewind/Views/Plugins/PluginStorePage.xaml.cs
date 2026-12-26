@@ -3,6 +3,7 @@ using FolderRewind.Services;
 using FolderRewind.Services.Plugins;
 using FolderRewind.ViewModels;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using System;
@@ -166,6 +167,36 @@ public sealed partial class PluginStorePage : Page
         }
         else if (item.Installed && !item.HasUpdate) await ViewModel.SetEnabledAsync(item, true);
         else await InstallAsync(item);
+    }
+
+    private void OnRepair(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: PluginCenterItem item })
+            TaskObserver.Observe(ViewModel.RunAsync(ct => ViewModel.RepairAsync(item, ct)), nameof(PluginStorePage));
+    }
+
+    private void OnRollback(object sender, RoutedEventArgs e) => ConfirmRecovery(sender, unlock: false);
+    private void OnUnlock(object sender, RoutedEventArgs e) => ConfirmRecovery(sender, unlock: true);
+
+    private void ConfirmRecovery(object sender, bool unlock)
+    {
+        if (sender is not Button { Tag: PluginCenterItem { Local: { } local } item }) return;
+        TaskObserver.Observe(ViewModel.RunAsync(async ct =>
+        {
+            var verb = I18n.GetString(unlock ? "PluginRecovery_Unlock.Content" : "PluginRecovery_Rollback.Content");
+            var dialog = new ContentDialog
+            {
+                Title = verb,
+                Content = unlock ? I18n.Format("PluginRecovery_UnlockPrompt", item.Name, local.Version)
+                    : I18n.Format("PluginRecovery_RollbackPrompt", item.Name, local.Version, local.RollbackVersion!),
+                PrimaryButtonText = verb,
+                CloseButtonText = I18n.GetString("Common_Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            AutomationProperties.SetAutomationId(dialog, "PluginRecoveryConfirm");
+            if (await AppDialogService.Default.ShowCustomAsync(dialog, XamlRoot, ct) == ContentDialogResult.Primary)
+                await ViewModel.RecoverAsync(item, unlock, ct);
+        }), nameof(PluginStorePage));
     }
 
     private void OnReinstall(object sender, RoutedEventArgs e)

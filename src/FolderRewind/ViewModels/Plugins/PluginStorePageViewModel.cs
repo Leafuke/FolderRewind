@@ -173,6 +173,42 @@ public sealed class PluginStorePageViewModel : ViewModelBase
         else if (result.RequiresRestart) _message = I18n.GetString("Plugins_RuntimeRequiresRestart");
     });
 
+    internal async Task RecoverAsync(PluginCenterItem item, bool unlock, CancellationToken ct)
+    {
+        if (item.Local is null || !Items.Contains(item)) return;
+        try
+        {
+            if (unlock && item.Locked)
+            {
+                await PluginV3PackageService.UnlockVersionAsync(item.Local, ct);
+                _message = I18n.GetString("PluginRecovery_Unlocked");
+            }
+            else if (!unlock && item.CanRollback)
+                _message = await PluginV3PackageService.RollbackAsync(item.Local, ct);
+        }
+        finally { await PluginService.RefreshInstalledListAsync(); }
+    }
+
+    internal async Task RepairAsync(PluginCenterItem item, CancellationToken ct)
+    {
+        if (!item.CanRepair || item.Local is not { } local) return;
+        var path = await MainWindowService.PickFilePathAsync("FolderRewind.PluginV3.Repair", [".frplugin"]);
+        ct.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            var result = await PluginV3PackageService.InstallAsync(path, local.Provenance, local.PackageSha256, ct, local);
+            _message = result.Success ? I18n.GetString("PluginRecovery_Repaired")
+                : PluginV3PackageService.FormatRuntimeDiagnostics(result.Diagnostics);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogService.LogWarning($"Plugin repair failed for '{item.Id}': {ex.Message}", "PluginV3");
+            _message = I18n.GetString("PluginRecovery_RepairFailed");
+        }
+        finally { await PluginService.RefreshInstalledListAsync(); }
+    }
+
     internal async Task InstallAsync(PluginCenterItem? item, CancellationToken ct, Func<PluginStoreInstallResult, Task<bool>>? offerEnable = null)
     {
         PluginStoreInstallResult result;
