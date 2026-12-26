@@ -24,6 +24,9 @@ internal sealed class HistoryFileComparison : IAsyncDisposable
     internal IReadOnlyList<HistoryFileChange> Changes { get; }
     internal IReadOnlyList<HistoryComparisonProvider> Providers { get; }
 
+    internal HistoryFileChange? FindChange(string path) => _paths.GetValueOrDefault(path);
+    internal VersionId VersionForSide(bool left) => (left ? _left : _right).Version.VersionId;
+
     internal bool IsReadLimited(string path)
     {
         var limit = FileComparisonLimits.Default.MaximumReadBytesPerSide;

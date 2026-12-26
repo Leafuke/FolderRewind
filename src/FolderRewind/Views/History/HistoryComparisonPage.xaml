@@ -30,7 +30,7 @@
               Visibility="{Binding ShowPicker, Converter={StaticResource BoolToVisConverter}}">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <TextBlock Text="{Binding PickerTitle}" Style="{StaticResource SubtitleTextBlockStyle}"/>
-            <TextBox Grid.Row="1" x:Uid="FileCompare_Search" Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="HistoryComparisonSearch"/>
+            <TextBox Grid.Row="1" x:Uid="FileCompare_Search" IsEnabled="{Binding CanPick}" Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="HistoryComparisonSearch"/>
             <ListView Grid.Row="2" IsEnabled="{Binding CanPick}" ItemsSource="{Binding Versions}" SelectedItem="{Binding Reference, Mode=TwoWay}" ContainerContentChanging="OnContainerChanged" AutomationProperties.AutomationId="HistoryReferenceList">
                 <ListView.ItemTemplate><DataTemplate x:DataType="vm:ComparisonVersionChoice">
                     <StackPanel Padding="4,6" Spacing="3">
@@ -40,7 +40,7 @@
                 </DataTemplate></ListView.ItemTemplate>
             </ListView>
             <Grid Grid.Row="3">
-                <Button x:Uid="History_LoadMore" Click="OnMoreVersions" Visibility="{Binding MoreVersions, Converter={StaticResource BoolToVisConverter}}" AutomationProperties.AutomationId="HistoryReferenceMore"/>
+                <Button x:Uid="History_LoadMore" Click="OnMoreVersions" IsEnabled="{Binding CanPick}" Visibility="{Binding MoreVersions, Converter={StaticResource BoolToVisConverter}}" AutomationProperties.AutomationId="HistoryReferenceMore"/>
                 <Button x:Uid="FileCompare_Start" HorizontalAlignment="Right" IsEnabled="{Binding CanStart}" Click="OnStart" Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="HistoryComparisonStart"/>
             </Grid>
         </Grid>

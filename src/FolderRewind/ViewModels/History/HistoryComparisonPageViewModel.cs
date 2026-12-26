@@ -40,6 +40,7 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
     private HistoryFileComparison? _comparison;
     private IReadOnlyList<ComparisonVersionChoice> _catalog = [];
     private ComparisonVersionChoice? _reference;
+    private string? _openedReferenceLabel;
     private int _versionCount, _fileCount;
     private string _search = "";
 
@@ -67,7 +68,7 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
     public bool MoreFiles => _comparison is { } c && _fileCount < c.Changes.Count;
     public string PickerTitle => I18n.GetString(_navigation?.WithParent == true ? "FileCompare_PickParent" : "FileCompare_PickAny");
     public string SelectedVersion { get; private set; } = "";
-    public string Direction => _reference is { } left && ShowFiles ? left.Label + "  →  " + SelectedVersion : SelectedVersion;
+    public string Direction => _openedReferenceLabel is { } label && ShowFiles ? label + "  →  " + SelectedVersion : SelectedVersion;
     public string Status { get; private set; } = "";
     public string FileCount => _comparison is { } c ? I18n.Format("FileCompare_Count", Files.Count, c.Changes.Count) : "";
     public string Path { get; private set; } = "";
@@ -222,6 +223,7 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
             var opened = await Task.Run(() => HistoryFileComparison.OpenAsync(_config, _navigation.SourceId.Value, reference.Id, _navigation.Selected, token), token);
             if (token.IsCancellationRequested) { await opened.DisposeAsync(); return; }
             _comparison = opened;
+            _openedReferenceLabel = reference.Label;
             Providers = opened.Providers.Select(p => new ComparisonProviderChoice(p.Key, p.Name)).ToArray();
             Provider = Providers.FirstOrDefault();
             _fileCount = 0;
@@ -264,7 +266,7 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
         _fileRequest?.Dispose();
         _fileRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         Path = file?.Path ?? "";
-        _currentPath = file is null ? null : _comparison?.Changes.FirstOrDefault(c => c.Path == file.Path);
+        _currentPath = file is null ? null : _comparison?.FindChange(file.Path);
         LeftLines.Clear(); RightLines.Clear(); LeftFormat = ""; RightFormat = ""; FieldChanges = "";
         _layout = null; _expanded = false; _changingContext = false; _change = 0;
         DetailStatus = I18n.GetString(file is null ? "FileCompare_SelectFile" : "FileCompare_FileOnly");
@@ -282,7 +284,7 @@ public sealed class HistoryComparisonPageViewModel : ViewModelBase, IAsyncDispos
         if (_comparison is not { } comparison || _currentPath is not { } file || _fileRequest is null
             || (left ? !CanExportLeft : !CanExportRight)) return;
         var token = _fileRequest.Token;
-        var version = left ? Reference!.Id : _navigation!.Selected;
+        var version = comparison.VersionForSide(left);
         try
         {
             await FileComparisonExport.SaveCopyAsync(file.Path, version.ToString()[..8],
