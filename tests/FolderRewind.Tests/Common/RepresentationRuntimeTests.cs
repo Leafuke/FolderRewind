@@ -371,6 +371,23 @@ public sealed class RepresentationRuntimeTests
     }
 
     [TestMethod]
+    public async Task CycleIsRejectedBeforeAnyPayloadIsReadOrStaged()
+    {
+        var a = RepresentationId.New();
+        var b = RepresentationId.New();
+        var root = new VersionRepresentation(a, _versionId, RepresentationKind.CoreSmartDelta, "fixture",
+            [b], MaterializationFidelity.Exact, null, null, null);
+        var dependency = new VersionRepresentation(b, VersionId.New(), RepresentationKind.CoreSmartDelta, "fixture",
+            [a], MaterializationFidelity.Exact, null, null, null);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => _runtime.AssessVersionAsync(_versionId, [root, dependency],
+            Environment(), AssessmentDepth.Deep, MaterializationFidelity.Exact));
+        var graph = new[] { root, dependency }.ToDictionary(r => r.RepresentationId);
+        Assert.ThrowsExactly<InvalidDataException>(() => FolderRewind.History.Merge.ExactReplicaPreparation.Closure(root, graph));
+        Assert.AreEqual(0, _archive.VerificationCount);
+        Assert.IsEmpty(_archive.LastMaterialization);
+    }
+
+    [TestMethod]
     public async Task SmartMaterializationPassesDependencyFirstStableRepresentationChain()
     {
         var full = CreateRepresentation(RepresentationKind.CoreFull, MaterializationFidelity.Exact);

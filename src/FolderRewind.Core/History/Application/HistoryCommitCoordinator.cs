@@ -1112,35 +1112,13 @@ public sealed class HistoryCommitCoordinator
         CancellationToken cancellationToken)
     {
         var representations = await _runtime.Query.GetAllRepresentationsAsync(cancellationToken).ConfigureAwait(false);
-        var graph = representations.ToDictionary(item => item.RepresentationId);
-        return representations
-            .Where(item => item.VersionId == versionId)
-            .Any(root => IsExact(root, new HashSet<RepresentationId>()));
-
-        bool IsExact(VersionRepresentation representation, HashSet<RepresentationId> visiting)
-        {
-            if (representation.Fidelity != MaterializationFidelity.Exact
-                || !visiting.Add(representation.RepresentationId))
-            {
-                return false;
-            }
-
-            foreach (var dependencyId in representation.DependencyRepresentationIds)
-            {
-                if (!graph.TryGetValue(dependencyId, out var dependency)
-                    || !IsExact(dependency, visiting))
-                {
-                    return false;
-                }
-            }
-
-            visiting.Remove(representation.RepresentationId);
-            return true;
-        }
+        // Recovery only requires a declared representation closure here. Boundary and
+        // logical-parent checks belong to the separate checkpoint admission below.
+        return new HistoryExactCheckpointAdmission.EvaluationContext(
+            ImmutableDictionary<VersionId, SourceVersion>.Empty,
+            representations.ToDictionary(item => item.RepresentationId), cancellationToken)
+            .HasExactVersion(versionId, cancellationToken);
     }
-
-
-
     private static async Task CleanupUncommittedCaptureAsync(
         IEnumerable<SourceCaptureResult> captures)
     {

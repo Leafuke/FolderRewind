@@ -7,13 +7,18 @@ using System.Globalization;
 using System.Text.Json;
 
 if (args.Length != 3 || !int.TryParse(args[0], NumberStyles.None, CultureInfo.InvariantCulture, out var depth)
-    || depth is < 2 or > 100000 || args[1] is not ("representations" or "partial" or "retention") || !Path.IsPathFullyQualified(args[2]))
-    throw new ArgumentException("Usage: HistoryGraphProbe <depth> <representations|partial|retention> <absolute-fixture-root>");
+    || depth is < 2 or > 100000 || args[1] is not ("representations" or "partial" or "retention" or "runtime") || !Path.IsPathFullyQualified(args[2]))
+    throw new ArgumentException("Usage: HistoryGraphProbe <depth> <representations|partial|retention|runtime> <absolute-fixture-root>");
 
 var partial = args[1] == "partial";
 var root = Path.GetFullPath(args[2]);
 Directory.CreateDirectory(root);
 if (Directory.EnumerateFileSystemEntries(root).Any()) throw new IOException("Probe fixture directory must be empty.");
+if (args[1] == "runtime")
+{
+    await RepresentationProbe.RunAsync(depth, root);
+    return;
+}
 var config = new HistoryConfigId("graph-probe-" + Guid.NewGuid().ToString("N"));
 var source = SourceId.New();
 var codec = new HistoryPackCodec();

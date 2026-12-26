@@ -30,9 +30,9 @@ internal readonly record struct RepresentationDependencies(
 
         if ((blocked ?? pending) is not { } cause) return new(fidelity, null);
         var reason = blocked is null ? "requires preparation" : "is not materializable";
-        return new(fidelity, new(root.RepresentationId,
+        return new(fidelity, RepresentationAssessment.FromDependency(root.RepresentationId,
             blocked is null ? HistoryReadiness.PreparationRequired : HistoryReadiness.Blocked,
-            fidelity, cause.Evidence, [$"Dependency '{cause.RepresentationId}' {reason}.", .. cause.Diagnostics]));
+            fidelity, $"Dependency '{cause.RepresentationId}' {reason}.", cause));
     }
 
     internal static MaterializationFidelity Weakest(MaterializationFidelity left, MaterializationFidelity right)

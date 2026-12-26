@@ -305,7 +305,7 @@ public sealed partial class HistoryRestoreService
         if (applyMode == HistoryRestoreApplyMode.Clean)
             LegacyRecoveryPolicy.RequireKnownBoundary(version);
         var (allRepresentations, environment) = await GetPreparationInputsAsync(cancellationToken).ConfigureAwait(false);
-        allRepresentations = ReviewedRepresentations(version.VersionId, allRepresentations);
+        allRepresentations = ReviewedRepresentations(version.VersionId, allRepresentations, cancellationToken);
         bool inlineNative = session is not null && _representations.CanPrepareNativeInline(version, allRepresentations);
         var assessment = await _representations.AssessVersionAsync(
             version.VersionId,
@@ -433,7 +433,7 @@ public sealed partial class HistoryRestoreService
         var environment = await _environmentFactory(cancellationToken).ConfigureAwait(false);
         return await _representations.AssessVersionAsync(
             versionId,
-            ReviewedRepresentations(versionId, allRepresentations),
+            ReviewedRepresentations(versionId, allRepresentations, cancellationToken),
             environment,
             depth,
             requiredFidelity,
@@ -441,13 +441,13 @@ public sealed partial class HistoryRestoreService
     }
 
     private IReadOnlyList<VersionRepresentation> ReviewedRepresentations(VersionId version,
-        IReadOnlyList<VersionRepresentation> all)
+        IReadOnlyList<VersionRepresentation> all, CancellationToken token)
     {
         if (ConfirmedRepresentation is not { } selected || selected.Version != version) return all;
         var graph = all.ToDictionary(item => item.RepresentationId);
         if (!graph.TryGetValue(selected.Representation, out var root) || root.VersionId != version || root.Fidelity != MaterializationFidelity.Exact)
             throw new InvalidDataException("The confirmed Exact representation no longer identifies this version.");
-        return Merge.ExactReplicaPreparation.Closure(root, graph);
+        return Merge.ExactReplicaPreparation.Closure(root, graph, token);
     }
 
     internal async Task<HistoryWorkspace> RequireExpectedWorkspaceAsync(

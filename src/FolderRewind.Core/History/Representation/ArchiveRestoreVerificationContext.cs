@@ -217,13 +217,13 @@ public sealed class ArchiveRestoreVerificationContext(RestoreArchivePreflightMod
         return held.Listing;
     }
     internal void ReserveMaterializationSpace(RepresentationId root, IReadOnlyList<VersionRepresentation> graph, string staging,
-        Plugin.Runtime.Artifacts.ArtifactSpaceBudget budget)
+        Plugin.Runtime.Artifacts.ArtifactSpaceBudget budget, CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = Path.GetFullPath(staging);
         if (_space.ContainsKey(path) || !_inputs.TryGetValue(root, out var input)) return; // Native 使用其既有 Artifact 预算。
         var byId = graph.ToDictionary(r => r.RepresentationId);
-        var inputs = RepresentationRuntime.BuildDependencyFirstClosure(byId[root], byId)
+        var inputs = RepresentationRuntime.BuildDependencyFirstClosure(byId[root], byId, token)
             .Select(r => new ArchiveMaterializationInput(r, _inputs.TryGetValue(r.RepresentationId, out var held)
                 ? held.Path : throw new IOException("Materialization budget has an unprotected dependency."))).ToArray();
         long bytes = input.Backend.EstimateMaterializationBytes(inputs, this);

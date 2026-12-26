@@ -157,7 +157,7 @@ public sealed class HistoryExactCheckpointAdmission
             }
         }
 
-        private bool HasExactVersion(VersionId version, CancellationToken token)
+        internal bool HasExactVersion(VersionId version, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             foreach (var root in _byVersion[version])
