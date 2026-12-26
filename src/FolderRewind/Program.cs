@@ -62,8 +62,13 @@ internal static class Program
             Instance = instance;
 #if FOLDERREWIND_MSI
             Marshal.ThrowExceptionForHR(SetCurrentProcessExplicitAppUserModelID(AppUserModelId));
+#else
+            // AppNotificationManager 必须在主实例首次读取激活参数之前注册。
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            App.RegisterAppNotifications();
 #endif
-            XamlGeneratedProgram.XamlGeneratedMain();
+            if (!IsStartupLaunch(args, primary: true) || !App.TryRunSilentStartup(args))
+                XamlGeneratedProgram.XamlGeneratedMain();
         }
         catch (Exception error)
         {
@@ -79,15 +84,15 @@ internal static class Program
         return 0;
     }
 
-    private static bool IsStartupLaunch(string[] args)
+    private static bool IsStartupLaunch(string[] args, bool primary = false)
     {
-        if (args.Any(value => string.Equals(value, StartupService.ClassicStartupArgument, StringComparison.OrdinalIgnoreCase)))
+        if ((!primary || AppRuntimeInfo.IsMsiDistribution)
+            && args.Any(value => string.Equals(value, StartupService.ClassicStartupArgument, StringComparison.OrdinalIgnoreCase)))
             return true;
 #if !FOLDERREWIND_MSI
         try
         {
-            // Secondary processes do not run the generated XAML entry point.
-            WinRT.ComWrappersSupport.InitializeComWrappers();
+            if (!primary) WinRT.ComWrappersSupport.InitializeComWrappers();
             return Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs()?.Kind
                 == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.StartupTask;
         }

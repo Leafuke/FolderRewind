@@ -176,6 +176,7 @@ namespace FolderRewind
 
         internal void HideToTray()
         {
+            if (!App.IsTrayAvailable) return;
             try
             {
                 SponsorAppearancePreviewService.End();

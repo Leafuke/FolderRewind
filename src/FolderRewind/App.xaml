@@ -10,7 +10,6 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-                <ResourceDictionary Source="ms-appx:///Styles/TrayResources.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/SettingsStyles.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/StatusResources.xaml" />
             </ResourceDictionary.MergedDictionaries>

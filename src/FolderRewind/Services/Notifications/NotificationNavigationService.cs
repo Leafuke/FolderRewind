@@ -16,7 +16,12 @@ internal static class NotificationNavigationService
         target.FolderId, target.RunId, target.VersionId, target.JobId, target.Kind, target.TaskId, target.ProductId);
     public static event Action<string>? DetailsRequested;
 
-    public static void Initialize(Action restoreWindow) => _restoreWindow = restoreWindow;
+    public static void Initialize(Action restoreWindow)
+    {
+        _restoreWindow = restoreWindow;
+        // 打包应用注册通知后到托盘就绪前也可能收到激活请求。
+        Pending.Dispatch(restoreWindow, Drain);
+    }
     public static void SetReady(bool ready)
     {
         Pending.SetReady(ready);
@@ -148,7 +153,7 @@ internal static class NotificationNavigationService
     public static void QueueActivation(IEnumerable<KeyValuePair<string, string>> args)
     {
         Pending.Enqueue(args);
-        if (Pending.Ready) UiDispatcherService.Enqueue(Drain);
+        UiDispatcherService.Enqueue(() => Pending.Dispatch(() => _restoreWindow?.Invoke(), Drain));
     }
 
     private static void Drain()

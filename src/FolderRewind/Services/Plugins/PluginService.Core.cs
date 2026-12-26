@@ -20,6 +20,7 @@ public static partial class PluginService
     private static readonly object SyncRoot = new();
     private static readonly ObservableCollection<InstalledPluginInfo> Installed = new();
     private static bool _initialized;
+    private static bool _deferredInventory;
     private static Task _initializationTask = Task.CompletedTask;
 
     public static ReadOnlyObservableCollection<InstalledPluginInfo> InstalledPlugins { get; } = new(Installed);
@@ -31,18 +32,39 @@ public static partial class PluginService
         "FolderRewind",
         "plugins");
 
-    public static void Initialize()
+    public static void Initialize() => Initialize(deferUiProjection: false);
+
+    internal static void Initialize(bool deferUiProjection)
     {
         lock (SyncRoot)
         {
             if (_initialized) return;
             Directory.CreateDirectory(PluginRootDirectory);
             _initialized = true;
-            _initializationTask = Task.Run(InitializePluginSystemsAsync);
+            // 自动更新比较依赖 Installed，即使没有主界面也必须先填充。
+            var defer = deferUiProjection && !ConfigService.CurrentConfig.GlobalSettings.Plugins.AutoCheckUpdates;
+            _deferredInventory = defer;
+            _initializationTask = Task.Run(() => InitializePluginSystemsAsync(defer));
         }
     }
 
-    private static async Task InitializePluginSystemsAsync()
+    internal static void EnableUiProjection()
+    {
+        lock (SyncRoot)
+        {
+            if (!_deferredInventory) return;
+            _deferredInventory = false;
+        }
+        TaskObserver.Observe(LoadDeferredInventoryAsync(), nameof(PluginService));
+    }
+
+    private static async Task LoadDeferredInventoryAsync()
+    {
+        await Initialization.ConfigureAwait(false);
+        await RefreshInstalledListAsync().ConfigureAwait(false);
+    }
+
+    private static async Task InitializePluginSystemsAsync(bool deferInventory)
     {
         LogService.LogInfo("Plugin initialization started on the background worker.", "PluginV3");
         try
@@ -70,7 +92,7 @@ public static partial class PluginService
 
         try
         {
-            await UiDispatcherService.RunOnUiAsync(RefreshInstalledList).ConfigureAwait(false);
+            if (!deferInventory) await RefreshInstalledListAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {

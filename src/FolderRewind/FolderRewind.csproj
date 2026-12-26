@@ -139,6 +139,7 @@
     </Content>
     <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
     <Content Include="Assets\logo.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
     <Content Include="Assets\StoreLogo.png" />
@@ -218,7 +219,6 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="DiffPlex" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
-    <PackageReference Include="H.NotifyIcon.WinUI" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="YamlDotNet" />

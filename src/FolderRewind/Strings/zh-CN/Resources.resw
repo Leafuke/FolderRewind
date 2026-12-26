@@ -4343,13 +4343,7 @@ cmd=RESTORE;from=minebackup.mod;request_id=req-mr-restore-002;current_save=true;
   <data name="History_SafetySnapshot_AlreadyReleased" xml:space="preserve"><value>该安全恢复点已被释放或状态已经变化。</value></data>
   <data name="Schedule_MonthLabel.Text" xml:space="preserve"><value>月：</value></data>
   <data name="Schedule_DayLabel.Text" xml:space="preserve"><value>日：</value></data>
-  <data name="Tray_ShowHideCommand.Label" xml:space="preserve"><value>显示 / 隐藏</value></data>
-  <data name="Tray_ShowHideCommand.Description" xml:space="preserve"><value>显示或隐藏主窗口</value></data>
-  <data name="Tray_QuitCommand.Label" xml:space="preserve"><value>退出</value></data>
-  <data name="Tray_QuitCommand.Description" xml:space="preserve"><value>退出存档时光机</value></data>
-  <data name="Tray_Icon.ToolTipText" xml:space="preserve"><value>存档时光机</value></data>
-  <data name="Tray_ShowHideItem.Text" xml:space="preserve"><value>显示 / 隐藏</value></data>
-  <data name="Tray_ExitItem.Text" xml:space="preserve"><value>退出</value></data>
+  <data name="Tray_UnavailableOnClose" xml:space="preserve"><value>托盘图标暂时不可用。要等待正在运行的任务结束后退出吗？</value></data>
   <data name="PluginStore_SummaryOnline" xml:space="preserve"><value>官方目录 · 插件 {0:N0} 个</value></data>
   <data name="PluginStore_SummaryOffline" xml:space="preserve"><value>已保存的官方目录 · 插件 {0:N0} 个</value></data>
   <data name="PluginStore_CatalogUnavailable" xml:space="preserve"><value>官方目录不可用：{0}</value></data>

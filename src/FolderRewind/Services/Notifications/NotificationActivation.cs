@@ -10,13 +10,26 @@ internal sealed class NotificationActivationQueue
     private readonly object _sync = new();
     private readonly Queue<IReadOnlyDictionary<string, string>> _pending = new();
     private bool _ready;
-    public bool Ready { get { lock (_sync) return _ready; } }
     public void SetReady(bool ready) { lock (_sync) _ready = ready; }
     public void Enqueue(IEnumerable<KeyValuePair<string, string>> arguments)
     {
         var snapshot = arguments.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         lock (_sync) { _pending.Enqueue(snapshot); while (_pending.Count > 32) _pending.Dequeue(); }
     }
+
+    // 在宿主线程执行。排队期间 Shell 可能已就绪并消费了目标，不应再次打开窗口。
+    public void Dispatch(Action requestWindow, Action drain)
+    {
+        bool ready;
+        lock (_sync)
+        {
+            if (_pending.Count == 0) return;
+            ready = _ready;
+        }
+        if (ready) drain();
+        else requestWindow();
+    }
+
     public bool TryTake(out IReadOnlyDictionary<string, string> arguments)
     {
         lock (_sync)

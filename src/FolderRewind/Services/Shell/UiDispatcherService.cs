@@ -4,16 +4,30 @@ using System.Threading.Tasks;
 
 namespace FolderRewind.Services
 {
+    internal interface IUiDispatcher
+    {
+        bool HasThreadAccess { get; }
+        bool TryEnqueue(Action action);
+    }
+
     public static class UiDispatcherService
     {
-        private static DispatcherQueue? _dispatcherQueue;
+        private sealed class XamlDispatcher(DispatcherQueue queue) : IUiDispatcher
+        {
+            public bool HasThreadAccess => queue.HasThreadAccess;
+            public bool TryEnqueue(Action action) => queue.TryEnqueue(() => action());
+        }
+
+        private static volatile IUiDispatcher? _dispatcherQueue;
+
+        internal static void InitializeResident(IUiDispatcher dispatcher) => _dispatcherQueue = dispatcher;
 
         public static void Initialize(DispatcherQueue? dispatcherQueue)
         {
             if (dispatcherQueue != null)
             {
-                // 只在主窗口就绪后注入一次；后续所有 UI 回调都走这个入口。
-                _dispatcherQueue = dispatcherQueue;
+                // 静默启动时，原生托盘和 XAML 消息循环由同一个 STA 线程接管。
+                _dispatcherQueue = new XamlDispatcher(dispatcherQueue);
             }
         }
 
@@ -32,14 +46,14 @@ namespace FolderRewind.Services
                 return;
             }
 
-            _ = queue.TryEnqueue(() => action());
+            _ = queue.TryEnqueue(action);
         }
 
         internal static void Post(Action action)
         {
             var queue = _dispatcherQueue;
             if (queue is null) { action(); return; }
-            if (!queue.TryEnqueue(() => action())) throw new InvalidOperationException("Failed to queue UI work.");
+            if (!queue.TryEnqueue(action)) throw new InvalidOperationException("Failed to queue UI work.");
         }
 
         public static Task RunOnUiAsync(Action action)

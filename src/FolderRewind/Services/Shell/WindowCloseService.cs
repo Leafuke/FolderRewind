@@ -20,7 +20,8 @@ internal static class WindowCloseService
     {
         var settings = ConfigService.CurrentConfig?.GlobalSettings;
         if (settings is null) return WindowCloseChoice.Exit;
-        if (!settings.RememberCloseBehavior) return null;
+        if (!settings.RememberCloseBehavior || settings.CloseBehavior == CloseBehavior.MinimizeToTray && !App.IsTrayAvailable)
+            return null;
         return settings.CloseBehavior == CloseBehavior.MinimizeToTray ? WindowCloseChoice.Hide : WindowCloseChoice.Exit;
     }
 
@@ -42,6 +43,13 @@ internal static class WindowCloseService
 
     private static async Task<WindowCloseAnswer> AskAsync(XamlRoot? root, WindowClosePrompt prompt)
     {
+        if (!App.IsTrayAvailable)
+        {
+            // 不覆盖用户保存的关闭偏好，也不让没有托盘入口的窗口消失。
+            var exit = await AppDialogService.Default.ConfirmAsync(I18n.GetString("CloseDialog_Title"),
+                I18n.GetString("Tray_UnavailableOnClose"), I18n.GetString("CloseDialog_Exit"), root, true);
+            return new(exit ? WindowCloseChoice.Exit : WindowCloseChoice.Cancel, false);
+        }
         var remember = new CheckBox { Content = I18n.GetString("CloseDialog_Remember") };
         AutomationProperties.SetAutomationId(remember, "CloseRememberChoice");
         var panel = new StackPanel { Spacing = 12 };
