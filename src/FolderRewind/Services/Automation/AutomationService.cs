@@ -14,7 +14,7 @@ namespace FolderRewind.Services
     /// 触发的备份经配置级/文件夹级运行态互斥排队执行，避免同一配置的自动备份重叠；
     /// 循环随配置保存动态启停。
     /// </summary>
-    public static class AutomationService
+    public static partial class AutomationService
     {
         private static readonly SemaphoreSlim _lifecycleGate = new(1, 1);
         private static readonly AutomationConditionStateTracker _conditionStates = new();
@@ -126,14 +126,10 @@ namespace FolderRewind.Services
         {
             try
             {
-                var configs = await CaptureStartupConfigsAsync(cancellationToken).ConfigureAwait(false);
+                var configs = await CaptureRoundAsync(Round.Startup, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 var tasks = configs.Select(config => QueueAutoBackupAsync(
-                    config.Config,
-                    I18n.GetString("AutoBackup_Reason_AppStart"),
-                    config.TargetFolder,
-                    config.RequiresSingleFolder,
-                    updateAutomationState: true));
+                    config, I18n.GetString("AutoBackup_Reason_AppStart"), config.TargetFolder, cancellationToken));
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -216,7 +212,7 @@ namespace FolderRewind.Services
         {
             var nowLocal = _timeProvider.GetLocalNow().LocalDateTime;
             var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-            var configs = await CaptureScheduleConfigsAsync(cancellationToken).ConfigureAwait(false);
+            var configs = await CaptureRoundAsync(Round.Schedule, cancellationToken).ConfigureAwait(false);
             var backupTasks = new List<Task>();
 
             foreach (var config in configs)
@@ -236,11 +232,8 @@ namespace FolderRewind.Services
                 string reason;
                 if (decision.Kind == AutomationTriggerKind.Scheduled)
                 {
-                    await MarkScheduleTriggeredAsync(
-                        config.Config.Id,
-                        decision.ScheduleEntryIndex,
-                        utcNow,
-                        cancellationToken).ConfigureAwait(false);
+                    if (!await MarkScheduleTriggeredAsync(config, decision.ScheduleEntryIndex, utcNow,
+                        cancellationToken).ConfigureAwait(false)) continue;
                     reason = I18n.Format(
                         "AutoBackup_Reason_Scheduled",
                         FormatScheduleDescription(config.ScheduleEntries[decision.ScheduleEntryIndex]));
@@ -250,12 +243,7 @@ namespace FolderRewind.Services
                     reason = I18n.Format("AutoBackup_Reason_Interval", decision.IntervalMinutes);
                 }
 
-                backupTasks.Add(QueueAutoBackupAsync(
-                    config.Config,
-                    reason,
-                    config.TargetFolder,
-                    config.RequiresSingleFolder,
-                    updateAutomationState: true));
+                backupTasks.Add(QueueAutoBackupAsync(config, reason, config.TargetFolder, cancellationToken));
             }
 
             await Task.WhenAll(backupTasks).ConfigureAwait(false);
@@ -268,39 +256,35 @@ namespace FolderRewind.Services
         /// </summary>
         private static async Task RunConditionRoundAsync(CancellationToken cancellationToken)
         {
-            var configs = await CaptureConditionConfigsAsync(cancellationToken).ConfigureAwait(false);
+            var configs = await CaptureRoundAsync(Round.Condition, cancellationToken).ConfigureAwait(false);
             var activeStateKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var backupTasks = new List<Task>();
 
             foreach (var config in configs)
             {
-                foreach (var folder in config.Folders)
+                foreach (var folder in config.ConditionFolders)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var stateKey = BuildConditionStateKey(config.Config.Id, folder.Path, config.RelativePath);
+                    var stateKey = BuildConditionStateKey(config.Id, folder.Path, config.RelativePath);
                     activeStateKeys.Add(stateKey);
-                    var filePath = TryBuildConditionFilePath(folder, config.RelativePath);
+                    var filePath = TryBuildConditionFilePath(folder.Path, config.RelativePath);
                     var transition = _conditionStates.Observe(stateKey, EvaluateConditionFileState(filePath));
                     if (transition == AutomationConditionTransition.BecameUnlocked)
                     {
                         LogService.Log(I18n.Format(
                             "AutoBackup_Log_ConditionUnlocked",
-                            config.Config.Name,
-                            GetFolderDisplayName(folder),
+                            config.Name,
+                            folder.Name,
                             config.RelativePath));
                         backupTasks.Add(QueueAutoBackupAsync(
-                            config.Config,
-                            I18n.Format("AutoBackup_Reason_FileUnlocked", config.RelativePath),
-                            folder,
-                            requiresSingleFolder: false,
-                            updateAutomationState: config.UpdateAutomationState));
+                            config, I18n.Format("AutoBackup_Reason_FileUnlocked", config.RelativePath), folder, cancellationToken));
                     }
                     else if (transition == AutomationConditionTransition.BecameLocked)
                     {
                         LogService.Log(I18n.Format(
                             "AutoBackup_Log_ConditionLocked",
-                            config.Config.Name,
-                            GetFolderDisplayName(folder),
+                            config.Name,
+                            folder.Name,
                             config.RelativePath));
                     }
                 }
@@ -315,202 +299,37 @@ namespace FolderRewind.Services
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var configs = ConfigService.CurrentConfig?.BackupConfigs ?? [];
-                var needsConditionLoop = configs.Any(config =>
-                    config?.Automation is
-                    {
-                        AutoBackupEnabled: true,
-                        ConditionalModeEnabled: true,
-                        ConditionType: AutomationConditionType.FileUnlocked
-                    });
-                var needsScheduleLoop = configs.Any(config =>
-                    config?.Automation?.AutoBackupEnabled == true
-                    && (config.Automation.ScheduledMode || config.Automation.IntervalMode));
+                var needsConditionLoop = configs.Any(c => c?.Automation is { } settings && Enabled(settings, Round.Condition));
+                var needsScheduleLoop = configs.Any(c => c?.Automation is { } settings && Enabled(settings, Round.Schedule));
                 return Task.FromResult(new LoopRequirements(needsScheduleLoop, needsConditionLoop));
             });
-
-        private static Task<IReadOnlyList<AutomationInvocationSnapshot>> CaptureStartupConfigsAsync(
-            CancellationToken cancellationToken)
-            => UiDispatcherService.RunOnUiAsync(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<AutomationInvocationSnapshot> snapshots =
-                    (ConfigService.CurrentConfig?.BackupConfigs ?? []).Where(c => !MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, c.Id, c.CloudAdoptionPermissionId))
-                    .Where(config => config?.Automation is { AutoBackupEnabled: true, RunOnAppStart: true })
-                    .Select(CreateInvocationSnapshot)
-                    .ToArray();
-                return Task.FromResult(snapshots);
-            });
-
-        private static Task<IReadOnlyList<ScheduleConfigSnapshot>> CaptureScheduleConfigsAsync(
-            CancellationToken cancellationToken)
-            => UiDispatcherService.RunOnUiAsync(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<ScheduleConfigSnapshot> snapshots =
-                    (ConfigService.CurrentConfig?.BackupConfigs ?? []).Where(c => !MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, c.Id, c.CloudAdoptionPermissionId))
-                    .Where(config => config?.Automation?.AutoBackupEnabled == true)
-                    .Select(config =>
-                    {
-                        config.Automation.Normalize(config.SourceFolders);
-                        var invocation = CreateInvocationSnapshot(config);
-                        return new ScheduleConfigSnapshot(
-                            config,
-                            invocation.TargetFolder,
-                            invocation.RequiresSingleFolder,
-                            config.Automation.ScheduledMode,
-                            config.Automation.ScheduleEntries.Select(entry => entry.ToCandidate()).ToArray(),
-                            config.Automation.IntervalMode,
-                            config.Automation.IntervalMinutes,
-                            config.Automation.LastAutoBackupUtc);
-                    })
-                    .ToArray();
-                return Task.FromResult(snapshots);
-            });
-
-        private static Task<IReadOnlyList<ConditionConfigSnapshot>> CaptureConditionConfigsAsync(
-            CancellationToken cancellationToken)
-            => UiDispatcherService.RunOnUiAsync(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<ConditionConfigSnapshot> snapshots =
-                    (ConfigService.CurrentConfig?.BackupConfigs ?? []).Where(c => !MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, c.Id, c.CloudAdoptionPermissionId))
-                    .Where(config => config?.Automation is
-                    {
-                        AutoBackupEnabled: true,
-                        ConditionalModeEnabled: true,
-                        ConditionType: AutomationConditionType.FileUnlocked
-                    })
-                    .Select(config =>
-                    {
-                        config.Automation.Normalize(config.SourceFolders);
-                        return new ConditionConfigSnapshot(
-                            config,
-                            NormalizeConditionRelativePath(config.Automation.ConditionRelativePath),
-                            ResolveConditionFolders(config).ToArray(),
-                            config.Automation.Scope == AutomationScope.SingleFolder);
-                    })
-                    .Where(snapshot => !string.IsNullOrWhiteSpace(snapshot.RelativePath))
-                    .ToArray();
-                return Task.FromResult(snapshots);
-            });
-
-        private static AutomationInvocationSnapshot CreateInvocationSnapshot(BackupConfig config)
-        {
-            config.Automation.Normalize(config.SourceFolders);
-            var requiresSingleFolder = config.Automation.Scope == AutomationScope.SingleFolder;
-            return new AutomationInvocationSnapshot(
-                config,
-                requiresSingleFolder ? ResolveSingleTargetFolder(config) : null,
-                requiresSingleFolder);
-        }
-
-        private static async Task MarkScheduleTriggeredAsync(
-            string configId,
-            int scheduleEntryIndex,
-            DateTime triggeredUtc,
-            CancellationToken cancellationToken)
-        {
-            var result = await ConfigService.UpdateAndSaveAsync((current, edit) =>
-            {
-                var liveConfig = current.BackupConfigs.FirstOrDefault(config =>
-                    string.Equals(config.Id, configId, StringComparison.OrdinalIgnoreCase));
-                if (liveConfig is null
-                    || scheduleEntryIndex < 0
-                    || scheduleEntryIndex >= liveConfig.Automation.ScheduleEntries.Count)
-                    return;
-                var entry = liveConfig.Automation.ScheduleEntries[scheduleEntryIndex];
-                edit.Set(() => entry.LastTriggeredUtc, v => entry.LastTriggeredUtc = v, triggeredUtc);
-            }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (!result.Success)
-            {
-                LogService.LogWarning(
-                    $"Failed to persist scheduled automation trigger for '{configId}': {result.ErrorMessage}",
-                    nameof(AutomationService));
-            }
-        }
-
-        private static IEnumerable<ManagedFolder> ResolveConditionFolders(BackupConfig config)
-        {
-            if (config.SourceFolders == null || config.SourceFolders.Count == 0)
-            {
-                yield break;
-            }
-
-            if (config.Automation.Scope == AutomationScope.SingleFolder)
-            {
-                var targetFolder = ResolveSingleTargetFolder(config);
-                if (targetFolder != null)
-                {
-                    yield return targetFolder;
-                }
-
-                yield break;
-            }
-
-            foreach (var folder in config.SourceFolders)
-            {
-                if (folder != null && !string.IsNullOrWhiteSpace(folder.Path))
-                {
-                    yield return folder;
-                }
-            }
-        }
-
-        private static ManagedFolder? ResolveSingleTargetFolder(BackupConfig config)
-        {
-            if (config.SourceFolders == null || config.SourceFolders.Count == 0)
-            {
-                return null;
-            }
-
-            string targetFolderPath = config.Automation.TargetFolderPath?.Trim() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(targetFolderPath))
-            {
-                return null;
-            }
-
-            return config.SourceFolders.FirstOrDefault(folder =>
-                folder != null &&
-                !string.IsNullOrWhiteSpace(folder.Path) &&
-                string.Equals(folder.Path, targetFolderPath, StringComparison.OrdinalIgnoreCase));
-        }
 
         /// <summary>
         /// 排队执行一次自动备份：SingleFolder 作用域先解析目标文件夹（缺失即放弃），
         /// 再经 TryEnterRunState 互斥进入运行态，执行完毕 finally 释放。
         /// </summary>
         private static async Task QueueAutoBackupAsync(
-            BackupConfig config,
-            string reason,
-            ManagedFolder? targetFolder,
-            bool requiresSingleFolder,
-            bool updateAutomationState)
+            RoundSnapshot snapshot, string reason, SourceSnapshot? target, CancellationToken cancellationToken)
         {
-            if (MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId)) return;
-            ManagedFolder? effectiveTargetFolder = targetFolder;
-
-            if (effectiveTargetFolder == null && requiresSingleFolder)
+            if (target is null && snapshot.Single)
             {
-                LogService.Log(I18n.Format("AutoBackup_Log_SingleTargetMissing", config.Name));
+                LogService.Log(I18n.Format("AutoBackup_Log_SingleTargetMissing", snapshot.Name));
                 return;
             }
 
-            if (!TryEnterRunState(config, effectiveTargetFolder))
-            {
-                return;
-            }
-
+            // The round's permission snapshot cannot authorize a backup. The transaction checks again after its gate.
+            if (await Task.Run(() => MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory,
+                snapshot.Id, snapshot.Permission), cancellationToken).ConfigureAwait(false)) return;
+            if (!await UiDispatcherService.RunOnUiAsync(snapshot.IsCurrent).ConfigureAwait(false)) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryEnterRunState(snapshot.Id, target?.Path)) return;
             try
             {
-                await RunAutoBackupAsync(
-                    config,
-                    reason,
-                    effectiveTargetFolder,
-                    updateAutomationState);
+                await RunAutoBackupAsync(snapshot, reason, target?.Folder).ConfigureAwait(false);
             }
             finally
             {
-                ExitRunState(config, effectiveTargetFolder);
+                ExitRunState(snapshot.Id, target?.Path);
             }
         }
 
@@ -519,14 +338,13 @@ namespace FolderRewind.Services
         /// 整配置运行（targetFolder=null）要求该配置没有任何进行中的运行；
         /// 单文件夹运行要求配置级无运行且同文件夹无运行。已占用时返回 false 静默放弃。
         /// </summary>
-        private static bool TryEnterRunState(BackupConfig config, ManagedFolder? targetFolder)
+        private static bool TryEnterRunState(string configKey, string? folderPath)
         {
             lock (_runStateLock)
             {
-                string configKey = config.Id ?? string.Empty;
                 string folderPrefix = configKey + "|";
 
-                if (targetFolder == null)
+                if (folderPath == null)
                 {
                     if (_activeConfigRuns.Contains(configKey) ||
                         _activeFolderRuns.Any(key => key.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase)))
@@ -538,7 +356,7 @@ namespace FolderRewind.Services
                     return true;
                 }
 
-                string folderKey = BuildFolderRunKey(configKey, targetFolder.Path);
+                string folderKey = BuildFolderRunKey(configKey, folderPath);
                 if (_activeConfigRuns.Contains(configKey) || _activeFolderRuns.Contains(folderKey))
                 {
                     return false;
@@ -552,18 +370,17 @@ namespace FolderRewind.Services
         /// <summary>
         /// 退出运行态，释放对应的配置级或文件夹级占用。
         /// </summary>
-        private static void ExitRunState(BackupConfig config, ManagedFolder? targetFolder)
+        private static void ExitRunState(string configKey, string? folderPath)
         {
             lock (_runStateLock)
             {
-                string configKey = config.Id ?? string.Empty;
-                if (targetFolder == null)
+                if (folderPath == null)
                 {
                     _activeConfigRuns.Remove(configKey);
                     return;
                 }
 
-                _activeFolderRuns.Remove(BuildFolderRunKey(configKey, targetFolder.Path));
+                _activeFolderRuns.Remove(BuildFolderRunKey(configKey, folderPath));
             }
         }
 
@@ -602,9 +419,9 @@ namespace FolderRewind.Services
         /// 在文件夹根内解析条件文件路径：拒绝根路径输入，展开后必须仍位于文件夹根内
         /// （路径穿越守卫），否则返回 null。
         /// </summary>
-        private static string? TryBuildConditionFilePath(ManagedFolder folder, string relativePath)
+        private static string? TryBuildConditionFilePath(string path, string relativePath)
         {
-            if (folder == null || string.IsNullOrWhiteSpace(folder.Path) || string.IsNullOrWhiteSpace(relativePath))
+            if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(relativePath))
             {
                 return null;
             }
@@ -616,7 +433,7 @@ namespace FolderRewind.Services
 
             try
             {
-                string folderRoot = Path.GetFullPath(folder.Path);
+                string folderRoot = Path.GetFullPath(path);
                 string candidatePath = Path.GetFullPath(Path.Combine(folderRoot, relativePath));
                 string normalizedRoot = folderRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                     + Path.DirectorySeparatorChar;
@@ -659,13 +476,9 @@ namespace FolderRewind.Services
         /// 执行一次自动备份并更新自动化状态：记录 LastAutoBackupUtc、应用无变化停用策略、
         /// 保存配置；异常只记录与通知，不向外抛出。
         /// </summary>
-        private static async Task RunAutoBackupAsync(
-            BackupConfig config,
-            string reason,
-            ManagedFolder? targetFolder,
-            bool updateAutomationState)
+        private static async Task RunAutoBackupAsync(RoundSnapshot snapshot, string reason, ManagedFolder? targetFolder)
         {
-            if (MigrationSetupStateStore.IsBackupPending(ConfigService.ConfigDirectory, config.Id, config.CloudAdoptionPermissionId)) return;
+            var config = snapshot.Config;
             try
             {
                 if (targetFolder == null)
@@ -695,28 +508,8 @@ namespace FolderRewind.Services
                         invocationOptions: BackupInvocationOptions.ForAutomatic());
 
                 LogService.Log($"Automatic backup '{config.Name}': {result.ProtocolResult} ({result.Outcome}).");
-                if (updateAutomationState)
-                {
-                    var saveResult = await ConfigService.UpdateAndSaveAsync((current, edit) =>
-                    {
-                        var liveConfig = current.BackupConfigs.FirstOrDefault(item =>
-                            string.Equals(item.Id, config.Id, StringComparison.OrdinalIgnoreCase));
-                        if (liveConfig is null)
-                        {
-                            return;
-                        }
-
-                        var automation = liveConfig.Automation;
-                        edit.Set(() => automation.LastAutoBackupUtc, v => automation.LastAutoBackupUtc = v, _timeProvider.GetUtcNow().UtcDateTime);
-                        ApplyNoChangeStopPolicy(liveConfig, result, edit);
-                    }).ConfigureAwait(false);
-                    if (!saveResult.Success)
-                    {
-                        LogService.LogWarning(
-                            $"Failed to persist automation state for '{config.Name}': {saveResult.ErrorMessage}",
-                            nameof(AutomationService));
-                    }
-                }
+                if (snapshot.Kind != Round.Condition || snapshot.Single)
+                    await PersistAutomationStateAsync(snapshot, result).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -737,36 +530,43 @@ namespace FolderRewind.Services
         /// 例外：任一源文件夹的 level.dat（Minecraft 存档锁文件）仍被锁定时本轮跳过停用
         /// ——游戏仍在运行、变更大概率还会出现，待下一轮再检查。
         /// </summary>
-        private static void ApplyNoChangeStopPolicy(BackupConfig config, BackupOperationResult result, ConfigFieldEdit edit)
+        private static async Task PersistAutomationStateAsync(RoundSnapshot snapshot, BackupOperationResult result)
         {
-            if (!config.Automation.StopAfterNoChangeEnabled)
+            var config = snapshot.Config;
+            var automation = snapshot.Settings;
+            var stopCandidate = await UiDispatcherService.RunOnUiAsync(() => snapshot.MatchesProject()
+                && automation.StopAfterNoChangeEnabled && result.CanStopForNoChanges
+                && result.NextNoChangeCount(automation.ConsecutiveNoChangeCount) >= automation.StopAfterNoChangeCount)
+                .ConfigureAwait(false);
+            var locked = stopCandidate && await Task.Run(() =>
+                snapshot.Folders.Any(folder => FileLockService.IsFileLocked(Path.Combine(folder.Path, "level.dat"))))
+                .ConfigureAwait(false);
+            int stoppedAt = 0;
+            var save = await ConfigService.UpdateAndSaveAsync((_, edit) =>
             {
-                return;
-            }
-
-            var automation = config.Automation;
-            edit.Set(() => automation.ConsecutiveNoChangeCount, v => automation.ConsecutiveNoChangeCount = v,
-                result.NextNoChangeCount(automation.ConsecutiveNoChangeCount));
-            if (!result.CanStopForNoChanges
-                || config.Automation.ConsecutiveNoChangeCount < config.Automation.StopAfterNoChangeCount)
-            {
-                return;
-            }
-
-            foreach (var folder in config.SourceFolders)
-            {
-                if (FileLockService.IsFileLocked(Path.Combine(folder.Path, "level.dat")))
+                if (!snapshot.MatchesProject()) return;
+                edit.Set(() => automation.LastAutoBackupUtc, v => automation.LastAutoBackupUtc = v, _timeProvider.GetUtcNow().UtcDateTime);
+                if (!automation.StopAfterNoChangeEnabled) return;
+                var next = result.NextNoChangeCount(automation.ConsecutiveNoChangeCount);
+                if (stopCandidate && !locked && next >= automation.StopAfterNoChangeCount && automation.AutoBackupEnabled)
                 {
-                    LogService.Log(I18n.Format("AutoBackup_Log_StopSkippedBecauseLocked", config.Name));
-                    return;
+                    stoppedAt = next;
+                    edit.Set(() => automation.AutoBackupEnabled, v => automation.AutoBackupEnabled = v, false);
+                    next = 0;
                 }
+                edit.Set(() => automation.ConsecutiveNoChangeCount, v => automation.ConsecutiveNoChangeCount = v, next);
+            }).ConfigureAwait(false);
+            if (!save.Success)
+            {
+                LogService.LogWarning($"Failed to persist automation state for '{config.Name}': {save.ErrorMessage}", nameof(AutomationService));
+                return;
             }
-
-            edit.Set(() => automation.AutoBackupEnabled, v => automation.AutoBackupEnabled = v, false);
+            if (locked) LogService.Log(I18n.Format("AutoBackup_Log_StopSkippedBecauseLocked", config.Name));
+            if (stoppedAt == 0) return;
             LogService.Log(I18n.Format(
                 "AutoBackup_Log_DisabledNoChanges",
                 config.Name,
-                config.Automation.ConsecutiveNoChangeCount));
+                stoppedAt));
 
             try
             {
@@ -774,7 +574,7 @@ namespace FolderRewind.Services
                 {
                     Title = I18n.GetString("Notification_Important_Title"),
                     Message = I18n.Format("AutoBackup_StoppedNoChanges", config.Name,
-                        config.Automation.ConsecutiveNoChangeCount.ToString()),
+                        stoppedAt.ToString()),
                     Severity = NotificationSeverity.Warning,
                     Target = new(NotificationTargetKind.Configuration, ConfigId: config.Id)
                 }, NotificationImportance.Important);
@@ -782,32 +582,9 @@ namespace FolderRewind.Services
             catch
             {
             }
-
-            edit.Set(() => automation.ConsecutiveNoChangeCount, v => automation.ConsecutiveNoChangeCount = v, 0);
         }
 
         private sealed record LoopRequirements(bool NeedsScheduleLoop, bool NeedsConditionLoop);
-
-        private sealed record AutomationInvocationSnapshot(
-            BackupConfig Config,
-            ManagedFolder? TargetFolder,
-            bool RequiresSingleFolder);
-
-        private sealed record ScheduleConfigSnapshot(
-            BackupConfig Config,
-            ManagedFolder? TargetFolder,
-            bool RequiresSingleFolder,
-            bool ScheduledMode,
-            IReadOnlyList<AutomationScheduleCandidate> ScheduleEntries,
-            bool IntervalMode,
-            int IntervalMinutes,
-            DateTime LastAutoBackupUtc);
-
-        private sealed record ConditionConfigSnapshot(
-            BackupConfig Config,
-            string RelativePath,
-            IReadOnlyList<ManagedFolder> Folders,
-            bool UpdateAutomationState);
 
         private static string GetFolderDisplayName(ManagedFolder folder)
         {

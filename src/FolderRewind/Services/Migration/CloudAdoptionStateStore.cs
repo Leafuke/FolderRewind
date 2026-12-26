@@ -59,12 +59,15 @@ internal static class CloudAdoptionStateStore
     }
 
     internal static string? RequiredToken(string directory, HistoryConfigId id, string? expectedToken = null)
+        => RequiredIntent(directory, id, expectedToken)?.Token;
+
+    internal static CloudAdoptionIntent? RequiredIntent(string directory, HistoryConfigId id, string? expectedToken)
     {
         var required = ReadRequired(directory, id);
         var intent = Load(directory, id);
         if (required != intent?.Token || !string.IsNullOrEmpty(expectedToken) && expectedToken != required)
             throw new InvalidDataException("The project's local adoption permission requirement is missing or does not match.");
-        return required;
+        return intent;
     }
 
     // A crash between the required marker and the intent leaves the project fenced.

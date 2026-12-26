@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Linq;
 
 namespace FolderRewind.Models
 {
@@ -105,34 +104,17 @@ namespace FolderRewind.Models
             TargetFolderPath ??= string.Empty;
             ConditionRelativePath ??= string.Empty;
 
-            if (sourceFolders == null)
+            if (sourceFolders is null || Scope != AutomationScope.SingleFolder) return;
+
+            string? first = null;
+            foreach (var folder in sourceFolders)
             {
-                return;
+                if (folder is null || string.IsNullOrWhiteSpace(folder.Path)) continue;
+                if (string.Equals(folder.Path, TargetFolderPath, StringComparison.OrdinalIgnoreCase)) return;
+                first ??= folder.Path;
             }
-
-            var folders = sourceFolders
-                .Where(folder => folder != null && !string.IsNullOrWhiteSpace(folder.Path))
-                .ToList();
-
-            if (Scope != AutomationScope.SingleFolder)
-            {
-                return;
-            }
-
-            if (folders.Count == 0)
-            {
-                TargetFolderPath = string.Empty;
-                return;
-            }
-
-            bool hasMatchedFolder = folders.Any(folder =>
-                string.Equals(folder.Path, TargetFolderPath, StringComparison.OrdinalIgnoreCase));
-
-            if (!hasMatchedFolder)
-            {
-                // 旧配置没有单文件夹目标，或目标文件夹已被移除时，自动回退到首个可用文件夹。
-                TargetFolderPath = folders[0].Path;
-            }
+            // 旧配置目标缺失时沿用第一个可用文件夹。
+            TargetFolderPath = first ?? string.Empty;
         }
     }
 }

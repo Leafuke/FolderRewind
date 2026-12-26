@@ -134,4 +134,32 @@ public sealed class ConfigImportTransactionTests
         CollectionAssert.AreEqual(Candidate, File.ReadAllBytes(_path));
         Assert.HasCount(2, store.SafetyCopies);
     }
+
+    [TestMethod]
+    public void RoundSharesOnlyRegistryAndAdmissionStillSeesRevocationOrNewImport()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid().ToString("N");
+        var store = new ConfigImportTransactionStore(_path);
+        store.Stage(Candidate, Validate, [first.ToString("D")]);
+        Assert.IsTrue(store.BeginActivation(Validate));
+        store.CommitActivation();
+
+        var id = first.ToString("N");
+        var round = MigrationSetupStateStore.CreateBackupRoundProbe(_root);
+        Assert.IsTrue(round(id, null));
+        MigrationSetupStateStore.Confirm(_root, id);
+        Assert.IsFalse(round(id, null));
+        MigrationSetupStateStore.Revoke(_root, id, true, false);
+        Assert.IsTrue(round(id, null));
+        Assert.IsTrue(round(second, "missing-adoption"));
+        Assert.IsFalse(round(second, null));
+
+        store.Stage(Candidate, Validate, [second]);
+        Assert.IsTrue(store.BeginActivation(Validate));
+        store.CommitActivation();
+        Assert.IsFalse(round(second, null), "The round must reuse its own registry.");
+        Assert.IsTrue(MigrationSetupStateStore.IsBackupPending(_root, second));
+        Assert.IsTrue(MigrationSetupStateStore.CreateBackupRoundProbe(_root)(second, null));
+    }
 }

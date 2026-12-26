@@ -2,6 +2,7 @@ using FolderRewind.History.Domain;
 using FolderRewind.History.LocalState;
 using FolderRewind.History.Storage;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
@@ -26,10 +27,19 @@ internal static class MigrationSetupStateStore
         => IsPendingSafely(directory, id, true, expectedAdoptionToken);
     internal static bool IsCloudPending(string directory, string id, string expectedAdoptionToken, CloudAdoptionCloudPermission current)
         => IsPendingSafely(directory, id, true, expectedAdoptionToken, current);
-    private static bool IsPendingSafely(string directory, string id, bool cloud, string? expectedAdoptionToken = null,
-        CloudAdoptionCloudPermission? current = null)
+    // A round shares only the import registry. Permissions and adoption evidence are still per project.
+    // The actual backup must always recheck with IsBackupPending after admission.
+    internal static Func<string, string?, bool> CreateBackupRoundProbe(string directory)
     {
-        try { return IsCapabilityPending(directory, id, cloud, expectedAdoptionToken, current); }
+        var imports = new Lazy<IReadOnlyDictionary<HistoryConfigId, string>>(
+            () => new ConfigImportTransactionStore(Path.Combine(directory, "config.json")).ReadPendingTokens());
+        return (id, expected) => IsPendingSafely(directory, id, false, expected, imports: imports);
+    }
+
+    private static bool IsPendingSafely(string directory, string id, bool cloud, string? expectedAdoptionToken = null,
+        CloudAdoptionCloudPermission? current = null, Lazy<IReadOnlyDictionary<HistoryConfigId, string>>? imports = null)
+    {
+        try { return IsCapabilityPending(directory, id, cloud, expectedAdoptionToken, current, imports); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
         { return true; } // A damaged project record must not stop other projects' scheduler snapshots.
     }
@@ -38,12 +48,20 @@ internal static class MigrationSetupStateStore
         if (Token(directory, id) is not null) _ = Read(directory, id);
     }
     private static bool IsCapabilityPending(string directory, string id, bool cloud, string? expectedAdoptionToken,
-        CloudAdoptionCloudPermission? current)
+        CloudAdoptionCloudPermission? current, Lazy<IReadOnlyDictionary<HistoryConfigId, string>>? imports)
     {
-        var adopted = CloudAdoptionStateStore.RequiredToken(directory, new(id), expectedAdoptionToken);
-        if (adopted is not null && CloudAdoptionStateStore.Load(directory, new(id))?.Phase != CloudAdoptionPhase.Active)
-            return true;
-        var token = adopted ?? Token(directory, id);
+        var configId = new HistoryConfigId(id);
+        var intent = CloudAdoptionStateStore.RequiredIntent(directory, configId, expectedAdoptionToken);
+        if (intent is { Phase: not CloudAdoptionPhase.Active }) return true;
+        var paths = HistoryRepositoryPaths.ForConfigDirectory(directory, configId);
+        var history = new HistoryMigrationStateStore(configId, paths.LocalStateRoot).Load();
+        if (history?.InitializationPending == true) return true;
+
+        var adopted = intent?.Token;
+        var token = adopted ?? (imports is null
+            ? new ConfigImportTransactionStore(Path.Combine(directory, "config.json")).PendingToken(id)
+            : imports.Value.GetValueOrDefault(configId));
+        if (token is null && history?.ImportId.Length > 0) token = history.ImportId;
         if (token is not null)
         {
             var permissions = Read(directory, id);
@@ -60,8 +78,7 @@ internal static class MigrationSetupStateStore
                 if (!File.Exists(confirmed) || File.ReadAllText(confirmed) != token) return true;
             }
         }
-        var paths = HistoryRepositoryPaths.ForConfigDirectory(directory, new HistoryConfigId(id));
-        return new HistoryMigrationStateStore(new HistoryConfigId(id), paths.LocalStateRoot).Load()?.InitializationPending == true;
+        return false;
     }
     internal static void Confirm(string directory, string id) => Grant(directory, id, true, true);
     internal static void Grant(string directory, string id, bool backup, bool cloud, CloudAdoptionCloudPermission? adoptionCloud = null)

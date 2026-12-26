@@ -152,6 +152,20 @@ internal sealed class ConfigImportTransactionStore(string configPath)
         var row = ProjectSetup(registry, configId);
         return row?.ImportId;
     }
+    internal IReadOnlyDictionary<History.Domain.HistoryConfigId, string> ReadPendingTokens()
+    {
+        var tokens = new Dictionary<History.Domain.HistoryConfigId, string>();
+        if (LoadSetup() is { } registry)
+        {
+            foreach (var key in registry.ConfigIds)
+            {
+                // ProjectSetup resolves the first equivalent ID, including legacy GUID spellings.
+                tokens.TryAdd(new(key), registry.ProjectSetups?.GetValueOrDefault(key)?.ImportId ?? registry.ImportId);
+            }
+        }
+        return tokens;
+    }
+
     internal ConfigImportMode ActiveMode => LoadSetup()?.Mode ?? ConfigImportMode.CrossDevice;
     internal ConfigImportMode ModeFor(string configId) => ProjectSetup(LoadSetup(), configId)?.Mode ?? ActiveMode;
     internal bool HasLegacySetup => LoadSetup()?.FormatVersion == 1;
@@ -176,7 +190,7 @@ internal sealed class ConfigImportTransactionStore(string configPath)
         if (!Guid.TryParseExact(registry.ImportId, "N", out _) || registry.ConfigIds is null || registry.OriginalSha256 is null
             || registry.FormatVersion is not (1 or 2 or 3) || !Enum.IsDefined(registry.Mode)
             || registry.FormatVersion == 3 && (registry.ProjectSetups is null || registry.ProjectSetups.Any(pair =>
-                !Guid.TryParseExact(pair.Value.ImportId, "N", out _) || !Enum.IsDefined(pair.Value.Mode) || pair.Value.OriginalSha256 is null)))
+                pair.Value is null || !Guid.TryParseExact(pair.Value.ImportId, "N", out _) || !Enum.IsDefined(pair.Value.Mode) || pair.Value.OriginalSha256 is null)))
             throw new InvalidDataException("Configuration setup registry is invalid.");
         return registry;
     }
