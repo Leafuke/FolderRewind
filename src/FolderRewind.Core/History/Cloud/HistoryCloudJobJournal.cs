@@ -201,10 +201,30 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
 
     public void Prepare(HistoryCommitBatch batch, IReadOnlyList<VersionRepresentation> graph)
     {
-        var document = Read(); var admission = document.Admissions.LastOrDefault(a => a.EndTransactions is null);
-        if (admission is null || batch.Run.Invocation is BackupInvocationKind.Migration or BackupInvocationKind.Recovery or BackupInvocationKind.Internal) return;
-        var selected = Select(batch.Run, graph, batch.UpdatedLocalReplicaCatalog?.Entries.Select(e => e.RepresentationId).ToHashSet());
-        if (selected.Length == 0 && !batch.Run.SourceResults.Any(r => r.Outcome is BackupRunSourceOutcome.Captured or BackupRunSourceOutcome.Reused)) return;
+        var document = Read();
+        if (AdmissionFor(document, batch.Run) is { } admission) Prepare(document, admission, batch, graph);
+    }
+
+    internal async ValueTask PrepareAsync(HistoryCommitBatch batch, HistoryCommitGraph graph, CancellationToken token)
+    {
+        var document = Read();
+        if (AdmissionFor(document, batch.Run) is not { } admission) return;
+        Prepare(document, admission, batch,
+            admission.MetadataOnly ? [] : await graph.ForCloudAsync(batch, token).ConfigureAwait(false));
+    }
+
+    private static CloudAdmissionInterval? AdmissionFor(HistoryCloudJournalDocument document, BackupRun run)
+        => IsAutomaticCandidate(run) ? document.Admissions.LastOrDefault(a => a.EndTransactions is null) : null;
+
+    private static bool IsAutomaticCandidate(BackupRun run)
+        => run.Invocation is not (BackupInvocationKind.Migration or BackupInvocationKind.Recovery or BackupInvocationKind.Internal)
+            && run.SourceResults.Any(s => s.Outcome is BackupRunSourceOutcome.Captured or BackupRunSourceOutcome.Reused);
+
+    private void Prepare(HistoryCloudJournalDocument document, CloudAdmissionInterval admission, HistoryCommitBatch batch,
+        IReadOnlyList<VersionRepresentation> graph)
+    {
+        var selected = admission.MetadataOnly ? ImmutableArray<RepresentationId>.Empty
+            : Select(batch.Run, graph, batch.UpdatedLocalReplicaCatalog?.Entries.Select(e => e.RepresentationId).ToHashSet());
         Checkpoint?.Invoke("before-prepared");
         Add(document, admission.Id, batch.Pack, admission.Target, selected, CloudJobPhase.Prepared, automatic: true, admission.MetadataOnly);
         Checkpoint?.Invoke("prepared");
@@ -308,8 +328,7 @@ public sealed class HistoryCloudJobJournal(HistoryRuntime history)
                 if (!map.TryGetValue(local.IntendedPackId, out var persisted)) continue;
                 var key = (local.IntendedPackId, admission.Target, admission.MetadataOnly);
                 var runs = persisted.Pack.Objects.Where(o => o.Kind == HistoryObjectKinds.BackupRun).Select(o => (BackupRun)codec.DeserializeKnown(o));
-                foreach (var run in runs.Where(r => r.Invocation is not (BackupInvocationKind.Migration or BackupInvocationKind.Recovery or BackupInvocationKind.Internal)
-                    && r.SourceResults.Any(s => s.Outcome is BackupRunSourceOutcome.Captured or BackupRunSourceOutcome.Reused)))
+                foreach (var run in runs.Where(IsAutomaticCandidate))
                 {
                     if (automatic.Contains(key)) continue;
                     var selected = admission.MetadataOnly ? ImmutableArray<RepresentationId>.Empty : Select(run, graph, null);

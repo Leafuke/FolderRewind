@@ -86,6 +86,7 @@ public sealed class HistoryIndex : IDisposable
     private readonly string _indexPath;
     private readonly HistoryPackCodec _codec;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private long _factsRevision;
     private bool _disposed;
 
     public HistoryIndex(string indexPath, HistoryPackCodec? codec = null)
@@ -95,6 +96,7 @@ public sealed class HistoryIndex : IDisposable
     }
 
     public string IndexPath => _indexPath;
+    internal long FactsRevision => Interlocked.Read(ref _factsRevision);
 
     // Only verified schema-3/4 layouts are upgraded in place. Keep device observations;
     // immutable facts can be rebuilt, but those observations cannot be recovered from packs.
@@ -184,6 +186,7 @@ public sealed class HistoryIndex : IDisposable
             BuildDatabase(temporaryPath, packs, cancellationToken);
 
             InstallRebuiltDatabase(temporaryPath, _indexPath);
+            Interlocked.Increment(ref _factsRevision);
         }
         finally
         {
@@ -312,6 +315,7 @@ public sealed class HistoryIndex : IDisposable
                     """, ("$branch", branch));
             }
             transaction.Commit();
+            Interlocked.Increment(ref _factsRevision);
         }
         finally { _gate.Release(); }
     }

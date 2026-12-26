@@ -189,13 +189,11 @@ public sealed class HistoryCommitCoordinator
 {
     private readonly HistoryRuntime _runtime;
     private readonly HistoryPackCodec _codec;
-    private readonly HistoryExactCheckpointAdmission _admission;
 
     public HistoryCommitCoordinator(HistoryRuntime runtime, HistoryPackCodec? codec = null)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _codec = codec ?? new HistoryPackCodec();
-        _admission = new HistoryExactCheckpointAdmission(_runtime);
     }
 
     /// <summary>
@@ -329,11 +327,13 @@ public sealed class HistoryCommitCoordinator
             }
             await ValidateExpectedCaptureStateAsync(request, currentWorkspace, cancellationToken).ConfigureAwait(false);
 
+            var graph = new HistoryCommitGraph(_runtime);
             var batch = await BuildBatchAsync(
                 request,
                 currentWorkspace,
                 currentCatalog,
                 preservationAnchor,
+                graph,
                 cancellationToken).ConfigureAwait(false);
             preparedPack = batch.Pack;
             foreach (var capture in request.SourceCaptureResults)
@@ -354,9 +354,7 @@ public sealed class HistoryCommitCoordinator
             }
             try
             {
-                var graph = (await _runtime.Query.GetAllRepresentationsAsync(cancellationToken).ConfigureAwait(false))
-                    .Concat(batch.NewRepresentations).ToArray();
-                _runtime.CloudJobs.Prepare(batch, graph);
+                await _runtime.CloudJobs.PrepareAsync(batch, graph, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -466,6 +464,7 @@ public sealed class HistoryCommitCoordinator
         HistoryWorkspace? workspace,
         LocalReplicaCatalog? catalog,
         BranchUpdate? preservationAnchor,
+        HistoryCommitGraph graph,
         CancellationToken cancellationToken)
     {
         var now = request.Invocation.CompletedAtUtc.ToUniversalTime();
@@ -660,7 +659,7 @@ public sealed class HistoryCommitCoordinator
             if (request.Intent == HistoryCommitIntent.IndependentRecoveryPoint
                 && capture?.Outcome != SourceCaptureOutcome.Captured
                 && finalVersionId is { } recoveryVersionId
-                && !await HasDeclaredExactClosureAsync(recoveryVersionId, cancellationToken).ConfigureAwait(false))
+                && !await graph.HasDeclaredExactClosureAsync(recoveryVersionId, cancellationToken).ConfigureAwait(false))
             {
                 throw new HistoryCommitConflictException(
                     $"Recovery Source {source.SourceId} has no declared Exact representation closure.");
@@ -699,7 +698,7 @@ public sealed class HistoryCommitCoordinator
                     checkpoints.Add(checkpoint);
                 }
                 var candidate = checkpoint ?? currentCheckpoint;
-                var admission = candidate is null ? null : await _admission.EvaluateAsync(candidate, versions, representations, cancellationToken).ConfigureAwait(false);
+                var admission = candidate is null ? null : await graph.EvaluateAsync(candidate, versions, representations, cancellationToken).ConfigureAwait(false);
                 if (request.Protect && admission?.IsReady != true)
                     throw new HistoryCommitConflictException("Protected backup requires an Exact admitted checkpoint.");
                 if (request.SafetySnapshotIntent is not null && admission?.IsReady != true)
@@ -1107,18 +1106,6 @@ public sealed class HistoryCommitCoordinator
         return version;
     }
 
-    private async Task<bool> HasDeclaredExactClosureAsync(
-        VersionId versionId,
-        CancellationToken cancellationToken)
-    {
-        var representations = await _runtime.Query.GetAllRepresentationsAsync(cancellationToken).ConfigureAwait(false);
-        // Recovery only requires a declared representation closure here. Boundary and
-        // logical-parent checks belong to the separate checkpoint admission below.
-        return new HistoryExactCheckpointAdmission.EvaluationContext(
-            ImmutableDictionary<VersionId, SourceVersion>.Empty,
-            representations.ToDictionary(item => item.RepresentationId), cancellationToken)
-            .HasExactVersion(versionId, cancellationToken);
-    }
     private static async Task CleanupUncommittedCaptureAsync(
         IEnumerable<SourceCaptureResult> captures)
     {

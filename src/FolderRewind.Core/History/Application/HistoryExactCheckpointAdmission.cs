@@ -62,13 +62,13 @@ public sealed class HistoryExactCheckpointAdmission
         CancellationToken cancellationToken = default)
         => new EvaluationContext(versions, representations, cancellationToken).Evaluate(checkpoint, cancellationToken);
 
-    // One immutable graph snapshot per operation. No file availability or cross-query
-    // state is cached, and checkpoints sharing a Version still retain their own boundary checks.
+    // One operation-local graph. Only the commit coordinator extends its private candidate
+    // prefix. File availability and cross-query state are never cached.
     internal sealed class EvaluationContext
     {
         private readonly IReadOnlyDictionary<VersionId, SourceVersion> _versions;
         private readonly IReadOnlyDictionary<RepresentationId, VersionRepresentation> _representations;
-        private readonly ILookup<VersionId, VersionRepresentation> _byVersion;
+        private readonly Dictionary<VersionId, List<VersionRepresentation>> _byVersion = [];
         private readonly Dictionary<RepresentationId, bool> _exactClosures = [];
         private readonly Dictionary<VersionId, bool> _logicalParents = [];
         private readonly Dictionary<EffectiveSourceBoundarySnapshot, string> _boundaries = new(new BoundaryComparer());
@@ -81,11 +81,28 @@ public sealed class HistoryExactCheckpointAdmission
             cancellationToken.ThrowIfCancellationRequested();
             _versions = versions;
             _representations = representations;
-            _byVersion = representations.Values.ToLookup(item =>
+            foreach (var item in representations.Values)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return item.VersionId;
-            });
+                IndexRepresentation(item);
+            }
+        }
+
+        private void IndexRepresentation(VersionRepresentation item)
+        {
+            if (!_byVersion.TryGetValue(item.VersionId, out var roots))
+                _byVersion.Add(item.VersionId, roots = []);
+            roots.Add(item);
+        }
+
+        internal void AdvanceCandidatePrefix(VersionRepresentation? added)
+        {
+            if (added is not null) IndexRepresentation(added);
+            // A missing dependency in a previous prefix may now be available. Fingerprints
+            // are properties of the immutable boundaries themselves and remain reusable.
+            _exactClosures.Clear();
+            _logicalParents.Clear();
+            _checkpoints.Clear();
         }
 
         internal HistoryExactCheckpointAdmissionResult Evaluate(SourceCheckpoint checkpoint, CancellationToken token = default)
@@ -160,7 +177,8 @@ public sealed class HistoryExactCheckpointAdmission
         internal bool HasExactVersion(VersionId version, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            foreach (var root in _byVersion[version])
+            if (!_byVersion.TryGetValue(version, out var roots)) return false;
+            foreach (var root in roots)
             {
                 if (HasExactClosure(root, token)) return true;
             }
