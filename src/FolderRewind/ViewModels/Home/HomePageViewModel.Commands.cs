@@ -146,7 +146,7 @@ public sealed partial class HomePageViewModel
                     () => ConfigService.SaveAsync(),
                     I18n.GetString("Common_Failed"),
                     lifetime.Token);
-                RefreshConfigsView();
+                // ConfigService.Saved schedules the refresh for the active page.
             }
             finally
             {
