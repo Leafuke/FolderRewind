@@ -21,6 +21,8 @@ internal static class PluginV3ModelMapper
         ArgumentNullException.ThrowIfNull(config);
         var kind = ToKind(config);
         var folders = config.SourceFolders.Select(folder => ToSnapshot(config.Id, folder)).ToArray();
+        HistoryOperationDiagnostics.Current?.Count("plugin-config-snapshots");
+        HistoryOperationDiagnostics.Current?.Count("plugin-config-snapshot-folders", folders.Length);
         return new ConfigSnapshot(
             config.Id,
             new ConfigRevision(config.ConfigRevision),

@@ -73,6 +73,7 @@ internal sealed class PluginV3BackupRunOwner : IAsyncDisposable
     internal static async Task<PluginV3BackupRunOwner?> PrepareAsync(BackupConfig config,
         IReadOnlyList<ManagedFolder> folders, BackupInvocationOptions options, CancellationToken token)
     {
+        using var phase = HistoryOperationDiagnostics.Current?.Measure("backup-coordination-prepare");
         if (folders.Count == 0) return null;
         var kind = PluginV3ModelMapper.ToKind(config);
         var lease = PluginV3RuntimeService.Runtime.TryAcquire<IBackupRunCoordinationCapability>(new(kind.OwnerId.Value), c => c.Kind == kind, token);

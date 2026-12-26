@@ -195,9 +195,11 @@ public static partial class BackupService
         // 1. 为全部 configured Sources 解析并冻结统一的 V3 有效策略与边界
         // 关键设计：即使只备份部分 Source（如子集备份），也必须知道全部 configured Sources 在本次事务中的权威边界。
         var resolutions = new Dictionary<string, PluginV3BackupSourceResolution>(StringComparer.Ordinal);
+        using (diagnostics.Measure("backup-source-resolution"))
         foreach (var folder in config.SourceFolders)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            diagnostics.Count("backup-configured-sources");
             var resolution = await PluginV3BackupSourceResolver.ResolveAsync(config, folder, cancellationToken).ConfigureAwait(false);
             resolutions[folder.Id] = resolution;
 

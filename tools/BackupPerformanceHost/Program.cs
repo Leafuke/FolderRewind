@@ -21,6 +21,7 @@ internal static class Program
     internal static bool Acceptance;
     internal static bool RestoreCleanupAcceptance;
     internal static bool RestoreCoordinationAcceptanceMode;
+    internal static (int Count, bool All)? MultiSource;
     internal static int Repeats = 5;
     [STAThread]
     private static void Main(string[] args)
@@ -38,6 +39,12 @@ internal static class Program
         Acceptance = args.Length > 3 && args[3] == "stage2";
         RestoreCleanupAcceptance = args.Length > 3 && args[3] == "restore-cleanup";
         RestoreCoordinationAcceptanceMode = args.Length > 3 && args[3] == "restore-coordination";
+        if (args.Length > 3 && args[3] == "multi-source")
+        {
+            if (args.Length != 6 || !int.TryParse(args[4], out var count) || count is < 1 or > 500 || args[5] is not ("one" or "all"))
+                throw new ArgumentException("multi-source requires a count (1-500) and selection (one or all).");
+            MultiSource = (count, args[5] == "all");
+        }
         if (Environment.GetEnvironmentVariable("FOLDERREWIND_BENCHMARK_REPEATS") is { } configured)
             Repeats = int.Parse(configured);
         if (Repeats is < 1 or > 20) throw new ArgumentException("Repeat count must be between 1 and 20.");
@@ -70,6 +77,11 @@ internal static class Program
                 var exe = Environment.GetEnvironmentVariable("FOLDERREWIND_TEST_7Z") ?? throw new InvalidOperationException("7-Zip path required.");
                 ConfigService.CurrentConfig.GlobalSettings.SevenZipPath = exe;
 #if !FOLDERREWIND_BENCHMARK_ONLY
+                if (MultiSource is { } selection)
+                {
+                    await RunMultiSourceAsync(selection.Count, selection.All, exe);
+                    Environment.Exit(0); return;
+                }
                 if (Environment.GetEnvironmentVariable("FOLDERREWIND_HARDENING_ACCEPTANCE") == "backup")
                 {
                     await BackupFailureAcceptance.RunAsync();
@@ -86,6 +98,7 @@ internal static class Program
                     Environment.Exit(0); return;
                 }
 #endif
+                if (MultiSource is not null) throw new InvalidOperationException("Multi-source acceptance requires the full host.");
                 if (Acceptance || RestoreCleanupAcceptance || RestoreCoordinationAcceptanceMode)
                 {
 #if FOLDERREWIND_BENCHMARK_ONLY
