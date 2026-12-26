@@ -112,22 +112,7 @@ public static partial class BackupService
                 {
                     if (run is not null)
                     {
-                        var completed = false;
-                        try { completed = await run.CompleteAsync(result).ConfigureAwait(false); }
-                        catch (Exception error) { LogService.LogWarning(DiagnosticPrivacy.ExceptionMetadata(error), "Backup coordination completion"); }
-                        if (!completed)
-                        {
-                            var diagnostic = new PluginDiagnostic("backup.coordination_cleanup_failed", DiagnosticSeverity.Warning,
-                                "BackupConsistency", "folderrewind.core", new Dictionary<string, string>
-                                { ["operationId"] = run.OperationId.ToString("D"), ["runId"] = result.CommittedBatch?.Run.RunId.ToString() ?? "" });
-                            result.CompletionDiagnostics = OperationDiagnosticFormatter.Snapshot(result.CompletionDiagnostics.Append(diagnostic));
-                            OperationDiagnosticFormatter.Log([diagnostic], "Backup completion; config=" + config!.Id, "Backup");
-                            await AddPostCommitWarningAsync(config!, requestedFolders!, result.SourceOutcomes,
-                                "backup.coordination_cleanup_failed", I18n.GetString("OperationDiagnostic_CoordinationCleanupFailed")).ConfigureAwait(false);
-                            if (result.Outcome is OperationOutcome.Success or OperationOutcome.NoChanges) result.Outcome = OperationOutcome.SuccessWithWarnings;
-                        }
-                        if (result.CompletionDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Warning)
-                            && result.Outcome is OperationOutcome.Success or OperationOutcome.NoChanges) result.Outcome = OperationOutcome.SuccessWithWarnings;
+                        await CompleteCoordinationAsync(run, result, config!, requestedFolders!).ConfigureAwait(false);
                     }
                 }
                 if (retryAdmission) continue;
@@ -310,4 +295,26 @@ public static partial class BackupService
             catch (Exception error) { LogService.LogError("Could not publish backup notification.", nameof(BackupService), error); }
         }
     }
+
+    private static async Task CompleteCoordinationAsync(PluginV3BackupRunOwner run, BackupTransactionExecutionResult result,
+        BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders)
+    {
+        var completed = false;
+        try { completed = await run.CompleteAsync(result).ConfigureAwait(false); }
+        catch (Exception error) { LogService.LogWarning(DiagnosticPrivacy.ExceptionMetadata(error), "Backup coordination completion"); }
+        if (!completed)
+        {
+            var diagnostic = new PluginDiagnostic("backup.coordination_cleanup_failed", DiagnosticSeverity.Warning,
+                "BackupConsistency", "folderrewind.core", new Dictionary<string, string>
+                { ["operationId"] = run.OperationId.ToString("D"), ["runId"] = result.CommittedBatch?.Run.RunId.ToString() ?? "" });
+            result.CompletionDiagnostics = OperationDiagnosticFormatter.Snapshot(result.CompletionDiagnostics.Append(diagnostic));
+            OperationDiagnosticFormatter.Log([diagnostic], "Backup completion; config=" + config.Id, "Backup");
+            await AddPostCommitWarningAsync(config, requestedFolders, result.SourceOutcomes,
+                "backup.coordination_cleanup_failed", I18n.GetString("OperationDiagnostic_CoordinationCleanupFailed")).ConfigureAwait(false);
+            if (result.Outcome is OperationOutcome.Success or OperationOutcome.NoChanges) result.Outcome = OperationOutcome.SuccessWithWarnings;
+        }
+        if (result.CompletionDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Warning)
+            && result.Outcome is OperationOutcome.Success or OperationOutcome.NoChanges) result.Outcome = OperationOutcome.SuccessWithWarnings;
+    }
+
 }

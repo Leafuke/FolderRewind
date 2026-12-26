@@ -192,41 +192,10 @@ public static partial class BackupService
         var startedAtUtc = DateTimeOffset.UtcNow;
         int configIndex = GetConfigIndex(config);
 
-        // 1. 为全部 configured Sources 解析并冻结统一的 V3 有效策略与边界
-        // 关键设计：即使只备份部分 Source（如子集备份），也必须知道全部 configured Sources 在本次事务中的权威边界。
-        var resolutions = new Dictionary<string, PluginV3BackupSourceResolution>(StringComparer.Ordinal);
-        using (diagnostics.Measure("backup-source-resolution"))
-        foreach (var folder in config.SourceFolders)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            diagnostics.Count("backup-configured-sources");
-            var resolution = await PluginV3BackupSourceResolver.ResolveAsync(config, folder, cancellationToken).ConfigureAwait(false);
-            resolutions[folder.Id] = resolution;
-
-            // 如果任何配置下的 Source 无法可靠计算有效边界（如 Scope 插件丢失或参数损坏），则配置级权威 Snapshot 无法建立，必须提前阻断
-            if (resolution.IsBoundaryBlocked)
-                return await BlockBackupPolicyAsync(configIndex, config, folder, resolution, boundary: true).ConfigureAwait(false);
-        }
-
-        foreach (var folder in requestedFolders)
-        {
-            var resolution = resolutions[folder.Id];
-            if (resolution.IsCaptureBlocked)
-                return await BlockBackupPolicyAsync(configIndex, config, folder, resolution, boundary: false).ConfigureAwait(false);
-        }
-
-        // 2. 冻结配置级权威 HistoryConfigSnapshot
-        var historySnapshot = new HistoryConfigSnapshot(
-            new HistoryConfigId(config.Id),
-            config.SourceFolders.Select(folder =>
-            {
-                var res = resolutions[folder.Id];
-                var sourceId = new SourceId(Guid.Parse(folder.Id));
-                return new HistoryConfigSourceSnapshot(
-                    sourceId,
-                    new SourceDescriptorSnapshot(folder.DisplayName, folder.Path),
-                    res.EffectiveBoundary);
-            }));
+        var (plan, blocked) = await ResolveSourcePlanAsync(config, requestedFolders, configIndex, cancellationToken).ConfigureAwait(false);
+        if (blocked is not null) return blocked;
+        var historySnapshot = plan!.Snapshot;
+        var resolutions = plan.Captures;
 
         // 3. History Boundary Preflight
         // 在创建归档或获取快照之前检查工作区健康及请求来源的基线；未参与来源不阻断独立备份。
@@ -281,6 +250,8 @@ public static partial class BackupService
                     operationLease,
                     cancellationToken,
                     preservation?.Intent, strictHandoff?.Commit.RequireStopped).ConfigureAwait(false);
+                // Take ownership before invoking provider callbacks that can fail or cancel.
+                sourceOutcomes.Add(outcome);
                 if (PluginV3BackupRunOwner.Current is { } run)
                 {
                     await run.ReportSourceReadCompletedAsync(Guid.Parse(folder.Id), cancellationToken).ConfigureAwait(false);
@@ -291,7 +262,6 @@ public static partial class BackupService
                         if (outcome.OperationOutcome == OperationOutcome.Success) outcome.OperationOutcome = OperationOutcome.SuccessWithWarnings;
                     }
                 }
-                sourceOutcomes.Add(outcome);
                 if (NativeRestoreSafetyCaptureContext.Current is not null && outcome.OperationOutcome == OperationOutcome.Blocked)
                 {
                     terminalLifecycle.Set(CreateFailedTerminal("restore_coordination_changed", outcome.ErrorMessage));
@@ -345,62 +315,11 @@ public static partial class BackupService
             }
             catch (HistoryCommitOutcomeUnknownException ex)
             {
-                var message = I18n.Format("BackupService_CommitUnknown", ex.IntendedPackId.ToString());
-                terminalLifecycle.Set(new BackupTerminalLifecycle("command_failed", new Dictionary<string, string?>
-                {
-                    ["result"] = "recovery_required", ["reason"] = "history_commit_unknown",
-                    ["history_recovery_required"] = "true", ["pack_id"] = ex.IntendedPackId.ToString()
-                }));
-                Log(message + ": " + ex.Message, LogLevel.Warning);
-                try
-                {
-                    await RunOnUIAsync(() =>
-                    {
-                        foreach (var folder in requestedFolders) { folder.ExecutionStatus = SemanticStatus.Error; folder.StatusText = message; }
-                        foreach (var task in sourceOutcomes.Select(item => item.Task).OfType<BackupTask>())
-                        {
-                            task.Status = message; task.ErrorMessage = message;
-                            task.IsCompleted = true; task.IsIndeterminate = false; task.IsSuccess = false;
-                        }
-                    });
-                }
-                catch (Exception notification) { Log("Recovery notification failed: " + notification.Message, LogLevel.Warning); }
-                return new BackupTransactionExecutionResult
-                {
-                    Outcome = OperationOutcome.RecoveryRequired, SourceOutcomes = sourceOutcomes,
-                    CreatedNewArchive = sourceOutcomes.Any(item => item.CreatedNewArchive),
-                    HistoryRecoveryRequired = true, RecoveryMessage = message
-                };
+                return await ReportUnknownCommitAsync(ex, requestedFolders, sourceOutcomes, terminalLifecycle).ConfigureAwait(false);
             }
             catch (HistoryCommitRecoveryRequiredException ex)
             {
-                // Pack 已落盘成为 durable 历史事实。Recovery warning 叠加在 Source 原结果之上。
-                Log($"[NativeHistory] Commit pack '{ex.CommittedPackId}' is durable, but local state recovery is required: {ex.Message}", LogLevel.Warning);
-                var recoveryOutcome = PluginBackupRequestResult.Aggregate(sourceOutcomes.Select(item => item.ToPluginResult()));
-                terminalLifecycle.Set(CreateRecoveryRequiredTerminal(recoveryOutcome, sourceOutcomes, ex));
-                try
-                {
-                    _ = await FinalizeCommittedBackupAsync(
-                        config,
-                        requestedFolders,
-                        sourceOutcomes,
-                        ex).ConfigureAwait(false);
-                }
-                catch (Exception finalizationException)
-                {
-                    Log($"[NativeHistory] Recovery-required post-commit finalization failed: {finalizationException.Message}", LogLevel.Warning);
-                }
-
-                return new BackupTransactionExecutionResult
-                {
-                    Outcome = recoveryOutcome is OperationOutcome.Failed or OperationOutcome.Blocked or OperationOutcome.Canceled
-                        ? recoveryOutcome
-                        : OperationOutcome.SuccessWithWarnings,
-                    CreatedNewArchive = sourceOutcomes.Any(item => item.CreatedNewArchive),
-                    SourceOutcomes = sourceOutcomes,
-                    HistoryRecoveryRequired = true,
-                    RecoveryMessage = ex.Message
-                };
+                return await ReportCommittedRecoveryAsync(ex, config, requestedFolders, sourceOutcomes, terminalLifecycle).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || userRun?.Cancellation.Stage == BackupRunStage.Canceling)
             {
@@ -437,13 +356,122 @@ public static partial class BackupService
             return BackupTransactionExecutionResult.Failed(sourceOutcomes, ex.Message);
         }
 
+        timing.MarkPhase("post-commit");
+        return await CompleteCommittedBackupAsync(config, requestedFolders, invocationOptions, operationRuntime, committedBatch,
+            sourceOutcomes, safetySnapshotIntent, terminalLifecycle, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<BackupTransactionExecutionResult> ReportUnknownCommitAsync(
+        HistoryCommitOutcomeUnknownException ex, IReadOnlyList<ManagedFolder> requestedFolders,
+        IReadOnlyList<BackupSourceExecutionOutcome> sourceOutcomes, BackupTerminalLifecycleScope terminalLifecycle)
+    {
+        var message = I18n.Format("BackupService_CommitUnknown", ex.IntendedPackId.ToString());
+        terminalLifecycle.Set(new BackupTerminalLifecycle("command_failed", new Dictionary<string, string?>
+        {
+            ["result"] = "recovery_required", ["reason"] = "history_commit_unknown",
+            ["history_recovery_required"] = "true", ["pack_id"] = ex.IntendedPackId.ToString()
+        }));
+        Log(message + ": " + ex.Message, LogLevel.Warning);
+        try
+        {
+            await RunOnUIAsync(() =>
+            {
+                foreach (var folder in requestedFolders) { folder.ExecutionStatus = SemanticStatus.Error; folder.StatusText = message; }
+                foreach (var task in sourceOutcomes.Select(item => item.Task).OfType<BackupTask>())
+                {
+                    task.Status = message; task.ErrorMessage = message;
+                    task.IsCompleted = true; task.IsIndeterminate = false; task.IsSuccess = false;
+                }
+            });
+        }
+        catch (Exception notification) { Log("Recovery notification failed: " + notification.Message, LogLevel.Warning); }
+        return new BackupTransactionExecutionResult
+        {
+            Outcome = OperationOutcome.RecoveryRequired, SourceOutcomes = sourceOutcomes,
+            CreatedNewArchive = sourceOutcomes.Any(item => item.CreatedNewArchive),
+            HistoryRecoveryRequired = true, RecoveryMessage = message
+        };
+    }
+
+    private static async Task<BackupTransactionExecutionResult> ReportCommittedRecoveryAsync(
+        HistoryCommitRecoveryRequiredException ex, BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders,
+        IReadOnlyList<BackupSourceExecutionOutcome> sourceOutcomes, BackupTerminalLifecycleScope terminalLifecycle)
+    {
+        // Pack 已落盘成为 durable 历史事实。Recovery warning 叠加在 Source 原结果之上。
+        Log($"[NativeHistory] Commit pack '{ex.CommittedPackId}' is durable, but local state recovery is required: {ex.Message}", LogLevel.Warning);
+        var recoveryOutcome = PluginBackupRequestResult.Aggregate(sourceOutcomes.Select(item => item.ToPluginResult()));
+        terminalLifecycle.Set(CreateRecoveryRequiredTerminal(recoveryOutcome, sourceOutcomes, ex));
+        try
+        {
+            _ = await FinalizeCommittedBackupAsync(
+                config,
+                requestedFolders,
+                sourceOutcomes,
+                ex).ConfigureAwait(false);
+        }
+        catch (Exception finalizationException)
+        {
+            Log($"[NativeHistory] Recovery-required post-commit finalization failed: {finalizationException.Message}", LogLevel.Warning);
+        }
+
+        return new BackupTransactionExecutionResult
+        {
+            Outcome = recoveryOutcome is OperationOutcome.Failed or OperationOutcome.Blocked or OperationOutcome.Canceled
+                ? recoveryOutcome
+                : OperationOutcome.SuccessWithWarnings,
+            CreatedNewArchive = sourceOutcomes.Any(item => item.CreatedNewArchive),
+            SourceOutcomes = sourceOutcomes,
+            HistoryRecoveryRequired = true,
+            RecoveryMessage = ex.Message
+        };
+    }
+
+    private sealed record BackupSourcePlan(HistoryConfigSnapshot Snapshot,
+        IReadOnlyDictionary<string, PluginV3BackupSourceResolution> Captures);
+
+    private static async Task<(BackupSourcePlan? Plan, BackupTransactionExecutionResult? Blocked)> ResolveSourcePlanAsync(
+        BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders, int configIndex, CancellationToken cancellationToken)
+    {
+        using var phase = HistoryOperationDiagnostics.Current?.Measure("backup-source-resolution");
+        var requested = requestedFolders.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+        var captures = new Dictionary<string, PluginV3BackupSourceResolution>(StringComparer.Ordinal);
+        var boundaries = new List<HistoryConfigSourceSnapshot>(config.SourceFolders.Count);
+        // Snapshot all boundaries first. A capture-only rejection in a selected source must not
+        // mask a later boundary failure, and unselected capture results need not remain live.
+        foreach (var folder in config.SourceFolders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            HistoryOperationDiagnostics.Current?.Count("backup-configured-sources");
+            var resolution = await PluginV3BackupSourceResolver.ResolveAsync(config, folder, cancellationToken).ConfigureAwait(false);
+            if (resolution.IsBoundaryBlocked)
+                return (null, await BlockBackupPolicyAsync(configIndex, config, folder, resolution, boundary: true).ConfigureAwait(false));
+
+            boundaries.Add(new HistoryConfigSourceSnapshot(new SourceId(Guid.Parse(folder.Id)),
+                new SourceDescriptorSnapshot(folder.DisplayName, folder.Path), resolution.EffectiveBoundary));
+            if (requested.Contains(folder.Id)) captures.Add(folder.Id, resolution);
+        }
+        foreach (var folder in requestedFolders)
+        {
+            var resolution = captures[folder.Id];
+            if (resolution.IsCaptureBlocked)
+                return (null, await BlockBackupPolicyAsync(configIndex, config, folder, resolution, boundary: false).ConfigureAwait(false));
+        }
+        HistoryOperationDiagnostics.Current?.Count("backup-capture-contexts", captures.Count);
+        return (new BackupSourcePlan(new HistoryConfigSnapshot(new HistoryConfigId(config.Id), boundaries), captures), null);
+    }
+
+    private static async Task<BackupTransactionExecutionResult> CompleteCommittedBackupAsync(
+        BackupConfig config, IReadOnlyList<ManagedFolder> requestedFolders, BackupInvocationOptions invocationOptions,
+        HistoryRuntime operationRuntime, HistoryCommitBatch committedBatch, IReadOnlyList<BackupSourceExecutionOutcome> sourceOutcomes,
+        HistorySafetySnapshotIntent? safetySnapshotIntent, BackupTerminalLifecycleScope terminalLifecycle,
+        CancellationToken cancellationToken)
+    {
         // 6. Durable boundary。到达这里后 History 已经确定事实；所有辅助失败只能降级为 warning。
         var committedOutcome = PluginBackupRequestResult.Aggregate(sourceOutcomes.Select(item => item.ToPluginResult()));
         var fileReferences = new Dictionary<SourceId, string>();
         if (!invocationOptions.Protect)
             terminalLifecycle.Set(CreateCommittedTerminal(committedOutcome, sourceOutcomes, fileReferences, hasPostCommitWarnings: false));
         bool hasPostCommitWarnings = false;
-        timing.MarkPhase("post-commit");
         if (committedBatch.Run.Outcome is BackupRunOutcome.Completed or BackupRunOutcome.Partial
             && committedBatch.Run.SourceResults.Any(r => r.Outcome == BackupRunSourceOutcome.Captured))
         {
