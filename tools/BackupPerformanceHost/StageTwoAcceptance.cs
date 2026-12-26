@@ -121,8 +121,52 @@ internal static class StageTwoAcceptance
         await VerifySmartChainTargetAsync();
         await VerifyBatchAsync();
         await VerifyMetadataOperationFenceAsync();
+        await VerifyComparisonSelectionAsync();
         await File.WriteAllTextAsync(Path.Combine(Root, "host-stage2.json"), JsonSerializer.Serialize(new
         { source = "real BackupService / Restore / Checkout", ui = "not executed", results = Results }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static async Task VerifyComparisonSelectionAsync()
+    {
+        var (config, folder) = await CreateAsync("compare-selection", BackupMode.Full, BackupArchiveVerificationLevel.Strict);
+        var runtime = NativeHistoryCoreGateway.GetRequiredRuntime(config.Id);
+        var source = new SourceId(Guid.Parse(folder.Id));
+        async Task<VersionId> Current() => (await runtime.WorkspaceStore.LoadAsync()).Value!.GetSourceState(source).BaseVersionId!.Value;
+        var left = await Current();
+        File.WriteAllText(Path.Combine(folder.Path, "keep.txt"), "changed");
+        Require((await BackupService.BackupFolderAsync(config, folder, BackupInvocationOptions.ForInternal())).CreatedNewArchive,
+            "Could not create the comparison target.");
+        var right = await Current();
+        Require(left != right, "Comparison requires distinct versions.");
+
+        // Exercise the actual picker state without opening a native save dialog. The host does not
+        // grant internal assembly access to this tool, so only the navigation and stream boundaries use reflection.
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var nav = Activator.CreateInstance(HostType("FolderRewind.ViewModels.HistoryComparisonNavigation"), flags, null,
+            [config.Id, source, right, new[] { left }, false, new Dictionary<BranchId, string>()], null);
+        await using var model = new FolderRewind.ViewModels.HistoryComparisonPageViewModel();
+        await (Task)model.GetType().GetMethod("InitializeAsync", flags)!.Invoke(model, [nav])!;
+        var reference = model.Versions.Single(v => v.Id == left);
+        model.Reference = reference;
+        var open = model.StartAsync();
+        Require(!open.IsCompleted && model.IsBusy, "Expected an in-flight open.");
+        model.Search = "filtered-" + Guid.NewGuid().ToString("N");
+        model.Reference = null; // A filtered WinUI picker can clear its selected item while opening.
+        await open;
+        Require(model.ShowFiles && model.Direction.StartsWith(reference.Label + "  →  ", StringComparison.Ordinal),
+            "Comparison title lost the opened version: " + model.Status);
+        var comparison = model.GetType().GetField("_comparison", flags)!.GetValue(model)!;
+        var file = model.Files.Single(item => item.Path == "keep.txt");
+        foreach (var isLeft in new[] { true, false })
+        {
+            var version = (VersionId)comparison.GetType().GetMethod("VersionForSide", flags)!.Invoke(comparison, [isLeft])!;
+            using var stream = new MemoryStream();
+            await (Task)comparison.GetType().GetMethod("ExportFileAsync", flags)!.Invoke(comparison,
+                [file.Path, isLeft, stream, CancellationToken.None])!;
+            Require(version == (isLeft ? left : right) && System.Text.Encoding.UTF8.GetString(stream.ToArray()) == (isLeft ? "original" : "changed"),
+                "Suggested export version and copied contents disagreed.");
+        }
+        Results.Add(new { scenario = "compare-selection", left = left.ToString(), right = right.ToString(), exports = 2, status = "PASS" });
     }
 
     private static async Task VerifyMetadataOperationFenceAsync()
