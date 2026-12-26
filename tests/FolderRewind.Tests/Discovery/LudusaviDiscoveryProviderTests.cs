@@ -370,6 +370,33 @@ public sealed class LudusaviDiscoveryProviderTests
         Assert.IsTrue(resources.Single(item => item.FixedRoot.EndsWith("111", StringComparison.OrdinalIgnoreCase)).IsSelectedByDefault);
         var inactive = resources.Single(item => item.FixedRoot.EndsWith("222", StringComparison.OrdinalIgnoreCase));
         Assert.IsFalse(inactive.IsSelectedByDefault);
+        Assert.IsTrue(inactive.RequiresAccountConfirmation);
+        Assert.AreEqual("222", inactive.AccountId);
+        Assert.AreEqual("save", inactive.Role);
+        Assert.AreEqual(result.Candidates.Single().Installations.Single().InstallationId, inactive.InstallationId);
+        Assert.AreEqual(inactive.InstallationId, inactive.InstanceId);
+    }
+
+    [TestMethod]
+    public async Task UnknownAccountAndSharedLocationAcrossInstallationsCannotLoseTheirProvenance()
+    {
+        var path = Directory.CreateDirectory(Path.Combine(_root, "Shared")).FullName;
+        var game = new LudusaviCompiledGame
+        {
+            DefinitionId = "account", DisplayName = "Account",
+            ExternalIds = new Dictionary<string, string> { ["steam"] = "42" },
+            Files = [FileResource("<home>/Shared/<storeUserId>/*.sav")]
+        };
+        var provider = CreateProvider([game], [
+            Installation(GameStore.Steam, "42", Path.Combine(_root, "A")),
+            Installation(GameStore.Steam, "42", Path.Combine(_root, "B"))
+        ]);
+        var result = await provider.DiscoverAsync(new DiscoveryRequest(), null, CancellationToken.None);
+        var resources = result.Candidates.Single().BackupSets.Single().Resources;
+        Assert.AreEqual(2, resources.Select(resource => resource.InstallationId).Distinct().Count());
+        Assert.AreEqual(2, resources.Select(resource => resource.ResourceId).Distinct().Count());
+        Assert.IsTrue(resources.All(resource => resource.FixedRoot == path && resource.RequiresAccountConfirmation
+            && resource.AccountId.Length == 0 && !resource.IsSelectedByDefault));
     }
 
     private LudusaviDiscoveryProvider CreateProvider(

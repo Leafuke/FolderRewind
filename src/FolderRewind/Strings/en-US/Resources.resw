@@ -9111,4 +9111,5 @@ This PC  {1}</value></data>
   <data name="Appearance_AutomaticColor" xml:space="preserve"><value>Adjust automatically from the base color</value></data>
   <data name="Appearance_PreviewColor" xml:space="preserve"><value>Preview accent color</value></data>
   <data name="Appearance_PreviewAuthor" xml:space="preserve"><value>By {0}</value></data>
+  <data name="Discovery_Rules_Conflict" xml:space="preserve"><value>This source may overlap {0}. Review the paths, include rules and plug-in behavior.</value></data>
 </root>

@@ -155,7 +155,15 @@ public sealed class LauncherInstallationScanResult
 
 public sealed class BackupResourceCandidate
 {
+    public string Role { get; init; } = string.Empty;
+    public string InstanceId { get; init; } = string.Empty;
+    public string AccountId { get; init; } = string.Empty;
+    public string InstallationId { get; init; } = string.Empty;
+    public bool IsAuxiliary { get; init; }
+    public bool RequiresAccountConfirmation { get; init; }
+    public bool WasExcluded { get; internal set; }
     public required string ResourceId { get; init; }
+    public string LegacyResourceId { get; init; } = "";
     public required string ProviderId { get; init; }
     public int ProviderPriority { get; init; }
     public bool IsSpecializedProvider { get; init; }
@@ -170,8 +178,16 @@ public sealed class BackupResourceCandidate
         = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<DiscoveryEvidence> Evidence { get; init; } = Array.Empty<DiscoveryEvidence>();
     public bool FixedRootExists { get; init; }
-    public bool IsSelectedByDefault { get; init; }
-    public bool RequiresExplicitConfirmation { get; init; }
+    public bool IsSelectedByDefault
+    {
+        get => field && !RequiresExplicitConfirmation && !IsSuppressed;
+        init;
+    }
+    public bool RequiresExplicitConfirmation
+    {
+        get => field || WasExcluded || RequiresAccountConfirmation || ConflictWarning.Length != 0;
+        init;
+    }
     public string SafetyWarning { get; init; } = string.Empty;
     public string SuppressedByProviderId { get; internal set; } = string.Empty;
     public string SuppressionReason { get; internal set; } = string.Empty;
@@ -185,6 +201,7 @@ public sealed class BackupResourceCandidate
 
 public sealed class BackupSetCandidate
 {
+    public GameDefinition? OriginalDefinition { get; init; }
     public required string StableKey { get; init; }
     public required DiscoverySetIdentity Identity { get; init; }
     public required string DisplayName { get; init; }

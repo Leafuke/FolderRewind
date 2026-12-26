@@ -9111,4 +9111,5 @@ WebDAV 账户与目录读写仍需在云连接向导中验证。</value></data>
   <data name="Appearance_AutomaticColor" xml:space="preserve"><value>根据基础色自动调整</value></data>
   <data name="Appearance_PreviewColor" xml:space="preserve"><value>预览强调色</value></data>
   <data name="Appearance_PreviewAuthor" xml:space="preserve"><value>作者 · {0}</value></data>
+  <data name="Discovery_Rules_Conflict" xml:space="preserve"><value>此来源与 {0} 的备份范围可能重复。请确认目录、包含规则与插件处理方式。</value></data>
 </root>

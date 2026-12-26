@@ -154,6 +154,9 @@ internal static class PluginDiscoveryCandidateMapper
         {
             ResourceId = resourceId,
             ProviderId = providerId.Value,
+            Role = folder.IsAuxiliary ? "auxiliary" : "primary",
+            IsAuxiliary = folder.IsAuxiliary,
+            InstanceId = candidateId,
             ProviderPriority = SpecializedProviderPriority,
             IsSpecializedProvider = true,
             DisplayName = string.IsNullOrWhiteSpace(folder.DisplayName) ? Path.GetFileName(path) : folder.DisplayName,
@@ -162,7 +165,7 @@ internal static class PluginDiscoveryCandidateMapper
             FixedRoot = path,
             OriginalExpression = folder.Path,
             FixedRootExists = exists,
-            IsSelectedByDefault = exists,
+            IsSelectedByDefault = exists && !folder.IsAuxiliary,
             SafetyWarning = unsafeRoot ? I18n.GetString("GameDiscovery_Safety_PluginBroadRoot") : string.Empty,
             Evidence =
             [

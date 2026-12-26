@@ -139,7 +139,6 @@ internal static class HistorySourceBoundaryResolver
                 if (scope.Readiness == OperationReadiness.Blocked)
                     return ScopeFailure("plugin.backup_scope_blocked");
                 var effectivePatterns = folder.SourceScope.IsPartial
-                    && (MinecraftRegionBackupPolicy.AppliesTo(config) || folder.BackupScopeOverride is not null)
                     ? SourceScopeIntersection.Intersect(folder.SourceScope.IncludePatterns, scope.IncludePatterns, cancellationToken)
                     : BackupSourceScopePatternSet.NormalizeAndValidate(scope.IncludePatterns);
                 folder.SourceScope = new BackupSourceScope

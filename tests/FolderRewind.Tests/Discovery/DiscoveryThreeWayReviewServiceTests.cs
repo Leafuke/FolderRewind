@@ -94,6 +94,46 @@ public sealed class DiscoveryThreeWayReviewServiceTests
     }
 
     [TestMethod]
+    public void OnlyCIsNewAndRestoringBRequiresAnExplicitCheck()
+    {
+        var a = Source("C:/Saves/A", "**");
+        var b = Source("C:/Saves/B", "**");
+        var c = Source("C:/Saves/C", "**");
+        var previous = DiscoveryThreeWayReviewService.CompleteReview(Baseline(a, b), [a], []);
+        var next = Baseline(a, b, c);
+        var restored = new BackupResourceCandidate
+        {
+            ResourceId = "B", ProviderId = "test", DisplayName = "B", FixedRoot = b.NormalizedRootPath, WasExcluded = true
+        };
+        static DiscoveredSourcePlan Plan(ReviewedDiscoverySource source) => new()
+        {
+            FixedRoot = source.NormalizedRootPath, DisplayName = "World",
+            ScopeMode = source.Mode, IncludePatterns = source.IncludePatterns
+        };
+        var changes = DiscoveryThreeWayReviewService.ReviewSelection(previous, [a], next, [Plan(a), Plan(c)], []);
+        Assert.AreEqual(c.NormalizedRootPath, changes.Single(item => item.IsSelected).NormalizedRootPath);
+        var explicitChanges = DiscoveryThreeWayReviewService.ReviewSelection(previous, [a], next, [Plan(b)], [restored]);
+        Assert.AreEqual(b.NormalizedRootPath, explicitChanges.Single(item => item.IsSelected).NormalizedRootPath);
+    }
+
+    [TestMethod]
+    public void ReviewingOneIncludeDoesNotApplyTheWholeSharedRoot()
+    {
+        var all = Source("C:/Data");
+        all.Mode = BackupSourceScopeMode.All;
+        var selected = new DiscoveredSourcePlan
+        {
+            FixedRoot = all.NormalizedRootPath, DisplayName = "Game", ScopeMode = BackupSourceScopeMode.Include,
+            IncludePatterns = ["*.sav"], ResourceIds = ["saves"]
+        };
+        var update = DiscoveryThreeWayReviewService.ReviewSelection(null, [], Baseline(all), [selected], []).Single();
+        Assert.IsTrue(update.IsSelected);
+        Assert.AreEqual(BackupSourceScopeMode.Include, update.Discovered!.Mode);
+        Assert.AreEqual("*.sav", update.Discovered.IncludePatterns.Single());
+        Assert.AreEqual(BackupSourceScopeMode.All, all.Mode);
+    }
+
+    [TestMethod]
     public void ManualSourceOutsideBothBaselinesIsNeverConsidered()
     {
         var changes = DiscoveryThreeWayReviewService.Review(

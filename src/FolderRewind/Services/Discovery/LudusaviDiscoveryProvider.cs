@@ -80,7 +80,8 @@ public sealed partial class LudusaviDiscoveryProvider : IGameDiscoveryProvider
                     continue;
                 }
 
-                if (string.IsNullOrWhiteSpace(match.Installation.ActiveStoreUserId))
+                if (string.IsNullOrWhiteSpace(match.Installation.ActiveStoreUserId)
+                    && !match.Installation.StoreUserIds.Any(id => !string.IsNullOrWhiteSpace(id)))
                 {
                     AddResolvedResource(
                         resources,
@@ -157,6 +158,8 @@ public sealed partial class LudusaviDiscoveryProvider : IGameDiscoveryProvider
         LudusaviCompiledGame definition,
         LudusaviCompiledResource resource,
         ResolvedLudusaviResource resolved,
+        string installationId,
+        string accountId,
         DiscoveryConfidence confidence,
         string evidenceKind,
         string evidenceDescription,
@@ -172,7 +175,15 @@ public sealed partial class LudusaviDiscoveryProvider : IGameDiscoveryProvider
                               && Directory.Exists(resolved.FixedRoot);
         return new BackupResourceCandidate
         {
-            ResourceId = CreateResolvedResourceId(resource.ResourceId, resolved.FixedRoot, resolved.IncludePatterns),
+            ResourceId = CreateResolvedResourceId(
+                $"{resource.ResourceId}|{installationId.ToUpperInvariant()}|{accountId}", resolved.FixedRoot, resolved.IncludePatterns),
+            LegacyResourceId = CreateResolvedResourceId(resource.ResourceId, resolved.FixedRoot, resolved.IncludePatterns),
+            InstallationId = installationId,
+            InstanceId = installationId,
+            AccountId = accountId,
+            Role = resource.Tags.Contains("save", StringComparer.OrdinalIgnoreCase) ? "save"
+                : resource.Tags.Contains("config", StringComparer.OrdinalIgnoreCase) ? "config" : "other",
+            RequiresAccountConfirmation = !allowDefaultSelection || resolved.UsesStoreUserIdWildcard,
             ProviderId = ProviderId,
             ProviderPriority = Descriptor.Priority,
             DisplayName = CreateResourceDisplayName(definition.DisplayName, resource.Tags),
@@ -237,6 +248,8 @@ public sealed partial class LudusaviDiscoveryProvider : IGameDiscoveryProvider
             definition,
             resource,
             resolved,
+            InstallationKey(match.Installation),
+            storeUserId,
             match.Confidence,
             match.EvidenceKind,
             match.EvidenceDescription,
