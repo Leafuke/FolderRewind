@@ -60,7 +60,8 @@ function Capture([string]$Name) {
 }
 function Nodes($items) { foreach($item in $items) { if ($null -ne $item) { $item; Nodes $item.children } } }
 function Focus-Home([string]$EvidenceName) {
-    $output=@(& winapp ui focus NavHome -w "$mainHwnd" --json)
+    # winapp emits its structured failure on stderr, while success goes to stdout.
+    $output=@(& winapp ui focus NavHome -w "$mainHwnd" --json 2>&1)
     $focusCode=$LASTEXITCODE
     $path=Join-Path $run $EvidenceName
     if($focusCode -eq 0) { $output | Set-Content -LiteralPath $path; return }
